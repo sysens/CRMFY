@@ -91,7 +91,7 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
                     className={cn(
                       'inline-flex items-center gap-2 rounded-full px-4 py-2 text-sm font-bold backdrop-blur-md transition-colors',
                       activeCard.variant === 'glass'
-                        ? 'bg-neutral-200/70 text-neutral-950  hover:bg-neutral-200 dark:bg-neutral-50/10 dark:text-white dark:hover:bg-neutral-50/15'
+                        ? 'bg-neutral-200/70 text-neutral-950  hover:bg-neutral-200  dark:bg-neutral-50/10 dark:text-white dark:hover:bg-neutral-50/15'
                         : 'bg-neutral-50/15 text-white hover:bg-neutral-50/25'
                     )}
                   >
@@ -165,7 +165,7 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
               transition={{ type: 'spring', bounce: 0.18, duration: 0.58 }}
               className={cn(
                 'relative flex flex-col justify-between overflow-hidden rounded-[24px] p-4 text-left shadow-lg outline-none transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
-                activeCard ? 'h-[108px]' : 'h-full',
+                activeCard ? 'h-27' : 'h-full',
                 card.variant === 'glass'
                   ? 'border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-sm text-neutral-950  dark:text-white'
                   : cn('text-white', card.colorClassName)
@@ -174,7 +174,7 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
             >
               <div className="relative flex items-start justify-between">
                 <card.icon className={cn('shrink-0', activeCard ? 'h-5 w-5' : 'h-7 w-7')} />
-                <span className={cn('rounded-full p-1.5', card.variant === 'glass' ? 'bg-neutral-200/70  dark:bg-neutral-50/10' : 'bg-neutral-50/15')}>
+                <span className={cn('rounded-full p-1.5', card.variant === 'glass' ? 'bg-neutral-200/70 dark:bg-neutral-50/10' : 'bg-neutral-50/15')}>
                   <MoreHorizontal className="h-4 w-4" />
                 </span>
               </div>

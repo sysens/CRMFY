@@ -34,6 +34,7 @@ const leadCreateSchema = z.object({
   universityId: z.string().trim().min(1).optional().nullable(),
   facultyId: z.string().trim().min(1).optional().nullable(),
   programId: z.string().trim().min(1).optional().nullable(),
+  pipelineId: z.string().trim().min(1).optional().nullable(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional().nullable(),
   // Bo'sh string yoki null kelgan holatlarda zod xato bermasdan undefined'ga
@@ -60,15 +61,19 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return badRequest("Invalid body", parsedBody.error.flatten())
     }
 
-    const normalizedStatus = typeof parsedBody.data.status === "string"
-      ? normalizeLeadStageId(parsedBody.data.status) ?? parsedBody.data.status.trim()
+    const { pipelineId, ...leadCreateInput } = parsedBody.data
+    const stagePipelineId = pipelineId?.trim() || null
+    const normalizedStatus = typeof leadCreateInput.status === "string"
+      ? normalizeLeadStageId(leadCreateInput.status) ?? leadCreateInput.status.trim()
       : undefined
-    if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
+    if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus, { pipelineId: stagePipelineId }))) {
       return badRequest("Lead bosqichi topilmadi")
     }
     const lead = await leadManagementService.createLead(auth, {
-      ...parsedBody.data,
+      ...leadCreateInput,
       status: normalizedStatus,
+    }, {
+      stagePipelineId,
     })
 
     logger.info({
@@ -125,14 +130,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     return badRequest("Invalid search parameters", validation.error.flatten())
   }
 
-  const { q, page, limit, status, leadSourceId, ownerId } = validation.data
+  const { q, page, limit, status, pipelineId, leadSourceId, ownerId } = validation.data
     if (status) {
       const normalizedStatus = normalizeLeadStageId(status) ?? status
       const parsedStatus = leadStatusSchema.safeParse(normalizedStatus)
       if (!parsedStatus.success) {
         return badRequest("Invalid status")
       }
-    if (!(await isValidLeadStage(auth.workspace.id, parsedStatus.data))) {
+    if (!(await isValidLeadStage(auth.workspace.id, parsedStatus.data, { pipelineId }))) {
       return badRequest("Lead bosqichi topilmadi")
     }
   }

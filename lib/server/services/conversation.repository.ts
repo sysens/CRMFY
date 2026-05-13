@@ -4,6 +4,7 @@ import { Provider } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 
 type ConversationDbClient = TransactionClient | typeof prisma
+type InboxRoutingMode = "per_user" | "centralized"
 
 export const messageSelect = {
   id: true,
@@ -18,6 +19,17 @@ export const messageSelect = {
   callType: true,
   callDurationSeconds: true,
 } as const
+
+export async function findWorkspaceInboxRoutingMode(
+  workspaceId: string
+): Promise<InboxRoutingMode> {
+  const row = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+
+  return (row?.inboxRoutingMode as InboxRoutingMode | null) ?? "per_user"
+}
 
 export async function findAvailableConversationProviders(where: Prisma.ConversationWhereInput): Promise<string[]> {
   const providerRows = await prisma.conversation.findMany({

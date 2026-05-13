@@ -1,8 +1,9 @@
-import { StageType, TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
+import { TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
@@ -12,8 +13,8 @@ import { logger } from "@/lib/server/logger"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
-import { normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const webhookPayloadSchema = z.record(webhookValueSchema)
@@ -25,34 +26,6 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, X-CRMFY-Webhook-Id",
   "Access-Control-Max-Age": "86400",
-}
-
-function deriveLeadStatusFromStage(
-  stage:
-    | {
-        id: string
-        name: string
-        stageType: StageType
-      }
-    | null
-    | undefined
-): string {
-  if (!stage) return "NEW"
-
-  const normalizedStageId = normalizeLeadStageId(stage.id)
-  if (normalizedStageId === "NEW" || normalizedStageId === "CONTACTED" || normalizedStageId === "CONVERTED" || normalizedStageId === "JUNK") {
-    return normalizedStageId
-  }
-
-  const normalizedStageName = stage.name.trim().toLowerCase()
-  if (normalizedStageName === "yangi") return "NEW"
-  if (normalizedStageName === "bog'lanildi") return "CONTACTED"
-  if (normalizedStageName === "bitimga o'tdi") return "CONVERTED"
-  if (normalizedStageName === "keraksiz") return "JUNK"
-  if (stage.stageType === StageType.won) return "CONVERTED"
-  if (stage.stageType === StageType.lost) return "JUNK"
-
-  return "NEW"
 }
 
 function asText(payload: WebhookPayload, keys: readonly string[]): string | null {
@@ -311,6 +284,8 @@ export async function POST(
 
       return { contactId, dealId: deal.id, leadId: lead.id, priority }
     })
+
+    await invalidateDealCache(result.dealId, webform.workspaceId)
 
     await broadcastRealtime(webform.workspaceId, {
       type: "lead.created",

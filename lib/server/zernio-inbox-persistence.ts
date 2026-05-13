@@ -7,7 +7,7 @@ import {
   type ZernioInboxConversation,
   type ZernioInboxMessage,
 } from "@/lib/server/zernio-inbox-client"
-import { Direction, MessageStatus } from "@/lib/shared/prisma-enums"
+import { Direction, MessageStatus, Provider } from "@/lib/shared/prisma-enums"
 
 export type ZernioSyncChannelAccount = Pick<
   ChannelAccount,
@@ -58,21 +58,15 @@ function attachmentPlaceholder(attachment: ZernioInboxAttachment | null): string
   return "[File]"
 }
 
-// `accountUsername` Zernio account egamizning username'i — mijoz nomi sifatida
-// hech qachon ishlatmaymiz. `participantId` raw numerical ID (masalan 1788...),
-// shuning uchun u ham UI display name uchun yaroqsiz — faqat oxirgi fallback.
-function buildContactName(conversation: ZernioInboxConversation): string | null {
-  const real = firstNonEmpty(conversation.participantName)
-  if (real) return real
-  return null
-}
-
 const PLACEHOLDER_NAME_PATTERNS: RegExp[] = [
   /^Instagram User(\s+.+)?$/i,
+  /^Instagram #[A-Za-z0-9_-]+$/i,
   /^Facebook User(\s+.+)?$/i,
+  /^Facebook #[A-Za-z0-9_-]+$/i,
   /^Telegram User(\s+.+)?$/i,
   /^Zernio\s/i,
   /^User\s+\d+$/i,
+  /^(me|other|self|user)$/i,
   /^\d{4,}$/, // raw numeric ids
 ]
 
@@ -82,11 +76,94 @@ function looksLikePlaceholderName(value: string | null | undefined): boolean {
   return PLACEHOLDER_NAME_PATTERNS.some((re) => re.test(trimmed))
 }
 
+export function isZernioPlaceholderName(value: string | null | undefined): boolean {
+  return looksLikePlaceholderName(value)
+}
+
+export function participantUsernameFromConversation(conversation: ZernioInboxConversation): string | null {
+  const username = firstNonEmpty(conversation.participantUsername)
+
+  return looksLikePlaceholderName(username) ? null : username
+}
+
+export function participantDisplayNameFromConversation(conversation: ZernioInboxConversation): string | null {
+  const name = firstNonEmpty(conversation.participantName)
+
+  return looksLikePlaceholderName(name) ? null : name
+}
+
+export function hasUsableZernioParticipantIdentity(
+  conversation: ZernioInboxConversation
+): boolean {
+  return Boolean(
+    participantDisplayNameFromConversation(conversation) ||
+      participantUsernameFromConversation(conversation)
+  )
+}
+
+function providerFallbackName(provider: Provider, conversation: ZernioInboxConversation): string {
+  const identifier = firstNonEmpty(conversation.participantId, conversation.id)
+  const suffix = identifier ? ` #${identifier.slice(-6)}` : ""
+
+  if (provider === Provider.instagram) return `Instagram${suffix}`
+  if (provider === Provider.facebook) return `Facebook${suffix}`
+  return `Zernio${suffix}`
+}
+
+// `accountUsername` Zernio account egamizning username'i — mijoz nomi sifatida
+// hech qachon ishlatmaymiz. Mijoz username'i bo'lmasa unikal fallback beramiz.
+export function zernioContactNameFromConversation(
+  provider: Provider,
+  conversation: ZernioInboxConversation
+): string {
+  return (
+    participantDisplayNameFromConversation(conversation) ??
+    participantUsernameFromConversation(conversation) ??
+    providerFallbackName(provider, conversation)
+  )
+}
+
 /** Zernio docs bo'yicha conversation avatarining source-of-truth field'i. */
 export function participantAvatarUrlFromConversation(
   conversation: ZernioInboxConversation
 ): string | null {
   return firstNonEmpty(conversation.participantPicture)
+}
+
+function zernioSenderNameFromMessage(message: ZernioInboxMessage): string | null {
+  const senderName = firstNonEmpty(message.senderName)
+  if (senderName) return senderName
+
+  const sender = message.sender
+  if (typeof sender === "string") return firstNonEmpty(sender)
+
+  return firstNonEmpty(sender?.name)
+}
+
+export function zernioConversationWithSenderNameFallback(
+  conversation: ZernioInboxConversation,
+  messages: ZernioInboxMessage[]
+): ZernioInboxConversation {
+  if (hasUsableZernioParticipantIdentity(conversation)) return conversation
+
+  for (const message of messages) {
+    if (message.direction !== "incoming") continue
+
+    const senderName = zernioSenderNameFromMessage(message)
+    if (!senderName) continue
+
+    const candidate = {
+      ...conversation,
+      participantId: conversation.participantId ?? message.senderId,
+      participantName: senderName,
+    } satisfies ZernioInboxConversation
+
+    if (participantDisplayNameFromConversation(candidate)) {
+      return candidate
+    }
+  }
+
+  return conversation
 }
 
 export async function ensureZernioContact(
@@ -96,8 +173,8 @@ export async function ensureZernioContact(
   leadSourceId: string
 ): Promise<string> {
   const avatarUrlResolved = participantAvatarUrlFromConversation(conversation)
-  const realName = buildContactName(conversation)
-  const realUsername = firstNonEmpty(conversation.participantName)
+  const contactName = zernioContactNameFromConversation(account.provider, conversation)
+  const realUsername = participantUsernameFromConversation(conversation)
 
   const identityId = firstNonEmpty(conversation.participantId, conversation.id) ?? conversation.id
   const existingIdentity = await tx.contactIdentity.findUnique({
@@ -114,14 +191,14 @@ export async function ensureZernioContact(
   if (existingIdentity?.contactId) {
     // Backfill: Zernio yangi participantName/avatar qaytarsa,
     // eski "Instagram User" placeholder bilan yaratilgan contact'larni yangilaymiz.
-    if (realName || avatarUrlResolved) {
+    if (contactName || avatarUrlResolved) {
       const existingContact = await tx.contact.findUnique({
         where: { id: existingIdentity.contactId },
         select: { name: true, avatarUrl: true },
       })
 
       const shouldUpdateName =
-        realName && (!existingContact?.name || looksLikePlaceholderName(existingContact.name))
+        contactName && (!existingContact?.name || looksLikePlaceholderName(existingContact.name))
       const shouldUpdateAvatar =
         avatarUrlResolved && avatarUrlResolved !== existingContact?.avatarUrl
 
@@ -129,14 +206,17 @@ export async function ensureZernioContact(
         await tx.contact.update({
           where: { id: existingIdentity.contactId },
           data: {
-            ...(shouldUpdateName ? { name: realName } : {}),
+            ...(shouldUpdateName ? { name: contactName } : {}),
             ...(shouldUpdateAvatar ? { avatarUrl: avatarUrlResolved } : {}),
           },
         })
       }
     }
 
-    if (realUsername && looksLikePlaceholderName(existingIdentity.username)) {
+    if (
+      (realUsername && existingIdentity.username !== realUsername) ||
+      (!realUsername && existingIdentity.username && looksLikePlaceholderName(existingIdentity.username))
+    ) {
       await tx.contactIdentity.update({
         where: {
           workspaceId_provider_externalId: {
@@ -155,7 +235,7 @@ export async function ensureZernioContact(
     data: {
       workspaceId: account.workspaceId,
       ownerId: account.userId ?? undefined,
-      name: realName,
+      name: contactName,
       avatarUrl: avatarUrlResolved ?? undefined,
       leadSourceId,
     },
@@ -168,7 +248,7 @@ export async function ensureZernioContact(
       contactId: contact.id,
       provider: account.provider,
       externalId: identityId,
-      username: realUsername,
+      ...(realUsername ? { username: realUsername } : {}),
     },
   })
 

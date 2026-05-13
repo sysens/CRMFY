@@ -20,6 +20,7 @@ const applicationCreateSchema = z.object({
   universityId: z.string().cuid(),
   programId: z.string().cuid(),
   dealId: z.string().cuid().optional().nullable(),
+  status: z.nativeEnum(ApplicationStatus).optional(),
   notes: z.string().optional().nullable(),
 })
 
@@ -110,8 +111,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
   }
 
-  const { contactId, universityId, programId, dealId, notes } = parsed.data
+  const { contactId, universityId, programId, dealId, notes, status } = parsed.data
   const workspaceId = auth.workspace.id
+  const initialStatus = status ?? ApplicationStatus.PREPARING
+  const statusTimestamp = new Date()
 
   const contact = await auth.db.contact.findFirst({
     where: { id: contactId, workspaceId },
@@ -162,6 +165,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         universityId,
         programId,
         dealId,
+        status: initialStatus,
+        submittedAt: initialStatus === ApplicationStatus.SUBMITTED ? statusTimestamp : undefined,
+        acceptedAt: initialStatus === ApplicationStatus.ACCEPTED ? statusTimestamp : undefined,
+        rejectedAt: initialStatus === ApplicationStatus.REJECTED ? statusTimestamp : undefined,
         notes,
       },
       include: {

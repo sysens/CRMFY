@@ -28,8 +28,80 @@ interface WebhookLog {
   status: string;
   deduped: boolean;
   message: string | null;
-  metadata: JsonValue;
+  metadata: JsonValue | null;
   createdAt: string;
+}
+
+interface SubmittedFieldEntry {
+  key: string;
+  label: string;
+  value: string;
+}
+
+const FORM_METADATA_HIDDEN_KEYS = new Set([
+  '_hp_',
+  '_redirect',
+  'turnstileToken',
+]);
+
+function isJsonRecord(value: JsonValue | null): value is { [key: string]: JsonValue } {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function formatMetadataKey(key: string): string {
+  return key
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatMetadataValue(value: JsonValue): string {
+  if (value === null) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+
+  const serialized = JSON.stringify(value);
+  if (!serialized || serialized === '{}' || serialized === '[]') return '';
+  return serialized;
+}
+
+function getSubmittedFieldEntries(metadata: JsonValue | null): SubmittedFieldEntry[] {
+  if (!isJsonRecord(metadata)) {
+    return [];
+  }
+
+  return Object.entries(metadata).reduce<SubmittedFieldEntry[]>((entries, [key, value]) => {
+    if (FORM_METADATA_HIDDEN_KEYS.has(key)) {
+      return entries;
+    }
+
+    const displayValue = formatMetadataValue(value);
+    if (!displayValue) {
+      return entries;
+    }
+
+    entries.push({
+      key,
+      label: formatMetadataKey(key),
+      value: displayValue,
+    });
+    return entries;
+  }, []);
+}
+
+function getLogDisplayMessage(log: WebhookLog): string {
+  if (log.provider === 'form') {
+    const entries = getSubmittedFieldEntries(log.metadata);
+    if (entries.length === 0) return "Yuborilgan ma'lumot topilmadi";
+
+    return entries
+      .slice(0, 4)
+      .map((entry) => `${entry.label}: ${entry.value}`)
+      .join(' | ');
+  }
+
+  return log.message || log.externalEventId || '-';
 }
 
 export default function WebhookLogsPage() {
@@ -98,12 +170,17 @@ export default function WebhookLogsPage() {
   };
 
   const selectedLogMetadata = useMemo(() => {
-    if (!selectedLog?.metadata) {
+    if (selectedLog?.metadata === null || selectedLog?.metadata === undefined) {
       return null;
     }
 
     return JSON.stringify(selectedLog.metadata, null, 2);
   }, [selectedLog]);
+
+  const selectedLogSubmittedFields = useMemo(
+    () => (selectedLog ? getSubmittedFieldEntries(selectedLog.metadata) : []),
+    [selectedLog]
+  );
 
   return (
     <div className="space-y-6">
@@ -129,7 +206,7 @@ export default function WebhookLogsPage() {
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input
-                  placeholder="Event ID yoki xabar bo'yicha qidirish..."
+                  placeholder="Jurnal yozuvlari bo'yicha qidirish..."
                   className="pl-8"
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
@@ -183,9 +260,8 @@ export default function WebhookLogsPage() {
                   <TableRow>
                     <TableHead>Vaqt</TableHead>
                     <TableHead>Provayder</TableHead>
-                    <TableHead>Event ID</TableHead>
                     <TableHead>Holat</TableHead>
-                    <TableHead>Xabar</TableHead>
+                    <TableHead>Ma&apos;lumotlar</TableHead>
                     <TableHead className="text-right">Amallar</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -195,7 +271,6 @@ export default function WebhookLogsPage() {
                       <TableRow key={`webhook-loading-${index}`}>
                         <TableCell><Skeleton className="h-5 w-28" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-20" /></TableCell>
-                        <TableCell><Skeleton className="h-5 w-40" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-24" /></TableCell>
                         <TableCell><Skeleton className="h-5 w-48" /></TableCell>
                         <TableCell className="text-right"><Skeleton className="h-8 w-8 ml-auto" /></TableCell>
@@ -203,46 +278,47 @@ export default function WebhookLogsPage() {
                     ))
                   ) : logs.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={6} className="h-24 text-center text-neutral-500 dark:text-neutral-400">
+                      <TableCell colSpan={5} className="h-24 text-center text-neutral-500 dark:text-neutral-400">
                         Webhook jurnallari topilmadi.
                       </TableCell>
                     </TableRow>
                   ) : (
-                  logs.map((log) => (
-                    <TableRow key={log.id}>
-                      <TableCell className="font-medium">
-                        {format(new Date(log.createdAt), 'MMM d, HH:mm:ss')}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant="outline" className="uppercase text-[10px] font-bold">
-                          {log.provider}
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="font-mono text-[11px] min-w-37.5 truncate">
-                        {log.externalEventId}
-                      </TableCell>
-                      <TableCell>
-                        {getStatusBadge(log.status)}
-                        {log.deduped && (
-                          <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-500">DEDUPED</Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="min-w-62.5 truncate text-xs text-neutral-500 dark:text-neutral-400">
-                        {log.message || '-'}
-                      </TableCell>
-                      <TableCell className="text-right">
-                         <Button
-                           variant="ghost"
-                           size="icon"
-                           className="h-8 w-8"
-                           onClick={() => setSelectedLog(log)}
-                           aria-label="Webhook tarixini ko'rish"
-                         >
-                           <History className="h-4 w-4" />
-                         </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  logs.map((log) => {
+                    const displayMessage = getLogDisplayMessage(log);
+
+                    return (
+                      <TableRow key={log.id}>
+                        <TableCell className="font-medium">
+                          {format(new Date(log.createdAt), 'MMM d, HH:mm:ss')}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline" className="uppercase text-[10px] font-bold">
+                            {log.provider}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          {getStatusBadge(log.status)}
+                          {log.deduped && (
+                            <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-500">DEDUPED</Badge>
+                          )}
+                        </TableCell>
+                        <TableCell className="max-w-[520px] truncate text-xs text-neutral-500 dark:text-neutral-400">
+                          {displayMessage}
+                        </TableCell>
+                        <TableCell className="text-right">
+                           <Button
+                             variant="ghost"
+                             size="icon"
+                             className="h-8 w-8"
+                             onClick={() => setSelectedLog(log)}
+                             aria-label="Webhook tarixini ko'rish"
+                           >
+                             <History className="h-4 w-4" />
+                           </Button>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
                 )}
               </TableBody>
             </Table>
@@ -290,27 +366,51 @@ export default function WebhookLogsPage() {
                   <div className="text-neutral-500 dark:text-neutral-400">Holat</div>
                   <div>{getStatusBadge(selectedLog.status)}</div>
                 </div>
-                <div>
-                  <div className="text-neutral-500 dark:text-neutral-400">Event ID</div>
-                  <div className="font-mono text-xs break-all">{selectedLog.externalEventId}</div>
-                </div>
+                {selectedLog.provider !== 'form' ? (
+                  <div>
+                    <div className="text-neutral-500 dark:text-neutral-400">Event ID</div>
+                    <div className="font-mono text-xs break-all">{selectedLog.externalEventId}</div>
+                  </div>
+                ) : null}
                 <div>
                   <div className="text-neutral-500 dark:text-neutral-400">Vaqt</div>
                   <div>{format(new Date(selectedLog.createdAt), 'yyyy-MM-dd HH:mm:ss')}</div>
                 </div>
               </div>
-              <div>
-                <div className="text-neutral-500 dark:text-neutral-400">Xabar</div>
-                <div className="mt-1 rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2">
-                  {selectedLog.message || '-'}
+              {selectedLog.provider === 'form' ? (
+                <div>
+                  <div className="text-neutral-500 dark:text-neutral-400">Yuborilgan ma&apos;lumotlar</div>
+                  {selectedLogSubmittedFields.length > 0 ? (
+                    <dl className="mt-1 grid gap-2 rounded-md border border-border/70 bg-neutral-200/20 p-3 dark:bg-neutral-800/20 md:grid-cols-2">
+                      {selectedLogSubmittedFields.map((entry) => (
+                        <div key={entry.key} className="min-w-0">
+                          <dt className="text-xs text-neutral-500 dark:text-neutral-400">{entry.label}</dt>
+                          <dd className="mt-0.5 break-words font-medium">{entry.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  ) : (
+                    <div className="mt-1 rounded-md border border-border/70 bg-neutral-200/20 px-3 py-2 dark:bg-neutral-800/20">
+                      Yuborilgan ma&apos;lumot topilmadi.
+                    </div>
+                  )}
                 </div>
-              </div>
-              <div>
-                <div className="text-neutral-500 dark:text-neutral-400">Metadata</div>
-                <pre className="mt-1 max-h-96 overflow-auto rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 text-xs">
-                  {selectedLogMetadata || '{}'}
-                </pre>
-              </div>
+              ) : (
+                <>
+                  <div>
+                    <div className="text-neutral-500 dark:text-neutral-400">Xabar</div>
+                    <div className="mt-1 rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2">
+                      {selectedLog.message || '-'}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-neutral-500 dark:text-neutral-400">Metadata</div>
+                    <pre className="mt-1 max-h-96 overflow-auto rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 text-xs">
+                      {selectedLogMetadata || '{}'}
+                    </pre>
+                  </div>
+                </>
+              )}
             </div>
           ) : null}
         </DialogContent>

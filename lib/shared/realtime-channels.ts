@@ -58,6 +58,8 @@ export function getRealtimeScopeForEvent(event: string): WorkspaceRealtimeScope 
     case "telegram.user_info_failed":
       return "inbox"
     case "deal.updated":
+    case "deal.created":
+    case "deal_created":
     case "deal_updated":
     case "deal:change":
     case "deal.stage_changed":

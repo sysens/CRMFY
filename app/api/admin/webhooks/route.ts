@@ -172,18 +172,23 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ]
   }
 
+  const includeWebhookLogs =
+    !providerParam || providerParam === "all" || isWebhookProvider(providerParam)
   const includeFormSubmissions =
-    !providerParam || providerParam === "form" || providerParam === "all"
+    (!providerParam || providerParam === "form" || providerParam === "all") &&
+    (!statusValues || statusValues.includes("processed"))
 
-  const [logTotal, rawLogs] = await Promise.all([
-    prisma.webhookLog.count({ where }),
-    prisma.webhookLog.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      take: limit,
-      skip: offset,
-    }),
-  ])
+  const [logTotal, rawLogs] = includeWebhookLogs
+    ? await Promise.all([
+        prisma.webhookLog.count({ where }),
+        prisma.webhookLog.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          take: limit,
+          skip: offset,
+        }),
+      ])
+    : [0, [] as WebhookLogRow[]]
 
   const formWhere = query
     ? {
@@ -203,7 +208,6 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           orderBy: { createdAt: "desc" },
           take: limit,
           skip: offset,
-          include: { webform: { select: { name: true } } },
         }),
       ])
     : [0, [] as Array<never>]
@@ -226,7 +230,6 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     webformId: string
     payloadJson: RedactableJsonValue | null
     createdAt: Date
-    webform: { name: string } | null
   }>).map((row) => ({
     id: `webform:${row.id}`,
     workspaceId: row.workspaceId,
@@ -234,7 +237,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     externalEventId: row.id,
     status: "processed",
     deduped: false,
-    message: row.webform?.name ? `Webform: ${row.webform.name}` : "Webform submission",
+    message: null,
     metadata: row.payloadJson
       ? sanitizeSensitiveJson(normalizeSensitiveValue(row.payloadJson), {
           maxStringLength: 400,

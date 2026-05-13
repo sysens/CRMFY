@@ -53,19 +53,34 @@ interface Stage {
 interface CreateDealModalProps {
   pipelineId: string
   stages: Stage[]
+  initialStageId?: string | null
   onClose: () => void
   onCreated: () => void
 }
 
-export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: CreateDealModalProps) {
+export function CreateDealModal({
+  initialStageId,
+  pipelineId,
+  stages,
+  onClose,
+  onCreated,
+}: CreateDealModalProps) {
   const form = useCreateDealForm()
   const { stageId, setStageId } = form
+  const presetStage = initialStageId
+    ? stages.find((stage) => stage.id === initialStageId) ?? null
+    : null
 
   useEffect(() => {
+    if (presetStage?.id && stageId !== presetStage.id) {
+      setStageId(presetStage.id)
+      return
+    }
+
     if (stages[0]?.id && !stageId) {
       setStageId(stages[0].id)
     }
-  }, [setStageId, stageId, stages])
+  }, [presetStage?.id, setStageId, stageId, stages])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -277,21 +292,23 @@ export function CreateDealModal({ pipelineId, stages, onClose, onCreated }: Crea
             </div>
           ) : null}
 
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_STAGE}</label>
-            <Select value={form.stageId} onValueChange={form.setStageId}>
-              <SelectTrigger className="h-10">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {stages.map((s) => (
-                  <SelectItem key={s.id} value={s.id}>
-                    {s.title || s.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          {!presetStage ? (
+            <div className="space-y-2">
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_STAGE}</label>
+              <Select value={form.stageId} onValueChange={form.setStageId}>
+                <SelectTrigger className="h-10">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {stages.map((s) => (
+                    <SelectItem key={s.id} value={s.id}>
+                      {s.title || s.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
 
           <div className="space-y-2">
             <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>

@@ -37,8 +37,8 @@ export function CustomFieldsSection({
       const isSaving = savingFields.has(field.id)
 
       return (
-        <div key={field.id} className="rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
-          <p className="mb-2 text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
+        <div key={field.id} className="rounded-md border border-neutral-800 bg-neutral-950 p-4">
+          <p className="mb-2 text-[10px] font-bold uppercase text-neutral-500">
             {field.label}
           </p>
           <CustomFieldInput
@@ -54,14 +54,14 @@ export function CustomFieldsSection({
   }, [customFields, customFieldValues, savingFields, onValueChange, onSave])
 
   return (
-    <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
-      <CardHeader className="border-b border-border/60">
-        <CardTitle className="text-base">{LABEL_CUSTOM_FIELDS}</CardTitle>
-        <CardDescription>Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
+    <Card className="gap-0 rounded-md border-neutral-800 bg-neutral-900 text-neutral-100 shadow-sm">
+      <CardHeader className="border-b border-neutral-800 px-4 py-3">
+        <CardTitle className="text-xs font-bold uppercase tracking-wide text-neutral-200">{LABEL_CUSTOM_FIELDS}</CardTitle>
+        <CardDescription className="text-[11px] text-neutral-500">Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
       </CardHeader>
-      <CardContent className="pt-6">
+      <CardContent className="p-4">
         {customFields.length === 0 ? (
-          <p className="text-sm italic text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm italic text-neutral-500">
             {PLACEHOLDER_NO_CUSTOM_FIELDS}
           </p>
         ) : (

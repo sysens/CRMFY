@@ -2,14 +2,18 @@
 
 import React, { useEffect, useState } from 'react'
 import { 
-  X, 
   CheckCircle2, 
+  BriefcaseBusiness,
   Zap,
   Loader2,
+  Mail,
+  MapPin,
   MessageSquare,
   Plus,
-  FileText,
-  ListTodo
+  ListTodo,
+  Save,
+  Trash2,
+  UserRound
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -17,10 +21,9 @@ import { Input } from '@/components/ui/input'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SaveToggle } from '@/components/ui/save-toggle'
 import { TimedUndoAction } from '@/components/ui/shimmer-button'
-import { StackingTabs } from '@/components/ui/stacking-tabs'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { RecordProfileModalShell } from '@/components/shared/record-profile-modal-shell'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
@@ -45,6 +48,7 @@ interface LeadDetailModalProps {
   leadId: string
   onClose: () => void
   onUpdated: () => void
+  pipelineId?: string | null
 }
 
 interface LeadNote {
@@ -149,7 +153,7 @@ function formatIdentityValue(provider: ChannelProvider, value: string): string {
   return trimmedValue
 }
 
-export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalProps) => {
+export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: LeadDetailModalProps) => {
   const [lead, setLead] = useState<Lead | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
@@ -282,7 +286,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
 
   const fetchLeadStages = React.useCallback(async () => {
     try {
-      const data = await api.request<{ stages?: LeadStageOption[] }>('/api/leads/stages')
+      const params = pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : ''
+      const data = await api.request<{ stages?: LeadStageOption[] }>(`/api/leads/stages${params}`)
       setLeadStages(Array.isArray(data.stages) ? data.stages : [])
     } catch (error) {
       if (!(error instanceof ApiError)) {
@@ -290,7 +295,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
       }
       setLeadStages([])
     }
-  }, [])
+  }, [pipelineId])
 
   const fetchPermissions = React.useCallback(async () => {
     try {
@@ -396,6 +401,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           phone: lead.phone || '',
           email: lead.email || null,
           status: lead.status,
+          pipelineId: pipelineId || null,
           serviceTypeId: serviceTypeId || null,
           universityId: isUniversityServiceType ? universityId || null : null,
           facultyId: isUniversityServiceType ? facultyId || null : null,
@@ -498,65 +504,123 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     )
   }
 
+  const leadTitle = lead?.title || leadDisplayName
+  const leadStageName = leadStages.find((stage) => stage.id === lead?.status)?.name || lead?.status || 'Bosqich belgilanmagan'
+  const avatarFallback = (leadDisplayName.trim().slice(0, 1) || 'L').toUpperCase()
+  const profileChips = [
+    leadStageName,
+    lead?.leadSource?.name,
+    lead?.serviceType?.name || selectedServiceType?.name,
+    lead?.university?.name,
+  ].filter((value): value is string => Boolean(value))
+
   return (
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[92vh] max-h-[92vh] w-[calc(100%_-_1.25rem)] max-w-6xl flex-col gap-0 overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/88 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/70 dark:bg-neutral-950/88 sm:max-w-6xl"
+        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[820px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[820px]"
       >
-        <DialogTitle className="sr-only">{lead?.title || leadDisplayName}</DialogTitle>
+        <DialogTitle className="sr-only">{leadTitle}</DialogTitle>
         <DialogDescription className="sr-only">
           Lid tafsilotlari, holati, maxsus maydonlari va eslatmalarini boshqarish paneli.
         </DialogDescription>
-        <div className="flex min-h-[76px] shrink-0 items-center justify-between border-b border-neutral-200/70 bg-neutral-100/80 px-6 backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-900/80">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-neutral-200 p-2 text-orange-500 dark:bg-neutral-800">
-              <Zap size={20} />
-            </div>
-            <div>
-              <h2 className="line-clamp-1 font-bold uppercase tracking-tight text-neutral-950 dark:text-neutral-50">
-                {lead?.title || leadDisplayName}
-              </h2>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                <span>Lid ID: {lead?.id}</span>
-                {ownerLabel ? <span>Mas'ul: {ownerLabel}</span> : null}
+        <RecordProfileModalShell<LeadDetailTab>
+          activeTab={activeTab}
+          actions={[
+            {
+              disabled: isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED',
+              icon: <Zap aria-hidden="true" />,
+              label: "Bitimga o'tkazish",
+              onClick: () => void handleConvert(),
+              tone: 'primary',
+            },
+            {
+              icon: <MessageSquare aria-hidden="true" />,
+              label: 'Eslatmalar',
+              onClick: () => setActiveTab('notes'),
+            },
+          ]}
+          avatarFallback={avatarFallback}
+          chips={profileChips}
+          metaItems={[
+            {
+              icon: <Mail aria-hidden="true" />,
+              label: lead?.email || usernameValue || 'Kontakt kiritilmagan',
+            },
+            {
+              icon: <MapPin aria-hidden="true" />,
+              label: lead?.university?.name || lead?.faculty?.name || "Yo'nalish belgilanmagan",
+            },
+            {
+              icon: <BriefcaseBusiness aria-hidden="true" />,
+              label: ownerLabel || "Mas'ul belgilanmagan",
+            },
+          ]}
+          onClose={onClose}
+          onTabChange={setActiveTab}
+          subtitle={`Lid ID: ${lead?.id || leadId}`}
+          tabs={[
+            { value: 'info', label: 'Profil', icon: <UserRound aria-hidden="true" /> },
+            { value: 'notes', label: 'Eslatmalar', icon: <MessageSquare aria-hidden="true" /> },
+            { value: 'tasks', label: 'Vazifalar', icon: <ListTodo aria-hidden="true" /> },
+          ]}
+          title={leadTitle}
+          verified={lead?.status === 'CONVERTED'}
+          footer={
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                {canDeleteLead ? (
+                  <TimedUndoAction
+                    className="h-10"
+                    deleteLabel="Lidni o'chirish"
+                    disabled={isDeleting}
+                    icon={<Trash2 className="h-4 w-4" />}
+                    onConfirm={handleDeleteLead}
+                    undoLabel="Bekor qilish"
+                  />
+                ) : null}
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onClose}
+                  disabled={isSaving || isConverting}
+                  className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+                >
+                  Bekor qilish
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => void handleSaveLead()}
+                  disabled={isSaving || isConverting}
+                  className="min-w-28 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                >
+                  {isSaving ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Save className="mr-2 h-4 w-4" aria-hidden="true" />
+                  )}
+                  Saqlash
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConvert}
+                  disabled={isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED'}
+                  className="min-w-40 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                >
+                  {isConverting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
+                  Bitimga o'tkazish
+                </Button>
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {canDeleteLead && (
-              <TimedUndoAction
-                className="h-10"
-                deleteLabel="Lidni o'chirish"
-                disabled={isDeleting}
-                onConfirm={handleDeleteLead}
-                undoLabel="Bekor qilish"
-              />
-            )}
-            <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800">
-              <X size={20} />
-            </Button>
-          </div>
-        </div>
-
-        <div className="shrink-0 border-b border-neutral-200/70 bg-neutral-50/65 px-6 py-4 backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-950/65">
-          <StackingTabs<LeadDetailTab>
-            activeValue={activeTab}
-            items={[
-              { value: 'info', label: "Ma'lumotlar", icon: <FileText size={15} /> },
-              { value: 'notes', label: 'Eslatmalar', icon: <MessageSquare size={15} /> },
-              { value: 'tasks', label: 'Vazifalar', icon: <ListTodo size={15} /> },
-            ]}
-            onValueChange={setActiveTab}
-          />
-        </div>
-
-        <div className="flex-1 space-y-6 overflow-y-auto bg-neutral-50/35 p-5 dark:bg-neutral-950/35">
+          }
+        >
           {activeTab === 'info' ? (
             <>
-          <div className="grid grid-cols-1 gap-6">
-            <div className="space-y-4 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
-              <h3 className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest border-b border-border/50 pb-2">Asosiy maʼlumotlar</h3>
+          <div className="grid grid-cols-1 gap-4">
+            <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
+              <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">Asosiy maʼlumotlar</h3>
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <div className="space-y-1">
@@ -564,7 +628,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     <Input 
                       value={lead?.firstName || ''} 
                       onChange={(e) => lead && setLead({...lead, firstName: e.target.value})}
-                      className="h-9 text-sm focus-visible:ring-orange-500 bg-neutral-50 dark:bg-neutral-950 border-border"
+                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                     />
                   </div>
                   <div className="space-y-1">
@@ -572,7 +636,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     <Input 
                       value={lead?.lastName || ''} 
                       onChange={(e) => lead && setLead({...lead, lastName: e.target.value})}
-                      className="h-9 text-sm focus-visible:ring-orange-500 bg-neutral-50 dark:bg-neutral-950 border-border"
+                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                     />
                   </div>
                 </div>
@@ -582,7 +646,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                     <Input 
                       value={lead?.phone || ''} 
                       onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
-                      className="h-9 text-sm focus-visible:ring-orange-500 bg-neutral-50 dark:bg-neutral-950 border-border"
+                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                     />
                   </div>
                   <div className="space-y-1">
@@ -592,15 +656,15 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                       disabled
                       readOnly
                       placeholder="Username mavjud emas"
-                      className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500 dark:text-neutral-400"
+                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-400 disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500"
                     />
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-4 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
-              <h3 className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest border-b border-border/50 pb-2">Holat va Manba</h3>
+            <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
+              <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">Holat va Manba</h3>
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-3">
                   <div className="min-w-0 space-y-1">
@@ -609,7 +673,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                       value={lead?.status} 
                       onValueChange={(val) => lead && setLead({ ...lead, status: val })}
                     >
-                      <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                      <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -634,7 +698,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         setProgramId('')
                       }}
                     >
-                      <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                      <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
                         <SelectValue placeholder="Yo'nalishni tanlang" />
                       </SelectTrigger>
                       <SelectContent>
@@ -652,13 +716,13 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                       value={lead?.leadSource?.name || 'Nomaʼlum'}
                       disabled
                       readOnly
-                      className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500 dark:text-neutral-400"
+                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-400 disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500"
                     />
                   </div>
                 </div>
 
                 {isUniversityServiceType ? (
-                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-3 sm:grid-cols-2">
                     <div className="space-y-1">
                       <label className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
                       <Select
@@ -670,7 +734,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                           setProgramId('')
                         }}
                       >
-                        <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                        <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Universitetni tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -692,7 +756,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         }}
                         disabled={!universityId}
                       >
-                        <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                        <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Fakultet" />
                         </SelectTrigger>
                         <SelectContent>
@@ -714,7 +778,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         }}
                         disabled={!universityId}
                       >
-                        <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                        <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Daraja" />
                         </SelectTrigger>
                         <SelectContent>
@@ -735,7 +799,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                         }}
                         disabled={!universityId || programsByDegree.length === 0}
                       >
-                        <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                        <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Dastur" />
                         </SelectTrigger>
                         <SelectContent>
@@ -754,8 +818,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           </div>
 
           {customFieldDefinitions.length > 0 && (
-            <div className="space-y-4 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
-              <h3 className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest border-b border-border/50 pb-2">
+            <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
+              <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">
                 Qo'shimcha maydonlar
               </h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -799,15 +863,15 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             )
             if (extraEntries.length === 0) return null
             return (
-              <div className="space-y-3 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
-                <h3 className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest border-b border-border/50 pb-2">
+              <div className="space-y-3 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
+                <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">
                   Forma ma'lumotlari
                 </h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {extraEntries.map(([key, val]) => (
                     <div key={key} className="space-y-0.5">
                       <p className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">{key}</p>
-                      <p className="rounded-lg border border-border/60 bg-neutral-100/60 px-3 py-1.5 text-sm text-neutral-800 dark:bg-neutral-800/60 dark:text-neutral-200">
+                      <p className="rounded-md border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-sm text-neutral-200">
                         {String(val)}
                       </p>
                     </div>
@@ -817,10 +881,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
             )
           })()}
 
-          <div className="space-y-4 rounded-2xl border border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
+          <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
             <div className="flex items-center gap-2">
-              <Zap size={18} className="text-orange-500" />
-              <h3 className="text-sm font-bold uppercase tracking-wide">Bitimga o'tkazish</h3>
+              <Zap size={18} className="text-neutral-500" />
+              <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Bitimga o'tkazish</h3>
             </div>
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
               Zarur bo'lsa lidni bitimga o'tkazing. Tizim kontakt yaratadi va tanlangan voronka bosqichiga bitim qo'shadi.
@@ -834,7 +898,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
                   const pipe = pipelines.find(p => p.id === val)
                   if (pipe?.stages && pipe.stages.length > 0) setSelectedStageId(pipe.stages[0].id)
                 }}>
-                  <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -854,7 +918,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
                 <Select value={selectedStageId} onValueChange={setSelectedStageId}>
-                  <SelectTrigger className="h-9 text-sm bg-neutral-50 dark:bg-neutral-950 border-border">
+                  <SelectTrigger className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -871,10 +935,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           ) : null}
 
           {activeTab === 'notes' ? (
-          <div className="overflow-hidden rounded-2xl border border-neutral-200/70 bg-neutral-50/82 shadow-sm backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-900/65">
-            <div className="flex items-center gap-2 border-b border-neutral-200/70 bg-neutral-100/70 p-4 dark:border-neutral-800/70 dark:bg-neutral-900/80">
-              <MessageSquare size={16} className="text-neutral-500 dark:text-neutral-400" />
-              <h3 className="text-xs font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">Eslatmalar</h3>
+          <div className="overflow-hidden rounded-md border border-neutral-800 bg-neutral-900 shadow-sm">
+            <div className="flex items-center gap-2 border-b border-neutral-800 bg-neutral-900 p-4">
+              <MessageSquare size={16} className="text-neutral-500" />
+              <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Eslatmalar</h3>
             </div>
             <div className="p-4 space-y-4">
               <MemberPicker
@@ -887,19 +951,19 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               <div className="flex gap-2">
                 <Textarea 
                   placeholder="Yangi eslatma yozing... Mention uchun @email yoki @[Ism](userId)"
-                  className="min-h-[80px] resize-none border-neutral-200 bg-neutral-50 text-sm dark:border-neutral-800 dark:bg-neutral-950"
+                  className="min-h-[80px] resize-none rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                   value={newNote}
                   onChange={(e) => setNewNote(e.target.value)}
                 />
-                <Button className="h-auto shrink-0 bg-orange-500 text-white hover:bg-orange-600" onClick={handleAddNote}>
+                <Button className="h-auto shrink-0 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white" onClick={handleAddNote}>
                   <Plus size={20} />
                 </Button>
               </div>
               <div className="space-y-3">
                 {lead?.notes?.map((note: LeadNote) => (
-                  <div key={note.id} className="rounded-xl border border-neutral-200/70 bg-neutral-100/70 p-3 text-sm dark:border-neutral-800/70 dark:bg-neutral-950/60">
-                    <p className="whitespace-pre-wrap break-words text-neutral-900 dark:text-neutral-100">{note.body}</p>
-                    <div className="mt-2 flex items-center justify-between text-[10px] italic text-neutral-500 dark:text-neutral-400">
+                  <div key={note.id} className="rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm">
+                    <p className="whitespace-pre-wrap break-words text-neutral-100">{note.body}</p>
+                    <div className="mt-2 flex items-center justify-between text-[10px] italic text-neutral-500">
                       <span>{note.author?.name || 'Tizim'}</span>
                       <span>{new Date(note.createdAt).toLocaleString()}</span>
                     </div>
@@ -911,37 +975,11 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
           ) : null}
 
           {activeTab === 'tasks' ? (
-            <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/82 p-5 text-sm text-neutral-500 shadow-sm backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-900/65 dark:text-neutral-400">
+            <div className="rounded-md border border-neutral-800 bg-neutral-900 p-5 text-sm text-neutral-500 shadow-sm">
               Bu lidga bog'langan vazifalar shu yerda ko'rsatiladi. Vazifa qo'shish uchun Vazifalar modulidagi yangi kanbandan foydalaniladi.
             </div>
           ) : null}
-        </div>
-
-        <div className="shrink-0 border-t border-neutral-200/70 bg-neutral-50/88 px-6 py-3 backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-950/88">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              O'zgarishlarni saqlang yoki shu lidni bitimga o'tkazing.
-            </p>
-            <div className="flex items-center gap-2">
-              <SaveToggle
-                disabled={isSaving || isConverting}
-                loading={isSaving}
-                onClick={async () => {
-                  await handleSaveLead()
-                }}
-                size="sm"
-              />
-              <Button
-                onClick={handleConvert}
-                disabled={isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED'}
-                className="min-w-40"
-              >
-                {isConverting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
-                Bitimga o'tkazish
-              </Button>
-            </div>
-          </div>
-        </div>
+        </RecordProfileModalShell>
       </DialogContent>
     </Dialog>
   )

@@ -41,7 +41,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
   if (!stats) {
     return (
-      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/70 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm text-center font-mono">
+      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/70 bg-neutral-50/85 p-5 text-center font-mono shadow-sm dark:bg-neutral-900/65">
         <div className="space-y-2">
           <Target className="mx-auto h-8 w-8 text-neutral-500 dark:text-neutral-400 opacity-25" />
           <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi o&apos;rnatilmagan</p>
@@ -161,7 +161,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-border/70 bg-neutral-200/30 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
+          <div className="rounded-xl border border-border/70 bg-neutral-200/30  px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
             Xodimlar bo'yicha savdo topilmadi.
           </div>
         )}
@@ -228,7 +228,7 @@ function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (
           onClick={() => onChange(tab.id)}
           className={cn(
             'relative w-full rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-neutral-500 dark:text-neutral-400 outline-orange-500 transition focus-visible:outline-2',
-            activeTab !== tab.id && 'bg-neutral-200/60  hover:text-neutral-950  dark:bg-neutral-800 dark:hover:text-white/70'
+            activeTab !== tab.id && 'bg-neutral-200/60  hover:text-neutral-950 dark:bg-neutral-800 dark:hover:text-white/70'
           )}
           style={{ WebkitTapHighlightColor: 'transparent' }}
         >

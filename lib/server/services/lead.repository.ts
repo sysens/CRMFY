@@ -204,7 +204,12 @@ export async function softDeleteLeadRecord(id: string, workspaceId: string, db: 
   })
 }
 
-export async function findKanbanLeads(workspaceId: string, ownerId?: string, db: LeadDbClient = prisma) {
+export async function findKanbanLeads(
+  workspaceId: string,
+  ownerId?: string,
+  pipelineId?: string | null,
+  db: LeadDbClient = prisma
+) {
   // Owner-scope filter qo'llanganda (non-admin user) UNASSIGNED stage
   // ko'rinmaydi — bu admin ko'radigan "Saralanmaganlar" bosqichi.
   // Webhook/form orqali yaratilgan ownerId=null lidlar (per-user rejim) ko'rinadi.
@@ -249,6 +254,18 @@ export async function findKanbanLeads(workspaceId: string, ownerId?: string, db:
         select: { dueAt: true, isDone: true },
       },
       internalMessages: { select: { mentions: true } },
+      deals: {
+        where: {
+          workspaceId,
+          deletedAt: null,
+          ...(pipelineId ? { pipelineId } : {}),
+        },
+        select: {
+          stageId: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
       _count: { select: { crmDocuments: true } },
     },
     orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }],

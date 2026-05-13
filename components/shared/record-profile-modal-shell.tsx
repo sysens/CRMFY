@@ -1,0 +1,157 @@
+'use client'
+
+import type { ReactNode } from 'react'
+import { X } from 'lucide-react'
+
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+
+export interface RecordProfileMetaItem {
+  icon?: ReactNode
+  label: ReactNode
+}
+
+export interface RecordProfileAction {
+  disabled?: boolean
+  icon?: ReactNode
+  label: string
+  loading?: boolean
+  onClick: () => void
+  tone?: 'primary' | 'secondary' | 'ghost'
+}
+
+export interface RecordProfileTab<TValue extends string> {
+  icon?: ReactNode
+  label: string
+  value: TValue
+}
+
+interface RecordProfileModalShellProps<TValue extends string> {
+  actions?: RecordProfileAction[]
+  activeTab: TValue
+  avatarFallback: string
+  avatarImageUrl?: string | null
+  children: ReactNode
+  chips?: string[]
+  coverClassName?: string
+  footer?: ReactNode
+  metaItems?: RecordProfileMetaItem[]
+  onClose: () => void
+  onTabChange: (value: TValue) => void
+  subtitle?: ReactNode
+  tabs: RecordProfileTab<TValue>[]
+  title: string
+  verified?: boolean
+}
+
+export function RecordProfileModalShell<TValue extends string>({
+  activeTab,
+  avatarFallback,
+  avatarImageUrl,
+  children,
+  chips = [],
+  coverClassName,
+  footer,
+  metaItems = [],
+  onClose,
+  onTabChange,
+  subtitle,
+  tabs,
+  title,
+}: RecordProfileModalShellProps<TValue>) {
+  const [statusChip, ...detailChips] = chips
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-100 shadow-2xl">
+      <div className={cn('relative shrink-0 border-b border-neutral-800 bg-neutral-900 px-5 pb-4 pt-5', coverClassName)}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          className="absolute right-3 top-3 h-8 w-8 rounded-md text-neutral-500 hover:bg-neutral-800 hover:text-neutral-100"
+          aria-label="Yopish"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </Button>
+
+        <div className="flex items-start gap-3 pr-10">
+          <Avatar className="h-12 w-12 shrink-0 border border-neutral-700 bg-neutral-800">
+            {avatarImageUrl ? <AvatarImage src={avatarImageUrl} alt={title} /> : null}
+            <AvatarFallback className="bg-neutral-700 text-sm font-bold text-neutral-100">
+              {avatarFallback}
+            </AvatarFallback>
+          </Avatar>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="truncate text-lg font-bold leading-tight text-neutral-50">{title}</h2>
+              {statusChip ? (
+                <span className="rounded-full border border-neutral-700 bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-300">
+                  {statusChip}
+                </span>
+              ) : null}
+            </div>
+            {subtitle ? <div className="mt-1 truncate text-[11px] font-medium text-neutral-500">{subtitle}</div> : null}
+
+            {metaItems.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-neutral-500">
+                {metaItems.map((item, index) => (
+                  <div key={index} className="flex min-w-0 items-center gap-1.5">
+                    {item.icon ? <span className="shrink-0 text-neutral-600 [&>svg]:h-3 [&>svg]:w-3">{item.icon}</span> : null}
+                    <span className="truncate">{item.label}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {detailChips.length > 0 ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                {detailChips.map((chip) => (
+                  <span
+                    key={chip}
+                    className="rounded-md border border-neutral-800 bg-neutral-950/45 px-2 py-0.5 text-[10px] font-semibold text-neutral-400"
+                  >
+                    {chip}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      <div className="shrink-0 border-b border-neutral-800 px-5">
+        <div className="flex gap-5 overflow-x-auto">
+          {tabs.map((tab) => {
+            const isActive = tab.value === activeTab
+
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                onClick={() => onTabChange(tab.value)}
+                className={cn(
+                  'flex h-11 shrink-0 items-center gap-2 border-b-2 px-0 text-[11px] font-semibold transition-colors',
+                  isActive
+                    ? 'border-neutral-300 text-neutral-100'
+                    : 'border-transparent text-neutral-500 hover:text-neutral-200'
+                )}
+              >
+                {tab.icon ? <span className="[&>svg]:h-3.5 [&>svg]:w-3.5">{tab.icon}</span> : null}
+                {tab.label}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-900 px-4 py-4 sm:px-5">{children}</div>
+
+      {footer ? (
+        <div className="shrink-0 border-t border-neutral-800 bg-neutral-900 px-4 py-3 sm:px-5">{footer}</div>
+      ) : null}
+    </div>
+  )
+}

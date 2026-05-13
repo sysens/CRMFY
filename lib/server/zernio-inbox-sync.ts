@@ -14,9 +14,12 @@ import {
   type ZernioInboxPlatform,
 } from "@/lib/server/zernio-inbox-client"
 import {
+  hasUsableZernioParticipantIdentity,
   ensureZernioContact,
+  isZernioPlaceholderName,
   syncZernioMessage,
   upsertZernioConversation,
+  zernioConversationWithSenderNameFallback,
   type SyncZernioMessageOutcome,
   type ZernioSyncChannelAccount,
 } from "@/lib/server/zernio-inbox-persistence"
@@ -29,7 +32,6 @@ export interface ZernioInboxSyncResult {
   messages: number
   errors: string[]
 }
-console.log("Zernio inbox sync module loaded")
 const ZERNIO_DEBUG_INBOX = process.env.ZERNIO_DEBUG_INBOX === "1"
 
 const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
@@ -95,7 +97,7 @@ function logZernioInboxConversationsSnapshot(params: {
 }): void {
   if (!ZERNIO_DEBUG_INBOX) return
   if (params.provider !== Provider.instagram && params.provider !== Provider.facebook) return
-  console.log('kirdi')
+
   const data = params.conversations.slice(0, params.limit).map((item) => ({
     id: item.id,
     platform: item.platform,
@@ -103,6 +105,7 @@ function logZernioInboxConversationsSnapshot(params: {
     accountUsername: item.accountUsername,
     participantId: item.participantId,
     participantName: item.participantName,
+    participantUsername: item.participantUsername,
     participantPicture: item.participantPicture,
     participantVerifiedType: item.participantVerifiedType,
     lastMessage: item.lastMessage,
@@ -111,18 +114,8 @@ function logZernioInboxConversationsSnapshot(params: {
     unreadCount: item.unreadCount,
     url: item.url,
     instagramProfile: item.instagramProfile ?? undefined,
-    facebookProfile: (item as unknown as { facebookProfile?: unknown }).facebookProfile ?? undefined,
   }))
-  console.log(
-    {workspaceId: params.workspaceId,
-      channelAccountId: params.channelAccountId,
-      provider: params.provider,
-      platform: params.platform,
-      inboxSocialAccountId: params.inboxSocialAccountId,
-      total: params.conversations.length,
-      snapshot: {
-        data,
-      }})
+
   logger.info(
     {
       workspaceId: params.workspaceId,
@@ -208,11 +201,21 @@ async function syncAccountConversations(
       channelAccountId: account.id,
       externalChatId: { in: externalIds },
     },
-    select: { externalChatId: true, lastMessageAt: true },
+    select: {
+      externalChatId: true,
+      lastMessageAt: true,
+      contact: { select: { name: true } },
+    },
   })
-  const localLastMessageMap = new Map<string, Date | null>()
+  const localConversationMap = new Map<
+    string,
+    { lastMessageAt: Date | null; contactName: string | null }
+  >()
   for (const row of localConversations) {
-    localLastMessageMap.set(row.externalChatId, row.lastMessageAt ?? null)
+    localConversationMap.set(row.externalChatId, {
+      lastMessageAt: row.lastMessageAt ?? null,
+      contactName: row.contact?.name ?? null,
+    })
   }
 
   for (const zernioConversation of conversationRows) {
@@ -229,18 +232,39 @@ async function syncAccountConversations(
       : zernioConversation.lastMessageAt
       ? new Date(zernioConversation.lastMessageAt)
       : null
-    const localUpdatedAt = localLastMessageMap.get(zernioConversation.id) ?? null
+    const localConversation = localConversationMap.get(zernioConversation.id) ?? null
+    const localUpdatedAt = localConversation?.lastMessageAt ?? null
     const isUnchanged =
       remoteUpdatedAt &&
       localUpdatedAt &&
       remoteUpdatedAt.getTime() <= localUpdatedAt.getTime()
+    const needsSenderNameBackfill =
+      !hasUsableZernioParticipantIdentity(zernioConversation) &&
+      isZernioPlaceholderName(localConversation?.contactName)
 
     if (isUnchanged) {
       // Yangi xabar yo'q — message API'ga kirmaymiz, ammo contact'da
       // mavjud bo'lishi mumkin bo'lgan participantName/avatar backfill'ini
       // yana ham bir martalik update qilamiz (engil tx).
+      let conversationForContact = zernioConversation
+      if (needsSenderNameBackfill) {
+        const messagesResponse = await listInboxConversationMessages(
+          config.apiKey,
+          zernioConversation.id,
+          {
+            accountId: inboxSocialAccountId,
+            limit: Math.min(input.messageLimit, 20),
+            sortOrder: "desc",
+          }
+        )
+        conversationForContact = zernioConversationWithSenderNameFallback(
+          zernioConversation,
+          messagesResponse.messages
+        )
+      }
+
       await prisma.$transaction(async (tx) => {
-        await ensureZernioContact(tx, account, zernioConversation, leadSource.id)
+        await ensureZernioContact(tx, account, conversationForContact, leadSource.id)
       })
       continue
     }
@@ -254,19 +278,23 @@ async function syncAccountConversations(
         sortOrder: "asc",
       }
     )
+    const conversationForContact = zernioConversationWithSenderNameFallback(
+      zernioConversation,
+      messagesResponse.messages
+    )
 
     const txResult = await prisma.$transaction(
       async (tx) => {
         const contactId = await ensureZernioContact(
           tx,
           account,
-          zernioConversation,
+          conversationForContact,
           leadSource.id
         )
         const conversation = await upsertZernioConversation(
           tx,
           account,
-          zernioConversation,
+          conversationForContact,
           contactId
         )
         const realtimeOutcomes: SyncZernioMessageOutcome[] = []

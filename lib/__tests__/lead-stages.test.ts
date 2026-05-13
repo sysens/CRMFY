@@ -37,43 +37,20 @@ describe("lead-stages", () => {
     expect(normalizeLeadStageId("__lead_stage__:ws-1:CONTACTED")).toBe("CONTACTED")
   })
 
-  it("default lead stage rowlari workspace-safe id bilan upsert qilinadi", async () => {
+  it("pipelineId berilmasa yashirin lead pipeline yaratmaydi", async () => {
     const { listLeadStages } = await import("@/lib/server/lead-stages")
-
-    pipelineFindFirstMock.mockResolvedValue({ id: "pipeline-1" })
-    stageFindManyMock
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          id: "__lead_stage__:ws-1:NEW",
-          name: "Yangi",
-          color: "#3b82f6",
-          order: 1,
-          stageType: "normal",
-        },
-        {
-          id: "__lead_stage__:ws-1:CONTACTED",
-          name: "Bog'lanildi",
-          color: "#f59e0b",
-          order: 2,
-          stageType: "normal",
-        },
-      ])
 
     const stages = await listLeadStages("ws-1")
 
-    expect(stageUpsertMock).toHaveBeenCalled()
-    expect(stageUpsertMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { id: "__lead_stage__:ws-1:NEW" },
-      }),
-    )
+    expect(pipelineFindFirstMock).not.toHaveBeenCalled()
+    expect(stageFindManyMock).not.toHaveBeenCalled()
+    expect(stageUpsertMock).not.toHaveBeenCalled()
     expect(stages[0]).toMatchObject({
-      id: "NEW",
+      id: "UNASSIGNED",
       isCustom: false,
     })
     expect(stages[1]).toMatchObject({
-      id: "CONTACTED",
+      id: "NEW",
       isCustom: false,
     })
   })

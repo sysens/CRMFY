@@ -13,7 +13,7 @@ const previewCards = [
 export default function HeroPreviewSwap() {
   return (
     <div className="relative flex min-h-120 w-full items-center justify-center overflow-visible">
-      <div className="relative h-110 w-full max-w-125">
+      <div className="relative min-h-110 w-full max-w-125">
         <CardSwap
           width={500}
           height={420}

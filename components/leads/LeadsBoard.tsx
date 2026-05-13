@@ -311,6 +311,10 @@ const LeadsBoardInner = () => {
       toast.error("Bosqich nomini kiriting")
       return
     }
+    if (!activePipelineId) {
+      toast.error("Avval voronka tanlang")
+      return
+    }
 
     const currentStageId = editingStage?.id ?? 'new'
     setSavingStageId(currentStageId)
@@ -322,6 +326,7 @@ const LeadsBoardInner = () => {
             name: nextName.trim(),
             color: nextColor,
             order: value?.order,
+            pipelineId: activePipelineId,
           }),
         })
         toast.success("Bosqich yangilandi")
@@ -332,7 +337,7 @@ const LeadsBoardInner = () => {
             name: nextName.trim(),
             color: nextColor,
             order: value?.order,
-            ...(activePipelineId ? { pipelineId: activePipelineId } : {}),
+            pipelineId: activePipelineId,
           }),
         })
         toast.success("Yangi bosqich yaratildi")
@@ -349,6 +354,10 @@ const LeadsBoardInner = () => {
 
   const handleDeleteStage = useCallback(async (stage: LeadStatus) => {
     if (!stage.isCustom) return
+    if (!activePipelineId) {
+      toast.error("Avval voronka tanlang")
+      return
+    }
     const confirmed = await confirmAsync({
       title: "Bosqichni o'chirish",
       message: `"${stage.name}" bosqichini o'chirmoqchimisiz?`,
@@ -364,11 +373,12 @@ const LeadsBoardInner = () => {
     try {
       const response = await api.request<{ movedLeadsCount?: number }>(`/api/leads/stages/${stage.id}`, {
         method: 'DELETE',
+        body: JSON.stringify({ pipelineId: activePipelineId }),
       })
       const movedCount = response.movedLeadsCount ?? 0
       toast.success(
         movedCount > 0
-          ? `Bosqich o'chirildi, ${movedCount} ta lid "Yangi" bosqichiga ko'chirildi`
+          ? `Bosqich o'chirildi, ${movedCount} ta lid boshqa bosqichga ko'chirildi`
           : "Bosqich o'chirildi"
       )
       await fetchBoard(activePipelineId)
@@ -508,6 +518,10 @@ const LeadsBoardInner = () => {
 
       const reorderedColumns = arrayMove(columnsRef.current, activeIndex, overIndex)
       setColumns(reorderedColumns)
+      if (!activePipelineId) {
+        cleanupDragState()
+        return
+      }
       try {
         await Promise.all(
           reorderedColumns.map((column, index) =>
@@ -517,6 +531,7 @@ const LeadsBoardInner = () => {
                 color: column.color,
                 name: column.title,
                 order: index,
+                pipelineId: activePipelineId,
               }),
             })
           )
@@ -575,7 +590,7 @@ const LeadsBoardInner = () => {
       try {
         await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ status: overColumnId })
+          body: JSON.stringify({ status: overColumnId, pipelineId: activePipelineId })
         })
         toast.success('Lid holati yangilandi')
         await fetchBoard(activePipelineId)
@@ -680,7 +695,7 @@ const LeadsBoardInner = () => {
 
           {pipelines.length > 0 && (
             <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-              <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
+              <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70 ml-3.5">
                 <SelectValue placeholder="Voronka tanlang" />
               </SelectTrigger>
               <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
@@ -693,7 +708,7 @@ const LeadsBoardInner = () => {
             </Select>
           )}
 
-          <div className="relative ml-auto w-full max-w-[280px] flex-1">
+          <div className="relative ml-auto w-full max-w-70 flex-1">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400"
               size={16}
@@ -833,7 +848,14 @@ const LeadsBoardInner = () => {
         </DndContext>
       </CardContent>
 
-      {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={() => void fetchBoard(activePipelineId)} />}
+      {selectedLeadId && (
+        <LeadDetailModal
+          leadId={selectedLeadId}
+          pipelineId={activePipelineId}
+          onClose={handleCloseDetail}
+          onUpdated={() => void fetchBoard(activePipelineId)}
+        />
+      )}
       {isCreateModalOpen && (
         <CreateLeadModal
           pipelineId={activePipelineId}

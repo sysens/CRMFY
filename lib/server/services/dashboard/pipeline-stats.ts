@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/server/db"
 import { PipelineStats, StageStats, DashboardFilters, getPeriodBoundaries, buildBaseWhere } from "./types"
 
-const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+const INTERNAL_PIPELINE_NAME_PREFIX = "__crmfy_"
 
 interface PipelineStatsStageRow {
   id: string
@@ -43,12 +43,12 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
   const pipelinesWhere: {
     workspaceId: string
     deletedAt: null
-    name: { not: string }
+    NOT: { name: { startsWith: string } }
     id?: string
   } = {
     workspaceId: filters.workspaceId,
     deletedAt: null,
-    name: { not: LEAD_STAGE_PIPELINE_NAME },
+    NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
   }
   if (filters.pipelineIdFilter) pipelinesWhere.id = filters.pipelineIdFilter
 
@@ -67,7 +67,7 @@ export async function fetchPipelineStats(filters: DashboardFilters): Promise<{
       where: {
         workspaceId: filters.workspaceId,
         deletedAt: null,
-        name: { not: LEAD_STAGE_PIPELINE_NAME },
+        NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
       },
       select: { id: true, name: true },
       orderBy: { createdAt: "asc" },

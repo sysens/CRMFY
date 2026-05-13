@@ -4,7 +4,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
 const glassCardClassName =
-  'overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65'
+  'overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-sm dark:bg-neutral-900/65'
 
 export function DashboardSkeleton() {
   return (

@@ -70,7 +70,7 @@ export function SalesActivityWidget({
             </CardDescription>
           </div>
           <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
-            <SelectTrigger className="h-7 w-[104px] rounded-full border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 px-2 text-[10px] font-bold uppercase dark:bg-neutral-950/70">
+            <SelectTrigger className="h-7 w-26 rounded-full border-border/70 bg-neutral-50/80 px-2 text-[10px] font-bold uppercase dark:bg-neutral-950/70">
               <SelectValue placeholder="90 kun" />
             </SelectTrigger>
             <SelectContent className="rounded-xl">

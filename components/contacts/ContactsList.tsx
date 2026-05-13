@@ -49,7 +49,7 @@ import type { Contact } from '@/lib/types/contact'
 import AnimatedList from '@/components/AnimatedList'
 import { ContactModal } from './ContactModal'
 import { ContactDetailModal } from './ContactDetailModal'
-import { useContacts, useContactActions, getContactDisplayName, getContactInitials, formatDate } from './hooks/useContacts'
+import { useContacts, useContactActions, getContactDisplayName, getContactIdentityDisplayValue, getContactInitials, formatDate } from './hooks/useContacts'
 
 const OWNER_AVATAR_COLORS = [
   'bg-orange-500',
@@ -332,7 +332,7 @@ export function ContactsList() {
                                   <div className="font-medium text-neutral-950 dark:text-neutral-50 truncate">{getContactDisplayName(contact)}</div>
                                   {identities.length > 0 && (
                                     <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                                      {identities[0].provider}: {identities[0].username || identities[0].externalId}
+                                      {identities[0].provider}: {getContactIdentityDisplayValue(identities[0])}
                                     </div>
                                   )}
                                 </div>

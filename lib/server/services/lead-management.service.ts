@@ -58,6 +58,10 @@ export interface LeadManualUpdateInput {
   customFields?: CustomFieldValueInput[]
 }
 
+interface LeadStageValidationOptions {
+  stagePipelineId?: string | null
+}
+
 interface ExistingLeadDetails {
   id: string
   ownerId: string | null
@@ -151,7 +155,11 @@ async function resolveLeadSource(workspaceId: string, leadSourceId: string | nul
 }
 
 export class LeadManagementService {
-  async createLead(auth: AuthenticatedContext, input: LeadManualCreateInput) {
+  async createLead(
+    auth: AuthenticatedContext,
+    input: LeadManualCreateInput,
+    options: LeadStageValidationOptions = {}
+  ) {
     const workspaceId = auth.workspace.id
     const customFields = input.customFields ?? []
     const sanitizedFirstName = input.firstName ? sanitizeText(input.firstName) : null
@@ -166,7 +174,7 @@ export class LeadManagementService {
         ? normalizeLeadStageId(input.status) ?? input.status.trim()
         : undefined
 
-    if (normalizedStatus && !(await isValidLeadStage(workspaceId, normalizedStatus))) {
+    if (normalizedStatus && !(await isValidLeadStage(workspaceId, normalizedStatus, { pipelineId: options.stagePipelineId }))) {
       throw new Error("Lead bosqichi topilmadi")
     }
 
@@ -301,7 +309,12 @@ export class LeadManagementService {
     })
   }
 
-  async updateLead(auth: AuthenticatedContext, id: string, input: LeadManualUpdateInput) {
+  async updateLead(
+    auth: AuthenticatedContext,
+    id: string,
+    input: LeadManualUpdateInput,
+    options: LeadStageValidationOptions = {}
+  ) {
     const workspaceId = auth.workspace.id
     const existingLead = (await leadService.findById(id, workspaceId)) as ExistingLeadDetails | null
     if (!existingLead) {
@@ -328,7 +341,7 @@ export class LeadManagementService {
     const sanitizedEmail = input.email !== undefined && input.email !== null ? sanitizeEmail(input.email) : input.email
     const normalizedStatus = input.status !== undefined ? normalizeLeadStageId(input.status) ?? input.status.trim() : undefined
 
-    if (normalizedStatus && !(await isValidLeadStage(workspaceId, normalizedStatus))) {
+    if (normalizedStatus && !(await isValidLeadStage(workspaceId, normalizedStatus, { pipelineId: options.stagePipelineId }))) {
       throw new Error("Lead bosqichi topilmadi")
     }
 

@@ -7,13 +7,6 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   Table,
   TableBody,
   TableCell,
@@ -23,7 +16,6 @@ import {
 } from '@/components/ui/table'
 import type {
   UniversityDirectoryMode,
-  UniversityDirectoryModeOption,
   UniversityDirectoryRow,
 } from './university-directory-utils'
 import type { UniversityPdfPreviewTarget, UniversityTableRow } from './table-types'
@@ -36,8 +28,6 @@ export interface UniversitiesTableActions {
 export interface UniversitiesTableProps {
   rows: UniversityDirectoryRow[]
   mode: UniversityDirectoryMode
-  modeOptions: UniversityDirectoryModeOption[]
-  onModeChange: (mode: UniversityDirectoryMode) => void
   onUniversityClick: (universityId: string) => void
   onPreviewPdf: (target: UniversityPdfPreviewTarget) => void
   actions?: UniversitiesTableActions
@@ -74,8 +64,6 @@ function StatusBadge({ active }: { active: boolean }) {
 export function UniversitiesTable({
   actions,
   mode,
-  modeOptions,
-  onModeChange,
   onPreviewPdf,
   onUniversityClick,
   rows,
@@ -99,23 +87,7 @@ export function UniversitiesTable({
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead>
-                <Select value={mode} onValueChange={(value) => onModeChange(value as UniversityDirectoryMode)}>
-                  <SelectTrigger
-                    aria-label="Ro'yxat turi"
-                    className="h-8 w-[160px] border-0 bg-transparent px-2.5 font-semibold shadow-none"
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {modeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </TableHead>
+              <TableHead>{mode === 'programs' ? 'Dastur' : mode === 'faculties' ? 'Fakultet' : 'Universitet'}</TableHead>
               <TableHead>{mode === 'universities' ? 'Talabalar soni' : 'Universitet nomi'}</TableHead>
               <TableHead>{mode === 'programs' ? 'Fakultet nomi' : mode === 'faculties' ? 'Dasturlar' : 'Arizalar'}</TableHead>
               {mode === 'programs' ? <TableHead>Daraja</TableHead> : <TableHead>Holat</TableHead>}

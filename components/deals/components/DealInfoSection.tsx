@@ -6,10 +6,9 @@
 
 'use client'
 
-import { Calendar, Tag } from 'lucide-react'
+import { Calendar, DollarSign, Tag } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { InlineEditField, InlineEditPanel } from '@/components/ui/inline-edit'
 import type { Deal, DealEditForm } from '../types'
 import { formatDate, formatCurrency } from '../utils/formatters'
 import { currencyToSelectValue } from '@/lib/currency'
@@ -33,57 +32,41 @@ export function DealInfoSection({
   editForm,
   onEditFormChange,
 }: DealInfoSectionProps) {
+  const statusLabel = typeof deal.status === 'string' ? deal.status : deal.status.label
+
   return (
-    <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
-      <CardHeader className="border-b border-border/60">
-        <CardTitle className="text-base">{LABEL_DEAL_INFO}</CardTitle>
-        <CardDescription>Bitim qiymati, sanasi va joriy holati.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4 pt-6">
-        <div className="rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
-          <p className="mb-1 text-[10px] font-bold uppercase text-neutral-500 dark:text-neutral-400">
-            {LABEL_VALUE}
-          </p>
-          {isEditing ? (
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-neutral-500 dark:text-neutral-400">
-                {currencyToSelectValue(deal.currency)}
-              </span>
-              <Input
-                type="number"
-                step="0.01"
-                min="0"
-                value={editForm.value}
-                onChange={(e) => onEditFormChange({ value: e.target.value })}
-                className="h-10 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 pl-14 text-base font-semibold"
-                aria-label={LABEL_VALUE}
-              />
-            </div>
-          ) : (
-            <p className="text-2xl font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">
-              {formatCurrency(deal.valueCents, deal.currency)}
-            </p>
-          )}
-        </div>
-        <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 p-3">
-          
-          <div>
-            <Calendar size={18} className="mt-0.5 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
-            <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
-              {formatDate(deal.createdAt)}
-            </p>
-          </div>
-        </div>
-        <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 p-3">
-          <Tag size={18} className="mt-0.5 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
-          <div>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">{LABEL_STATUS}</p>
-            <Badge variant="outline" className="mt-1 rounded-full capitalize">
-              {typeof deal.status === 'string' ? deal.status : deal.status.label}
-            </Badge>
-          </div>
-        </div>
-      </CardContent>
-    </Card>
+    <InlineEditPanel
+      title={LABEL_DEAL_INFO}
+      description="Bitim qiymati, sanasi va joriy holati."
+    >
+      <InlineEditField
+        icon={<DollarSign size={19} aria-hidden="true" />}
+        label={LABEL_VALUE}
+        value={formatCurrency(deal.valueCents, deal.currency)}
+        editing={isEditing}
+        inputType="number"
+        inputValue={editForm.value}
+        inputPrefix={currencyToSelectValue(deal.currency)}
+        min="0"
+        step="0.01"
+        onInputChange={(value) => onEditFormChange({ value })}
+      />
+      <InlineEditField
+        icon={<Calendar size={19} aria-hidden="true" />}
+        label={LABEL_CREATED_DATE}
+        value={formatDate(deal.createdAt)}
+        readOnly
+      />
+      <InlineEditField
+        icon={<Tag size={19} aria-hidden="true" />}
+        label={LABEL_STATUS}
+        value={
+          <Badge variant="outline" className="rounded-full border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-neutral-200 capitalize">
+            {statusLabel}
+          </Badge>
+        }
+        readOnly
+      />
+    </InlineEditPanel>
   )
 }
