@@ -19,6 +19,25 @@ const DEAL_INCLUDE = {
   program: { select: { id: true, name: true, degree: true } },
 }
 
+const DEAL_DETAIL_INCLUDE = {
+  ...DEAL_INCLUDE,
+  contact: {
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      phone: true,
+      avatarUrl: true,
+      identities: {
+        select: { firstName: true, lastName: true },
+        orderBy: { createdAt: "desc" },
+        take: 1,
+      },
+    },
+  },
+  lead: { select: { id: true, firstName: true, lastName: true, name: true } },
+}
+
 type DealWriteData = {
   title?: string
   pipelineId?: string
@@ -153,7 +172,7 @@ export async function findDeals(filters: DealFilters) {
   const [deals, total] = await Promise.all([
     prisma.deal.findMany({
       where,
-      include: DEAL_INCLUDE,
+      include: DEAL_DETAIL_INCLUDE,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take,
@@ -171,7 +190,7 @@ export async function findDeals(filters: DealFilters) {
 export async function findDealById(id: string, workspaceId: string) {
   return prisma.deal.findFirst({
     where: { id, workspaceId },
-    include: DEAL_INCLUDE,
+    include: DEAL_DETAIL_INCLUDE,
   })
 }
 

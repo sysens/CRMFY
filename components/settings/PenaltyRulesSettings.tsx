@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { toast } from "sonner"
 
 interface PenaltyRule {
@@ -45,7 +46,7 @@ const PenaltyRulesSettings = () => {
   const handleSave = async (rule: PenaltyRule) => {
     setSavingId(rule.id)
     try {
-      const res = await fetch("/api/salary/penalty-rules", {
+      const res = await fetchWithCsrf("/api/salary/penalty-rules", {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },

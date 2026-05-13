@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { cn } from "@/lib/utils"
 
 type Mode = "per_user" | "centralized"
@@ -104,7 +105,7 @@ const InboxRoutingSettings = () => {
   const handleSave = async () => {
     setSaving(true)
     try {
-      const res = await fetch("/api/settings/inbox-routing", {
+      const res = await fetchWithCsrf("/api/settings/inbox-routing", {
         method: "PATCH",
         credentials: "include",
         headers: { "Content-Type": "application/json" },

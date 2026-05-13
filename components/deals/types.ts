@@ -64,6 +64,10 @@ export interface ContactRef {
   email: string | null
   phone: string | null
   avatarUrl?: string | null
+  identities?: Array<{
+    firstName: string | null
+    lastName: string | null
+  }>
 }
 
 export interface OwnerRef {
@@ -72,6 +76,13 @@ export interface OwnerRef {
   email: string | null
   avatarUrl?: string | null
   roleLabel?: string | null
+}
+
+export interface LeadRef {
+  id: string
+  firstName: string | null
+  lastName: string | null
+  name: string | null
 }
 
 /**
@@ -105,6 +116,7 @@ export interface Deal {
   stage?: Stage
   contact?: ContactRef | null
   owner?: OwnerRef | null
+  lead?: LeadRef | null
   serviceType?: { id: string; key: string; name: string } | null
   university?: { id: string; name: string } | null
   faculty?: { id: string; name: string } | null

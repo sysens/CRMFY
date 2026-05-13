@@ -17,7 +17,6 @@ import {
   History,
   ListTodo,
   Mail,
-  MapPin,
   Save,
   Trash2,
   XCircle,
@@ -32,15 +31,12 @@ import { useDealEdit } from './hooks/useDealEdit'
 import { useCustomFields } from './hooks/useCustomFields'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { DealDetailSkeleton } from './components/DealDetailSkeleton'
-import { DealInfoSection } from './components/DealInfoSection'
-import { DealPeopleSection } from './components/DealPeopleSection'
+import { DealProfileFormSection } from './components/DealProfileFormSection'
 import { CustomFieldsSection } from './components/CustomFieldsSection'
 import { DealTasksSection } from './components/DealTasksSection'
 import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { TimedUndoAction } from '@/components/ui/shimmer-button'
 import { RecordProfileModalShell } from '@/components/shared/record-profile-modal-shell'
 import { centsToValue, getInitials } from './utils/formatters'
@@ -177,19 +173,13 @@ export function DealDetailModal({
   const ownerName = deal.owner?.name || deal.owner?.email || "Mas'ul belgilanmagan"
   const stageName = deal.stage?.name || 'Bosqich belgilanmagan'
   const pipelineName = deal.pipeline?.name || 'Voronka belgilanmagan'
-  const profileChips = [
-    stageName,
-    pipelineName,
-    deal.serviceType?.name,
-    deal.university?.name,
-    deal.currency,
-  ].filter((value): value is string => Boolean(value))
+  const statusLabel = typeof deal.status === 'string' ? deal.status : deal.status.label
 
   return (
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[820px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[820px]"
+        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[960px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[960px]"
       >
         <DialogTitle className="sr-only">{deal.title}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -218,15 +208,17 @@ export function DealDetailModal({
           ]}
           avatarFallback={getInitials(contactName, 'D')}
           avatarImageUrl={deal.contact?.avatarUrl || deal.owner?.avatarUrl || null}
-          chips={profileChips}
+          chips={[statusLabel]}
           metaItems={[
             {
               icon: <Mail aria-hidden="true" />,
               label: deal.contact?.email || deal.owner?.email || 'Email kiritilmagan',
             },
             {
-              icon: <MapPin aria-hidden="true" />,
-              label: deal.university?.name || pipelineName,
+              label: pipelineName,
+            },
+            {
+              label: stageName,
             },
             {
               icon: <BriefcaseBusiness aria-hidden="true" />,
@@ -235,7 +227,6 @@ export function DealDetailModal({
           ]}
           onClose={onClose}
           onTabChange={setActiveTab}
-          subtitle={`Bitim ID: ${deal.dealId || deal.id}`}
           tabs={[
             { value: 'info', label: 'Profil', icon: <FileText aria-hidden="true" /> },
             { value: 'notes', label: 'Eslatmalar', icon: <FileText aria-hidden="true" /> },
@@ -314,67 +305,14 @@ export function DealDetailModal({
               id="tab-panel-info"
               aria-labelledby="tab-info"
             >
-              <section className="rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
-                <div className="mb-4 flex items-center justify-between gap-3 border-b border-neutral-800 pb-3">
-                  <div>
-                    <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Asosiy profil</h3>
-                    <p className="mt-1 text-[11px] text-neutral-500">Bitim nomi va bosqichi.</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Bitim nomi</label>
-                    {isEditing ? (
-                      <Input
-                        value={editForm.title}
-                        onChange={(event) => handleEditFormChange({ title: event.target.value })}
-                        disabled={saving}
-                        className="h-10 rounded-md border-neutral-700 bg-neutral-950 text-sm font-semibold text-neutral-100 shadow-none"
-                      />
-                    ) : (
-                      <div className="flex h-10 items-center rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm font-semibold text-neutral-100">
-                        {deal.title}
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Bosqich</label>
-                    {isEditing ? (
-                      <Select
-                        value={editForm.stageId}
-                        onValueChange={(value) => handleEditFormChange({ stageId: value })}
-                        disabled={saving}
-                      >
-                        <SelectTrigger className="h-10 rounded-md border-neutral-700 bg-neutral-950 text-sm font-semibold text-neutral-100 shadow-none">
-                          <SelectValue placeholder="Bosqichni tanlang" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {stages.map((stage) => (
-                            <SelectItem key={stage.id} value={stage.id}>
-                              {stage.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <div className="flex h-10 items-center rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm font-semibold text-neutral-100">
-                        {stageName}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-
-              <div className="space-y-5">
-                <DealInfoSection
-                  deal={deal}
-                  isEditing={isEditing}
-                  editForm={editForm}
-                  onEditFormChange={handleEditFormChange}
-                />
-
-                <DealPeopleSection deal={deal} onDealUpdate={fetchDeal} />
-              </div>
+              <DealProfileFormSection
+                deal={deal}
+                editForm={editForm}
+                isEditing={isEditing}
+                saving={saving}
+                stages={stages}
+                onEditFormChange={handleEditFormChange}
+              />
 
               <CustomFieldsSection
                 customFields={customFields}
