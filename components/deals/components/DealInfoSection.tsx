@@ -61,7 +61,7 @@ export function DealInfoSection({
         icon={<Tag size={19} aria-hidden="true" />}
         label={LABEL_STATUS}
         value={
-          <Badge variant="outline" className="rounded-full border-neutral-700 bg-neutral-800 px-2.5 py-0.5 text-neutral-50 capitalize">
+          <Badge variant="outline" className="rounded-full border-neutral-200 bg-neutral-950 px-2.5 py-0.5 text-white capitalize">
             {statusLabel}
           </Badge>
         }

@@ -41,7 +41,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
   if (!stats) {
     return (
-      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-5 text-center font-mono shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/70 bg-neutral-50/85 p-5 text-center font-mono shadow-sm dark:bg-neutral-900/65">
         <div className="space-y-2">
           <Target className="mx-auto h-8 w-8 text-neutral-500 dark:text-neutral-400 opacity-25" />
           <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi o&apos;rnatilmagan</p>
@@ -161,7 +161,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             </div>
           </div>
         ) : (
-          <div className="rounded-xl border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
+          <div className="rounded-xl border border-border/70 bg-neutral-200/30  px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
             Xodimlar bo'yicha savdo topilmadi.
           </div>
         )}
@@ -184,7 +184,7 @@ function TargetProgressBar({
 
   if (!hasPerformerValue || targetCents <= 0) {
     return (
-      <div className="h-1.5 overflow-hidden rounded-full bg-neutral-200/60 dark:bg-neutral-800/60 dark:bg-neutral-800">
+      <div className="h-1.5 overflow-hidden rounded-full bg-neutral-200/60 dark:bg-neutral-800">
         <motion.div
           initial={{ width: 0 }}
           animate={{ width: `${progressWidth}%` }}
@@ -196,7 +196,7 @@ function TargetProgressBar({
   }
 
   return (
-    <div className="flex h-1.5 overflow-hidden rounded-full bg-neutral-200/60 dark:bg-neutral-800/60 dark:bg-neutral-800">
+    <div className="flex h-1.5 overflow-hidden rounded-full bg-neutral-200/60 dark:bg-neutral-800">
       {visiblePerformers.map((performer, index) => {
         const rawWidth = Math.min(100, Math.max(0, (performer.actualCents / targetCents) * 100))
         const visibleWidth = rawWidth > 0 ? Math.max(rawWidth, 1.75) : 0
@@ -220,7 +220,7 @@ function TargetProgressBar({
 
 function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (tab: RangeId) => void }) {
   return (
-    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-1 backdrop-blur-xl dark:bg-neutral-950/80">
+    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-neutral-50/80 p-1 backdrop-blur-xl dark:bg-neutral-950/80">
       {RANGE_TABS.map((tab) => (
         <button
           key={tab.id}
@@ -228,7 +228,7 @@ function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (
           onClick={() => onChange(tab.id)}
           className={cn(
             'relative w-full rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-neutral-500 dark:text-neutral-400 outline-orange-500 transition focus-visible:outline-2',
-            activeTab !== tab.id && 'bg-neutral-200/60 dark:bg-neutral-800/60 hover:text-neutral-950 dark:hover:text-neutral-50 dark:bg-neutral-800 dark:hover:text-white/70'
+            activeTab !== tab.id && 'bg-neutral-200/60  hover:text-neutral-950 dark:bg-neutral-800 dark:hover:text-white/70'
           )}
           style={{ WebkitTapHighlightColor: 'transparent' }}
         >

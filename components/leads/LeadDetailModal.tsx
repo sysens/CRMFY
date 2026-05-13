@@ -2,14 +2,18 @@
 
 import React, { useEffect, useState } from 'react'
 import { 
-  X, 
   CheckCircle2, 
+  BriefcaseBusiness,
   Zap,
   Loader2,
+  Mail,
+  MapPin,
   MessageSquare,
   Plus,
-  FileText,
-  ListTodo
+  ListTodo,
+  Save,
+  Trash2,
+  UserRound
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -17,10 +21,9 @@ import { Input } from '@/components/ui/input'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { SaveToggle } from '@/components/ui/save-toggle'
 import { TimedUndoAction } from '@/components/ui/shimmer-button'
-import { StackingTabs } from '@/components/ui/stacking-tabs'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { RecordProfileModalShell } from '@/components/shared/record-profile-modal-shell'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
@@ -498,60 +501,118 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
     )
   }
 
+  const leadTitle = lead?.title || leadDisplayName
+  const leadStageName = leadStages.find((stage) => stage.id === lead?.status)?.name || lead?.status || 'Bosqich belgilanmagan'
+  const avatarFallback = (leadDisplayName.trim().slice(0, 1) || 'L').toUpperCase()
+  const profileChips = [
+    leadStageName,
+    lead?.leadSource?.name,
+    lead?.serviceType?.name || selectedServiceType?.name,
+    lead?.university?.name,
+  ].filter((value): value is string => Boolean(value))
+
   return (
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[92vh] max-h-[92vh] w-[calc(100%_-_1.25rem)] max-w-6xl flex-col gap-0 overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/88 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/70 dark:bg-neutral-950/88 sm:max-w-6xl"
+        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[920px] gap-0 overflow-hidden rounded-[22px] border-0 bg-transparent p-0 shadow-2xl sm:max-w-[920px]"
       >
-        <DialogTitle className="sr-only">{lead?.title || leadDisplayName}</DialogTitle>
+        <DialogTitle className="sr-only">{leadTitle}</DialogTitle>
         <DialogDescription className="sr-only">
           Lid tafsilotlari, holati, maxsus maydonlari va eslatmalarini boshqarish paneli.
         </DialogDescription>
-        <div className="flex min-h-[76px] shrink-0 items-center justify-between border-b border-neutral-200/70 bg-neutral-100/80 px-6 backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-900/80">
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-neutral-200 p-2 text-orange-500 dark:bg-neutral-800">
-              <Zap size={20} />
-            </div>
-            <div>
-              <h2 className="line-clamp-1 font-bold uppercase tracking-tight text-neutral-950 dark:text-neutral-50">
-                {lead?.title || leadDisplayName}
-              </h2>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-                <span>Lid ID: {lead?.id}</span>
-                {ownerLabel ? <span>Mas'ul: {ownerLabel}</span> : null}
+        <RecordProfileModalShell<LeadDetailTab>
+          activeTab={activeTab}
+          actions={[
+            {
+              disabled: isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED',
+              icon: <Zap aria-hidden="true" />,
+              label: "Bitimga o'tkazish",
+              onClick: () => void handleConvert(),
+              tone: 'primary',
+            },
+            {
+              icon: <MessageSquare aria-hidden="true" />,
+              label: 'Eslatmalar',
+              onClick: () => setActiveTab('notes'),
+            },
+          ]}
+          avatarFallback={avatarFallback}
+          chips={profileChips}
+          metaItems={[
+            {
+              icon: <Mail aria-hidden="true" />,
+              label: lead?.email || usernameValue || 'Kontakt kiritilmagan',
+            },
+            {
+              icon: <MapPin aria-hidden="true" />,
+              label: lead?.university?.name || lead?.faculty?.name || "Yo'nalish belgilanmagan",
+            },
+            {
+              icon: <BriefcaseBusiness aria-hidden="true" />,
+              label: ownerLabel || "Mas'ul belgilanmagan",
+            },
+          ]}
+          onClose={onClose}
+          onTabChange={setActiveTab}
+          subtitle={lead?.email || usernameValue || `Lid ID: ${lead?.id || leadId}`}
+          tabs={[
+            { value: 'info', label: 'Profil', icon: <UserRound aria-hidden="true" /> },
+            { value: 'notes', label: 'Eslatmalar', icon: <MessageSquare aria-hidden="true" /> },
+            { value: 'tasks', label: 'Vazifalar', icon: <ListTodo aria-hidden="true" /> },
+          ]}
+          title={leadTitle}
+          verified={lead?.status === 'CONVERTED'}
+          footer={
+            <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                {canDeleteLead ? (
+                  <TimedUndoAction
+                    className="h-10"
+                    deleteLabel="Lidni o'chirish"
+                    disabled={isDeleting}
+                    icon={<Trash2 className="h-4 w-4" />}
+                    onConfirm={handleDeleteLead}
+                    undoLabel="Bekor qilish"
+                  />
+                ) : null}
+              </div>
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onClose}
+                  disabled={isSaving || isConverting}
+                  className="min-w-28 rounded-xl border-neutral-200 bg-white text-neutral-950 hover:bg-neutral-50"
+                >
+                  Bekor qilish
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => void handleSaveLead()}
+                  disabled={isSaving || isConverting}
+                  className="min-w-28 rounded-xl bg-neutral-950 text-white hover:bg-neutral-800"
+                >
+                  {isSaving ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Save className="mr-2 h-4 w-4" aria-hidden="true" />
+                  )}
+                  Saqlash
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleConvert}
+                  disabled={isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED'}
+                  className="min-w-40 rounded-xl bg-orange-500 text-white hover:bg-orange-600"
+                >
+                  {isConverting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
+                  Bitimga o'tkazish
+                </Button>
               </div>
             </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {canDeleteLead && (
-              <TimedUndoAction
-                className="h-10"
-                deleteLabel="Lidni o'chirish"
-                disabled={isDeleting}
-                onConfirm={handleDeleteLead}
-                undoLabel="Bekor qilish"
-              />
-            )}
-            <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800">
-              <X size={20} />
-            </Button>
-          </div>
-        </div>
-
-        <div className="shrink-0 border-b border-neutral-200/70 bg-neutral-50/65 px-6 py-4 backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-950/65">
-          <StackingTabs<LeadDetailTab>
-            activeValue={activeTab}
-            items={[
-              { value: 'info', label: "Ma'lumotlar", icon: <FileText size={15} /> },
-              { value: 'notes', label: 'Eslatmalar', icon: <MessageSquare size={15} /> },
-              { value: 'tasks', label: 'Vazifalar', icon: <ListTodo size={15} /> },
-            ]}
-            onValueChange={setActiveTab}
-          />
-        </div>
-
-        <div className="flex-1 space-y-6 overflow-y-auto bg-neutral-50/35 p-5 dark:bg-neutral-950/35">
+          }
+        >
           {activeTab === 'info' ? (
             <>
           <div className="grid grid-cols-1 gap-6">
@@ -915,33 +976,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated }: LeadDetailModalP
               Bu lidga bog'langan vazifalar shu yerda ko'rsatiladi. Vazifa qo'shish uchun Vazifalar modulidagi yangi kanbandan foydalaniladi.
             </div>
           ) : null}
-        </div>
-
-        <div className="shrink-0 border-t border-neutral-200/70 bg-neutral-50/88 px-6 py-3 backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-950/88">
-          <div className="flex items-center justify-between gap-4">
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              O'zgarishlarni saqlang yoki shu lidni bitimga o'tkazing.
-            </p>
-            <div className="flex items-center gap-2">
-              <SaveToggle
-                disabled={isSaving || isConverting}
-                loading={isSaving}
-                onClick={async () => {
-                  await handleSaveLead()
-                }}
-                size="sm"
-              />
-              <Button
-                onClick={handleConvert}
-                disabled={isSaving || isConverting || !selectedPipelineId || !selectedStageId || lead?.status === 'CONVERTED'}
-                className="min-w-40"
-              >
-                {isConverting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
-                Bitimga o'tkazish
-              </Button>
-            </div>
-          </div>
-        </div>
+        </RecordProfileModalShell>
       </DialogContent>
     </Dialog>
   )

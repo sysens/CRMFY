@@ -150,7 +150,7 @@ export function CustomFieldValueInput({
         <SelectTrigger>
           <SelectValue placeholder="Tanlang" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="z-[80]">
           {(field.optionsJson ?? []).map((option) => (
             <SelectItem key={option} value={option}>
               {option}

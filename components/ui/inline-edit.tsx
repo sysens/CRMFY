@@ -60,21 +60,21 @@ export function InlineEditPanel({
   return (
     <section
       className={cn(
-        'overflow-hidden rounded-2xl border border-neutral-200/70 bg-neutral-50/75 shadow-sm backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-950/80',
+        'overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm dark:!border-neutral-200 dark:!bg-white',
         className
       )}
     >
       {title || description ? (
-        <div className="border-b border-neutral-200/70 bg-neutral-100/60 px-5 py-4 dark:border-neutral-800/80 dark:bg-neutral-900/60">
+        <div className="border-b border-neutral-200 bg-neutral-50 px-5 py-4 dark:!border-neutral-200 dark:!bg-neutral-50">
           {title ? (
-            <h3 className="text-sm font-bold text-neutral-950 dark:text-neutral-50">{title}</h3>
+            <h3 className="text-sm font-bold text-neutral-950 dark:!text-neutral-950">{title}</h3>
           ) : null}
           {description ? (
-            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{description}</p>
+            <p className="mt-1 text-xs text-neutral-500 dark:!text-neutral-500">{description}</p>
           ) : null}
         </div>
       ) : null}
-      <div className="divide-y divide-neutral-200/70 dark:divide-neutral-800/80">{children}</div>
+      <div className="divide-y divide-neutral-200 dark:!divide-neutral-200">{children}</div>
     </section>
   )
 }
@@ -121,18 +121,18 @@ export function InlineEditField({
   return (
     <div
       className={cn(
-        'group/field bg-neutral-50/80 px-5 py-4 transition-colors hover:bg-neutral-100/80 dark:bg-neutral-950/75 dark:hover:bg-neutral-900/80',
+        'group/field bg-white px-5 py-4 transition-colors hover:bg-neutral-50 dark:!bg-white dark:hover:!bg-neutral-50',
         className
       )}
     >
       <div className="flex items-start gap-3">
         {icon ? (
-          <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-neutral-500 dark:text-neutral-400">
+            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-neutral-500 dark:!text-neutral-500">
             {icon}
           </div>
         ) : null}
         <div className="min-w-0 flex-1">
-          <label htmlFor={inputId} className="block text-xs font-medium text-neutral-500 dark:text-neutral-400">
+          <label htmlFor={inputId} className="block text-xs font-medium text-neutral-500 dark:!text-neutral-500">
             {label}
           </label>
 
@@ -151,7 +151,7 @@ export function InlineEditField({
                     onChange={(event) => handleChange(event.target.value)}
                     placeholder={placeholder}
                     disabled={disabled}
-                    className="min-h-24 resize-none rounded-xl border-neutral-200/70 bg-neutral-50/85 text-sm font-semibold text-neutral-950 shadow-none dark:border-neutral-800 dark:bg-neutral-950/90 dark:text-neutral-50"
+                    className="min-h-24 resize-none rounded-xl border-neutral-200 bg-white text-sm font-semibold text-neutral-950 shadow-none dark:!border-neutral-200 dark:!bg-white dark:!text-neutral-950"
                   />
                 ) : (
                   <Input
@@ -167,7 +167,7 @@ export function InlineEditField({
                     placeholder={placeholder}
                     disabled={disabled}
                     className={cn(
-                      'h-10 rounded-xl border-neutral-200/70 bg-neutral-50/85 text-sm font-semibold text-neutral-950 shadow-none dark:border-neutral-800 dark:bg-neutral-950/90 dark:text-neutral-50',
+                       'h-10 rounded-xl border-neutral-200 bg-white text-sm font-semibold text-neutral-950 shadow-none dark:!border-neutral-200 dark:!bg-white dark:!text-neutral-950',
                       inputPrefix && 'pl-14'
                     )}
                   />
@@ -196,7 +196,7 @@ export function InlineEditField({
             </div>
           ) : (
             <div className="mt-1 flex min-h-7 items-center justify-between gap-3">
-              <div className="min-w-0 text-base font-bold leading-tight text-neutral-950 dark:text-neutral-50">
+              <div className="min-w-0 text-base font-bold leading-tight text-neutral-950 dark:!text-neutral-950">
                 {value}
               </div>
               {canInlineEdit ? (
