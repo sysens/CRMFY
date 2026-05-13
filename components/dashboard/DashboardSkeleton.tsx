@@ -44,7 +44,7 @@ function DashboardFiltersSkeleton() {
 function StatsRowSkeleton() {
   return (
     <div className="col-span-2 flex w-full flex-col gap-3 lg:col-span-12 xl:flex-row xl:items-start">
-      <div className="h-[260px] w-full max-w-[420px]">
+      <div className="h-65 w-full max-w-105">
         <div className="grid h-full grid-cols-2 grid-rows-2 gap-3">
           {[1, 2, 3, 4].map((item) => (
             <div className={cn(glassCardClassName, 'rounded-[24px] p-4')} key={item}>
@@ -67,7 +67,7 @@ function StatsRowSkeleton() {
 
 function WorkloadSkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'min-h-[260px] min-w-0 flex-1 rounded-[28px] p-0')}>
+    <div className={cn(glassCardClassName, 'min-h-65 min-w-0 flex-1 rounded-[28px] p-0')}>
       <div className="grid grid-cols-2 border-b border-border/70">
         {[1, 2, 3, 4].map((item, index) => (
           <div
@@ -99,7 +99,7 @@ function WorkloadSkeleton() {
 
 function SalarySkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'min-h-[260px] w-full rounded-[28px] p-4 xl:w-[390px]')}>
+    <div className={cn(glassCardClassName, 'min-h-65 w-full rounded-[28px] p-4 xl:w-[390px]')}>
       <Skeleton className="h-4 w-24" />
       <div className="mt-3 aspect-video w-full rounded-2xl border border-border/70 bg-neutral-200 dark:bg-neutral-800/35 p-5">
         <div className="flex items-start justify-between">
@@ -118,7 +118,7 @@ function SalarySkeleton() {
 
 function SalesTargetSkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'col-span-2 min-h-[280px] p-3 md:col-span-2 lg:col-span-4')}>
+    <div className={cn(glassCardClassName, 'col-span-2 min-h-70 p-3 md:col-span-2 lg:col-span-4')}>
       <div className="flex items-center justify-between">
         <div>
           <Skeleton className="h-4 w-28" />
@@ -158,7 +158,7 @@ function SalesTargetSkeleton() {
 
 function SalesActivitySkeleton() {
   return (
-    <div className="col-span-2 grid min-h-[420px] grid-rows-2 gap-2 md:col-span-2 lg:col-span-8">
+    <div className="col-span-2 grid min-h-105 grid-rows-2 gap-2 md:col-span-2 lg:col-span-8">
       <div className={cn(glassCardClassName, 'p-3')}>
         <div className="flex items-center justify-between">
           <div>
@@ -233,7 +233,7 @@ function PresenceHeatmapSkeleton() {
 
 function TaskCalendarSkeleton() {
   return (
-    <div className="col-span-2 min-h-[480px] md:col-span-1 lg:col-span-4">
+    <div className="col-span-2 min-h-120 md:col-span-1 lg:col-span-4">
       <div className="h-full rounded-[26px] border border-border/70 bg-neutral-50/60 dark:bg-neutral-900/60 p-5 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-950/60">
         <div className="flex items-center justify-between">
           <Skeleton className="h-4 w-32" />
@@ -253,7 +253,7 @@ function TaskCalendarSkeleton() {
 
 function TopDealsSkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'col-span-2 min-h-[480px] p-4 md:col-span-1 lg:col-span-5')}>
+    <div className={cn(glassCardClassName, 'col-span-2 min-h-120 p-4 md:col-span-1 lg:col-span-5')}>
       <div className="flex items-center justify-between">
         <Skeleton className="h-4 w-44" />
         <Skeleton className="h-3 w-14" />

@@ -125,7 +125,7 @@ export default function WebhookLogsPage() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-4">
-            <div className="min-w-[240px] flex-1">
+            <div className="min-w-60 flex-1">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input
@@ -137,7 +137,7 @@ export default function WebhookLogsPage() {
               </div>
             </div>
             <Select value={provider} onValueChange={setProvider}>
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-42.5">
                 <SelectValue placeholder="Provayder" />
               </SelectTrigger>
               <SelectContent>
@@ -151,7 +151,7 @@ export default function WebhookLogsPage() {
               </SelectContent>
             </Select>
             <Select value={status} onValueChange={setStatus}>
-              <SelectTrigger className="w-[170px]">
+              <SelectTrigger className="w-42.5">
                 <SelectValue placeholder="Holat" />
               </SelectTrigger>
               <SelectContent>
@@ -218,7 +218,7 @@ export default function WebhookLogsPage() {
                           {log.provider}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-[11px] max-w-[150px] truncate">
+                      <TableCell className="font-mono text-[11px] min-w-37.5 truncate">
                         {log.externalEventId}
                       </TableCell>
                       <TableCell>
@@ -227,7 +227,7 @@ export default function WebhookLogsPage() {
                           <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-500">DEDUPED</Badge>
                         )}
                       </TableCell>
-                      <TableCell className="max-w-[250px] truncate text-xs text-neutral-500 dark:text-neutral-400">
+                      <TableCell className="min-w-62.5 truncate text-xs text-neutral-500 dark:text-neutral-400">
                         {log.message || '-'}
                       </TableCell>
                       <TableCell className="text-right">

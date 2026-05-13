@@ -42,6 +42,8 @@ import RolesSettings from './RolesSettings'
 import WorkflowBuilder from './WorkflowBuilder'
 import ReportBuilder from './ReportBuilder'
 import SalesScriptsSettings from './SalesScriptsSettings'
+import InboxRoutingSettings from './InboxRoutingSettings'
+import PenaltyRulesSettings from './PenaltyRulesSettings'
 import type { WorkspaceStructureMode } from '@/lib/types/api'
 import {
   isDocumentRoleName,
@@ -313,7 +315,13 @@ const SettingsPage = () => {
 
     switch (effectiveActiveTab) {
       case 'workspace':
-        return <GeneralSettings userRole={userRole} canEditSettings={can('settings', 'edit')} />
+        return (
+          <div className="space-y-6">
+            <GeneralSettings userRole={userRole} canEditSettings={can('settings', 'edit')} />
+            {isAdmin ? <InboxRoutingSettings /> : null}
+            {isAdmin ? <PenaltyRulesSettings /> : null}
+          </div>
+        )
       case 'pipelines':
         return <PipelinesSettings />
       case 'reminders':

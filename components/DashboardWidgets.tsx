@@ -38,7 +38,7 @@ export const StatCard: React.FC<StatCardProps> = ({
       )}
       onClick={onClick}
     >
-      <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-between min-h-[100px] sm:min-h-[120px]">
+      <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-between min-h-25 sm:min-h-[120px]">
         <div className="min-w-0">
           <h3 className="text-[8px] sm:text-[10px] md:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-1 sm:mb-1.5 truncate leading-tight">{title}</h3>
           <div className={cn("text-base sm:text-xl md:text-2xl lg:text-3xl font-black tracking-tight mb-0.5 sm:mb-1 truncate", textColor)}>{value}</div>
@@ -86,7 +86,7 @@ export const SimpleStatCard: React.FC<{ title: string; value: string; icon?: Luc
       )}
       onClick={onClick}
     >
-      <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-center min-h-[100px] sm:min-h-[120px]">
+      <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-center min-h-25 sm:min-h-[120px]">
         <div className="flex justify-between items-start mb-1 sm:mb-1.5">
           <h3 className="text-[8px] sm:text-[10px] md:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider truncate leading-tight pr-1">{title || 'Statistika'}</h3>
           {Icon && <Icon size={10} className="text-neutral-500 dark:text-neutral-400 opacity-50 shrink-0" />}

@@ -222,9 +222,9 @@ async function resolveOriginalLeadOwnerUserIds(
       type: "automation.lead_distributed",
     },
     orderBy: { createdAt: "asc" },
-    select: { payload: true },
+    select: { payloadJson: true },
   })
-  const payload = (timeline?.payload ?? null) as { assignedUserId?: string } | null
+  const payload = (timeline?.payloadJson ?? null) as { assignedUserId?: string } | null
   if (payload?.assignedUserId) {
     return resolveSpecificUserIds(workspaceId, [payload.assignedUserId])
   }

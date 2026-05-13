@@ -60,8 +60,8 @@ export function SalesActivityWidget({
   const filteredData = React.useMemo(() => filterByTimeRange(chartData, timeRange), [chartData, timeRange])
 
   return (
-    <section className="grid h-full min-h-[420px] grid-rows-2 gap-2">
-      <Card className="min-h-0 overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 pt-0 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+    <section className="grid h-full min-h-105 grid-rows-2 gap-2">
+      <Card className="min-h-0 overflow-hidden border-border/70 pt-0 text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm text-center font-mono">
         <CardHeader className="flex flex-row items-center gap-2 space-y-0 border-b border-border/70 px-3 py-2">
           <div className="grid min-w-0 flex-1 gap-0.5">
             <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Bitimlar faolligi</CardTitle>

@@ -34,7 +34,7 @@ export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPe
   const distribution = React.useMemo(() => buildDistribution(managers), [managers])
 
   return (
-    <Card className="h-full min-h-[320px] overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+    <Card className="h-full min-h-[320px] overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
       <CardContent className="flex h-full flex-col px-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

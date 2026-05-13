@@ -181,11 +181,11 @@ export async function getPenaltyRules(workspaceId: string): Promise<PenaltyRuleP
     amountCents: bigint
     thresholdMinutes: number | null
   }> = [
-    { code: "LATE_5MIN", label: "5+ daqiqa kech kelish", amountCents: 20_000_00n, thresholdMinutes: 5 },
-    { code: "LATE_15MIN", label: "15+ daqiqa kech kelish", amountCents: 50_000_00n, thresholdMinutes: 15 },
-    { code: "LATE_30MIN", label: "30+ daqiqa kech kelish", amountCents: 100_000_00n, thresholdMinutes: 30 },
-    { code: "ABSENT", label: "Ishga kelmaslik", amountCents: 500_000_00n, thresholdMinutes: null },
-    { code: "EARLY_LEAVE", label: "Erta ketish", amountCents: 50_000_00n, thresholdMinutes: null },
+    { code: "LATE_5MIN", label: "5+ daqiqa kech kelish", amountCents: BigInt(2_000_000), thresholdMinutes: 5 },
+    { code: "LATE_15MIN", label: "15+ daqiqa kech kelish", amountCents: BigInt(5_000_000), thresholdMinutes: 15 },
+    { code: "LATE_30MIN", label: "30+ daqiqa kech kelish", amountCents: BigInt(10_000_000), thresholdMinutes: 30 },
+    { code: "ABSENT", label: "Ishga kelmaslik", amountCents: BigInt(50_000_000), thresholdMinutes: null },
+    { code: "EARLY_LEAVE", label: "Erta ketish", amountCents: BigInt(5_000_000), thresholdMinutes: null },
   ]
 
   await prisma.penaltyRule.createMany({

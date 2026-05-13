@@ -22,7 +22,7 @@ const ReactPlayer = dynamic(() => import('react-player').then((m) => m.default),
   ssr: false,
   loading: () => (
     <div className="relative h-full min-h-[200px] w-full overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40">
-      <div className="absolute inset-0 bg-gradient-to-br from-primary/15 via-muted/35 to-background/40" />
+      <div className="absolute inset-0 bg-linear-to-br from-primary/15 via-muted/35 to-background/40" />
       <div className="absolute inset-0 flex flex-col justify-end gap-3 p-4">
         <Skeleton className="h-10 w-10 rounded-full bg-neutral-50/10" />
         <Skeleton className="h-3 w-1/2 bg-neutral-50/10" />

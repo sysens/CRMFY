@@ -194,7 +194,7 @@ export function ProgramDegreeSelect({
         <Command>
           <CommandInput className="h-9" placeholder="Darajalarni qidirish..." />
           <div
-            className="max-h-[260px] overflow-y-auto overscroll-contain"
+            className="max-h-65 overflow-y-auto overscroll-contain"
             onWheel={(event) => {
               event.preventDefault()
               event.stopPropagation()

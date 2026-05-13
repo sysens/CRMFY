@@ -70,7 +70,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
   )
 
   return (
-    <section className="flex h-65 w-full min-w-0 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+    <section className="flex h-65 w-full min-w-0 flex-col overflow-hidden rounded-[28px] border border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-sm">
       <div className="grid shrink-0 grid-cols-2 border-b border-border/70">
         {metrics.map((metric, index) => (
           <div
@@ -142,7 +142,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
                   transition={{ delay: index * 0.006, duration: 0.18 }}
                   className={cn(
                     'block h-full w-full origin-bottom rounded-full transition-colors',
-                    isActive ? 'bg-[#FF7A3F]' : 'bg-neutral-950 dark:bg-neutral-50/25 dark:bg-neutral-50/35'
+                    isActive ? 'bg-[#FF7A3F]' : 'bg-neutral-950  dark:bg-neutral-50/35'
                   )}
                   style={{ opacity: isActive ? Math.max(0.45, 1 - index * 0.006) : 1 }}
                 />

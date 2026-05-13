@@ -223,7 +223,7 @@ export function TaskCreateForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-b border-border/60 bg-gradient-to-b from-background via-background to-muted/20"
+      className="border-b border-border/60 bg-linear-to-b from-background via-background to-muted/20"
     >
       <div className="space-y-4 px-4 py-4 md:px-5">
         <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">

@@ -455,7 +455,7 @@ export function CreateLeadModal({
         <div className="space-y-2">
           {currentValue && typeof currentValue === 'object' && 'url' in currentValue ? (
             <div className="flex items-center justify-between p-2 bg-neutral-200 dark:bg-neutral-800 rounded-xl border border-border group">
-              <a href={(currentValue as { url: string }).url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-500 hover:underline truncate max-w-[150px] font-medium">
+              <a href={(currentValue as { url: string }).url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-500 hover:underline truncate min-w-37.5 font-medium">
                 {(currentValue as { url: string }).url.split('/').pop()}
               </a>
               <button

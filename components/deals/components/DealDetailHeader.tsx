@@ -55,7 +55,7 @@ export function DealDetailHeader({
                   <Input
                     value={editForm.title}
                     onChange={(e) => onEditFormChange({ title: e.target.value })}
-                    className="h-8 min-w-0 max-w-[22rem] rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 py-0 font-semibold"
+                    className="h-8 min-w-0 max-w-88 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 py-0 font-semibold"
                     disabled={saving}
                     aria-label="Bitim sarlavhasi"
                     autoFocus
@@ -112,7 +112,7 @@ export function DealDetailHeader({
                 onValueChange={(value) => onEditFormChange({ stageId: value })}
               >
                 <SelectTrigger
-                  className="h-7 min-w-[120px] rounded-full border-border/70 bg-neutral-50 dark:bg-neutral-950 px-3 text-[10px] font-semibold uppercase shadow-none"
+                  className="h-7 min-w-30 rounded-full border-border/70 bg-neutral-50 dark:bg-neutral-950 px-3 text-[10px] font-semibold uppercase shadow-none"
                   aria-label="Bosqich"
                   disabled={saving}
                 >

@@ -41,7 +41,7 @@ interface DroppableColumnBodyProps {
 export function DroppableColumnBody({ column, children }: DroppableColumnBodyProps) {
   const { setNodeRef } = useDroppable({ id: column.id })
   return (
-    <div ref={setNodeRef} className="min-h-[100px]">
+    <div ref={setNodeRef} className="min-h-25">
       {children}
     </div>
   )

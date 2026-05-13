@@ -252,7 +252,7 @@ export function ApplicationBoard() {
 
   if (loading) {
     return (
-      <div className="flex min-h-[420px] items-center justify-center">
+      <div className="flex min-h-105 items-center justify-center">
         <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
           <Loader2 className="h-4 w-4 animate-spin" />
           Hujjatlar varonkasi yuklanmoqda...
@@ -276,7 +276,7 @@ export function ApplicationBoard() {
               <GitFork className="h-4 w-4" />
               <span>{columns.length} ta bosqich</span>
             </div>
-            <div className="relative ml-auto w-full max-w-[420px] flex-1">
+            <div className="relative ml-auto w-full max-w-105 flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
               <Input
                 value={searchQuery}

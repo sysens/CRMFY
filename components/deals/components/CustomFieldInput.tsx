@@ -210,7 +210,7 @@ export function CustomFieldInput({
                 href={fileValue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-orange-500 hover:underline truncate max-w-[180px] font-medium"
+                className="text-xs text-orange-500 hover:underline truncate max-w-45 font-medium"
               >
                 {getFilenameFromUrl(fileValue.url)}
               </a>

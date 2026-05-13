@@ -106,7 +106,7 @@ export function CommandPalette() {
           />
         </div>
         
-        <div className="max-h-[400px] overflow-y-auto p-2 scrollbar-thin">
+        <div className="max-h-100 overflow-y-auto p-2 scrollbar-thin">
           {!query && (
             <div className="p-2">
               <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-2 px-2">Tezkor o'tish</p>

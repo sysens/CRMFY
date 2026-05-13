@@ -218,7 +218,7 @@ export default function LandingPage() {
                   Hozir boshlash
                 </Link>
                 <Link
-                  className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-neutral-50 dark:bg-neutral-900 px-8 text-sm font-semibold transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                  className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-neutral-50 px-8 text-sm font-semibold transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                   href="#narx"
                 >
                   Tariflarni ko'rish
@@ -314,7 +314,7 @@ export default function LandingPage() {
                   href={logo.href}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-3 rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-4 text-sm font-medium transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                  className="flex items-center gap-3 rounded-xl border border-border bg-neutral-50 px-4 py-4 text-sm font-medium transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                 >
                   <span className="text-2xl text-orange-500">{logo.node}</span>
                   <span>{logo.title}</span>
@@ -335,7 +335,7 @@ export default function LandingPage() {
 
             <div className="grid gap-6 md:grid-cols-3 md:gap-8 justify-items-center">
               {/* 1: Oylik — 3 kishi, 3 oy oldindan 450$ */}
-              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
+              <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
                     Oylik
@@ -365,7 +365,7 @@ export default function LandingPage() {
               </article>
 
               {/* 2: 3 oyga 700$ */}
-              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
+              <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
                     3 oy
@@ -395,7 +395,7 @@ export default function LandingPage() {
               </article>
 
               {/* 3: Bir martalik 2100$ */}
-              <article className="flex min-h-[420px] w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-orange-500/30 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
+              <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-orange-500/30 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
                     Business

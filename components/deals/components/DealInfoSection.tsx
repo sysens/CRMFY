@@ -66,9 +66,9 @@ export function DealInfoSection({
           )}
         </div>
         <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 p-3">
-          <Calendar size={18} className="mt-0.5 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
+          
           <div>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">{LABEL_CREATED_DATE}</p>
+            <Calendar size={18} className="mt-0.5 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
             <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
               {formatDate(deal.createdAt)}
             </p>

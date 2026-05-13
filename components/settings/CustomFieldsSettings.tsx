@@ -948,7 +948,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                               updateEditState(definition, { serviceTypeId: value })
                                             }
                                           >
-                                            <SelectTrigger className="w-[180px]">
+                                            <SelectTrigger className="w-45">
                                               <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
@@ -990,7 +990,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                           />
                                         ) : definition.required ? 'Ha' : "Yo'q"}
                                       </TableCell>
-                                      <TableCell className="min-w-[240px]">
+                                      <TableCell className="min-w-60">
                                         {definition.type === 'single_select' || definition.type === 'multi_select' ? (
                                           canEdit ? (
                                             <Input

@@ -128,7 +128,7 @@ export function ContactsList() {
   const showPagination = contactsData.totalPages > 1
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm gap-0">
-      <CardHeader className="gap-4 border-b border-border/60 pb-4">
+      <CardHeader className="gap-4 border-b border-border/60">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -160,7 +160,7 @@ export function ContactsList() {
           </Button>
 
           <Select value={contactsData.selectedLeadSource} onValueChange={contactsData.setSelectedLeadSource}>
-            <SelectTrigger className="h-8 w-full min-w-[190px] rounded-md bg-neutral-50 dark:bg-neutral-950">
+            <SelectTrigger className="h-8 w-full min-w-47.5 rounded-md bg-neutral-50 dark:bg-neutral-950">
               <SelectValue placeholder="Barcha manbalar" />
             </SelectTrigger>
             <SelectContent>
@@ -199,7 +199,7 @@ export function ContactsList() {
                   actions.handleBulkChangeOwner(ownerId, () => contactsData.fetchContacts(true))
                 }
               >
-                <SelectTrigger className="h-9 w-auto min-w-[210px] rounded-xl border-orange-500/20 bg-neutral-50 dark:bg-neutral-950">
+                <SelectTrigger className="h-9 w-auto min-w-52.5 rounded-xl border-orange-500/20 bg-neutral-50 dark:bg-neutral-950">
                   <div className="flex items-center gap-2">
                     <UserPlus size={14} />
                     <SelectValue placeholder="Mas'ulni o'zgartirish" />
@@ -366,7 +366,7 @@ export function ContactsList() {
                                       {(contact.owner.name || contact.owner.email || '?').slice(0, 2).toUpperCase()}
                                     </AvatarFallback>
                                   </Avatar>
-                                  <span className="text-sm text-neutral-950 dark:text-neutral-50 truncate max-w-[120px]">{contact.owner.name || contact.owner.email}</span>
+                                  <span className="text-sm text-neutral-950 dark:text-neutral-50 truncate max-w-30">{contact.owner.name || contact.owner.email}</span>
                                 </div>
                               ) : (
                                 <span className="text-neutral-500/60 dark:text-neutral-400/60">—</span>

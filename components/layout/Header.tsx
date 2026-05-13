@@ -397,7 +397,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                   <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none">
                     {userName.charAt(0).toUpperCase()}
                   </div>
-                  <span className="hidden max-w-[140px] truncate px-1 text-sm font-medium md:block">
+                  <span className="hidden max-w-35 truncate px-1 text-sm font-medium md:block">
                     {userName}
                   </span>
                 </Button>

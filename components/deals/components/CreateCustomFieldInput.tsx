@@ -120,7 +120,7 @@ export function CreateCustomFieldInput({
                   href={fileValue.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-orange-500 hover:underline truncate max-w-[150px] font-medium"
+                  className="text-xs text-orange-500 hover:underline truncate min-w-37.5 font-medium"
                 >
                   {fileValue.url.split('/').pop()}
                 </a>
