@@ -142,7 +142,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
                   transition={{ delay: index * 0.006, duration: 0.18 }}
                   className={cn(
                     'block h-full w-full origin-bottom rounded-full transition-colors',
-                    isActive ? 'bg-[#FF7A3F]' : 'bg-neutral-950 dark:bg-neutral-50/25 dark:bg-neutral-50/35'
+                    isActive ? 'bg-[#FF7A3F]' : 'bg-neutral-950  dark:bg-neutral-50/35'
                   )}
                   style={{ opacity: isActive ? Math.max(0.45, 1 - index * 0.006) : 1 }}
                 />

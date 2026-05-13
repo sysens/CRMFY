@@ -83,7 +83,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
             aria-label="Oylik maosh tafsilotlarini ochish"
           >
             <TiltCard
-              className="flex aspect-video w-[360px] max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-linear-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+              className="flex aspect-video w-90 max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-linear-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
               perspective={1200}
               scale={1.05}
               tiltLimit={10}

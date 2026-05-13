@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(Get-ChildItem -Path \"C:\\\\Users\\\\Zx\\\\Desktop\\\\EduCRM\\\\.claude\\\\worktrees\\\\upbeat-hypatia-76c43b\" -Directory)",
+      "Bash(Select-Object Name)",
+      "Bash(grep -rn \"prisma.lead.create\\\\|prisma\\\\\\\\.lead\\\\\\\\.upsert\" \"C:\\\\Users\\\\Zx\\\\Desktop\\\\EduCRM\\\\.claude\\\\worktrees\\\\upbeat-hypatia-76c43b\\\\app\\\\api\\\\public\")",
+      "Bash(grep -rn \"prisma.lead.create\\\\|prisma\\\\\\\\.lead\\\\\\\\.upsert\" \"C:\\\\Users\\\\Zx\\\\Desktop\\\\EduCRM\\\\.claude\\\\worktrees\\\\upbeat-hypatia-76c43b\\\\app\\\\api\\\\webforms\")",
+      "Bash(ls \"C:\\\\Users\\\\Zx\\\\Desktop\\\\EduCRM\\\\.claude\\\\worktrees\\\\upbeat-hypatia-76c43b\\\\prisma\\\\schema\\\\migrations\" | grep -E \"salary|20260512\"; echo \"---\"; ls \"C:\\\\Users\\\\Zx\\\\Desktop\\\\EduCRM\\\\prisma\\\\schema\\\\migrations\" 2>/dev/null | grep -E \"salary|20260512\")",
+      "Read(//c/Users/Zx/AppData/Local/Temp/claude/C--Users-Zx-Desktop-EduCRM--claude-worktrees-upbeat-hypatia-76c43b/407382f1-9033-44d9-9158-7be694fea8ba/tasks/**)",
+      "Read(//c/Users/Zx/Desktop/EduCRM/**)",
+      "Bash(npx tsc *)",
+      "Bash(echo \"EXIT=$?\")",
+      "Bash(grep -c \"error TS\" /tmp/tsc-out.txt)",
+      "Read(//tmp/**)",
+      "Bash(grep -q \"error TS\\\\|^$\\\\|^Found\" /tmp/tsc-out.txt)"
+    ]
+  }
+}

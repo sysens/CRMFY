@@ -218,7 +218,7 @@ export default function LandingPage() {
                   Hozir boshlash
                 </Link>
                 <Link
-                  className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-neutral-50 dark:bg-neutral-900 px-8 text-sm font-semibold transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                  className="inline-flex h-11 items-center justify-center rounded-md border border-border bg-neutral-50 px-8 text-sm font-semibold transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                   href="#narx"
                 >
                   Tariflarni ko'rish
@@ -314,7 +314,7 @@ export default function LandingPage() {
                   href={logo.href}
                   target="_blank"
                   rel="noreferrer"
-                  className="flex items-center gap-3 rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-4 text-sm font-medium transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                  className="flex items-center gap-3 rounded-xl border border-border bg-neutral-50 px-4 py-4 text-sm font-medium transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
                 >
                   <span className="text-2xl text-orange-500">{logo.node}</span>
                   <span>{logo.title}</span>
