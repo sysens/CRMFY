@@ -2,7 +2,6 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { prisma } from "@/lib/server/db"
 import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 import { ApplicationStatus, VisaStatus } from "@/lib/shared/prisma-enums"
@@ -41,9 +40,8 @@ interface StudentRow {
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
     // Faqat workspace admin/root admin uchun ruxsat
-    const isAdmin = auth.membership?.role === "admin"
-    const hasOverridePerm = await hasPermissionForAuth(auth, "students:view_all")
-    if (!isAdmin && !hasOverridePerm) {
+    const isAdmin = auth.user.isAdmin || auth.membership?.role === "admin"
+    if (!isAdmin) {
       return forbidden("Faqat administrator ko'ra oladi")
     }
 
