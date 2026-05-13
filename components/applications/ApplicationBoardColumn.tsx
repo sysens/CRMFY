@@ -16,6 +16,7 @@ interface ApplicationBoardColumnProps {
   collapsed: boolean
   dragHandleProps?: HTMLAttributes<HTMLDivElement>
   onApplicationClick: (application: ApplicationBoardItem) => void
+  onAddApplication: (status: ApplicationBoardColumnType['status']) => void
   onEditColumn: (column: ApplicationBoardColumnType) => void
   onToggleCollapsed: (status: ApplicationBoardColumnType['status']) => void
   savingApplicationId: string | null
@@ -32,6 +33,7 @@ export function ApplicationBoardColumn({
   collapsed,
   dragHandleProps,
   onApplicationClick,
+  onAddApplication,
   onEditColumn,
   onToggleCollapsed,
   savingApplicationId,
@@ -48,6 +50,7 @@ export function ApplicationBoardColumn({
         dragHandleProps={dragHandleProps}
         emptyLabel="Bu bosqichda ariza yo'q."
         isOver={isOver}
+        onAdd={() => onAddApplication(column.status)}
         onCollapse={() => onToggleCollapsed(column.status)}
         onTitleClick={() => onEditColumn(column)}
         title={column.title}

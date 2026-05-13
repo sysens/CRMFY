@@ -67,7 +67,7 @@ function StatsRowSkeleton() {
 
 function WorkloadSkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'min-h-[260px] min-w-0 flex-1 rounded-[28px] p-0')}>
+    <div className={cn(glassCardClassName, 'min-h-65 min-w-0 flex-1 rounded-[28px] p-0')}>
       <div className="grid grid-cols-2 border-b border-border/70">
         {[1, 2, 3, 4].map((item, index) => (
           <div
@@ -99,7 +99,7 @@ function WorkloadSkeleton() {
 
 function SalarySkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'min-h-[260px] w-full rounded-[28px] p-4 xl:w-[390px]')}>
+    <div className={cn(glassCardClassName, 'min-h-65 w-full rounded-[28px] p-4 xl:w-[390px]')}>
       <Skeleton className="h-4 w-24" />
       <div className="mt-3 aspect-video w-full rounded-2xl border border-border/70 bg-neutral-200 dark:bg-neutral-800/35 p-5">
         <div className="flex items-start justify-between">
@@ -118,7 +118,7 @@ function SalarySkeleton() {
 
 function SalesTargetSkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'col-span-2 min-h-[280px] p-3 md:col-span-2 lg:col-span-4')}>
+    <div className={cn(glassCardClassName, 'col-span-2 min-h-70 p-3 md:col-span-2 lg:col-span-4')}>
       <div className="flex items-center justify-between">
         <div>
           <Skeleton className="h-4 w-28" />

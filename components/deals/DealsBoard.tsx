@@ -58,6 +58,7 @@ function DealsBoardInner() {
   } = useDealsContext()
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [createInitialStageId, setCreateInitialStageId] = useState<string | null>(null)
   const [automationStageId, setAutomationStageId] = useState<string | null>(null)
   const [isAutomationOpen, setIsAutomationOpen] = useState(false)
   const [editingStageColumn, setEditingStageColumn] = useState<DealColumn | null>(null)
@@ -98,11 +99,12 @@ function DealsBoardInner() {
     }),
   }
 
-  const handleCreateDeal = () => {
+  const handleCreateDeal = (stageId?: string | null) => {
     if (!kanban.activePipelineId) {
       toast.error(MESSAGE_NO_PIPELINE)
       return
     }
+    setCreateInitialStageId(stageId ?? null)
     setIsCreateModalOpen(true)
   }
 
@@ -317,7 +319,11 @@ function DealsBoardInner() {
         <CreateDealModal
           pipelineId={kanban.activePipelineId}
           stages={kanban.columns}
-          onClose={() => setIsCreateModalOpen(false)}
+          initialStageId={createInitialStageId}
+          onClose={() => {
+            setIsCreateModalOpen(false)
+            setCreateInitialStageId(null)
+          }}
           onCreated={kanban.fetchBoard}
         />
       )}

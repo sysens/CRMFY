@@ -15,7 +15,7 @@ import {
   horizontalListSortingStrategy,
   SortableContext,
 } from '@dnd-kit/sortable'
-import { GitFork, Loader2, Search, Settings2 } from 'lucide-react'
+import { GitFork, Loader2, Plus, Search, Settings2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 
@@ -29,6 +29,7 @@ import type {
   ApplicationBoardItem,
 } from './application-board-types'
 import { ApplicationBoardColumn as BoardColumn } from './ApplicationBoardColumn'
+import { CreateApplicationModal } from './CreateApplicationModal'
 import { ApplicationDetailModal } from './ApplicationDetailModal'
 import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
 import {
@@ -36,6 +37,7 @@ import {
   SortableWorkflowKanbanColumn,
   workflowColumnSortableId,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
+import type { ApplicationStatus } from '@/lib/shared/prisma-enums'
 
 export function ApplicationBoard() {
   const router = useRouter()
@@ -43,6 +45,8 @@ export function ApplicationBoard() {
   const [pipelineName, setPipelineName] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedApplication, setSelectedApplication] = useState<ApplicationBoardItem | null>(null)
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [createInitialStatus, setCreateInitialStatus] = useState<ApplicationStatus | null>(null)
   const [editingColumn, setEditingColumn] = useState<ApplicationBoardColumn | null>(null)
   const [collapsedStatuses, setCollapsedStatuses] = useState<Set<ApplicationBoardColumn['status']>>(new Set())
   const [loading, setLoading] = useState(true)
@@ -192,6 +196,11 @@ export function ApplicationBoard() {
     })
   }, [])
 
+  const handleCreateApplication = useCallback((status?: ApplicationStatus | null) => {
+    setCreateInitialStatus(status ?? null)
+    setIsCreateModalOpen(true)
+  }, [])
+
   const handleDragEnd = useCallback(
     async (event: DragEndEvent) => {
       const activeColumnId = getWorkflowColumnId(String(event.active.id))
@@ -286,6 +295,14 @@ export function ApplicationBoard() {
               />
             </div>
             <Button
+              size="sm"
+              className="h-8 rounded-xl bg-orange-500 px-3 text-sm font-semibold text-neutral-950 shadow-none hover:bg-orange-400"
+              onClick={() => handleCreateApplication(null)}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Yangi ariza
+            </Button>
+            <Button
               variant="outline"
               size="sm"
               className="h-8 rounded-xl"
@@ -319,6 +336,7 @@ export function ApplicationBoard() {
                       onApplicationClick={setSelectedApplication}
                       onEditColumn={setEditingColumn}
                       savingApplicationId={savingApplicationId}
+                      onAddApplication={handleCreateApplication}
                       onToggleCollapsed={toggleCollapsedStatus}
                     />
                   )}
@@ -341,6 +359,17 @@ export function ApplicationBoard() {
           application={selectedApplication}
           onClose={() => setSelectedApplication(null)}
           onUpdated={loadBoard}
+          statusOptions={statusOptions}
+        />
+      ) : null}
+      {isCreateModalOpen ? (
+        <CreateApplicationModal
+          initialStatus={createInitialStatus}
+          onClose={() => {
+            setIsCreateModalOpen(false)
+            setCreateInitialStatus(null)
+          }}
+          onCreated={loadBoard}
           statusOptions={statusOptions}
         />
       ) : null}

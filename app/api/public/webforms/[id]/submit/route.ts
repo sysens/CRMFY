@@ -1,6 +1,7 @@
-import { StageType, TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
+import { TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
+import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
@@ -24,42 +25,12 @@ type WebformField = {
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
-import { normalizeLeadStageId } from "@/lib/server/lead-stages"
+import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 import {
   getWebformSubmissionCookieName,
   validateWebformSubmissionToken,
 } from "@/lib/server/webforms/submission-token"
 import { getTurnstileConfigError, verifyTurnstileToken } from "@/lib/server/webforms/turnstile"
-
-function deriveLeadStatusFromStage(
-  stage:
-    | {
-        id: string
-        name: string
-        stageType: StageType
-      }
-    | null
-    | undefined
-): string {
-  if (!stage) {
-    return "NEW"
-  }
-
-  const normalizedStageId = normalizeLeadStageId(stage.id)
-  if (normalizedStageId === "NEW" || normalizedStageId === "CONTACTED" || normalizedStageId === "CONVERTED" || normalizedStageId === "JUNK") {
-    return normalizedStageId
-  }
-
-  const normalizedStageName = stage.name.trim().toLowerCase()
-  if (normalizedStageName === "yangi") return "NEW"
-  if (normalizedStageName === "bog'lanildi") return "CONTACTED"
-  if (normalizedStageName === "bitimga o'tdi") return "CONVERTED"
-  if (normalizedStageName === "keraksiz") return "JUNK"
-  if (stage.stageType === StageType.won) return "CONVERTED"
-  if (stage.stageType === StageType.lost) return "JUNK"
-
-  return "NEW"
-}
 
 export async function OPTIONS(req: NextRequest) {
   const trustedOrigin = getTrustedWebformOrigin(req)
@@ -353,7 +324,9 @@ export async function POST(
         return { contactId, leadId: lead.id, dealId: deal.id, priority }
       })
 
-      broadcastRealtime(webform.workspaceId, {
+      await invalidateDealCache(result.dealId, webform.workspaceId)
+
+      await broadcastRealtime(webform.workspaceId, {
         type: "lead.created",
         payload: {
           leadId: result.leadId,
@@ -363,7 +336,7 @@ export async function POST(
         },
       })
 
-      broadcastRealtime(webform.workspaceId, {
+      await broadcastRealtime(webform.workspaceId, {
         type: "deal.created",
         payload: {
           dealId: result.dealId,

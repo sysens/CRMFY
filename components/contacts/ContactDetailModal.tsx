@@ -42,6 +42,7 @@ import { cn } from '@/lib/utils';
 import { Timeline } from '@/components/Timeline';
 import { downloadFile, printFile } from '@/lib/client/file-actions';
 import { SipCallButton } from '@/components/telephony/SipCallButton';
+import { getContactIdentityDisplayValue } from '@/components/contacts/hooks/useContacts';
 
 interface ContactDetailModalProps {
   contact: Contact;
@@ -79,7 +80,7 @@ export function ContactDetailModal({
     if (contact.phone) return contact.phone;
     if (contact.identities.length > 0) {
       const ident = contact.identities[0];
-      return ident.username || ident.externalId;
+      return getContactIdentityDisplayValue(ident) || ident.externalId;
     }
     return 'Noma\'lum';
   };
@@ -245,7 +246,7 @@ export function ContactDetailModal({
                           {contact.identities.map((ident) => (
                             <div key={ident.id} className="text-sm">
                               <span className="capitalize font-medium text-neutral-950 dark:text-neutral-50">{ident.provider}</span>
-                              <span className="text-neutral-500 dark:text-neutral-400">: {ident.username || ident.externalId}</span>
+                              <span className="text-neutral-500 dark:text-neutral-400">: {getContactIdentityDisplayValue(ident)}</span>
                               {ident.phone ? (
                                 <span className="text-neutral-500/60 dark:text-neutral-400/60 ml-2">({ident.phone})</span>
                               ) : null}

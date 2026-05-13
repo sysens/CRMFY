@@ -44,7 +44,7 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
   const pipelineRows = buildPipelineRows(data)
 
   return (
-    <Card className={cn('h-full overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65', className)}>
+    <Card className={cn('h-full overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm', className)}>
       <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'px-2.5' : 'px-4')}>
         <div className="mb-1.5 min-w-0">
           <h3 className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">Voronkalar taqsimoti</h3>

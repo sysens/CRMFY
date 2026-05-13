@@ -70,7 +70,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
   )
 
   return (
-    <section className="flex h-65 w-full min-w-0 flex-col overflow-hidden rounded-[28px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+    <section className="flex h-65 w-full min-w-0 flex-col overflow-hidden rounded-[28px] border border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
       <div className="grid shrink-0 grid-cols-2 border-b border-border/70">
         {metrics.map((metric, index) => (
           <div

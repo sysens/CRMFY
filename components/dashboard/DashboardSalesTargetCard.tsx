@@ -41,7 +41,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
 
   if (!stats) {
     return (
-      <section className="flex h-full min-h-[260px] items-center justify-center rounded-[24px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-5 text-center font-mono shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+      <section className="flex h-full min-h-65 items-center justify-center rounded-[24px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 p-5 text-center font-mono shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
         <div className="space-y-2">
           <Target className="mx-auto h-8 w-8 text-neutral-500 dark:text-neutral-400 opacity-25" />
           <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi o&apos;rnatilmagan</p>
@@ -56,7 +56,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
   const progressWidth = Math.min(100, fulfillment)
 
   return (
-    <section className="h-full min-h-[280px] overflow-hidden rounded-[24px] border border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+    <section className="h-full min-h-70 overflow-hidden rounded-[24px] border border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
       <div className="flex items-center justify-between gap-3 border-b border-border/70 px-3 py-2.5">
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi</p>
@@ -154,7 +154,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
               <span>Reja</span>
               <span className="text-right">Summa</span>
             </div>
-            <div className="max-h-[288px] overflow-y-auto">
+            <div className="min-h-72 overflow-y-auto">
               {stats.performers.map((performer, index) => (
                 <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} />
               ))}

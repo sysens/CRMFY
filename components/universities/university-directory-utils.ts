@@ -40,9 +40,9 @@ export interface UniversityDirectoryRow {
 }
 
 export const UNIVERSITY_DIRECTORY_MODE_OPTIONS: UniversityDirectoryModeOption[] = [
-  { value: "universities", label: "Universitet" },
-  { value: "programs", label: "Dastur" },
-  { value: "faculties", label: "Fakultet" },
+  { value: "universities", label: "Universitetlar" },
+  { value: "programs", label: "Dasturlar" },
+  { value: "faculties", label: "Fakultetlar" },
 ]
 
 function normalize(value: string | null | undefined): string {

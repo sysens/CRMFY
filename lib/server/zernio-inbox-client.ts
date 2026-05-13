@@ -21,6 +21,7 @@ export interface ZernioInboxConversation {
   accountUsername?: string
   participantId?: string
   participantName?: string
+  participantUsername?: string | null
   participantPicture?: string | null
   participantVerifiedType?: string
   lastMessage?: string
@@ -29,7 +30,7 @@ export interface ZernioInboxConversation {
   status?: ZernioConversationStatus | string
   unreadCount?: number
   url?: string
-  instagramProfile?: JsonObject
+  instagramProfile?: JsonObject | null
 }
 
 export interface ZernioInboxAttachment {

@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import {
   CreateUniversityDialog,
   EditUniversityDialog,
@@ -228,11 +229,19 @@ export default function UniversitiesPage() {
         />
 
         <div className="min-w-0 space-y-4">
+          <Tabs value={directoryMode} onValueChange={(value) => setDirectoryMode(value as UniversityDirectoryMode)}>
+            <TabsList className="h-auto flex-wrap justify-start">
+              {UNIVERSITY_DIRECTORY_MODE_OPTIONS.map((option) => (
+                <TabsTrigger key={option.value} value={option.value}>
+                  {option.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+
           <UniversitiesTable
             rows={directoryRows}
             mode={directoryMode}
-            modeOptions={UNIVERSITY_DIRECTORY_MODE_OPTIONS}
-            onModeChange={setDirectoryMode}
             onUniversityClick={handleUniversityClick}
             onPreviewPdf={setPreviewUniversity}
             actions={

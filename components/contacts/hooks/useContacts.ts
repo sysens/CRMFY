@@ -8,6 +8,7 @@ import type { Contact, CustomFieldDefinition } from '@/lib/types/contact'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 const LIMIT = 25
+const GENERIC_IDENTITY_USERNAMES = new Set(['instagram user', 'facebook user', 'telegram user'])
 
 interface ContactsMetadata {
   leadSources: { id: string; name: string; slug: string }[]
@@ -321,9 +322,39 @@ export function getContactDisplayName(contact: Contact): string {
   const identities = contact.identities ?? []
   if (identities.length > 0) {
     const ident = identities[0]
-    return ident.username || ident.externalId
+    const value = getContactIdentityDisplayValue(ident)
+    if (value.startsWith('#')) return `${getIdentityProviderLabel(ident.provider)} ${value}`
+    return value || ident.externalId
   }
   return 'Noma\'lum'
+}
+
+function isGenericIdentityUsername(username: string | null): boolean {
+  const normalized = username?.trim().replace(/\s+/g, ' ').toLowerCase()
+  return normalized ? GENERIC_IDENTITY_USERNAMES.has(normalized) : false
+}
+
+function getIdentityProviderLabel(provider: string): string {
+  const normalized = provider.trim().toLowerCase()
+  if (normalized === 'instagram') return 'Instagram'
+  if (normalized === 'facebook') return 'Facebook'
+  if (normalized === 'telegram') return 'Telegram'
+  return provider
+}
+
+export function getContactIdentityDisplayValue(identity: Contact['identities'][number]): string {
+  const username = identity.username?.trim()
+  if (username && !isGenericIdentityUsername(username)) return username
+
+  const externalId = identity.externalId.trim()
+  if (!externalId) return ''
+
+  const normalizedProvider = identity.provider.trim().toLowerCase()
+  if (normalizedProvider === 'instagram' || normalizedProvider === 'facebook') {
+    return `#${externalId.slice(-6)}`
+  }
+
+  return externalId
 }
 
 export function getContactInitials(contact: Contact): string {

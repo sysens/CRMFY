@@ -103,6 +103,7 @@ function logZernioInboxConversationsSnapshot(params: {
     accountUsername: item.accountUsername,
     participantId: item.participantId,
     participantName: item.participantName,
+    participantUsername: item.participantUsername,
     participantPicture: item.participantPicture,
     participantVerifiedType: item.participantVerifiedType,
     lastMessage: item.lastMessage,

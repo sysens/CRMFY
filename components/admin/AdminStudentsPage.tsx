@@ -1,28 +1,12 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  Filter,
-  GraduationCap,
-  Hourglass,
-  Plane,
-  Search,
-  Users,
-  XOctagon,
-} from 'lucide-react'
+import { CheckCircle2, ChevronLeft, ChevronRight, Filter, GraduationCap, Hourglass, Plane, Search, Users, XOctagon } from 'lucide-react'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -285,7 +269,7 @@ export function AdminStudentsPage() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[280px]">
+        <div className="relative flex-1 min-w-70">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
           <Input
             value={search}
@@ -368,18 +352,12 @@ export function AdminStudentsPage() {
         <div className="lg:col-span-2">
           <PipelineDistributionWidget
             data={pieData}
-            className="h-full min-h-[200px]"
+            className="h-full min-h-50"
           />
         </div>
       </div>
 
-      <Card className="overflow-hidden border-border/70 bg-neutral-50 dark:bg-neutral-900">
-        <CardHeader className="border-b border-border/60 pb-3">
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-sm font-semibold">Talabalar ro&apos;yxati</CardTitle>
-            <Badge variant="secondary">{pagination?.total ?? 0} ta yozuv</Badge>
-          </div>
-        </CardHeader>
+      <Card className="overflow-hidden border-border/70 bg-neutral-50 dark:bg-transparent pt-0">
         <CardContent className="p-0">
           {error ? (
             <div className="m-4 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">

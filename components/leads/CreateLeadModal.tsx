@@ -95,6 +95,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     return general?.id || serviceTypes[0]?.id || ''
   }, [serviceTypes])
   const defaultStageId = leadStages[0]?.id || 'NEW'
+  const isStagePreset = Boolean(initialStageId)
   const hasUnsavedChanges =
     Boolean(formData.title.trim()) ||
     Boolean(formData.firstName.trim()) ||
@@ -107,7 +108,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     Boolean(newStageName.trim()) ||
     Boolean(universityId || facultyId || programDegree || programId) ||
     (serviceTypeId ? serviceTypeId !== defaultServiceTypeId : false) ||
-    (formData.status ? formData.status !== defaultStageId : false) ||
+    (!isStagePreset && formData.status ? formData.status !== defaultStageId : false) ||
     Object.values(customFieldValues).some((value) => {
       if (value === null || value === undefined) return false
       if (typeof value === 'string') return value.trim().length > 0
@@ -245,7 +246,10 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     try {
       const data = await api.request<{ stage?: LeadStage }>('/api/leads/stages', {
         method: 'POST',
-        body: JSON.stringify({ name: stageName }),
+        body: JSON.stringify({
+          name: stageName,
+          ...(pipelineId ? { pipelineId } : {}),
+        }),
       })
       const createdStage = data.stage
       if (createdStage) {
@@ -446,7 +450,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className={isStagePreset ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
             <div className="space-y-1">
               <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
               <Select
@@ -465,24 +469,26 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
-              <Select
-                value={formData.status}
-                onValueChange={val => setFormData({ ...formData, status: val })}
-              >
-                <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
-                  <SelectValue placeholder="Bosqichni tanlang" />
-                </SelectTrigger>
-                <SelectContent className="z-[70]">
-                  {leadStages.map((stage) => (
-                    <SelectItem key={stage.id} value={stage.id}>
-                      {stage.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {!isStagePreset ? (
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
+                <Select
+                  value={formData.status}
+                  onValueChange={val => setFormData({ ...formData, status: val })}
+                >
+                  <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                    <SelectValue placeholder="Bosqichni tanlang" />
+                  </SelectTrigger>
+                  <SelectContent className="z-[70]">
+                    {leadStages.map((stage) => (
+                      <SelectItem key={stage.id} value={stage.id}>
+                        {stage.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </div>
 
           {isUniversityServiceType ? (
@@ -550,20 +556,22 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
               </div>
             </div>
           ) : null}
-          <div className="space-y-2 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
-            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Yangi bosqich qo'shish</label>
-            <div className="flex gap-2">
-              <Input
-                value={newStageName}
-                onChange={(e) => setNewStageName(e.target.value)}
-                placeholder="Masalan: Qiziqmoqda"
-                className="bg-neutral-50 dark:bg-neutral-950 border-border"
-              />
-              <Button type="button" variant="outline" className="rounded-xl" onClick={handleCreateStage} disabled={isCreatingStage}>
-                {isCreatingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : "Qo'shish"}
-              </Button>
+          {!isStagePreset ? (
+            <div className="space-y-2 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Yangi bosqich qo'shish</label>
+              <div className="flex gap-2">
+                <Input
+                  value={newStageName}
+                  onChange={(e) => setNewStageName(e.target.value)}
+                  placeholder="Masalan: Qiziqmoqda"
+                  className="bg-neutral-50 dark:bg-neutral-950 border-border"
+                />
+                <Button type="button" variant="outline" className="rounded-xl" onClick={handleCreateStage} disabled={isCreatingStage}>
+                  {isCreatingStage ? <Loader2 className="w-4 h-4 animate-spin" /> : "Qo'shish"}
+                </Button>
+              </div>
             </div>
-          </div>
+          ) : null}
 
           {customFields.length > 0 && (
             <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">

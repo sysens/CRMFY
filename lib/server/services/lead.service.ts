@@ -206,7 +206,7 @@ export class LeadService {
   async getKanbanData(workspaceId: string, ownerId?: string, pipelineId?: string | null) {
     const [leadStages, leads] = await Promise.all([
       listLeadStages(workspaceId, pipelineId),
-      repository.findKanbanLeads(workspaceId, ownerId),
+      repository.findKanbanLeads(workspaceId, ownerId, pipelineId),
     ])
 
     // Stage ID → normalized ID mapping (masalan "NEW" → "NEW", cuid → cuid)
@@ -235,8 +235,10 @@ export class LeadService {
 
       // Lead status ni board stage ID'siga moslashtir
       const normalizedStatus = normalizeLeadStageId(normalizedLead.status) ?? normalizedLead.status
+      const selectedPipelineDealStageId = pipelineId ? lead.deals[0]?.stageId ?? null : null
       const mappedStatus = stageIdByNormalized.get(normalizedStatus)
         ?? stageIdByNormalized.get(normalizedLead.status)
+        ?? (selectedPipelineDealStageId ? stageIdByNormalized.get(selectedPipelineDealStageId) : undefined)
         ?? normalizedLead.status
 
       const {
@@ -244,6 +246,7 @@ export class LeadService {
         internalMessages: _internalMessages,
         _count: _counts,
         owner: _owner,
+        deals: _deals,
         ...leadPayload
       } = normalizedLead
 

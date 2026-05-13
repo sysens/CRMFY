@@ -91,7 +91,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   )
 
   return (
-    <Card className="relative h-full min-h-80 overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-neutral-900/65">
+    <Card className="relative h-full min-h-80 overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 gap-0 dark:bg-neutral-900/65">
       <CardHeader className="border-b border-border/70 px-4 py-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

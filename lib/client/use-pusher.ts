@@ -334,6 +334,14 @@ export function usePusher({
         observeRealtimeLatency("deal.updated", data)
         handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
       },
+      "deal.created": (data) => {
+        observeRealtimeLatency("deal.created", data)
+        handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
+      },
+      deal_created: (data) => {
+        observeRealtimeLatency("deal_created", data)
+        handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
+      },
       "deal:change": (data) => {
         observeRealtimeLatency("deal:change", data)
         handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))

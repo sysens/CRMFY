@@ -66,7 +66,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
   const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
 
   return (
-    <Card className="h-full min-h-[480px] overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 font-mono text-neutral-950 dark:text-neutral-50 shadow-lg backdrop-blur-2xl backdrop-saturate-150 dark:bg-neutral-900/65">
+    <Card className="h-full min-h-[480px] overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
       <CardContent className="flex h-full min-h-0 flex-col p-4">
         <div className="flex items-center justify-between gap-3">
           <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Eng yaxshi ochiq bitimlar</h3>
