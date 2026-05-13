@@ -1,6 +1,15 @@
-import * as Sentry from "@sentry/node"
+import * as Sentry from "@sentry/nextjs"
 import { logger } from "./logger"
-import { getServerSentryDsn, isSentryEnabledForCurrentRuntime } from "@/lib/shared/sentry-runtime"
+import {
+  getSentryEnvironment,
+  getSentryRelease,
+  getServerSentryDsn,
+  isSentryEnabledForCurrentRuntime,
+} from "@/lib/shared/sentry-runtime"
+import {
+  getSentryTraceSampleRateForName,
+  shouldDropSentryTransaction,
+} from "@/lib/shared/sentry-performance"
 
 let sentryInitialized = false
 
@@ -8,11 +17,16 @@ function initSentry() {
   if (sentryInitialized) return
   const dsn = getServerSentryDsn()
   if (!dsn || !isSentryEnabledForCurrentRuntime()) return
+  if (Sentry.getClient()) {
+    sentryInitialized = true
+    return
+  }
 
   Sentry.init({
     dsn,
-    environment: process.env.NODE_ENV,
-    tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.1 : 1.0,
+    environment: getSentryEnvironment(),
+    release: getSentryRelease(),
+    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
     integrations: [
       Sentry.httpIntegration(),
     ],
@@ -20,6 +34,12 @@ function initSentry() {
       const error = hint.originalException as Error
       if (error?.message?.includes('ECONNRESET') || 
           error?.message?.includes('ETIMEDOUT')) {
+        return null
+      }
+      return event
+    },
+    beforeSendTransaction(event) {
+      if (shouldDropSentryTransaction(event.transaction)) {
         return null
       }
       return event

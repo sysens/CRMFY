@@ -27,6 +27,11 @@ import {
 import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
 import { fetchTargetStats } from "./target-stats"
 import { fetchEmployeePresenceHeatmap } from "./presence-heatmap"
+import {
+  buildDashboardSpanAttributes,
+  recordDashboardLatencyMeasurements,
+  runDashboardSpan,
+} from "./sentry-instrumentation"
 
 const INTERNAL_PIPELINE_NAME_PREFIX = "__crmfy_"
 const DASHBOARD_STATS_NOTICE_MS = 1000
@@ -906,6 +911,7 @@ async function fillForecastValues(
 
 export async function fetchDashboardStatsOptimized(filters: DashboardFilters): Promise<DashboardStatsResponse> {
   const startedAt = Date.now()
+  const sentryAttributes = buildDashboardSpanAttributes(filters)
   const dateFilters = buildDateFilters(filters)
   const { createdAtFilter, closedAtFilter, prevClosedAtFilter, prevCreatedAtFilter, start, end } = dateFilters
 
@@ -935,24 +941,26 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     errorStats,
     recentActivities,
     topDeals,
-  ] = await Promise.all([
-    fetchDealGroupStats(baseWhere, createdAtFilter),
-    fetchDealAggregates(baseWhere, createdAtFilter, closedAtFilter),
-    fetchWonAvgDealDurationDays(filters, start, end),
-    fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter),
-    fetchTaskStats(filters),
-    fetchTaskCalendarStats(filters, now),
-    fetchErrorStats(filters.workspaceId, twentyFourHoursAgo, filters.canViewAllDeals),
-    fetchRecentActivities(
-      filters.workspaceId,
-      filters.period,
-      start,
-      end,
-      filters.canViewAllDeals,
-      filters.userId
-    ),
-    fetchTopDeals(baseWhere, createdAtFilter),
-  ])
+  ] = await runDashboardSpan("dashboard.stats.primary_queries", sentryAttributes, () =>
+    Promise.all([
+      fetchDealGroupStats(baseWhere, createdAtFilter),
+      fetchDealAggregates(baseWhere, createdAtFilter, closedAtFilter),
+      fetchWonAvgDealDurationDays(filters, start, end),
+      fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter),
+      fetchTaskStats(filters),
+      fetchTaskCalendarStats(filters, now),
+      fetchErrorStats(filters.workspaceId, twentyFourHoursAgo, filters.canViewAllDeals),
+      fetchRecentActivities(
+        filters.workspaceId,
+        filters.period,
+        start,
+        end,
+        filters.canViewAllDeals,
+        filters.userId
+      ),
+      fetchTopDeals(baseWhere, createdAtFilter),
+    ])
+  )
   const afterPrimaryQueriesAt = Date.now()
 
   const [
@@ -960,26 +968,28 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     managers,
     leadSources,
     branchData,
-  ] = await Promise.all([
-    fetchPipelineStatsFromGrouped(
-      filters.workspaceId,
-      filters.pipelineIdFilter,
-      groupedStats
-    ),
-    fetchManagerStatsFromGrouped(
-      groupedStats,
-      filters.workspaceId,
-      filters.branchIdFilter,
-      filters.canViewAllDeals,
-      filters.userId
-    ),
-    fetchLeadSourceStatsFromGrouped(groupedStats, filters.workspaceId, filters.canViewAllDeals),
-    fetchBranchStatsFromGrouped(
-      filters.workspaceId,
-      groupedStats,
-      dealAggregates.wonByBranch
-    ),
-  ])
+  ] = await runDashboardSpan("dashboard.stats.secondary_queries", sentryAttributes, () =>
+    Promise.all([
+      fetchPipelineStatsFromGrouped(
+        filters.workspaceId,
+        filters.pipelineIdFilter,
+        groupedStats
+      ),
+      fetchManagerStatsFromGrouped(
+        groupedStats,
+        filters.workspaceId,
+        filters.branchIdFilter,
+        filters.canViewAllDeals,
+        filters.userId
+      ),
+      fetchLeadSourceStatsFromGrouped(groupedStats, filters.workspaceId, filters.canViewAllDeals),
+      fetchBranchStatsFromGrouped(
+        filters.workspaceId,
+        groupedStats,
+        dealAggregates.wonByBranch
+      ),
+    ])
+  )
   const afterSecondaryQueriesAt = Date.now()
 
   const wonValueCents = Number(dealAggregates.wonValueCents)
@@ -992,22 +1002,28 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
 
   const forecastBase = filters.period === "all" || filters.period === "thisYear" ? new Date(startOfToday) : new Date(end)
   const [forecast, targetStats, employeePresenceHeatmap] = await Promise.all([
-    fillForecastValues(
-      generateForecast(filters.period, startOfToday, end),
-      filters,
-      baseWhere,
-      forecastBase
+    runDashboardSpan("dashboard.stats.forecast", sentryAttributes, () =>
+      fillForecastValues(
+        generateForecast(filters.period, startOfToday, end),
+        filters,
+        baseWhere,
+        forecastBase
+      )
     ),
-    fetchTargetStats(
-      filters.workspaceId,
-      filters.period,
-      start,
-      end,
-      now,
-      wonValueCents,
-      baseWhere
+    runDashboardSpan("dashboard.stats.target", sentryAttributes, () =>
+      fetchTargetStats(
+        filters.workspaceId,
+        filters.period,
+        start,
+        end,
+        now,
+        wonValueCents,
+        baseWhere
+      )
     ),
-    fetchEmployeePresenceHeatmap(filters, now),
+    runDashboardSpan("dashboard.stats.presence_heatmap", sentryAttributes, () =>
+      fetchEmployeePresenceHeatmap(filters, now)
+    ),
   ])
   const afterForecastAndTargetAt = Date.now()
 
@@ -1054,6 +1070,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     secondaryQueriesMs: afterSecondaryQueriesAt - afterPrimaryQueriesAt,
     forecastAndTargetMs: afterForecastAndTargetAt - afterSecondaryQueriesAt,
   }
+  recordDashboardLatencyMeasurements(statsLatencyLogData)
   if (totalMs > DASHBOARD_STATS_WARN_MS) {
     logger.warn(
       statsLatencyLogData,

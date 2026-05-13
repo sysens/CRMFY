@@ -20,6 +20,8 @@ function shouldStartTelegramBridgeInWebProcess(): boolean {
 
 export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./sentry.server.config')
+
     if (!shouldStartTelegramBridgeInWebProcess()) {
       logger.info("[instrumentation] Telegram bridge startup skipped in web process")
       return
@@ -39,12 +41,12 @@ export async function register() {
   }
 
   if (process.env.NEXT_RUNTIME === 'edge') {
-    if (process.env.SENTRY_DSN) {
+    if (process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN) {
       await import('./sentry.edge.config')
     }
   }
 }
 
-export const onRequestError = process.env.SENTRY_DSN
+export const onRequestError = process.env.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN
   ? Sentry.captureRequestError
   : () => { }

@@ -5,9 +5,15 @@
 import * as Sentry from "@sentry/nextjs";
 import {
   getBrowserSentryDsn,
+  getSentryEnvironment,
+  getSentryRelease,
   isBrowserReplayEnabled,
   isSentryEnabledForCurrentRuntime,
 } from "@/lib/shared/sentry-runtime";
+import {
+  getSentryTraceSampleRateForName,
+  shouldDropSentryTransaction,
+} from "@/lib/shared/sentry-performance";
 
 const sentryEnabled = isSentryEnabledForCurrentRuntime()
 const replayEnabled = isBrowserReplayEnabled()
@@ -16,11 +22,13 @@ if (sentryEnabled) {
   Sentry.init({
     dsn: getBrowserSentryDsn(),
     tunnel: "/monitoring",
+    environment: getSentryEnvironment(),
+    release: getSentryRelease(),
 
     // Replay injects runtime <style> tags which violate our strict CSP unless explicitly opted in.
     integrations: replayEnabled ? [Sentry.replayIntegration()] : [],
 
-    tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
+    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
     enableLogs: process.env.NODE_ENV !== 'production',
     replaysSessionSampleRate: replayEnabled ? 0.01 : 0,
     replaysOnErrorSampleRate: replayEnabled ? 0.1 : 0,
@@ -34,6 +42,13 @@ if (sentryEnabled) {
         return null
       }
       if (event.contexts?.response?.status_code === 405) {
+        return null
+      }
+      return event
+    },
+
+    beforeSendTransaction(event) {
+      if (shouldDropSentryTransaction(event.transaction)) {
         return null
       }
       return event

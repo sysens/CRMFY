@@ -30,7 +30,7 @@ const DEAL_DETAIL_INCLUDE = {
       avatarUrl: true,
       identities: {
         select: { firstName: true, lastName: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: "desc" as const },
         take: 1,
       },
     },
@@ -172,7 +172,7 @@ export async function findDeals(filters: DealFilters) {
   const [deals, total] = await Promise.all([
     prisma.deal.findMany({
       where,
-      include: DEAL_DETAIL_INCLUDE,
+      include: DEAL_INCLUDE,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       take,
@@ -190,7 +190,7 @@ export async function findDeals(filters: DealFilters) {
 export async function findDealById(id: string, workspaceId: string) {
   return prisma.deal.findFirst({
     where: { id, workspaceId },
-    include: DEAL_DETAIL_INCLUDE,
+    include: DEAL_INCLUDE,
   })
 }
 
@@ -676,7 +676,7 @@ export async function findSerializedDeal(workspaceId: string, dealId: string) {
   const [deal, customFieldValues] = await Promise.all([
     prisma.deal.findFirst({
       where: { id: dealId, workspaceId, deletedAt: null },
-      include: DEAL_INCLUDE,
+      include: DEAL_DETAIL_INCLUDE,
     }),
     prisma.customFieldValue.findMany({
       where: {
@@ -709,7 +709,7 @@ export async function findSerializedDeal(workspaceId: string, dealId: string) {
 export async function findSerializedDealWithoutCustomFields(workspaceId: string, dealId: string) {
   return prisma.deal.findFirst({
     where: { id: dealId, workspaceId, deletedAt: null },
-    include: DEAL_INCLUDE,
+    include: DEAL_DETAIL_INCLUDE,
   })
 }
 

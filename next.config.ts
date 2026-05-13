@@ -78,6 +78,8 @@ const sentryConfig = {
 
   project: process.env.SENTRY_PROJECT || "crmfy",
 
+  authToken: shouldUploadSentrySourceMaps ? process.env.SENTRY_AUTH_TOKEN : undefined,
+
   silent: !process.env.CI,
 
   widenClientFileUpload: true,

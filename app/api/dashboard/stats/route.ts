@@ -9,6 +9,10 @@ import {
   DashboardFilters,
   DashboardStatsResponse,
 } from "@/lib/server/services/dashboard"
+import {
+  buildDashboardSpanAttributes,
+  runDashboardSpan,
+} from "@/lib/server/services/dashboard/sentry-instrumentation"
 
 const CACHE_FRESH_TTL = 60
 const CACHE_STALE_TTL = 300
@@ -109,10 +113,19 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   try {
-    const response = await withSWRCache(
-      cacheKey, 
-      { freshTtl: CACHE_FRESH_TTL, staleTtl: CACHE_STALE_TTL, tags: [`workspace:${workspaceId}`] },
-      () => fetchDashboardStatsWithInFlightDedup(cacheKey, filters)
+    const sentryAttributes = buildDashboardSpanAttributes(filters)
+    const response = await runDashboardSpan(
+      "dashboard.stats.request",
+      sentryAttributes,
+      () => withSWRCache(
+        cacheKey,
+        { freshTtl: CACHE_FRESH_TTL, staleTtl: CACHE_STALE_TTL, tags: [`workspace:${workspaceId}`] },
+        () => runDashboardSpan(
+          "dashboard.stats.compute_or_inflight",
+          sentryAttributes,
+          () => fetchDashboardStatsWithInFlightDedup(cacheKey, filters)
+        )
+      )
     )
     return NextResponse.json(response)
   } catch (error) {

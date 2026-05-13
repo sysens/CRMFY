@@ -2,19 +2,35 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
-import { getServerSentryDsn, isSentryEnabledForCurrentRuntime } from "@/lib/shared/sentry-runtime";
+import {
+  getSentryEnvironment,
+  getSentryRelease,
+  getServerSentryDsn,
+  isSentryEnabledForCurrentRuntime,
+} from "@/lib/shared/sentry-runtime";
+import {
+  getSentryTraceSampleRateForName,
+  shouldDropSentryTransaction,
+} from "@/lib/shared/sentry-performance";
 
 if (isSentryEnabledForCurrentRuntime()) {
   Sentry.init({
     dsn: getServerSentryDsn(),
-
-    // Reduce sample rate to avoid quota limits
-    tracesSampleRate: process.env.NODE_ENV === 'production' ? 0.01 : 0.1,
+    environment: getSentryEnvironment(),
+    release: getSentryRelease(),
+    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
 
     // Disable logs in production to reduce quota usage
     enableLogs: process.env.NODE_ENV !== 'production',
 
     // Disable PII to reduce data sent
     sendDefaultPii: false,
+
+    beforeSendTransaction(event) {
+      if (shouldDropSentryTransaction(event.transaction)) {
+        return null
+      }
+      return event
+    },
   });
 }
