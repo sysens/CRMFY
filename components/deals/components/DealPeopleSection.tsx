@@ -28,41 +28,41 @@ interface DealPeopleSectionProps {
 
 export function DealPeopleSection({ deal }: DealPeopleSectionProps) {
   return (
-    <Card className="gap-0 rounded-2xl border-neutral-200 bg-white text-neutral-950 shadow-sm dark:!border-neutral-200 dark:!bg-white dark:!text-neutral-950">
-      <CardHeader className="border-b border-neutral-200 dark:!border-neutral-200">
-        <CardTitle className="text-base text-neutral-950 dark:!text-neutral-950">{LABEL_PEOPLE}</CardTitle>
-        <CardDescription className="text-neutral-500 dark:!text-neutral-500">Kontakt va mas&apos;ul sotuvchi ma&apos;lumotlari.</CardDescription>
+    <Card className="gap-0 rounded-md border-neutral-800 bg-neutral-900 text-neutral-100 shadow-sm">
+      <CardHeader className="border-b border-neutral-800 px-4 py-3">
+        <CardTitle className="text-xs font-bold uppercase tracking-wide text-neutral-200">{LABEL_PEOPLE}</CardTitle>
+        <CardDescription className="text-[11px] text-neutral-500">Kontakt va mas&apos;ul sotuvchi ma&apos;lumotlari.</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 pt-5">
+      <CardContent className="space-y-4 p-4">
         {deal.contact ? (
-          <div className="rounded-xl border border-orange-400/20 bg-orange-400/8 p-4">
-            <p className="mb-2 text-[10px] font-bold uppercase text-orange-600 dark:text-orange-300">
+          <div className="rounded-md border border-neutral-800 bg-neutral-950 p-4">
+            <p className="mb-2 text-[10px] font-bold uppercase text-neutral-500">
               {LABEL_CONTACT}
             </p>
             <div className="flex items-center gap-3">
               <div
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-100 text-xs font-bold text-neutral-700 dark:!bg-neutral-100 dark:!text-neutral-700"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-neutral-800 text-xs font-bold text-neutral-200"
                 aria-hidden="true"
               >
                 {getInitials(deal.contact.name, DEFAULT_CONTACT_INITIAL)}
               </div>
               <div>
-                <p className="text-sm font-bold text-neutral-950 dark:!text-neutral-950">
+                <p className="text-sm font-bold text-neutral-100">
                   {deal.contact.name || DEFAULT_CONTACT_NAME}
                 </p>
                 {deal.contact.email ? (
-                  <p className="text-xs text-neutral-500 dark:!text-neutral-500">{deal.contact.email}</p>
+                  <p className="text-xs text-neutral-500">{deal.contact.email}</p>
                 ) : null}
               </div>
             </div>
           </div>
         ) : null}
-        <Separator className="bg-neutral-200 dark:!bg-neutral-200" />
-        <div className="flex items-start gap-3 rounded-xl border border-neutral-200 bg-neutral-50 p-3 dark:!border-neutral-200 dark:!bg-neutral-50">
-          <User size={18} className="mt-0.5 text-neutral-500 dark:!text-neutral-500" aria-hidden="true" />
+        <Separator className="bg-neutral-800" />
+        <div className="flex items-start gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-3">
+          <User size={18} className="mt-0.5 text-neutral-500" aria-hidden="true" />
           <div>
-            <p className="text-xs text-neutral-500 dark:!text-neutral-500">{LABEL_OWNER}</p>
-            <p className="text-sm font-medium text-neutral-950 dark:!text-neutral-950">
+            <p className="text-xs text-neutral-500">{LABEL_OWNER}</p>
+            <p className="text-sm font-medium text-neutral-100">
               {deal.owner?.name || deal.owner?.email || DEFAULT_OWNER_TEXT}
             </p>
           </div>

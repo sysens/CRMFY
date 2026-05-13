@@ -28,7 +28,7 @@ import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "
 import { fetchTargetStats } from "./target-stats"
 import { fetchEmployeePresenceHeatmap } from "./presence-heatmap"
 
-const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+const INTERNAL_PIPELINE_NAME_PREFIX = "__crmfy_"
 const DASHBOARD_STATS_NOTICE_MS = 1000
 
 function readPositiveMsEnv(name: string, fallbackMs: number): number {
@@ -494,12 +494,12 @@ async function fetchPipelineStatsFromGrouped(
   const pipelinesWhere: {
     workspaceId: string
     deletedAt: null
-    name: { not: string }
+    NOT: { name: { startsWith: string } }
     id?: string
   } = {
     workspaceId,
     deletedAt: null,
-    name: { not: LEAD_STAGE_PIPELINE_NAME },
+    NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
   }
   if (pipelineIdFilter) pipelinesWhere.id = pipelineIdFilter
 
@@ -518,7 +518,7 @@ async function fetchPipelineStatsFromGrouped(
       where: {
         workspaceId,
         deletedAt: null,
-        name: { not: LEAD_STAGE_PIPELINE_NAME },
+        NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
       },
       select: { id: true, name: true },
       orderBy: { createdAt: "asc" },

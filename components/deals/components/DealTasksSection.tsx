@@ -95,14 +95,14 @@ export function DealTasksSection({ dealId, onTaskUpdate }: DealTasksSectionProps
   return (
     <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
       <div className="flex items-center justify-between">
-        <span className="text-sm text-neutral-500 dark:text-neutral-400">
+        <span className="text-sm text-neutral-500">
           {tasks.length} ta vazifa
         </span>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          className="gap-2"
+          className="gap-2 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
           onClick={() => router.push(`/tasks?dealId=${encodeURIComponent(dealId)}`)}
         >
           <Plus size={14} />
@@ -111,7 +111,7 @@ export function DealTasksSection({ dealId, onTaskUpdate }: DealTasksSectionProps
       </div>
 
       {tasks.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-border bg-neutral-200/30 dark:bg-neutral-800/30 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        <div className="rounded-md border border-dashed border-neutral-800 bg-neutral-950 py-8 text-center text-sm text-neutral-500">
           Bu bitim uchun vazifalar yo&apos;q. &quot;Vazifa qo&apos;shish&quot; orqali yangi vazifa yarating.
         </div>
       ) : (
@@ -120,7 +120,7 @@ export function DealTasksSection({ dealId, onTaskUpdate }: DealTasksSectionProps
             <li
               key={task.id}
               className={cn(
-                'flex items-center gap-3 rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-3 transition-colors',
+                'flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-3 transition-colors',
                 task.isDone && 'opacity-70'
               )}
             >
@@ -128,13 +128,13 @@ export function DealTasksSection({ dealId, onTaskUpdate }: DealTasksSectionProps
                 type="button"
                 onClick={() => handleCompleteToggle(task)}
                 disabled={togglingId === task.id}
-                className="shrink-0 text-neutral-500 dark:text-neutral-400 hover:text-orange-500 disabled:opacity-50"
+                className="shrink-0 text-neutral-500 hover:text-neutral-100 disabled:opacity-50"
                 aria-label={task.isDone ? 'Bekor qilish' : 'Bajarildi deb belgilash'}
               >
                 {togglingId === task.id ? (
                   <Loader2 size={18} className="animate-spin" />
                 ) : task.isDone ? (
-                  <CheckCircle2 size={18} className="text-orange-500" />
+                  <CheckCircle2 size={18} className="text-neutral-200" />
                 ) : (
                   <Circle size={18} />
                 )}
@@ -142,19 +142,19 @@ export function DealTasksSection({ dealId, onTaskUpdate }: DealTasksSectionProps
               <div className="min-w-0 flex-1">
                 <p
                   className={cn(
-                    'text-sm font-medium text-neutral-950 dark:text-neutral-50 truncate',
-                    task.isDone && 'line-through text-neutral-500 dark:text-neutral-400'
+                    'text-sm font-medium text-neutral-100 truncate',
+                    task.isDone && 'line-through text-neutral-500'
                   )}
                 >
                   {task.title || 'Vazifa'}
                 </p>
-                <div className="text-neutral-500 dark:text-neutral-400">{formatDue(task.dueAt)}</div>
+                <div className="text-neutral-500">{formatDue(task.dueAt)}</div>
               </div>
               <button
                 type="button"
                 onClick={() => handleDelete(task)}
                 disabled={deletingId === task.id}
-                className="shrink-0 p-1.5 text-neutral-500 dark:text-neutral-400 hover:text-destructive disabled:opacity-50 rounded"
+                className="shrink-0 p-1.5 text-neutral-500 hover:text-red-400 disabled:opacity-50 rounded"
                 aria-label="O'chirish"
               >
                 {deletingId === task.id ? (

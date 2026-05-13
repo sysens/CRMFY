@@ -35,6 +35,7 @@ const updateLeadSchema = z.object({
   universityId: z.string().trim().min(1).optional().nullable(),
   facultyId: z.string().trim().min(1).optional().nullable(),
   programId: z.string().trim().min(1).optional().nullable(),
+  pipelineId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().trim().min(1).optional(),
   leadSourceId: z.string().trim().min(1).optional().nullable(),
   customFields: z.array(customFieldValueSchema).optional(),
@@ -88,17 +89,21 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       return forbidden("No permission to edit this lead")
     }
 
-    const normalizedStatus = parsed.data.status !== undefined
-      ? normalizeLeadStageId(parsed.data.status) ?? parsed.data.status.trim()
+    const { pipelineId, ...leadUpdateInput } = parsed.data
+    const stagePipelineId = pipelineId?.trim() || null
+    const normalizedStatus = leadUpdateInput.status !== undefined
+      ? normalizeLeadStageId(leadUpdateInput.status) ?? leadUpdateInput.status.trim()
       : undefined
 
-    if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus))) {
+    if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus, { pipelineId: stagePipelineId }))) {
       return forbidden("Lead bosqichi topilmadi")
     }
 
     const lead = await leadManagementService.updateLead(auth, id, {
-      ...parsed.data,
+      ...leadUpdateInput,
       status: normalizedStatus,
+    }, {
+      stagePipelineId,
     })
 
     const serializedLead = await serializeEntityWithCustomFields(

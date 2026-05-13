@@ -12,10 +12,10 @@
  * `workers/worker.ts` da setInterval orqali chaqiriladi.
  */
 
+import { prisma } from "@/lib/server/db"
 import { emitEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
-import * as repository from "./lead-sla-monitor.repository"
 
 const SLA_BREACH_DEDUPE_HOURS = 24 // bir lead uchun bir kunda bir marta SLA breach yoziladi
 
@@ -58,7 +58,9 @@ export async function processLeadSlaMonitor(now: Date = new Date()): Promise<Pro
 
   // Workspace-larni topamiz. Har bir workspace o'z SLA konfiguratsiyasiga ega
   // bo'lishi mumkin (kelajakda — hozircha defaults).
-  const workspaces = await repository.listLeadSlaWorkspaces()
+  const workspaces = await prisma.workspace.findMany({
+    select: { id: true, inboxRoutingMode: true },
+  })
 
   for (const workspace of workspaces) {
     // Default SLA: 2 soat "NEW" stage'da bo'lib qolgan lid uchun
@@ -112,19 +114,33 @@ async function processSlaForWorkspace(
   const threshold = new Date(now.getTime() - config.thresholdHours * 60 * 60 * 1000)
   const dedupeWindow = new Date(now.getTime() - SLA_BREACH_DEDUPE_HOURS * 60 * 60 * 1000)
 
-  const leads = await repository.listLeadsPastSlaThreshold({
-    workspaceId,
-    status: config.status,
-    threshold,
+  const leads = await prisma.lead.findMany({
+    where: {
+      workspaceId,
+      deletedAt: null,
+      status: config.status,
+      updatedAt: { lte: threshold },
+    },
+    select: {
+      id: true,
+      ownerId: true,
+      title: true,
+      updatedAt: true,
+    },
   })
 
   let count = 0
   for (const lead of leads) {
     // Idempotency: oxirgi 24 soatda shu lid uchun SLA breach yozilganmi?
-    const recentBreach = await repository.hasRecentLeadSlaBreach({
-      workspaceId,
-      leadId: lead.id,
-      dedupeWindow,
+    const recentBreach = await prisma.timelineEvent.findFirst({
+      where: {
+        workspaceId,
+        entityType: "lead",
+        entityId: lead.id,
+        type: "automation.lead_sla_breach",
+        createdAt: { gte: dedupeWindow },
+      },
+      select: { id: true },
     })
     if (recentBreach) continue
 
@@ -133,8 +149,11 @@ async function processSlaForWorkspace(
       recipientIds.add(lead.ownerId)
     }
     if (config.notify === "workspace_admin" || config.notify === "both") {
-      const adminUserIds = await repository.listWorkspaceAdminUserIds(workspaceId)
-      for (const adminUserId of adminUserIds) recipientIds.add(adminUserId)
+      const admins = await prisma.workspaceMember.findMany({
+        where: { workspaceId, role: "admin" },
+        select: { userId: true },
+      })
+      for (const admin of admins) recipientIds.add(admin.userId)
     }
 
     if (recipientIds.size === 0) continue
@@ -142,22 +161,32 @@ async function processSlaForWorkspace(
     const titleVar = lead.title?.trim() || "Yangi lid"
     const notificationBody = config.body.replace("{title}", titleVar)
 
-    const recipients = Array.from(recipientIds)
-    await repository.createLeadSlaNotifications({
-      workspaceId,
-      leadId: lead.id,
-      userIds: recipients,
-      title: config.title,
-      body: notificationBody,
-      now,
+    await prisma.notification.createMany({
+      data: Array.from(recipientIds).map((userId) => ({
+        workspaceId,
+        userId,
+        title: config.title,
+        body: notificationBody,
+        type: "AUTOMATION",
+        link: `/leads?id=${lead.id}`,
+        dedupeKey: `lead_sla:${lead.id}:${userId}:${Math.floor(now.getTime() / (24 * 3600 * 1000))}`,
+      })),
+      skipDuplicates: true,
     })
 
-    await repository.createLeadSlaBreachTimelineEvent({
-      workspaceId,
-      leadId: lead.id,
-      status: config.status,
-      thresholdHours: config.thresholdHours,
-      recipients,
+    await prisma.timelineEvent.create({
+      data: {
+        workspaceId,
+        entityType: "lead",
+        entityId: lead.id,
+        type: "automation.lead_sla_breach",
+        payloadJson: {
+          status: config.status,
+          thresholdHours: config.thresholdHours,
+          recipients: Array.from(recipientIds),
+          via: "lead_sla_monitor",
+        },
+      },
     })
 
     await emitEvent({
@@ -186,34 +215,52 @@ async function processAutoMoveForWorkspace(
   const threshold = new Date(now.getTime() - config.thresholdHours * 60 * 60 * 1000)
 
   // Faqat updatedAt > threshold dan eski va status mos kelganlarni topamiz.
-  const leads = await repository.listLeadsPastAutoMoveThreshold({
-    workspaceId,
-    fromStatus: config.fromStatus,
-    threshold,
+  const leads = await prisma.lead.findMany({
+    where: {
+      workspaceId,
+      deletedAt: null,
+      status: config.fromStatus,
+      updatedAt: { lte: threshold },
+    },
+    select: { id: true, ownerId: true, title: true },
   })
 
   let count = 0
   for (const lead of leads) {
-    await repository.autoCloseLead({
-      workspaceId,
-      leadId: lead.id,
-      now,
-      fromStatus: config.fromStatus,
-      toStatus: config.toStatus,
-      thresholdHours: config.thresholdHours,
-      reason: config.reason,
-    })
+    await prisma.$transaction([
+      prisma.lead.update({
+        where: { id: lead.id, workspaceId },
+        data: { status: config.toStatus, updatedAt: now },
+      }),
+      prisma.timelineEvent.create({
+        data: {
+          workspaceId,
+          entityType: "lead",
+          entityId: lead.id,
+          type: "automation.lead_auto_closed",
+          payloadJson: {
+            fromStatus: config.fromStatus,
+            toStatus: config.toStatus,
+            thresholdHours: config.thresholdHours,
+            reason: config.reason,
+            via: "lead_sla_monitor",
+          },
+        },
+      }),
+    ])
 
     if (lead.ownerId) {
-      await repository
-        .createLeadAutoClosedNotification({
+      await prisma.notification.create({
+        data: {
           workspaceId,
           userId: lead.ownerId,
-          leadId: lead.id,
-          leadTitle: lead.title,
-          reason: config.reason,
-        })
-        .catch(() => undefined)
+          title: "Lid avtomatik yopildi",
+          body: `"${lead.title ?? "Lid"}" ${config.reason}`,
+          type: "AUTOMATION",
+          link: `/leads?id=${lead.id}`,
+          dedupeKey: `lead_auto_close:${lead.id}`,
+        },
+      }).catch(() => undefined)
     }
 
     count += 1

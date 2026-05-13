@@ -37,8 +37,8 @@ export function CustomFieldsSection({
       const isSaving = savingFields.has(field.id)
 
       return (
-        <div key={field.id} className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 dark:!border-neutral-200 dark:!bg-neutral-50">
-          <p className="mb-2 text-[10px] font-bold uppercase text-neutral-500 dark:!text-neutral-500">
+        <div key={field.id} className="rounded-md border border-neutral-800 bg-neutral-950 p-4">
+          <p className="mb-2 text-[10px] font-bold uppercase text-neutral-500">
             {field.label}
           </p>
           <CustomFieldInput
@@ -54,14 +54,14 @@ export function CustomFieldsSection({
   }, [customFields, customFieldValues, savingFields, onValueChange, onSave])
 
   return (
-    <Card className="gap-0 rounded-2xl border-neutral-200 bg-white text-neutral-950 shadow-sm dark:!border-neutral-200 dark:!bg-white dark:!text-neutral-950">
-      <CardHeader className="border-b border-neutral-200 dark:!border-neutral-200">
-        <CardTitle className="text-base text-neutral-950 dark:!text-neutral-950">{LABEL_CUSTOM_FIELDS}</CardTitle>
-        <CardDescription className="text-neutral-500 dark:!text-neutral-500">Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
+    <Card className="gap-0 rounded-md border-neutral-800 bg-neutral-900 text-neutral-100 shadow-sm">
+      <CardHeader className="border-b border-neutral-800 px-4 py-3">
+        <CardTitle className="text-xs font-bold uppercase tracking-wide text-neutral-200">{LABEL_CUSTOM_FIELDS}</CardTitle>
+        <CardDescription className="text-[11px] text-neutral-500">Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
       </CardHeader>
-      <CardContent className="pt-6">
+      <CardContent className="p-4">
         {customFields.length === 0 ? (
-            <p className="text-sm italic text-neutral-500 dark:!text-neutral-500">
+            <p className="text-sm italic text-neutral-500">
             {PLACEHOLDER_NO_CUSTOM_FIELDS}
           </p>
         ) : (

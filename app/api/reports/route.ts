@@ -136,7 +136,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         where: {
           workspaceId: auth.workspace.id,
           deletedAt: null,
-          name: { not: "__crmfy_lead_pipeline__" },
+          NOT: { name: { startsWith: "__crmfy_" } },
         },
         select: {
           id: true,

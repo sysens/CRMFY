@@ -311,6 +311,10 @@ const LeadsBoardInner = () => {
       toast.error("Bosqich nomini kiriting")
       return
     }
+    if (!activePipelineId) {
+      toast.error("Avval voronka tanlang")
+      return
+    }
 
     const currentStageId = editingStage?.id ?? 'new'
     setSavingStageId(currentStageId)
@@ -322,6 +326,7 @@ const LeadsBoardInner = () => {
             name: nextName.trim(),
             color: nextColor,
             order: value?.order,
+            pipelineId: activePipelineId,
           }),
         })
         toast.success("Bosqich yangilandi")
@@ -332,7 +337,7 @@ const LeadsBoardInner = () => {
             name: nextName.trim(),
             color: nextColor,
             order: value?.order,
-            ...(activePipelineId ? { pipelineId: activePipelineId } : {}),
+            pipelineId: activePipelineId,
           }),
         })
         toast.success("Yangi bosqich yaratildi")
@@ -349,6 +354,10 @@ const LeadsBoardInner = () => {
 
   const handleDeleteStage = useCallback(async (stage: LeadStatus) => {
     if (!stage.isCustom) return
+    if (!activePipelineId) {
+      toast.error("Avval voronka tanlang")
+      return
+    }
     const confirmed = await confirmAsync({
       title: "Bosqichni o'chirish",
       message: `"${stage.name}" bosqichini o'chirmoqchimisiz?`,
@@ -364,11 +373,12 @@ const LeadsBoardInner = () => {
     try {
       const response = await api.request<{ movedLeadsCount?: number }>(`/api/leads/stages/${stage.id}`, {
         method: 'DELETE',
+        body: JSON.stringify({ pipelineId: activePipelineId }),
       })
       const movedCount = response.movedLeadsCount ?? 0
       toast.success(
         movedCount > 0
-          ? `Bosqich o'chirildi, ${movedCount} ta lid "Yangi" bosqichiga ko'chirildi`
+          ? `Bosqich o'chirildi, ${movedCount} ta lid boshqa bosqichga ko'chirildi`
           : "Bosqich o'chirildi"
       )
       await fetchBoard(activePipelineId)
@@ -508,6 +518,10 @@ const LeadsBoardInner = () => {
 
       const reorderedColumns = arrayMove(columnsRef.current, activeIndex, overIndex)
       setColumns(reorderedColumns)
+      if (!activePipelineId) {
+        cleanupDragState()
+        return
+      }
       try {
         await Promise.all(
           reorderedColumns.map((column, index) =>
@@ -517,6 +531,7 @@ const LeadsBoardInner = () => {
                 color: column.color,
                 name: column.title,
                 order: index,
+                pipelineId: activePipelineId,
               }),
             })
           )
@@ -575,7 +590,7 @@ const LeadsBoardInner = () => {
       try {
         await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ status: overColumnId })
+          body: JSON.stringify({ status: overColumnId, pipelineId: activePipelineId })
         })
         toast.success('Lid holati yangilandi')
         await fetchBoard(activePipelineId)
@@ -833,7 +848,14 @@ const LeadsBoardInner = () => {
         </DndContext>
       </CardContent>
 
-      {selectedLeadId && <LeadDetailModal leadId={selectedLeadId} onClose={handleCloseDetail} onUpdated={() => void fetchBoard(activePipelineId)} />}
+      {selectedLeadId && (
+        <LeadDetailModal
+          leadId={selectedLeadId}
+          pipelineId={activePipelineId}
+          onClose={handleCloseDetail}
+          onUpdated={() => void fetchBoard(activePipelineId)}
+        />
+      )}
       {isCreateModalOpen && (
         <CreateLeadModal
           pipelineId={activePipelineId}

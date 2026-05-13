@@ -78,7 +78,7 @@ export function CustomFieldInput({
         onChange={(e) => onChange(e.target.value)}
         onBlur={handleSave}
         placeholder={`${field.label} kiriting`}
-        className="h-8 text-sm"
+        className="h-8 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100"
         aria-label={field.label}
         disabled={disabled}
       />
@@ -94,7 +94,7 @@ export function CustomFieldInput({
         onChange={(e) => onChange(e.target.value)}
         onBlur={handleSave}
         placeholder={`${field.label} kiriting`}
-        className="h-8 text-sm"
+        className="h-8 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100"
         disabled={disabled}
         aria-label={field.label}
       />
@@ -111,7 +111,7 @@ export function CustomFieldInput({
           onChange(e.target.value)
           onSave?.()
         }}
-        className="h-8 text-sm"
+        className="h-8 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100"
         disabled={disabled}
         aria-label={field.label}
       />
@@ -133,7 +133,7 @@ export function CustomFieldInput({
           disabled={disabled}
           aria-label={field.label}
         />
-        <span className="text-sm">{boolValue ? LABEL_YES : LABEL_NO}</span>
+        <span className="text-sm text-neutral-200">{boolValue ? LABEL_YES : LABEL_NO}</span>
       </label>
     )
   }
@@ -149,7 +149,7 @@ export function CustomFieldInput({
         }}
         disabled={disabled}
       >
-        <SelectTrigger className="h-8 w-full text-sm" aria-label={field.label}>
+        <SelectTrigger className="h-8 w-full rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100" aria-label={field.label}>
           <SelectValue placeholder={PLACEHOLDER_SELECT} />
         </SelectTrigger>
         <SelectContent>
@@ -184,8 +184,8 @@ export function CustomFieldInput({
               className={cn(
                 'px-2 py-1 text-xs rounded-full border transition-colors',
                 isSelected
-                  ? 'bg-orange-500 text-white border-orange-500'
-                  : 'bg-neutral-200 dark:bg-neutral-800 border-border hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80'
+                  ? 'border-neutral-300 bg-neutral-100 text-neutral-950'
+                  : 'border-neutral-700 bg-neutral-900 text-neutral-300 hover:bg-neutral-800'
               )}
               disabled={disabled}
               aria-label={`${opt} ${isSelected ? 'tanlangan' : 'tanlanmagan'}`}
@@ -204,13 +204,13 @@ export function CustomFieldInput({
     return (
       <div className="space-y-2">
         {fileValue?.url ? (
-          <div className="rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2 group">
+          <div className="rounded border border-neutral-800 bg-neutral-900 p-2 group">
             <div className="flex items-center justify-between gap-2">
               <a
                 href={fileValue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-orange-500 hover:underline truncate max-w-45 font-medium"
+                className="text-xs text-neutral-200 hover:underline truncate max-w-45 font-medium"
               >
                 {getFilenameFromUrl(fileValue.url)}
               </a>
@@ -220,7 +220,7 @@ export function CustomFieldInput({
                   onChange(null)
                   onSave?.()
                 }}
-                className="text-neutral-500 dark:text-neutral-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="text-neutral-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
                 disabled={disabled}
                 aria-label="Faylni o'chirish"
               >
@@ -231,7 +231,7 @@ export function CustomFieldInput({
               <button
                 type="button"
                 onClick={() => downloadFile(fileValue.url, fileValue.text)}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-100 transition-colors hover:bg-neutral-800"
               >
                 <Download size={12} aria-hidden="true" />
                 Yuklab olish
@@ -239,7 +239,7 @@ export function CustomFieldInput({
               <button
                 type="button"
                 onClick={() => printFile(fileValue.url, fileValue.text)}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-md border border-neutral-700 bg-neutral-950 px-2 py-1 text-[11px] text-neutral-100 transition-colors hover:bg-neutral-800"
               >
                 <Printer size={12} aria-hidden="true" />
                 Chop etish
@@ -259,7 +259,7 @@ export function CustomFieldInput({
             <label
               htmlFor={`file-${field.id}`}
               className={cn(
-                'flex items-center justify-center w-full h-8 border border-dashed border-border rounded-md cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium',
+                'flex items-center justify-center w-full h-8 border border-dashed border-neutral-700 rounded-md cursor-pointer hover:bg-neutral-800 transition-colors text-xs text-neutral-500 font-medium',
                 (disabled || uploading) && 'opacity-50 cursor-not-allowed'
               )}
             >
@@ -283,7 +283,7 @@ export function CustomFieldInput({
 
   // Unsupported field type
   return (
-    <p className="text-sm text-neutral-500 dark:text-neutral-400 italic">
+    <p className="text-sm text-neutral-500 italic">
       {PLACEHOLDER_UNSUPPORTED_FIELD}
     </p>
   )

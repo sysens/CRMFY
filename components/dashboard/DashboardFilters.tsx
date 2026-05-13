@@ -36,7 +36,7 @@ export function DashboardFilters({
   return (
     <div className="flex flex-wrap gap-3 items-center">
       <Select value={period} onValueChange={setPeriod}>
-        <SelectTrigger className={`${triggerClassName} w-[140px]`}>
+        <SelectTrigger className={`${triggerClassName} w-35`}>
           <SelectValue placeholder="Davr" />
         </SelectTrigger>
         <SelectContent>
@@ -58,14 +58,14 @@ export function DashboardFilters({
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="h-8 w-[130px] rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
+              className="h-8 w-32.5 rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
             />
             <span className="text-neutral-500 dark:text-neutral-400">-</span>
             <Input
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="h-8 w-[130px] rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
+              className="h-8 w-32.5 rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
             />
             <CalendarIcon size={14} className="text-neutral-500 dark:text-neutral-400 mr-1" />
           </div>

@@ -159,6 +159,7 @@ export const contactSearchSchema = paginationSchema.extend({
 export const leadSearchSchema = paginationSchema.extend({
   q: z.string().optional(),
   status: z.string().optional(),
+  pipelineId: z.string().optional(),
   leadSourceId: z.string().optional(),
   ownerId: z.string().optional(),
 })

@@ -241,6 +241,10 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
       toast.error("Bosqich nomini kiriting")
       return
     }
+    if (!pipelineId) {
+      toast.error("Avval voronka tanlang")
+      return
+    }
 
     setIsCreatingStage(true)
     try {
@@ -248,7 +252,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         method: 'POST',
         body: JSON.stringify({
           name: stageName,
-          ...(pipelineId ? { pipelineId } : {}),
+          pipelineId,
         }),
       })
       const createdStage = data.stage
@@ -299,6 +303,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         universityId: isUniversityServiceType ? universityId || null : null,
         facultyId: isUniversityServiceType ? facultyId || null : null,
         programId: isUniversityServiceType ? programId || null : null,
+        pipelineId: pipelineId || null,
         leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
         ownerId: formData.ownerId.trim() ? formData.ownerId : (null as string | null),
         // Bo'sh stringni yubormaymiz — zod .min(1) ni triggerlamasligi uchun

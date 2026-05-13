@@ -178,8 +178,8 @@ export function DealDetailModal({
   const stageName = deal.stage?.name || 'Bosqich belgilanmagan'
   const pipelineName = deal.pipeline?.name || 'Voronka belgilanmagan'
   const profileChips = [
-    pipelineName,
     stageName,
+    pipelineName,
     deal.serviceType?.name,
     deal.university?.name,
     deal.currency,
@@ -189,7 +189,7 @@ export function DealDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[920px] gap-0 overflow-hidden rounded-[22px] border-0 bg-transparent p-0 shadow-2xl sm:max-w-[920px]"
+        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[820px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[820px]"
       >
         <DialogTitle className="sr-only">{deal.title}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -235,7 +235,7 @@ export function DealDetailModal({
           ]}
           onClose={onClose}
           onTabChange={setActiveTab}
-          subtitle={deal.contact?.email || `Bitim ID: ${deal.dealId || deal.id}`}
+          subtitle={`Bitim ID: ${deal.dealId || deal.id}`}
           tabs={[
             { value: 'info', label: 'Profil', icon: <FileText aria-hidden="true" /> },
             { value: 'notes', label: 'Eslatmalar', icon: <FileText aria-hidden="true" /> },
@@ -264,7 +264,7 @@ export function DealDetailModal({
                       variant="outline"
                       onClick={handleDiscardEdit}
                       disabled={saving}
-                      className="min-w-28 rounded-xl border-neutral-200 bg-white text-neutral-950 hover:bg-neutral-50"
+                      className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
                     >
                       <XCircle className="mr-2 h-4 w-4" aria-hidden="true" />
                       Bekor qilish
@@ -273,7 +273,7 @@ export function DealDetailModal({
                       type="button"
                       onClick={() => void handleSave()}
                       disabled={saving}
-                      className="min-w-32 rounded-xl bg-neutral-950 text-white hover:bg-neutral-800"
+                      className="min-w-32 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
                     >
                       {saving ? (
                         <Save className="mr-2 h-4 w-4 animate-pulse" aria-hidden="true" />
@@ -289,14 +289,14 @@ export function DealDetailModal({
                       type="button"
                       variant="outline"
                       onClick={onClose}
-                      className="min-w-28 rounded-xl border-neutral-200 bg-white text-neutral-950 hover:bg-neutral-50"
+                      className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
                     >
                       Yopish
                     </Button>
                     <Button
                       type="button"
                       onClick={() => setIsEditing(true)}
-                      className="min-w-32 rounded-xl bg-neutral-950 text-white hover:bg-neutral-800"
+                      className="min-w-32 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
                     >
                       <Edit3 className="mr-2 h-4 w-4" aria-hidden="true" />
                       Tahrirlash
@@ -309,43 +309,43 @@ export function DealDetailModal({
         >
           {activeTab === TAB_INFO && (
             <div
-              className="space-y-5 animate-in fade-in duration-300"
+              className="space-y-4 animate-in fade-in duration-300"
               role="tabpanel"
               id="tab-panel-info"
               aria-labelledby="tab-info"
             >
-              <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm">
-                <div className="mb-4 flex items-center justify-between gap-3 border-b border-neutral-100 pb-3">
+              <section className="rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
+                <div className="mb-4 flex items-center justify-between gap-3 border-b border-neutral-800 pb-3">
                   <div>
-                    <h3 className="text-sm font-bold text-neutral-950">Asosiy profil</h3>
-                    <p className="mt-1 text-xs text-neutral-500">Bitim nomi va bosqichi.</p>
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Asosiy profil</h3>
+                    <p className="mt-1 text-[11px] text-neutral-500">Bitim nomi va bosqichi.</p>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-neutral-700">Bitim nomi</label>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Bitim nomi</label>
                     {isEditing ? (
                       <Input
                         value={editForm.title}
                         onChange={(event) => handleEditFormChange({ title: event.target.value })}
                         disabled={saving}
-                        className="h-11 rounded-xl border-neutral-200 bg-white text-sm font-semibold text-neutral-950 shadow-none"
+                        className="h-10 rounded-md border-neutral-700 bg-neutral-950 text-sm font-semibold text-neutral-100 shadow-none"
                       />
                     ) : (
-                      <div className="flex h-11 items-center rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold text-neutral-950">
+                      <div className="flex h-10 items-center rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm font-semibold text-neutral-100">
                         {deal.title}
                       </div>
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-neutral-700">Bosqich</label>
+                    <label className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500">Bosqich</label>
                     {isEditing ? (
                       <Select
                         value={editForm.stageId}
                         onValueChange={(value) => handleEditFormChange({ stageId: value })}
                         disabled={saving}
                       >
-                        <SelectTrigger className="h-11 rounded-xl border-neutral-200 bg-white text-sm font-semibold text-neutral-950 shadow-none">
+                        <SelectTrigger className="h-10 rounded-md border-neutral-700 bg-neutral-950 text-sm font-semibold text-neutral-100 shadow-none">
                           <SelectValue placeholder="Bosqichni tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -357,7 +357,7 @@ export function DealDetailModal({
                         </SelectContent>
                       </Select>
                     ) : (
-                      <div className="flex h-11 items-center rounded-xl border border-neutral-200 bg-neutral-50 px-3 text-sm font-semibold text-neutral-950">
+                      <div className="flex h-10 items-center rounded-md border border-neutral-800 bg-neutral-950 px-3 text-sm font-semibold text-neutral-100">
                         {stageName}
                       </div>
                     )}

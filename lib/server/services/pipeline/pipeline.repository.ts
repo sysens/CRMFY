@@ -7,7 +7,7 @@ import {
   StageCreateInput,
 } from "./pipeline.types"
 
-const LEAD_STAGE_PIPELINE_NAME = "__crmfy_lead_pipeline__"
+const INTERNAL_PIPELINE_NAME_PREFIX = "__crmfy_"
 
 export async function findPipelines(filters: PipelineFilters) {
   const { workspaceId, departmentId, orgUnitId, includeStages = true } = filters
@@ -16,7 +16,7 @@ export async function findPipelines(filters: PipelineFilters) {
     where: {
       workspaceId,
       deletedAt: null,
-      name: { not: LEAD_STAGE_PIPELINE_NAME },
+      NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
       ...(orgUnitId === undefined ? {} : { orgUnitId }),
       ...(departmentId === undefined
         ? {}
@@ -226,4 +226,3 @@ export async function buildScopeLookup(
     orgUnitNames: new Map(orgUnits.map((o) => [o.id, o.name])),
   }
 }
-

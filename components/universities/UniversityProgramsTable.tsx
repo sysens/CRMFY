@@ -142,7 +142,7 @@ export function UniversityProgramsTable({ university, onApply }: UniversityProgr
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[240px]">
+        <div className="relative flex-1 min-w-60">
           <GraduationCap className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
           <Input
             value={search}

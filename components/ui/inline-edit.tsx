@@ -60,21 +60,21 @@ export function InlineEditPanel({
   return (
     <section
       className={cn(
-        'overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-sm dark:!border-neutral-200 dark:!bg-white',
+        'overflow-hidden rounded-md border border-neutral-800 bg-neutral-900 shadow-sm',
         className
       )}
     >
       {title || description ? (
-        <div className="border-b border-neutral-200 bg-neutral-50 px-5 py-4 dark:!border-neutral-200 dark:!bg-neutral-50">
+        <div className="border-b border-neutral-800 bg-neutral-900 px-4 py-3">
           {title ? (
-            <h3 className="text-sm font-bold text-neutral-950 dark:!text-neutral-950">{title}</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">{title}</h3>
           ) : null}
           {description ? (
-            <p className="mt-1 text-xs text-neutral-500 dark:!text-neutral-500">{description}</p>
+            <p className="mt-1 text-[11px] text-neutral-500">{description}</p>
           ) : null}
         </div>
       ) : null}
-      <div className="divide-y divide-neutral-200 dark:!divide-neutral-200">{children}</div>
+      <div className="divide-y divide-neutral-800">{children}</div>
     </section>
   )
 }
@@ -121,18 +121,18 @@ export function InlineEditField({
   return (
     <div
       className={cn(
-        'group/field bg-white px-5 py-4 transition-colors hover:bg-neutral-50 dark:!bg-white dark:hover:!bg-neutral-50',
+        'group/field bg-neutral-900 px-4 py-3 transition-colors hover:bg-neutral-800',
         className
       )}
     >
       <div className="flex items-start gap-3">
         {icon ? (
-            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-neutral-500 dark:!text-neutral-500">
+            <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center text-neutral-500">
             {icon}
           </div>
         ) : null}
         <div className="min-w-0 flex-1">
-          <label htmlFor={inputId} className="block text-xs font-medium text-neutral-500 dark:!text-neutral-500">
+          <label htmlFor={inputId} className="block text-[11px] font-semibold uppercase tracking-wide text-neutral-500">
             {label}
           </label>
 
@@ -140,7 +140,7 @@ export function InlineEditField({
             <div className="mt-1.5 flex items-start gap-2">
               <div className="relative min-w-0 flex-1">
                 {inputPrefix ? (
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-neutral-500">
                     {inputPrefix}
                   </span>
                 ) : null}
@@ -151,7 +151,7 @@ export function InlineEditField({
                     onChange={(event) => handleChange(event.target.value)}
                     placeholder={placeholder}
                     disabled={disabled}
-                    className="min-h-24 resize-none rounded-xl border-neutral-200 bg-white text-sm font-semibold text-neutral-950 shadow-none dark:!border-neutral-200 dark:!bg-white dark:!text-neutral-950"
+                    className="min-h-24 resize-none rounded-md border-neutral-700 bg-neutral-950 text-sm font-semibold text-neutral-100 shadow-none"
                   />
                 ) : (
                   <Input
@@ -167,7 +167,7 @@ export function InlineEditField({
                     placeholder={placeholder}
                     disabled={disabled}
                     className={cn(
-                       'h-10 rounded-xl border-neutral-200 bg-white text-sm font-semibold text-neutral-950 shadow-none dark:!border-neutral-200 dark:!bg-white dark:!text-neutral-950',
+                       'h-10 rounded-md border-neutral-700 bg-neutral-950 text-sm font-semibold text-neutral-100 shadow-none',
                       inputPrefix && 'pl-14'
                     )}
                   />
@@ -176,14 +176,14 @@ export function InlineEditField({
 
               {canInlineEdit ? (
                 <div className="flex shrink-0 gap-1">
-                  <Button type="button" size="icon" className="h-9 w-9 rounded-xl" onClick={() => void handleSave()}>
+                  <Button type="button" size="icon" className="h-9 w-9 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white" onClick={() => void handleSave()}>
                     <Check className="h-4 w-4" />
                   </Button>
                   <Button
                     type="button"
                     size="icon"
                     variant="outline"
-                    className="h-9 w-9 rounded-xl"
+                    className="h-9 w-9 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
                     onClick={() => {
                       setLocalValue(inputValue ?? '')
                       setLocalEditing(false)
@@ -196,7 +196,7 @@ export function InlineEditField({
             </div>
           ) : (
             <div className="mt-1 flex min-h-7 items-center justify-between gap-3">
-              <div className="min-w-0 text-base font-bold leading-tight text-neutral-950 dark:!text-neutral-950">
+              <div className="min-w-0 text-sm font-bold leading-tight text-neutral-100">
                 {value}
               </div>
               {canInlineEdit ? (
@@ -204,7 +204,7 @@ export function InlineEditField({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-8 w-8 shrink-0 rounded-xl opacity-0 transition-opacity group-hover/field:opacity-100"
+                  className="h-8 w-8 shrink-0 rounded-md text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-800 hover:text-neutral-100 group-hover/field:opacity-100"
                   onClick={() => {
                     setLocalValue(inputValue ?? '')
                     setLocalEditing(true)

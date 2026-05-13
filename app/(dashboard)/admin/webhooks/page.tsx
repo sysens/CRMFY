@@ -202,7 +202,7 @@ export default function WebhookLogsPage() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap gap-4">
-            <div className="min-w-[240px] flex-1">
+            <div className="min-w-60 flex-1">
               <div className="relative">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input

@@ -15,6 +15,11 @@ const updateLeadStageSchema = z.object({
   name: z.string().trim().min(1).max(64),
   color: z.string().trim().min(1).max(20).optional(),
   order: z.number().int().min(0).optional(),
+  pipelineId: z.string().trim().min(1),
+})
+
+const deleteLeadStageSchema = z.object({
+  pipelineId: z.string().trim().min(1),
 })
 
 type Params = { id: string }
@@ -42,6 +47,7 @@ export const PATCH = withAuth(
         name: parsed.data.name,
         color: parsed.data.color,
         order: parsed.data.order,
+        pipelineId: parsed.data.pipelineId,
       })
       return jsonSuccess({ stage })
     } catch (error) {
@@ -64,10 +70,16 @@ export const DELETE = withAuth(
       return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
     }
 
+    const parsed = deleteLeadStageSchema.safeParse(await req.json().catch(() => null))
+    if (!parsed.success) {
+      return badRequest("Invalid body", parsed.error.flatten())
+    }
+
     try {
       const result = await deleteLeadStage({
         workspaceId: auth.workspace.id,
         stageId: params?.id ?? "",
+        pipelineId: parsed.data.pipelineId,
       })
       return jsonSuccess(result)
     } catch (error) {
