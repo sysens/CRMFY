@@ -21,7 +21,7 @@ type SipCallResponse =
       success: true
       accountId: string
       externalCallId: string | null
-      provider: 'asterisk_ari'
+      provider: 'asterisk_ari' | 'sipuni'
     }
   | {
       success: false

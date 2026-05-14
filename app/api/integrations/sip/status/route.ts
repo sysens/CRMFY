@@ -15,6 +15,9 @@ type SipCredentials = {
   ariApplication?: string
   endpointTemplate?: string
   callerId?: string | null
+  sipuniUser?: string
+  sipnumber?: string
+  sipnumber2?: string | null
 }
 
 const resolveStatusError = (error: Error) => {
@@ -51,16 +54,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       accounts: accounts.map((account) => {
         const credentials = (account.credentials ?? {}) as SipCredentials
+        const pbxType = credentials.pbxType === "sipuni" ? "sipuni" : "asterisk_ari"
         return {
           id: account.id,
           name: account.name,
           phoneNumber: account.externalId,
           status: account.status,
-          pbxType: credentials.pbxType ?? "asterisk_ari",
+          pbxType,
           countryCode: credentials.countryCode ?? null,
           ariBaseUrl: credentials.ariBaseUrl ?? null,
           ariApplication: credentials.ariApplication ?? null,
           endpointTemplate: credentials.endpointTemplate ?? null,
+          sipuniUser: credentials.sipuniUser ?? null,
+          sipnumber: credentials.sipnumber ?? null,
+          sipnumber2: credentials.sipnumber2 ?? null,
           callerId: credentials.callerId ?? null,
           createdAt: account.createdAt,
         }

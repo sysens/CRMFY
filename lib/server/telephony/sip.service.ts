@@ -4,11 +4,21 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { normalizePhone } from "@/lib/server/contacts"
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import {
+  normalizeSipuniWebhook,
+  originateSipuniCall,
+  type SipuniWebhookInput,
+} from "./sipuni.adapter"
 import type {
+  AsteriskAriCredentials,
+  AsteriskAriSecrets,
   SipChannelAccountCredentials,
   SipChannelAccountSecrets,
   SipOriginateResult,
+  SipPbxType,
   SipTrunkCountry,
+  SipuniCredentials,
+  SipuniSecrets,
   SipWebhookPayload,
 } from "./sip.types"
 
@@ -31,6 +41,9 @@ type SipChannelAccountRecord = {
     ariApplication?: string
     endpointTemplate?: string
     callerId?: string | null
+    sipuniUser?: string
+    sipnumber?: string
+    sipnumber2?: string | null
   } | null
 }
 
@@ -57,43 +70,70 @@ function resolveAccountCountry(credentials: SipChannelAccountRecord["credentials
   return detectSipTrunkCountry(credentials?.phoneNumber)
 }
 
+function resolvePbxType(credentials: SipChannelAccountRecord["credentials"]): SipPbxType {
+  return credentials?.pbxType === "sipuni" ? "sipuni" : "asterisk_ari"
+}
+
 function parseCredentials(account: SipChannelAccountRecord): SipChannelAccountCredentials | null {
   const credentials = account.credentials
-  if (
-    !credentials ||
-    credentials.pbxType !== "asterisk_ari" ||
-    !credentials.phoneNumber ||
-    !credentials.ariBaseUrl ||
-    !credentials.ariApplication ||
-    !credentials.endpointTemplate
-  ) {
-    return null
-  }
+  if (!credentials || !credentials.phoneNumber) return null
 
   const countryCode = resolveAccountCountry(credentials)
   if (!countryCode) return null
 
+  const pbxType = resolvePbxType(credentials)
+
+  if (pbxType === "asterisk_ari") {
+    if (!credentials.ariBaseUrl || !credentials.ariApplication || !credentials.endpointTemplate) {
+      return null
+    }
+    return {
+      pbxType: "asterisk_ari",
+      countryCode,
+      phoneNumber: credentials.phoneNumber,
+      ariBaseUrl: normalizeBaseUrl(credentials.ariBaseUrl),
+      ariApplication: credentials.ariApplication,
+      endpointTemplate: credentials.endpointTemplate,
+      callerId: credentials.callerId ?? null,
+    }
+  }
+
+  if (!credentials.sipuniUser || !credentials.sipnumber) {
+    return null
+  }
   return {
-    pbxType: "asterisk_ari",
+    pbxType: "sipuni",
     countryCode,
     phoneNumber: credentials.phoneNumber,
-    ariBaseUrl: normalizeBaseUrl(credentials.ariBaseUrl),
-    ariApplication: credentials.ariApplication,
-    endpointTemplate: credentials.endpointTemplate,
+    sipuniUser: credentials.sipuniUser,
+    sipnumber: credentials.sipnumber,
+    sipnumber2: credentials.sipnumber2 ?? null,
     callerId: credentials.callerId ?? null,
   }
 }
 
-function parseSecrets(account: SipChannelAccountRecord): SipChannelAccountSecrets | null {
+function parseSecrets(
+  account: SipChannelAccountRecord,
+  pbxType: SipPbxType
+): SipChannelAccountSecrets | null {
   try {
     const decrypted = decryptSecret(account.accessTokenEncrypted)
-    const parsed = JSON.parse(decrypted) as Partial<SipChannelAccountSecrets>
-    if (!parsed.ariUsername || !parsed.ariPassword || !parsed.webhookSecret) {
-      return null
+    const parsed = JSON.parse(decrypted) as Partial<AsteriskAriSecrets & SipuniSecrets>
+
+    if (!parsed.webhookSecret) return null
+
+    if (pbxType === "asterisk_ari") {
+      if (!parsed.ariUsername || !parsed.ariPassword) return null
+      return {
+        ariUsername: parsed.ariUsername,
+        ariPassword: parsed.ariPassword,
+        webhookSecret: parsed.webhookSecret,
+      }
     }
+
+    if (!parsed.sipuniSecret) return null
     return {
-      ariUsername: parsed.ariUsername,
-      ariPassword: parsed.ariPassword,
+      sipuniSecret: parsed.sipuniSecret,
       webhookSecret: parsed.webhookSecret,
     }
   } catch {
@@ -201,6 +241,73 @@ async function resolveCallTargetPhone(input: {
   return normalizePhone(deal?.contact?.phone ?? null)
 }
 
+async function originateAsteriskCall(input: {
+  accountId: string
+  workspaceId: string
+  dealId?: string
+  contactId?: string
+  phoneNumber: string
+  credentials: AsteriskAriCredentials
+  secrets: AsteriskAriSecrets
+}): Promise<SipOriginateResult> {
+  const endpoint = buildEndpoint(input.credentials.endpointTemplate, input.phoneNumber)
+  const url = new URL(`${input.credentials.ariBaseUrl}/ari/channels`)
+  url.searchParams.set("endpoint", endpoint)
+  url.searchParams.set("app", input.credentials.ariApplication)
+  url.searchParams.set("timeout", "30")
+  if (input.credentials.callerId) {
+    url.searchParams.set("callerId", input.credentials.callerId)
+  }
+  const ariVariables: Record<string, string> = {
+    CRMFY_WORKSPACE_ID: input.workspaceId,
+    CRMFY_CHANNEL_ACCOUNT_ID: input.accountId,
+  }
+  if (input.dealId) {
+    ariVariables.CRMFY_DEAL_ID = input.dealId
+  }
+  if (input.contactId) {
+    ariVariables.CRMFY_CONTACT_ID = input.contactId
+  }
+  url.searchParams.set("variables", JSON.stringify(ariVariables))
+
+  const authHeader = Buffer.from(`${input.secrets.ariUsername}:${input.secrets.ariPassword}`).toString("base64")
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${authHeader}`,
+        Accept: "application/json",
+      },
+    })
+
+    if (!response.ok) {
+      const body = await response.text().catch(() => "")
+      return {
+        success: false,
+        accountId: input.accountId,
+        reason: "pbx_request_failed",
+        detail: `${response.status} ${response.statusText} ${body}`.trim(),
+      }
+    }
+
+    const body = (await response.json().catch(() => null)) as AsteriskAriChannelResponse | null
+    return {
+      success: true,
+      accountId: input.accountId,
+      externalCallId: body?.id ?? null,
+      provider: "asterisk_ari",
+    }
+  } catch (error) {
+    logger.warn({ err: error, accountId: input.accountId }, "[sip] Asterisk ARI originate failed")
+    return {
+      success: false,
+      accountId: input.accountId,
+      reason: "pbx_request_failed",
+      detail: error instanceof Error ? error.message : "Unknown PBX error",
+    }
+  }
+}
+
 export async function originateSipCall(input: {
   workspaceId: string
   dealId?: string
@@ -229,67 +336,32 @@ export async function originateSipCall(input: {
   }
 
   const credentials = parseCredentials(account)
-  const secrets = parseSecrets(account)
-  if (!credentials || !secrets) {
+  if (!credentials) {
+    return { success: false, accountId: account.id, reason: "sip_account_invalid" }
+  }
+  const secrets = parseSecrets(account, credentials.pbxType)
+  if (!secrets) {
     return { success: false, accountId: account.id, reason: "sip_account_invalid" }
   }
 
-  const endpoint = buildEndpoint(credentials.endpointTemplate, phoneNumber)
-  const url = new URL(`${credentials.ariBaseUrl}/ari/channels`)
-  url.searchParams.set("endpoint", endpoint)
-  url.searchParams.set("app", credentials.ariApplication)
-  url.searchParams.set("timeout", "30")
-  if (credentials.callerId) {
-    url.searchParams.set("callerId", credentials.callerId)
-  }
-  const ariVariables: Record<string, string> = {
-    CRMFY_WORKSPACE_ID: input.workspaceId,
-    CRMFY_CHANNEL_ACCOUNT_ID: account.id,
-  }
-  if (input.dealId) {
-    ariVariables.CRMFY_DEAL_ID = input.dealId
-  }
-  if (input.contactId) {
-    ariVariables.CRMFY_CONTACT_ID = input.contactId
-  }
-  url.searchParams.set("variables", JSON.stringify(ariVariables))
-
-  const authHeader = Buffer.from(`${secrets.ariUsername}:${secrets.ariPassword}`).toString("base64")
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        Authorization: `Basic ${authHeader}`,
-        Accept: "application/json",
-      },
+  if (credentials.pbxType === "sipuni") {
+    return originateSipuniCall({
+      accountId: account.id,
+      credentials,
+      secrets: secrets as SipuniSecrets,
+      phoneNumber,
     })
-
-    if (!response.ok) {
-      const body = await response.text().catch(() => "")
-      return {
-        success: false,
-        accountId: account.id,
-        reason: "pbx_request_failed",
-        detail: `${response.status} ${response.statusText} ${body}`.trim(),
-      }
-    }
-
-    const body = (await response.json().catch(() => null)) as AsteriskAriChannelResponse | null
-    return {
-      success: true,
-      accountId: account.id,
-      externalCallId: body?.id ?? null,
-      provider: "asterisk_ari",
-    }
-  } catch (error) {
-    logger.warn({ err: error, accountId: account.id }, "[sip] Asterisk ARI originate failed")
-    return {
-      success: false,
-      accountId: account.id,
-      reason: "pbx_request_failed",
-      detail: error instanceof Error ? error.message : "Unknown PBX error",
-    }
   }
+
+  return originateAsteriskCall({
+    accountId: account.id,
+    workspaceId: input.workspaceId,
+    dealId: input.dealId,
+    contactId: input.contactId,
+    phoneNumber,
+    credentials,
+    secrets: secrets as AsteriskAriSecrets,
+  })
 }
 
 export async function verifySipWebhookSecret(input: {
@@ -322,7 +394,8 @@ export async function verifySipWebhookSecret(input: {
   }
 
   const typedAccount = account as SipChannelAccountRecord
-  const secrets = parseSecrets(typedAccount)
+  const pbxType = resolvePbxType(typedAccount.credentials)
+  const secrets = parseSecrets(typedAccount, pbxType)
   if (!secrets || secrets.webhookSecret !== input.providedSecret) {
     return { valid: false }
   }
@@ -424,6 +497,7 @@ export async function processSipWebhookEvent(input: {
       externalCallId: input.payload.externalCallId,
       phoneNumber,
       durationSeconds: input.payload.durationSeconds ?? null,
+      recordingUrl: input.payload.recordingUrl ?? null,
     },
   })
 
@@ -441,6 +515,7 @@ export async function processSipWebhookEvent(input: {
         externalCallId: input.payload.externalCallId,
         phoneNumber,
         durationSeconds: input.payload.durationSeconds ?? null,
+        recordingUrl: input.payload.recordingUrl ?? null,
         channel: Provider.sip,
       },
     })
@@ -450,4 +525,8 @@ export async function processSipWebhookEvent(input: {
     conversationId: conversation.id,
     messageId: message.id,
   }
+}
+
+export function normalizeSipuniWebhookEvent(raw: SipuniWebhookInput, accountId: string) {
+  return normalizeSipuniWebhook(raw, accountId)
 }

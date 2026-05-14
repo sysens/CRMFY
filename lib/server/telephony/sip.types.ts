@@ -1,11 +1,11 @@
-export const SIP_PBX_TYPES = ["asterisk_ari"] as const
+export const SIP_PBX_TYPES = ["asterisk_ari", "sipuni"] as const
 export const SIP_TRUNK_COUNTRIES = ["UZ", "TR"] as const
 
 export type SipPbxType = (typeof SIP_PBX_TYPES)[number]
 export type SipTrunkCountry = (typeof SIP_TRUNK_COUNTRIES)[number]
 
-export type SipChannelAccountCredentials = {
-  pbxType: SipPbxType
+export type AsteriskAriCredentials = {
+  pbxType: "asterisk_ari"
   countryCode: SipTrunkCountry
   phoneNumber: string
   ariBaseUrl: string
@@ -14,18 +14,36 @@ export type SipChannelAccountCredentials = {
   callerId: string | null
 }
 
-export type SipChannelAccountSecrets = {
+export type AsteriskAriSecrets = {
   ariUsername: string
   ariPassword: string
   webhookSecret: string
 }
+
+export type SipuniCredentials = {
+  pbxType: "sipuni"
+  countryCode: SipTrunkCountry
+  phoneNumber: string
+  sipuniUser: string
+  sipnumber: string
+  sipnumber2: string | null
+  callerId: string | null
+}
+
+export type SipuniSecrets = {
+  sipuniSecret: string
+  webhookSecret: string
+}
+
+export type SipChannelAccountCredentials = AsteriskAriCredentials | SipuniCredentials
+export type SipChannelAccountSecrets = AsteriskAriSecrets | SipuniSecrets
 
 export type SipOriginateResult =
   | {
       success: true
       accountId: string
       externalCallId: string | null
-      provider: "asterisk_ari"
+      provider: SipPbxType
     }
   | {
       success: false
@@ -56,4 +74,5 @@ export type SipWebhookPayload = {
   conversationId?: string
   durationSeconds?: number
   occurredAt?: string
+  recordingUrl?: string
 }

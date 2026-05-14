@@ -21,7 +21,8 @@ function isValidPbxUrl(value: string): boolean {
   }
 }
 
-const connectSchema = z.object({
+const asteriskSchema = z.object({
+  pbxType: z.literal("asterisk_ari"),
   name: z.string().trim().min(1).max(100).optional(),
   countryCode: z.enum(SIP_TRUNK_COUNTRIES).default("UZ"),
   phoneNumber: z.string().trim().min(4).max(32),
@@ -33,6 +34,21 @@ const connectSchema = z.object({
   callerId: z.string().trim().max(80).optional(),
   webhookSecret: z.string().trim().min(16).max(200),
 })
+
+const sipuniSchema = z.object({
+  pbxType: z.literal("sipuni"),
+  name: z.string().trim().min(1).max(100).optional(),
+  countryCode: z.enum(SIP_TRUNK_COUNTRIES).default("UZ"),
+  phoneNumber: z.string().trim().min(4).max(32),
+  sipuniUser: z.string().trim().min(1).max(100),
+  sipuniSecret: z.string().trim().min(8).max(500),
+  sipnumber: z.string().trim().min(1).max(64),
+  sipnumber2: z.string().trim().max(64).optional(),
+  callerId: z.string().trim().max(80).optional(),
+  webhookSecret: z.string().trim().min(16).max(200),
+})
+
+const connectSchema = z.discriminatedUnion("pbxType", [asteriskSchema, sipuniSchema])
 
 function isPhoneCompatibleWithCountry(phoneNumber: string, countryCode: SipTrunkCountry): boolean {
   const compact = phoneNumber.replace(/\D/g, "")
@@ -61,7 +77,10 @@ export async function POST(req: NextRequest) {
   if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
 
   const body = await req.json().catch(() => ({}))
-  const parsed = connectSchema.safeParse(body)
+  const normalizedBody = body && typeof body === "object" && !(body as { pbxType?: string }).pbxType
+    ? { pbxType: "asterisk_ari", ...body }
+    : body
+  const parsed = connectSchema.safeParse(normalizedBody)
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
@@ -81,20 +100,7 @@ export async function POST(req: NextRequest) {
     }
 
     const workspaceId = auth.workspace.id
-    const accessTokenEncrypted = encryptSecret(JSON.stringify({
-      ariUsername: data.ariUsername,
-      ariPassword: data.ariPassword,
-      webhookSecret: data.webhookSecret,
-    }))
-    const credentials = {
-      pbxType: "asterisk_ari",
-      countryCode: data.countryCode,
-      phoneNumber: data.phoneNumber,
-      ariBaseUrl: data.ariBaseUrl.replace(/\/+$/, ""),
-      ariApplication: data.ariApplication,
-      endpointTemplate: data.endpointTemplate,
-      callerId: data.callerId || null,
-    }
+    const { accessTokenEncrypted, credentials, defaultName } = buildAccountPayload(data)
 
     const existing = await prisma.channelAccount.findFirst({
       where: {
@@ -108,7 +114,7 @@ export async function POST(req: NextRequest) {
       ? await prisma.channelAccount.update({
           where: { id: existing.id },
           data: {
-            name: data.name ?? existing.name ?? `SIP ${data.phoneNumber}`,
+            name: data.name ?? existing.name ?? defaultName,
             accessTokenEncrypted,
             status: "active",
             credentials,
@@ -119,7 +125,7 @@ export async function POST(req: NextRequest) {
             workspaceId,
             userId: auth.user.id,
             provider: Provider.sip,
-            name: data.name ?? `SIP ${data.phoneNumber}`,
+            name: data.name ?? defaultName,
             externalId: data.phoneNumber,
             accessTokenEncrypted,
             status: "active",
@@ -133,7 +139,7 @@ export async function POST(req: NextRequest) {
         name: account.name,
         phoneNumber: account.externalId,
         status: account.status,
-        pbxType: "asterisk_ari",
+        pbxType: data.pbxType,
       },
     })
   } catch (error) {
@@ -141,5 +147,48 @@ export async function POST(req: NextRequest) {
       { error: resolveConnectError(error instanceof Error ? error : new Error("Ulanishda xatolik")) },
       { status: 500 }
     )
+  }
+}
+
+function buildAccountPayload(data: z.infer<typeof connectSchema>) {
+  if (data.pbxType === "asterisk_ari") {
+    return {
+      accessTokenEncrypted: encryptSecret(
+        JSON.stringify({
+          ariUsername: data.ariUsername,
+          ariPassword: data.ariPassword,
+          webhookSecret: data.webhookSecret,
+        })
+      ),
+      credentials: {
+        pbxType: "asterisk_ari" as const,
+        countryCode: data.countryCode,
+        phoneNumber: data.phoneNumber,
+        ariBaseUrl: data.ariBaseUrl.replace(/\/+$/, ""),
+        ariApplication: data.ariApplication,
+        endpointTemplate: data.endpointTemplate,
+        callerId: data.callerId || null,
+      },
+      defaultName: `SIP ${data.phoneNumber}`,
+    }
+  }
+
+  return {
+    accessTokenEncrypted: encryptSecret(
+      JSON.stringify({
+        sipuniSecret: data.sipuniSecret,
+        webhookSecret: data.webhookSecret,
+      })
+    ),
+    credentials: {
+      pbxType: "sipuni" as const,
+      countryCode: data.countryCode,
+      phoneNumber: data.phoneNumber,
+      sipuniUser: data.sipuniUser,
+      sipnumber: data.sipnumber,
+      sipnumber2: data.sipnumber2 || null,
+      callerId: data.callerId || null,
+    },
+    defaultName: `Sipuni ${data.phoneNumber}`,
   }
 }

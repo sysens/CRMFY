@@ -27,17 +27,21 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 type SipCountryCode = "UZ" | "TR"
+type SipPbxType = "asterisk_ari" | "sipuni"
 
 type SipAccount = {
   id: string
   name: string
   phoneNumber: string | null
   status: string
-  pbxType: string
+  pbxType: SipPbxType
   countryCode: SipCountryCode | null
   ariBaseUrl: string | null
   ariApplication: string | null
   endpointTemplate: string | null
+  sipuniUser: string | null
+  sipnumber: string | null
+  sipnumber2: string | null
 }
 
 type CurrentUserResponse = {
@@ -82,6 +86,19 @@ const SIP_COUNTRY_OPTIONS: Array<{
 ]
 const DEFAULT_SIP_COUNTRY_OPTION = SIP_COUNTRY_OPTIONS[0]
 
+const PBX_TYPE_OPTIONS: Array<{ value: SipPbxType; label: string; hint: string }> = [
+  {
+    value: "sipuni",
+    label: "Sipuni / Fonix (cloud)",
+    hint: "Cloud PBX, server kerak emas. Fonix yoki Sipuni'dan user ID + secret oling.",
+  },
+  {
+    value: "asterisk_ari",
+    label: "Asterisk PBX (self-hosted)",
+    hint: "O'z Asterisk serveringiz uchun. ARI HTTP credentials va endpoint template kerak.",
+  },
+]
+
 function getSipCountryOption(value: SipCountryCode) {
   return SIP_COUNTRY_OPTIONS.find((option) => option.value === value) ?? DEFAULT_SIP_COUNTRY_OPTION
 }
@@ -89,6 +106,10 @@ function getSipCountryOption(value: SipCountryCode) {
 function getSipCountryLabel(value: SipCountryCode | null) {
   if (!value) return "Davlat aniqlanmagan"
   return getSipCountryOption(value).label
+}
+
+function getPbxTypeLabel(value: SipPbxType): string {
+  return PBX_TYPE_OPTIONS.find((option) => option.value === value)?.label ?? value
 }
 
 function createWebhookSecret(): string {
@@ -109,17 +130,31 @@ export function SipTelephonySettings() {
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
   const [adminName, setAdminName] = useState("")
 
+  const [pbxType, setPbxType] = useState<SipPbxType>("sipuni")
   const [countryCode, setCountryCode] = useState<SipCountryCode>("UZ")
   const [phoneNumber, setPhoneNumber] = useState("")
+  const [callerId, setCallerId] = useState("")
+  const [webhookSecret, setWebhookSecret] = useState("")
+
+  // Asterisk fields
   const [ariBaseUrl, setAriBaseUrl] = useState("")
   const [ariUsername, setAriUsername] = useState("")
   const [ariPassword, setAriPassword] = useState("")
   const [ariApplication, setAriApplication] = useState("crmfy")
   const [endpointTemplate, setEndpointTemplate] = useState(DEFAULT_SIP_COUNTRY_OPTION.endpointTemplate)
-  const [callerId, setCallerId] = useState("")
-  const [webhookSecret, setWebhookSecret] = useState("")
 
-  const webhookUrl = useMemo(() => "/api/public/telephony/sip/webhook", [])
+  // Sipuni fields
+  const [sipuniUser, setSipuniUser] = useState("")
+  const [sipuniSecret, setSipuniSecret] = useState("")
+  const [sipnumber, setSipnumber] = useState("")
+  const [sipnumber2, setSipnumber2] = useState("")
+
+  const webhookUrl = useMemo(() => {
+    if (pbxType === "sipuni") {
+      return "/api/public/telephony/sipuni/webhook?accountId=<accountId>&secret=<webhookSecret>"
+    }
+    return "/api/public/telephony/sip/webhook"
+  }, [pbxType])
   const countryOption = getSipCountryOption(countryCode)
 
   const loadStatus = useCallback(async () => {
@@ -177,15 +212,20 @@ export function SipTelephonySettings() {
   }, [dialogOpen, webhookSecret])
 
   const resetForm = () => {
+    setPbxType("sipuni")
     setCountryCode("UZ")
     setPhoneNumber("")
+    setCallerId("")
+    setWebhookSecret(createWebhookSecret())
     setAriBaseUrl("")
     setAriUsername("")
     setAriPassword("")
     setAriApplication("crmfy")
     setEndpointTemplate(getSipCountryOption("UZ").endpointTemplate)
-    setCallerId("")
-    setWebhookSecret(createWebhookSecret())
+    setSipuniUser("")
+    setSipuniSecret("")
+    setSipnumber("")
+    setSipnumber2("")
   }
 
   const handleCountryChange = (value: SipCountryCode) => {
@@ -198,25 +238,39 @@ export function SipTelephonySettings() {
     setConnecting(true)
     setError(null)
     try {
+      const commonBody = {
+        pbxType,
+        name: adminName ? `${pbxType === "sipuni" ? "Sipuni" : "SIP"} ${adminName}` : undefined,
+        countryCode,
+        phoneNumber: phoneNumber.trim(),
+        callerId: callerId.trim() || undefined,
+        webhookSecret: webhookSecret.trim(),
+      }
+      const body =
+        pbxType === "sipuni"
+          ? {
+              ...commonBody,
+              sipuniUser: sipuniUser.trim(),
+              sipuniSecret: sipuniSecret.trim(),
+              sipnumber: sipnumber.trim(),
+              sipnumber2: sipnumber2.trim() || undefined,
+            }
+          : {
+              ...commonBody,
+              ariBaseUrl: ariBaseUrl.trim(),
+              ariUsername: ariUsername.trim(),
+              ariPassword,
+              ariApplication: ariApplication.trim(),
+              endpointTemplate: endpointTemplate.trim(),
+            }
       const res = await fetchWithCsrf("/api/integrations/sip/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: adminName ? `SIP ${adminName}` : undefined,
-          countryCode,
-          phoneNumber: phoneNumber.trim(),
-          ariBaseUrl: ariBaseUrl.trim(),
-          ariUsername: ariUsername.trim(),
-          ariPassword,
-          ariApplication: ariApplication.trim(),
-          endpointTemplate: endpointTemplate.trim(),
-          callerId: callerId.trim() || undefined,
-          webhookSecret: webhookSecret.trim(),
-        }),
+        body: JSON.stringify(body),
       })
-      const body = await readJsonSafe(res)
+      const responseBody = await readJsonSafe(res)
       if (!res.ok) {
-        throw new Error(body.error || "SIP ulashda xatolik")
+        throw new Error(responseBody.error || "SIP ulashda xatolik")
       }
       resetForm()
       await loadStatus()
@@ -260,6 +314,8 @@ export function SipTelephonySettings() {
     return null
   }
 
+  const currentPbxOption = PBX_TYPE_OPTIONS.find((option) => option.value === pbxType) ?? PBX_TYPE_OPTIONS[0]
+
   return (
     <Card>
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -276,12 +332,29 @@ export function SipTelephonySettings() {
             </DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
               <DialogHeader>
-                <DialogTitle>SIP / Asterisk ARI ulash</DialogTitle>
+                <DialogTitle>SIP / PBX ulash</DialogTitle>
                 <DialogDescription>
-                  Har bir davlat raqamini alohida SIP/PBX akkaunt sifatida ulang. UZ va TR trunklari bir vaqtda faol turadi.
+                  Cloud PBX (Sipuni/Fonix) yoki o&apos;z Asterisk serveringizni ulang. Davlat raqamlari alohida akkaunt sifatida sozlanadi.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleConnect} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="sip-pbx-type">PBX turi</Label>
+                  <Select value={pbxType} onValueChange={(value) => setPbxType(value as SipPbxType)}>
+                    <SelectTrigger id="sip-pbx-type" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PBX_TYPE_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">{currentPbxOption.hint}</p>
+                </div>
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="sip-country">Davlat / trunk</Label>
@@ -303,35 +376,68 @@ export function SipTelephonySettings() {
                     <Input id="sip-phone" placeholder={countryOption.phonePlaceholder} value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} required />
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="sip-ari-app">ARI application</Label>
-                  <Input id="sip-ari-app" value={ariApplication} onChange={(e) => setAriApplication(e.target.value)} required />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="sip-ari-url">ARI base URL</Label>
-                  <Input id="sip-ari-url" placeholder="https://pbx.example.uz:8088" value={ariBaseUrl} onChange={(e) => setAriBaseUrl(e.target.value)} required />
-                </div>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="sip-ari-user">ARI username</Label>
-                    <Input id="sip-ari-user" value={ariUsername} onChange={(e) => setAriUsername(e.target.value)} required />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="sip-ari-password">ARI password</Label>
-                    <div className="relative">
-                      <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
-                      <Input id="sip-ari-password" type="password" className="pl-9" value={ariPassword} onChange={(e) => setAriPassword(e.target.value)} required />
+
+                {pbxType === "sipuni" ? (
+                  <div className="space-y-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="sipuni-user">Sipuni user ID</Label>
+                        <Input id="sipuni-user" value={sipuniUser} onChange={(e) => setSipuniUser(e.target.value)} placeholder="123456" required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="sipuni-secret">Sipuni secret</Label>
+                        <div className="relative">
+                          <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                          <Input id="sipuni-secret" type="password" className="pl-9" value={sipuniSecret} onChange={(e) => setSipuniSecret(e.target.value)} required />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="sipnumber">Xodim ichki SIP raqami (sipnumber)</Label>
+                        <Input id="sipnumber" value={sipnumber} onChange={(e) => setSipnumber(e.target.value)} placeholder="101" required />
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Qaysi xodim raqami orqali qo&apos;ng&apos;iroq boshlash kerakligini ko&apos;rsating.</p>
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="sipnumber2">Ikkinchi SIP raqam (ixtiyoriy)</Label>
+                        <Input id="sipnumber2" value={sipnumber2} onChange={(e) => setSipnumber2(e.target.value)} placeholder="102" />
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="sip-endpoint-template">Asterisk endpoint template</Label>
-                  <Input id="sip-endpoint-template" value={endpointTemplate} onChange={(e) => setEndpointTemplate(e.target.value)} required />
-                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {countryCode === "UZ" ? "Uztelecom" : "Turk Telekom"} uchun default:{" "}
-                    <code>{countryOption.endpointTemplate}</code>. CRMFY {"{phone}"} o'rniga mijoz raqamini qo'yadi.
-                  </p>
-                </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="sip-ari-app">ARI application</Label>
+                      <Input id="sip-ari-app" value={ariApplication} onChange={(e) => setAriApplication(e.target.value)} required />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="sip-ari-url">ARI base URL</Label>
+                      <Input id="sip-ari-url" placeholder="https://pbx.example.uz:8088" value={ariBaseUrl} onChange={(e) => setAriBaseUrl(e.target.value)} required />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="sip-ari-user">ARI username</Label>
+                        <Input id="sip-ari-user" value={ariUsername} onChange={(e) => setAriUsername(e.target.value)} required />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="sip-ari-password">ARI password</Label>
+                        <div className="relative">
+                          <Key className="absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                          <Input id="sip-ari-password" type="password" className="pl-9" value={ariPassword} onChange={(e) => setAriPassword(e.target.value)} required />
+                        </div>
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="sip-endpoint-template">Asterisk endpoint template</Label>
+                      <Input id="sip-endpoint-template" value={endpointTemplate} onChange={(e) => setEndpointTemplate(e.target.value)} required />
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                        {countryCode === "UZ" ? "Uztelecom" : "Turk Telekom"} uchun default:{" "}
+                        <code>{countryOption.endpointTemplate}</code>. CRMFY {"{phone}"} o&apos;rniga mijoz raqamini qo&apos;yadi.
+                      </p>
+                    </div>
+                  </div>
+                )}
+
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="sip-caller-id">Caller ID override</Label>
@@ -343,7 +449,10 @@ export function SipTelephonySettings() {
                   </div>
                 </div>
                 <div className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 p-3 text-xs text-neutral-500 dark:text-neutral-400">
-                  PBX webhook URL: <code>{webhookUrl}</code>. PBX bu endpointga <code>Authorization: Bearer &lt;secret&gt;</code> bilan call event yuboradi.
+                  PBX webhook URL: <code>{webhookUrl}</code>
+                  {pbxType === "sipuni"
+                    ? ". Sipuni dashboard'da Integratsiyalar bo'limiga shu URL'ni qo'ying."
+                    : ". PBX bu endpointga Authorization: Bearer <secret> bilan call event yuboradi."}
                 </div>
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={connecting}>
@@ -390,8 +499,9 @@ export function SipTelephonySettings() {
                   <div className="min-w-0">
                     <p className="truncate font-medium text-neutral-950 dark:text-neutral-50">{account.name}</p>
                     <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
-                      {getSipCountryLabel(account.countryCode)} ·
-                      {account.phoneNumber} · {account.ariBaseUrl}
+                      {getPbxTypeLabel(account.pbxType)} · {getSipCountryLabel(account.countryCode)} · {account.phoneNumber}
+                      {account.pbxType === "asterisk_ari" && account.ariBaseUrl ? ` · ${account.ariBaseUrl}` : ""}
+                      {account.pbxType === "sipuni" && account.sipnumber ? ` · ext ${account.sipnumber}` : ""}
                     </p>
                     <p className="flex items-center gap-1 text-xs text-orange-500">
                       <CheckCircle className="h-3 w-3" /> {account.status}
