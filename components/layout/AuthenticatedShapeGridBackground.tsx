@@ -60,7 +60,7 @@ export function AuthenticatedShapeGridBackground() {
           squareSize={44}
         />
       )}
-      <div className={backgroundImageUrl ? 'absolute inset-0 bg-neutral-50/45 dark:bg-neutral-950/55' : 'absolute inset-0 bg-neutral-50/72 dark:bg-neutral-950/50'} />
+      <div className={backgroundImageUrl ? 'absolute inset-0' : 'absolute inset-0 bg-neutral-50/72 dark:bg-neutral-950/50'} />
     </div>
   )
 }

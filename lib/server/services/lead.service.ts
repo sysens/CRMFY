@@ -60,6 +60,7 @@ export interface LeadCreateInput {
   ownerId: string
   orgUnitId?: string | null
   status?: string
+  statusChangedAt?: Date
   boardOrder?: number
 }
 
@@ -160,6 +161,9 @@ export class LeadService {
     if (normalizedStatus && normalizedStatus !== existingLead.status && input.boardOrder === undefined) {
       data.boardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
     }
+    if (normalizedStatus && normalizedStatus !== existingLead.status) {
+      data.statusChangedAt = new Date()
+    }
 
     const lead = await repository.updateLeadRecord(id, workspaceId, data)
 
@@ -190,6 +194,7 @@ export class LeadService {
     const lead = await repository.updateLeadRecord(id, workspaceId, {
       status: normalizedStatus,
       boardOrder: nextBoardOrder,
+      statusChangedAt: new Date(),
     })
 
     logger.info({

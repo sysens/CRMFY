@@ -1988,7 +1988,7 @@ async function handleValidateApplicationDocumentsAction(
   if (config.targetStageId) {
     await prisma.deal.update({
       where: { id: deal.id, workspaceId: ctx.workspaceId },
-      data: { stageId: config.targetStageId },
+      data: { stageId: config.targetStageId, stageChangedAt: new Date() },
     })
     await emitEvent({
       name: "deal.stage_changed",
@@ -2006,13 +2006,17 @@ async function handleValidateApplicationDocumentsAction(
         workspaceId: ctx.workspaceId,
         OR: [{ dealId: deal.id }, ...(dealRow.contactId ? [{ contactId: dealRow.contactId }] : [])],
       },
-      select: { id: true },
+      select: { id: true, status: true },
       orderBy: { createdAt: "desc" },
     })
     if (application) {
+      const nextStatus = config.createApplicationStatus
       await prisma.application.update({
         where: { id: application.id },
-        data: { status: config.createApplicationStatus as never },
+        data: {
+          status: nextStatus as never,
+          ...(application.status === nextStatus ? {} : { statusChangedAt: new Date() }),
+        },
       }).catch(() => undefined)
     }
   }

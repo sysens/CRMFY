@@ -32,6 +32,7 @@ export interface WorkflowKanbanCardProps {
   metrics: WorkflowKanbanMetrics
   owner: WorkflowKanbanPerson
   showFallbackBadge?: boolean
+  stageEnteredLabel?: string | null
   titleBadges?: WorkflowKanbanBadge[]
   titleContent?: ReactNode
   title: string
@@ -106,6 +107,7 @@ export function WorkflowKanbanCard({
   metrics,
   owner,
   showFallbackBadge = true,
+  stageEnteredLabel,
   titleBadges,
   titleContent,
   title,
@@ -171,9 +173,17 @@ export function WorkflowKanbanCard({
           <MetricItem icon="mentions" label={String(metrics.mentions)} />
           <MetricItem icon="tasks" label={metrics.tasksLabel} />
         </div>
-        <div className="flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-200/70 bg-neutral-100/80 px-2.5 py-1 text-[11px] font-bold text-neutral-900 shadow-sm backdrop-blur-md dark:border-neutral-800/80 dark:bg-neutral-800/80 dark:text-neutral-100">
-          {valueIcon ? <Clock className="h-3.5 w-3.5 text-orange-500" /> : null}
-          <span className="max-w-28 truncate">{valueLabel}</span>
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {stageEnteredLabel ? (
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+              <Clock className="h-3 w-3 text-orange-500" />
+              <span className="max-w-20 truncate">{stageEnteredLabel}</span>
+            </div>
+          ) : null}
+          <div className="flex items-center gap-1.5 rounded-full border border-neutral-200/70 bg-neutral-100/80 px-2.5 py-1 text-[11px] font-bold text-neutral-900 shadow-sm backdrop-blur-md dark:border-neutral-800/80 dark:bg-neutral-800/80 dark:text-neutral-100">
+            {valueIcon ? <Clock className="h-3.5 w-3.5 text-orange-500" /> : null}
+            <span className="max-w-28 truncate">{valueLabel}</span>
+          </div>
         </div>
       </div>
     </div>

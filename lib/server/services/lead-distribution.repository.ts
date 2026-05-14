@@ -98,6 +98,7 @@ export async function assignLeadToMember(input: {
       data: {
         ownerId: input.member.userId,
         status: "NEW",
+        statusChangedAt: input.assignedAt,
         updatedAt: input.assignedAt,
       },
     })

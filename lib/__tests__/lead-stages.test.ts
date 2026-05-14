@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const pipelineFindFirstMock = vi.fn()
 const stageFindManyMock = vi.fn()
+const stageFindFirstMock = vi.fn()
 const stageUpsertMock = vi.fn()
 
 vi.mock("@/lib/server/db", () => ({
@@ -13,7 +14,7 @@ vi.mock("@/lib/server/db", () => ({
     stage: {
       findMany: stageFindManyMock,
       upsert: stageUpsertMock,
-      findFirst: vi.fn(),
+      findFirst: stageFindFirstMock,
       create: vi.fn(),
       aggregate: vi.fn(),
       update: vi.fn(),
@@ -27,6 +28,7 @@ describe("lead-stages", () => {
   beforeEach(() => {
     pipelineFindFirstMock.mockReset()
     stageFindManyMock.mockReset()
+    stageFindFirstMock.mockReset()
     stageUpsertMock.mockReset()
   })
 
@@ -87,5 +89,36 @@ describe("lead-stages", () => {
       name: "Saralanmaganlar",
       isCustom: false,
     })
+  })
+
+  it("default lead stage automation uchun semantic idni real stage rowga materialize qiladi", async () => {
+    pipelineFindFirstMock.mockResolvedValue({ id: "pipeline-call-center" })
+    stageFindFirstMock.mockResolvedValue(null)
+    stageUpsertMock.mockResolvedValue({ id: "__lead_stage__:ws-1:UNASSIGNED" })
+
+    const { ensureDefaultLeadStageForPipeline } = await import("@/lib/server/lead-stages")
+    const stageId = await ensureDefaultLeadStageForPipeline({
+      workspaceId: "ws-1",
+      pipelineId: "pipeline-call-center",
+      stageId: "UNASSIGNED",
+      creatorId: "user-1",
+    })
+
+    expect(stageId).toBe("__lead_stage__:ws-1:UNASSIGNED")
+    expect(stageFindFirstMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        workspaceId: "ws-1",
+        pipelineId: "pipeline-call-center",
+        id: { in: ["UNASSIGNED", "__lead_stage__:ws-1:UNASSIGNED"] },
+      }),
+    }))
+    expect(stageUpsertMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "__lead_stage__:ws-1:UNASSIGNED" },
+      create: expect.objectContaining({
+        id: "__lead_stage__:ws-1:UNASSIGNED",
+        name: "Saralanmaganlar",
+        creatorId: "user-1",
+      }),
+    }))
   })
 })

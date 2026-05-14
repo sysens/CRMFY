@@ -14,6 +14,7 @@ import {
   toWorkflowCustomer,
   toWorkflowPerson,
 } from '@/components/kanban/workflow-kanban-utils'
+import { formatStageEnteredTime } from '@/components/kanban/stage-time'
 
 import { useDebounce } from '@/lib/client/hooks'
 
@@ -142,6 +143,7 @@ export const DealCard = ({
         }}
         owner={owner}
         title={deal.title}
+        stageEnteredLabel={formatStageEnteredTime(deal.stageChangedAt ?? deal.createdAt)}
         valueLabel={valueFormatted ?? LABEL_VALUE_NOT_SET}
       />
     </div>

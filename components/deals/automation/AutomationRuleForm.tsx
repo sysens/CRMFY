@@ -68,7 +68,7 @@ export function AutomationRuleForm({
   }
 
   return (
-    <div className="border-t border-border bg-neutral-50 dark:bg-neutral-950 p-4">
+    <div className="bg-neutral-50 p-5 dark:bg-neutral-950">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">{stage.name} bosqichi uchun sozlash</p>

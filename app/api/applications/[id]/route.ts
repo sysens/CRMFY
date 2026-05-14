@@ -70,6 +70,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (!existing) return notFound("Application not found")
 
   const updateData: Prisma.ApplicationUpdateInput = { ...parsed.data }
+  if (parsed.data.status && parsed.data.status !== existing.status) {
+    updateData.statusChangedAt = new Date()
+  }
 
   if (parsed.data.status === ApplicationStatus.SUBMITTED && !existing.submittedAt) {
     updateData.submittedAt = new Date()

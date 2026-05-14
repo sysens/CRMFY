@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/server/db"
+import { getLeadStageStorageIds, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { Prisma } from "@prisma/client"
 import type { AutomationRuleCreateInput, AutomationRuleListFilters, AutomationRuleUpdateInput } from "./automation-rule.types"
 
@@ -8,34 +9,55 @@ const automationRuleInclude = {
   stage: { select: { id: true, name: true } },
 }
 
+type AutomationRuleWithRelations = Prisma.AutomationRuleGetPayload<{
+  include: typeof automationRuleInclude
+}>
+
 function nullableJsonInput(value: AutomationRuleCreateInput["conditionJson"] | undefined) {
   if (value === undefined) return undefined
   return value === null ? Prisma.JsonNull : value
 }
 
-export function listAutomationRules(filters: AutomationRuleListFilters) {
-  return prisma.automationRule.findMany({
+function normalizeRuleStageId(rule: AutomationRuleWithRelations): AutomationRuleWithRelations {
+  const normalizedStageId = normalizeLeadStageId(rule.stageId)
+  if (!normalizedStageId || normalizedStageId === rule.stageId) {
+    return rule
+  }
+
+  return {
+    ...rule,
+    stageId: normalizedStageId,
+  }
+}
+
+export async function listAutomationRules(filters: AutomationRuleListFilters) {
+  const stageIds = filters.stageId ? getLeadStageStorageIds(filters.workspaceId, filters.stageId) : []
+  const rules = await prisma.automationRule.findMany({
     where: {
       workspaceId: filters.workspaceId,
       ...(filters.pipelineId ? { pipelineId: filters.pipelineId } : {}),
-      ...(filters.stageId ? { stageId: filters.stageId } : {}),
+      ...(stageIds.length > 0 ? { stageId: { in: stageIds } } : {}),
       ...(filters.kind ? { kind: filters.kind } : {}),
       ...(filters.enabled !== undefined ? { enabled: filters.enabled } : {}),
     },
     include: automationRuleInclude,
     orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
   })
+
+  return rules.map(normalizeRuleStageId)
 }
 
-export function findAutomationRuleById(workspaceId: string, id: string) {
-  return prisma.automationRule.findFirst({
+export async function findAutomationRuleById(workspaceId: string, id: string) {
+  const rule = await prisma.automationRule.findFirst({
     where: { id, workspaceId },
     include: automationRuleInclude,
   })
+
+  return rule ? normalizeRuleStageId(rule) : null
 }
 
-export function createAutomationRule(input: AutomationRuleCreateInput) {
-  return prisma.automationRule.create({
+export async function createAutomationRule(input: AutomationRuleCreateInput) {
+  const rule = await prisma.automationRule.create({
     data: {
       workspaceId: input.workspaceId,
       pipelineId: input.pipelineId ?? null,
@@ -59,6 +81,8 @@ export function createAutomationRule(input: AutomationRuleCreateInput) {
     },
     include: automationRuleInclude,
   })
+
+  return normalizeRuleStageId(rule)
 }
 
 export async function updateAutomationRule(
@@ -66,7 +90,7 @@ export async function updateAutomationRule(
   id: string,
   input: AutomationRuleUpdateInput
 ) {
-  return prisma.$transaction(async (tx) => {
+  const updatedRule = await prisma.$transaction(async (tx) => {
     const existing = await tx.automationRule.findFirst({
       where: { id, workspaceId },
       select: { id: true },
@@ -121,6 +145,8 @@ export async function updateAutomationRule(
       include: automationRuleInclude,
     })
   })
+
+  return updatedRule ? normalizeRuleStageId(updatedRule) : null
 }
 
 export async function deleteAutomationRule(workspaceId: string, id: string): Promise<boolean> {

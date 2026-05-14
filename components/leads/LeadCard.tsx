@@ -8,6 +8,7 @@ import {
   toWorkflowCustomer,
   toWorkflowPerson,
 } from '@/components/kanban/workflow-kanban-utils'
+import { formatStageEnteredTime } from '@/components/kanban/stage-time'
 
 interface LeadCardLead {
   id: string
@@ -17,6 +18,7 @@ interface LeadCardLead {
   email?: string
   status: string
   createdAt: string
+  statusChangedAt?: string | null
   overdueTaskCount: number
   completedTaskCount?: number
   totalTaskCount?: number
@@ -121,6 +123,7 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
         titleBadges={preferenceBadges}
         title={title}
         titleContent={renderLeadTitle(title)}
+        stageEnteredLabel={formatStageEnteredTime(lead.statusChangedAt ?? lead.createdAt)}
         valueLabel={formatLeadDate(lead.createdAt)}
       />
     </div>

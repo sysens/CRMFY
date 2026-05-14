@@ -58,6 +58,7 @@ interface LeadWriteData {
   ownerId?: string
   orgUnitId?: string | null
   status?: string
+  statusChangedAt?: Date
   boardOrder?: number
 }
 
@@ -478,7 +479,7 @@ export async function markLeadConverted(
 ) {
   await db.lead.update({
     where: { id: leadId, workspaceId },
-    data: { status: "CONVERTED", contactId, ownerId, orgUnitId },
+    data: { status: "CONVERTED", statusChangedAt: new Date(), contactId, ownerId, orgUnitId },
   })
 }
 

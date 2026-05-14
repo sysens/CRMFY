@@ -58,7 +58,7 @@ function getDefaultLeadStage(stageId: string): LeadStageItem | null {
   return stage ? { ...stage, isCustom: false } : null
 }
 
-function isDefaultLeadStageId(stageId: string): boolean {
+export function isDefaultLeadStageId(stageId: string): boolean {
   return DEFAULT_LEAD_STAGE_IDS.has(normalizeLeadStageId(stageId) ?? "")
 }
 
@@ -66,7 +66,7 @@ function buildLeadStageDbId(workspaceId: string, stageId: string): string {
   return `${LEAD_STAGE_DB_ID_PREFIX}:${workspaceId}:${stageId}`
 }
 
-function getLeadStageCandidateIds(workspaceId: string, stageId: string): readonly string[] {
+export function getLeadStageCandidateIds(workspaceId: string, stageId: string): readonly string[] {
   return [stageId, buildLeadStageDbId(workspaceId, stageId)]
 }
 
@@ -123,6 +123,76 @@ export function getLeadStageFilterIds(stageId?: string | null): string[] {
   }
 
   return Array.from(filterIds)
+}
+
+export function getLeadStageStorageIds(workspaceId: string, stageId?: string | null): string[] {
+  const normalized = normalizeLeadStageId(stageId)
+  if (!normalized) return []
+
+  if (!DEFAULT_LEAD_STAGE_IDS.has(normalized)) {
+    return [normalized]
+  }
+
+  return [...getLeadStageCandidateIds(workspaceId, normalized)]
+}
+
+export async function ensureDefaultLeadStageForPipeline(params: {
+  workspaceId: string
+  pipelineId: string
+  stageId: string
+  creatorId?: string | null
+}): Promise<string> {
+  const normalizedStageId = normalizeLeadStageId(params.stageId)
+  if (!normalizedStageId || !DEFAULT_LEAD_STAGE_IDS.has(normalizedStageId)) {
+    return params.stageId
+  }
+
+  await assertLeadStagePipeline(params.workspaceId, params.pipelineId)
+
+  const existingStage = await prisma.stage.findFirst({
+    where: {
+      workspaceId: params.workspaceId,
+      pipelineId: params.pipelineId,
+      deletedAt: null,
+      id: { in: [...getLeadStageCandidateIds(params.workspaceId, normalizedStageId)] },
+    },
+    select: { id: true },
+  })
+
+  if (existingStage) {
+    return existingStage.id
+  }
+
+  const defaultStage = getDefaultLeadStage(normalizedStageId)
+  if (!defaultStage) {
+    return params.stageId
+  }
+
+  const storageId = buildLeadStageDbId(params.workspaceId, normalizedStageId)
+  const materializedStage = await prisma.stage.upsert({
+    where: { id: storageId },
+    create: {
+      id: storageId,
+      workspaceId: params.workspaceId,
+      pipelineId: params.pipelineId,
+      creatorId: params.creatorId ?? null,
+      name: defaultStage.name,
+      color: defaultStage.color,
+      order: defaultStage.order,
+      stageType: StageType.normal,
+    },
+    update: {
+      pipelineId: params.pipelineId,
+      name: defaultStage.name,
+      color: defaultStage.color,
+      order: defaultStage.order,
+      stageType: StageType.normal,
+      deletedAt: null,
+    },
+    select: { id: true },
+  })
+
+  return materializedStage.id
 }
 
 export async function listLeadStages(workspaceId: string, overridePipelineId?: string | null): Promise<LeadStageItem[]> {
@@ -432,6 +502,7 @@ export async function deleteLeadStage(params: {
       },
       data: {
         status: fallbackStageId,
+        statusChangedAt: now,
         updatedAt: now,
       },
     })

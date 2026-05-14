@@ -233,16 +233,6 @@ export function AutomationBuilderDialog({
                   onTest={handleTest}
                 />
               )}
-              {draft && activeStage ? (
-                <AutomationRuleForm
-                  draft={draft}
-                  saving={saving}
-                  stage={activeStage}
-                  onCancel={() => setDraft(null)}
-                  onDraftChange={setDraft}
-                  onSave={handleSave}
-                />
-              ) : null}
             </TabsContent>
 
             <TabsContent value="variables" className="p-6 text-sm text-neutral-500 dark:text-neutral-400">
@@ -256,6 +246,32 @@ export function AutomationBuilderDialog({
             </TabsContent>
           </Tabs>
         )}
+
+        <Dialog
+          open={Boolean(draft && activeStage)}
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen && !saving) {
+              setDraft(null)
+            }
+          }}
+        >
+          <DialogContent className="max-h-[calc(100vh-96px)] w-[min(840px,calc(100vw-2rem))] max-w-[min(840px,calc(100vw-2rem))] overflow-y-auto p-0">
+            <DialogHeader className="sr-only">
+              <DialogTitle>Robotni sozlash</DialogTitle>
+              <DialogDescription>Tanlangan bosqich uchun robot yoki trigger sozlamalari.</DialogDescription>
+            </DialogHeader>
+            {draft && activeStage ? (
+              <AutomationRuleForm
+                draft={draft}
+                saving={saving}
+                stage={activeStage}
+                onCancel={() => setDraft(null)}
+                onDraftChange={setDraft}
+                onSave={handleSave}
+              />
+            ) : null}
+          </DialogContent>
+        </Dialog>
       </DialogContent>
     </Dialog>
   )

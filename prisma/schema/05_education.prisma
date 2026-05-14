@@ -176,6 +176,7 @@ model Application {
   notes           String?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
+  statusChangedAt DateTime          @default(now())
 
   workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contact            Contact     @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Cascade)
@@ -191,6 +192,7 @@ model Application {
   @@index([universityId])
   @@index([programId])
   @@index([status])
+  @@index([workspaceId, status, statusChangedAt(sort: Desc)])
   @@index([dealId])
   @@unique([workspaceId, id])
 }

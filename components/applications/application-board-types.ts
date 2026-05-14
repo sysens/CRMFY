@@ -6,6 +6,7 @@ export type ApplicationBoardItem = {
   notes: string | null
   createdAt: string
   updatedAt: string
+  statusChangedAt: string
   submittedAt: string | null
   acceptedAt: string | null
   contact: {

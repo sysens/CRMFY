@@ -140,7 +140,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
           },
         },
       },
-      orderBy: { updatedAt: "desc" },
+      orderBy: { statusChangedAt: "desc" },
     }),
   ])
 
@@ -161,6 +161,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
           notes: application.notes,
           createdAt: application.createdAt.toISOString(),
           updatedAt: application.updatedAt.toISOString(),
+          statusChangedAt: application.statusChangedAt.toISOString(),
           submittedAt: application.submittedAt?.toISOString() ?? null,
           acceptedAt: application.acceptedAt?.toISOString() ?? null,
           contact: {

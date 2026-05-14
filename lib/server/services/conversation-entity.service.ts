@@ -399,6 +399,7 @@ export class ConversationEntityService {
           where: { id: linkedLead.id },
           data: {
             status: "CONVERTED",
+            statusChangedAt: new Date(),
             contactId: contact.id,
             ownerId: auth.user.id,
             orgUnitId: dealOrgUnitId,

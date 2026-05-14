@@ -138,7 +138,7 @@ export async function autoCloseLead(input: {
   await prisma.$transaction([
     prisma.lead.update({
       where: { id: input.leadId, workspaceId: input.workspaceId },
-      data: { status: input.toStatus, updatedAt: input.now },
+      data: { status: input.toStatus, statusChangedAt: input.now, updatedAt: input.now },
     }),
     prisma.timelineEvent.create({
       data: {

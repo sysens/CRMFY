@@ -965,6 +965,8 @@ export async function updateEntityOwner(
 }
 
 export async function updateEntityStatus(snapshot: WorkflowEntitySnapshot, status: string): Promise<void> {
+  const statusChangedAt = snapshot.values.status === status ? undefined : new Date()
+
   if (snapshot.type === "deal") {
     await prisma.deal.update({
       where: { id: snapshot.id },
@@ -976,7 +978,7 @@ export async function updateEntityStatus(snapshot: WorkflowEntitySnapshot, statu
   if (snapshot.type === "lead") {
     await prisma.lead.update({
       where: { id: snapshot.id },
-      data: { status },
+      data: { status, ...(statusChangedAt ? { statusChangedAt } : {}) },
     })
     return
   }
@@ -984,7 +986,7 @@ export async function updateEntityStatus(snapshot: WorkflowEntitySnapshot, statu
   if (snapshot.type === "application") {
     await prisma.application.update({
       where: { id: snapshot.id },
-      data: { status: status as never },
+      data: { status: status as never, ...(statusChangedAt ? { statusChangedAt } : {}) },
     })
     return
   }

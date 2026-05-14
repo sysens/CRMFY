@@ -4,6 +4,7 @@ import { useDraggable } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 
 import { WorkflowKanbanCard } from '@/components/kanban/WorkflowKanbanCard'
+import { formatStageEnteredTime } from '@/components/kanban/stage-time'
 import { buildPreferenceBadges, toWorkflowCustomer } from '@/components/kanban/workflow-kanban-utils'
 import { cn } from '@/lib/utils'
 import type { ApplicationBoardItem } from './application-board-types'
@@ -73,6 +74,7 @@ export function ApplicationBoardCard({
           role: "Mas'ul bo'lim",
         }}
         title={application.contact.name || application.program.name || 'Nomsiz ariza'}
+        stageEnteredLabel={formatStageEnteredTime(application.statusChangedAt)}
         valueLabel={formatApplicationDate(application)}
       />
     </div>

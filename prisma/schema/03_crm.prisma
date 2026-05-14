@@ -243,17 +243,18 @@ model Lead {
   name          String?
   phone         String?
   email         String?
-  status        String    @default("NEW")
-  leadSourceId  String?
-  deletedAt     DateTime?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  boardOrder    Int       @default(0)
-  utmSource     String?
-  utmMedium     String?
-  utmCampaign   String?
-  utmTerm       String?
-  utmContent    String?
+  status          String    @default("NEW")
+  leadSourceId    String?
+  deletedAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  statusChangedAt DateTime @default(now())
+  boardOrder      Int       @default(0)
+  utmSource       String?
+  utmMedium       String?
+  utmCampaign     String?
+  utmTerm         String?
+  utmContent      String?
 
   leadSource    LeadSource? @relation("LeadSourceLeads", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?       @relation("LeadOwner", fields: [ownerId], references: [id], onDelete: SetNull)
@@ -283,6 +284,7 @@ model Lead {
   @@index([status])
   @@index([workspaceId, status, deletedAt])
   @@index([workspaceId, status, boardOrder])
+  @@index([workspaceId, status, statusChangedAt(sort: Desc)])
   @@index([workspaceId, serviceTypeId])
   @@index([workspaceId, universityId])
   @@index([workspaceId, facultyId])
