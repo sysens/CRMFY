@@ -53,6 +53,11 @@ export function getDefaultLeadStages(): LeadStageItem[] {
   return DEFAULT_LEAD_STAGES.map((stage) => ({ ...stage, isCustom: false }))
 }
 
+function getDefaultLeadStage(stageId: string): LeadStageItem | null {
+  const stage = DEFAULT_LEAD_STAGES.find((item) => item.id === stageId)
+  return stage ? { ...stage, isCustom: false } : null
+}
+
 function isDefaultLeadStageId(stageId: string): boolean {
   return DEFAULT_LEAD_STAGE_IDS.has(normalizeLeadStageId(stageId) ?? "")
 }
@@ -142,6 +147,10 @@ export async function listLeadStages(workspaceId: string, overridePipelineId?: s
     orderBy: { order: "asc" },
   })) as LeadStageSummaryRow[]
 
+  if (stages.length === 0) {
+    return getDefaultLeadStages()
+  }
+
   const items: LeadStageItem[] = []
   const includedDefaultStageIds = new Set<string>()
 
@@ -169,6 +178,13 @@ export async function listLeadStages(workspaceId: string, overridePipelineId?: s
       order: stage.order ?? 100 + index,
       isCustom: true,
     })
+  }
+
+  if (!includedDefaultStageIds.has("UNASSIGNED")) {
+    const unassignedStage = getDefaultLeadStage("UNASSIGNED")
+    if (unassignedStage) {
+      items.unshift(unassignedStage)
+    }
   }
 
   return items

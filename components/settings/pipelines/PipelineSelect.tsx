@@ -58,7 +58,7 @@ export function PipelineSelect({
   const selectedPipeline = pipelines.find((p) => p.id === selectedPipelineId)
 
   return (
-    <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-4">
+    <div className="bg-neutral-50 dark:bg-neutral-900">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-col gap-1.5">
           <label className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Voronka</label>

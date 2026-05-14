@@ -146,7 +146,7 @@ export const TranscribeVoiceMessage: React.FC<VoiceMessageProps> = ({
                 ) : null}
 
                 {/* Main Player Pill */}
-                <div className="flex items-center gap-2 sm:gap-3 rounded-full p-1 sm:px-4 shadow-sm transition-colors bg-neutral-100 dark:bg-[rgb(118,106,200,0.15)]">
+                <div className="flex items-center gap-2 rounded-full bg-neutral-100 p-1 shadow-sm transition-colors dark:bg-neutral-900/70 sm:gap-3 sm:px-4">
                     <button
                         onClick={handlePlayToggle}
                         className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center transition-all active:scale-90 text-neutral-900 dark:text-white"

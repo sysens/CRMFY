@@ -8,6 +8,7 @@
 import { NextRequest } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { ADMIN_ONLY_LEAD_STAGE_IDS } from "@/lib/server/lead-stages"
 import { leadService } from "@/lib/server/services"
 import { forbidden, jsonSuccess } from "@/lib/server/responses"
 
@@ -21,7 +22,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const url = new URL(req.url)
   const forceMine = url.searchParams.get("mine") === "true"
   const pipelineId = url.searchParams.get("pipelineId") || undefined
-  const canViewAllLeads = await hasPermissionForAuth(auth, "leads:view_all")
+  const isAdmin = auth.membership?.role === "admin"
+  const canViewAllLeads = isAdmin || (await hasPermissionForAuth(auth, "leads:view_all"))
 
   // If user explicitly wants "mine" or doesn't have view_all permission, filter by owner
   const ownerId = (forceMine || !canViewAllLeads) ? auth.user.id : undefined
@@ -31,5 +33,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ownerId,
     pipelineId,
   )
+
+  if (!canViewAllLeads) {
+    return jsonSuccess({
+      ...kanbanData,
+      statuses: kanbanData.statuses.filter((stage) => !ADMIN_ONLY_LEAD_STAGE_IDS.has(stage.id)),
+      leads: kanbanData.leads.filter((lead) => !ADMIN_ONLY_LEAD_STAGE_IDS.has(lead.status)),
+    })
+  }
+
   return jsonSuccess(kanbanData)
 })

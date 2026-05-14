@@ -44,7 +44,7 @@ export function PipelinesSettingsToolbar({
   pipelinesLength,
 }: PipelinesSettingsToolbarProps) {
   return (
-    <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-4">
+    <div className="rounded-lg bg-neutral-50 dark:bg-neutral-900">
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />

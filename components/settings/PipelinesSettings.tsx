@@ -35,16 +35,6 @@ export default function PipelinesSettings() {
   return (
     <Card>
       <CardHeader className="space-y-4">
-        <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-4">
-          <h2 className="text-lg font-semibold text-neutral-950 dark:text-neutral-50">Voronkalar va bosqichlar</h2>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Sotuv voronkalari va ularning bosqichlarini boshqarish. Voronkani tanlang, keyin bosqichlarni jadvalda ko'ring va tahrirlang.
-          </p>
-          <p className="mt-0.5 text-xs text-neutral-500 dark:text-neutral-400">
-            Bosqich kategoriyasi (Faol, Won, Lost) bitimlarni filtrlash va hisobotlar uchun ishlatiladi.
-          </p>
-        </div>
-
         <PipelinesSettingsToolbar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}

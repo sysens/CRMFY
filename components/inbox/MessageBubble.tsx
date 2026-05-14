@@ -381,7 +381,7 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
 function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
   const src = msg.mediaUrl ? getMediaUrl(msg.mediaUrl) : '';
   return (
-    <div className="min-w-55 max-w-[320px] rounded-2xl bg-neutral-50/88 shadow-sm backdrop-blur-xl dark:bg-transparent">
+    <div className="min-w-55 max-w-[320px] rounded-2xl border border-border/40 bg-neutral-200/70 shadow-sm backdrop-blur-xl dark:bg-neutral-800/70">
       <TranscribeVoiceMessage audioSrc={src} duration={0} transcription="" showTranscriptionToggle={false} className="p-2" />
     </div>
   );
@@ -639,7 +639,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
 
     return null;
   };
-  const { isVideo } = inferMediaKind(message);
+  const { isAudio, isVideo } = inferMediaKind(message);
   const isSticker = message.mediaType === 'image/webp';
   const locationAddress = !hasItems ? parseLocationAddress(message) : null;
   const groupText = hasItems 
@@ -648,20 +648,32 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   const visibleText = locationAddress ? '' : groupText;
   const isCallMessage = Boolean(message.callType);
   const hasMedia = hasItems || Boolean(message.mediaUrl);
+  const isAudioMessage = !hasItems && isAudio;
+  const isSimpleTextMessage = !isCallMessage && !hasMedia && !locationAddress && Boolean(visibleText);
 
   return (
     <div className={cn("flex flex-col px-4 py-2", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
         "flex flex-col max-w-116 text-[14px] shadow-sm overflow-hidden",
         hasMedia ? "px-0.5 pb-2" : "px-3 py-2",
+        isSimpleTextMessage && "rounded",
+        isAudioMessage && "bg-transparent p-0 shadow-none",
         isVideo && "rounded-full shadow-none bg-[rgb(118,106,200,1)] px-0 py-0",
         isCallMessage
           ? "bg-transparent shadow-none p-0"
           : isSticker && !groupText
             ? "bg-transparent shadow-none px-0 py-0"
+            : isAudioMessage
+              ? "bg-transparent text-neutral-950 dark:text-neutral-50"
             : isOutgoing
-              ? "bg-[rgb(118,106,200,1)] rounded-full text-white rounded-br-none flex-row"
-              : "bg-transparent dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50 rounded-full rounded-bl-none",isVideo && "dark:bg-transparent",
+              ? cn(
+                "bg-[rgb(118,106,200,1)] text-white flex-row",
+                isSimpleTextMessage ? "rounded" : "rounded-full rounded-br-none"
+              )
+              : cn(
+                "bg-transparent dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50",
+                isSimpleTextMessage ? "rounded" : "rounded-full rounded-bl-none"
+              ),isVideo && "dark:bg-transparent",
               hasMedia && "flex-col rounded"
       )}>
         {locationAddress ? (

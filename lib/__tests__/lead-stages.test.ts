@@ -54,4 +54,38 @@ describe("lead-stages", () => {
       isCustom: false,
     })
   })
+
+  it("pipeline ichida UNASSIGNED row bo'lmasa Saralanmaganlar stage'ini virtual qo'shadi", async () => {
+    stageFindManyMock.mockResolvedValue([
+      {
+        id: "NEW",
+        name: "Yangi lid",
+        color: "#3b82f6",
+        order: 1,
+        stageType: "normal",
+      },
+      {
+        id: "CONTACTED",
+        name: "Aloqa qilindi",
+        color: "#f59e0b",
+        order: 2,
+        stageType: "normal",
+      },
+    ])
+
+    const { listLeadStages } = await import("@/lib/server/lead-stages")
+    const stages = await listLeadStages("ws-1", "pipeline-call-center")
+
+    expect(stageFindManyMock).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        workspaceId: "ws-1",
+        pipelineId: "pipeline-call-center",
+      }),
+    }))
+    expect(stages.map((stage) => stage.id)).toEqual(["UNASSIGNED", "NEW", "CONTACTED"])
+    expect(stages[0]).toMatchObject({
+      name: "Saralanmaganlar",
+      isCustom: false,
+    })
+  })
 })

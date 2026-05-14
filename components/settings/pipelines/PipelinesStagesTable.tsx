@@ -59,7 +59,7 @@ export function PipelinesStagesTable({
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900">
+      <div className="bg-neutral-50 dark:bg-neutral-900">
         <Table>
           <TableHeader>
             <TableRow className="border-border hover:bg-transparent">
