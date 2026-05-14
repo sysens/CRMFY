@@ -31,9 +31,75 @@ function pickString(source: Record<string, unknown> | null, ...keys: string[]): 
   return null
 }
 
+function pickRecord(source: Record<string, unknown> | null, ...keys: string[]): Record<string, unknown> | null {
+  if (!source) return null
+  for (const key of keys) {
+    const value = asRecord(source[key])
+    if (value) return value
+  }
+  return null
+}
+
+function addCandidate(candidates: Set<string>, value: string | null | undefined) {
+  if (value && value.trim().length > 0) {
+    candidates.add(value.trim())
+  }
+}
+
+function addParticipantCandidates(
+  candidates: Set<string>,
+  participants: unknown,
+  role?: "BUSINESS_ACCOUNT" | "PERSONAL_ACCOUNT"
+) {
+  if (!Array.isArray(participants)) return
+  for (const participant of participants) {
+    const record = asRecord(participant)
+    if (role && pickString(record, "role") !== role) continue
+    addCandidate(candidates, pickString(record, "id", "open_id", "unique_identifier"))
+  }
+}
+
+interface TikTokAccountCandidates {
+  primary: string[]
+  fallback: string[]
+}
+
+function collectTikTokAccountCandidates(payload: Record<string, unknown>): TikTokAccountCandidates {
+  const primary = new Set<string>()
+  const fallback = new Set<string>()
+  const data = asRecord(payload.data)
+  const message = pickRecord(data, "message", "message_data") || pickRecord(payload, "message", "message_data")
+  const sender = pickRecord(data, "sender", "from_user") || pickRecord(message, "sender", "from_user")
+  const recipient = pickRecord(data, "recipient", "to_user") || pickRecord(message, "recipient", "to_user")
+
+  for (const source of [payload, data, message, sender, recipient]) {
+    addCandidate(primary, pickString(source, "business_id", "businessId"))
+    addCandidate(fallback, pickString(source, "open_id", "user_openid"))
+    addCandidate(fallback, pickString(source, "sender_open_id", "recipient_open_id"))
+    addCandidate(fallback, pickString(source, "from_open_id", "to_open_id"))
+    addCandidate(fallback, pickString(source, "id", "unique_identifier"))
+  }
+
+  addParticipantCandidates(primary, payload.participants, "BUSINESS_ACCOUNT")
+  addParticipantCandidates(primary, data?.participants, "BUSINESS_ACCOUNT")
+  addParticipantCandidates(primary, message?.participants, "BUSINESS_ACCOUNT")
+  addParticipantCandidates(fallback, payload.participants)
+  addParticipantCandidates(fallback, data?.participants)
+  addParticipantCandidates(fallback, message?.participants)
+
+  return {
+    primary: Array.from(primary),
+    fallback: Array.from(fallback).filter((candidate) => !primary.has(candidate)),
+  }
+}
+
 function buildExternalEventId(payload: Record<string, unknown>, rawBody: string): string {
   const data = asRecord(payload.data)
-  const messageId = pickString(payload, "message_id") ?? pickString(data, "message_id")
+  const message = pickRecord(data, "message", "message_data") || pickRecord(payload, "message", "message_data")
+  const messageId =
+    pickString(payload, "message_id", "messageId", "id") ??
+    pickString(data, "message_id", "messageId", "id") ??
+    pickString(message, "message_id", "messageId", "id")
   if (messageId) {
     return messageId
   }
@@ -48,6 +114,7 @@ function buildExternalEventId(payload: Record<string, unknown>, rawBody: string)
   const createTime =
     pickString(data, "create_time") ??
     pickString(payload, "create_time") ??
+    pickString(message, "create_time", "timestamp") ??
     String(Date.now())
 
   const composite = [eventName, sender ?? "unknown", recipient ?? "unknown", createTime].join(":")
@@ -86,6 +153,7 @@ export async function POST(req: NextRequest) {
     const signature =
       req.headers.get("tiktok-signature") ||
       req.headers.get("x-tiktok-signature") ||
+      req.headers.get("x-tt-signature") ||
       ""
 
     logger.info(
@@ -107,9 +175,9 @@ export async function POST(req: NextRequest) {
       pickString(payload, "challenge") ??
       pickString(data, "challenge")
 
-    const clientSecret = process.env.TIKTOK_CLIENT_SECRET
+    const clientSecret = process.env.TIKTOK_BUSINESS_APP_SECRET || process.env.TIKTOK_CLIENT_SECRET
     if (!clientSecret) {
-      logger.error("[tiktok webhook] TIKTOK_CLIENT_SECRET is not configured")
+      logger.error("[tiktok webhook] TikTok webhook secret is not configured")
       return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
     }
 
@@ -147,43 +215,54 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true })
     }
 
-    const senderOpenId =
-      pickString(data, "sender_open_id", "user_openid", "open_id") ??
-      pickString(payload, "sender_open_id", "user_openid", "open_id")
-    const recipientOpenId =
-      pickString(data, "recipient_open_id", "open_id") ??
-      pickString(payload, "recipient_open_id", "open_id")
+    const candidateGroups = collectTikTokAccountCandidates(payload)
+    const firstCandidateIds = candidateGroups.primary.length > 0 ? candidateGroups.primary : candidateGroups.fallback
 
-    const candidateIds = Array.from(
-      new Set(
-        [senderOpenId, recipientOpenId].filter(
-          (id): id is string => typeof id === "string" && id.length > 0
-        )
-      )
-    )
-
-    if (candidateIds.length === 0) {
+    if (firstCandidateIds.length === 0) {
       logger.warn("[tiktok webhook] no openId candidates found in payload")
       return NextResponse.json({ error: "No openId found" }, { status: 400 })
     }
 
-    const resolution = await resolveConnectedAccountResolution({
+    let matchedCandidateIds = firstCandidateIds
+    let resolution = await resolveConnectedAccountResolution({
       provider: Provider.tiktok,
-      externalIds: candidateIds,
+      externalIds: matchedCandidateIds,
     })
-    const channelAccount = resolution.account
+    if (!resolution.account && candidateGroups.primary.length > 0 && candidateGroups.fallback.length > 0) {
+      const fallbackResolution = await resolveConnectedAccountResolution({
+        provider: Provider.tiktok,
+        externalIds: candidateGroups.fallback,
+      })
+      if (fallbackResolution.account || fallbackResolution.matchCount > 0) {
+        matchedCandidateIds = candidateGroups.fallback
+        resolution = fallbackResolution
+      }
+    }
+
+    let channelAccount = resolution.account
+    if (!channelAccount && resolution.duplicateInWorkspace) {
+      channelAccount = await prisma.channelAccount.findFirst({
+        where: {
+          provider: Provider.tiktok,
+          status: { in: ["connected", "active"] },
+          externalId: { in: matchedCandidateIds },
+        },
+        orderBy: { createdAt: "desc" },
+      })
+    }
 
     if (!channelAccount) {
       const count = await prisma.channelAccount.count({
         where: {
           provider: Provider.tiktok,
           status: { in: ["connected", "active"] },
-          externalId: { in: candidateIds },
+          externalId: { in: [...candidateGroups.primary, ...candidateGroups.fallback] },
         },
       })
       logger.warn(
         {
-          candidateIds,
+          candidateIds: matchedCandidateIds,
+          fallbackCandidateIds: candidateGroups.fallback,
           count,
           matchedWorkspaces: resolution.workspaceCount,
         },
@@ -195,7 +274,7 @@ export async function POST(req: NextRequest) {
     if (resolution.duplicateInWorkspace) {
       logger.warn(
         {
-          candidateIds,
+          candidateIds: matchedCandidateIds,
           workspaceId: channelAccount.workspaceId,
           duplicateCount: resolution.matchCount,
         },

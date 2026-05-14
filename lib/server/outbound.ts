@@ -611,6 +611,9 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       if (!conversation.channelAccount.accessTokenEncrypted) {
         throw new Error("TikTok access token missing")
       }
+      if (!conversation.channelAccount.externalId) {
+        throw new Error("TikTok Business ID missing")
+      }
 
       let accessToken = conversation.channelAccount.accessTokenEncrypted
       try {
@@ -622,7 +625,7 @@ export async function processOutboundMessage(job: OutboundMessageJob) {
       const { sendTikTokMessage } = await import("./tiktok-client")
       const result = await sendTikTokMessage(
         accessToken,
-        conversation.channelAccount.externalId!,
+        conversation.channelAccount.externalId,
         conversation.externalChatId,
         message.text
       )

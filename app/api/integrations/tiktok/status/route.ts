@@ -29,11 +29,18 @@ export async function GET(req: NextRequest) {
       id: true,
       name: true,
       status: true,
+      externalId: true,
       createdAt: true,
     },
   })
 
-  return NextResponse.json({ accounts })
+  return NextResponse.json({
+    accounts,
+    configured: {
+      business: Boolean(process.env.TIKTOK_BUSINESS_APP_ID && process.env.TIKTOK_BUSINESS_APP_SECRET),
+      loginKit: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
+    },
+  })
 }
 
 export async function DELETE(req: NextRequest) {

@@ -7,7 +7,10 @@ import { logger } from "./logger"
 import { decryptSecret } from "./crypto"
 import { uploadRemoteMediaToR2 } from "./media-storage"
 
-const TIKTOK_BUSINESS_API = "https://business-api.tiktok.com/open_api/v1.3"
+const TIKTOK_BUSINESS_API =
+  process.env.TIKTOK_BUSINESS_API_BASE_URL || "https://business-api.tiktok.com/open_api/v1.3"
+const TIKTOK_BUSINESS_OAUTH_URL =
+  process.env.TIKTOK_BUSINESS_OAUTH_URL || "https://business-api.tiktok.com/portal/auth"
 
 interface TikTokTokenResponse {
   access_token: string
@@ -19,6 +22,31 @@ interface TikTokTokenResponse {
   token_type: string
   error?: string
   error_description?: string
+}
+
+interface TikTokBusinessTokenResponse {
+  access_token: string
+  advertiser_ids?: string[]
+  scope?: number[]
+  token_type?: string
+  expires_in?: number
+  refresh_token?: string
+  refresh_token_expires_in?: number
+  open_id?: string
+}
+
+interface TikTokBusinessApiResponse<TData> {
+  code?: number
+  message?: string
+  request_id?: string
+  data?: TData
+}
+
+interface TikTokBusinessSendData {
+  message?: {
+    message_id?: string
+  }
+  message_id?: string
 }
 
 export async function exchangeTikTokCodeForToken(
@@ -48,6 +76,42 @@ export async function exchangeTikTokCodeForToken(
   }
 
   return data
+}
+
+export function buildTikTokBusinessOAuthUrl(
+  appId: string,
+  redirectUri: string,
+  state: string
+): string {
+  const url = new URL(TIKTOK_BUSINESS_OAUTH_URL)
+  url.searchParams.set("app_id", appId)
+  url.searchParams.set("state", state)
+  url.searchParams.set("redirect_uri", redirectUri)
+  return url.toString()
+}
+
+export async function exchangeTikTokBusinessAuthCode(
+  authCode: string,
+  appId: string,
+  secret: string
+): Promise<TikTokBusinessTokenResponse> {
+  const response = await fetch(`${TIKTOK_BUSINESS_API}/oauth2/access_token/`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      app_id: appId,
+      secret,
+      auth_code: authCode,
+      return_advertiser_ids: true,
+    }),
+  })
+
+  const result = (await response.json()) as TikTokBusinessApiResponse<TikTokBusinessTokenResponse>
+  if (!response.ok || result.code !== 0 || !result.data?.access_token) {
+    throw new Error(result.message || "TikTok Business access token olishda xatolik")
+  }
+
+  return result.data
 }
 
 // PKCE helper functions
@@ -135,10 +199,17 @@ export async function getTikTokBusinessUserInfo(accessToken: string) {
 
 export async function sendTikTokMessage(
   accessToken: string,
-  openId: string,
-  recipientOpenId: string,
+  businessId: string,
+  conversationId: string,
   text: string
-) {
+): Promise<{ message_id?: string }> {
+  if (!businessId) {
+    throw new Error("TikTok Business ID topilmadi")
+  }
+  if (!conversationId) {
+    throw new Error("TikTok conversation ID topilmadi")
+  }
+
   const response = await fetch(`${TIKTOK_BUSINESS_API}/business/message/send/`, {
     method: "POST",
     headers: {
@@ -146,30 +217,34 @@ export async function sendTikTokMessage(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      recipient_open_id: recipientOpenId,
-      message_content: {
-        text,
-      },
+      business_id: businessId,
+      recipient_type: "CONVERSATION",
+      recipient: conversationId,
+      message_type: "TEXT",
+      text: { body: text },
     }),
   })
 
+  const data = (await response.json().catch(() => ({}))) as TikTokBusinessApiResponse<TikTokBusinessSendData>
   if (!response.ok) {
-    const error = await response.json().catch(() => ({}))
-    throw new Error(error.message || "TikTok xabar yuborishda xatolik")
+    throw new Error(data.message || "TikTok xabar yuborishda xatolik")
   }
 
-  const data = await response.json()
   if (data.code !== 0) {
     throw new Error(data.message || "TikTok API xatoligi")
   }
 
-  return data.data
+  return {
+    message_id: data.data?.message?.message_id || data.data?.message_id,
+  }
 }
 
 interface TikTokWebhookEvent {
   event_type?: string
   event?: string
   data?: {
+    business_id?: string
+    conversation_id?: string
     sender_open_id?: string
     recipient_open_id?: string
     user_openid?: string
@@ -188,7 +263,10 @@ interface TikTokWebhookEvent {
     content?: string
     message_id?: string
     create_time?: number
+    timestamp?: number
   }
+  business_id?: string
+  conversation_id?: string
   sender_open_id?: string
   recipient_open_id?: string
   user_openid?: string
@@ -207,6 +285,7 @@ interface TikTokWebhookEvent {
   content?: string
   message_id?: string
   create_time?: number
+  timestamp?: number
 }
 
 function extractTikTokMessageText(content: string | undefined): string | undefined {
@@ -225,6 +304,15 @@ function extractTikTokMessageText(content: string | undefined): string | undefin
   return trimmed.length > 0 ? trimmed : undefined
 }
 
+function parseJsonObject(value: string | undefined): Record<string, unknown> | null {
+  if (!value) return null
+  try {
+    return asObject(JSON.parse(value))
+  } catch {
+    return null
+  }
+}
+
 function parseTikTokTimestamp(value: unknown): Date {
   const numeric = Number(value)
   if (!Number.isFinite(numeric) || numeric <= 0) return new Date()
@@ -236,6 +324,62 @@ function parseTikTokTimestamp(value: unknown): Date {
 
 function asObject(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" ? (value as Record<string, unknown>) : null
+}
+
+function pickString(source: Record<string, unknown> | null, ...keys: string[]): string | undefined {
+  if (!source) return undefined
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim()
+    }
+  }
+  return undefined
+}
+
+function pickNumber(source: Record<string, unknown> | null, ...keys: string[]): number | undefined {
+  if (!source) return undefined
+  for (const key of keys) {
+    const value = source[key]
+    if (typeof value === "number" && Number.isFinite(value)) return value
+    if (typeof value === "string" && value.trim().length > 0) {
+      const parsed = Number(value)
+      if (Number.isFinite(parsed)) return parsed
+    }
+  }
+  return undefined
+}
+
+function pickObject(source: Record<string, unknown> | null, ...keys: string[]): Record<string, unknown> | null {
+  if (!source) return null
+  for (const key of keys) {
+    const value = asObject(source[key])
+    if (value) return value
+  }
+  return null
+}
+
+function pickParticipantIdByRole(
+  participants: unknown,
+  role: "BUSINESS_ACCOUNT" | "PERSONAL_ACCOUNT"
+): string | undefined {
+  if (!Array.isArray(participants)) return undefined
+  for (const participant of participants) {
+    const record = asObject(participant)
+    const participantRole = pickString(record, "role")
+    if (participantRole === role) {
+      return pickString(record, "id", "open_id", "unique_identifier")
+    }
+  }
+  return undefined
+}
+
+function pickParticipantName(source: Record<string, unknown> | null): string | undefined {
+  return pickString(source, "display_name", "name", "username", "nickname")
+}
+
+function isGenericTikTokContactName(name: string | null | undefined): boolean {
+  return !name || /^TikTok User\b/i.test(name)
 }
 
 function extractHttpUrl(value: unknown): string | undefined {
@@ -349,46 +493,67 @@ export async function processTikTokWebhook(
   const eventType = (event.event_type || event.event || "").toLowerCase()
 
   const rawData = (event.data && typeof event.data === "object" ? event.data : event) as Record<string, unknown>
-  const nestedMessage =
-    rawData.message && typeof rawData.message === "object"
-      ? (rawData.message as Record<string, unknown>)
-      : null
+  const nestedMessage = pickObject(rawData, "message", "message_data")
+  const contentObject =
+    parseJsonObject(pickString(rawData, "content")) ||
+    parseJsonObject(pickString(nestedMessage, "content"))
+  const senderObject =
+    pickObject(rawData, "sender", "from_user") ||
+    pickObject(nestedMessage, "sender", "from_user") ||
+    pickObject(contentObject, "sender", "from_user")
+  const recipientObject =
+    pickObject(rawData, "recipient", "to_user") ||
+    pickObject(nestedMessage, "recipient", "to_user") ||
+    pickObject(contentObject, "recipient", "to_user")
 
+  const businessIdFromPayload =
+    pickString(rawData, "business_id", "businessId") ||
+    pickString(nestedMessage, "business_id", "businessId") ||
+    pickParticipantIdByRole(rawData.participants, "BUSINESS_ACCOUNT") ||
+    pickParticipantIdByRole(nestedMessage?.participants, "BUSINESS_ACCOUNT")
+  const conversationId =
+    pickString(rawData, "conversation_id", "conversationId") ||
+    pickString(nestedMessage, "conversation_id", "conversationId") ||
+    pickString(contentObject, "conversation_id", "conversationId")
   const recipientOpenId =
-    (rawData.recipient_open_id as string | undefined) ||
-    (nestedMessage?.recipient_open_id as string | undefined)
+    pickString(rawData, "recipient_open_id", "to_open_id", "open_id") ||
+    pickString(nestedMessage, "recipient_open_id", "to_open_id") ||
+    pickString(recipientObject, "id", "open_id", "unique_identifier")
   const senderId =
-    (rawData.sender_open_id as string | undefined) ||
-    (rawData.user_openid as string | undefined) ||
-    (rawData.open_id as string | undefined) ||
-    (nestedMessage?.sender_open_id as string | undefined) ||
-    (nestedMessage?.user_openid as string | undefined) ||
-    (nestedMessage?.open_id as string | undefined)
+    pickString(rawData, "sender_open_id", "from_open_id", "user_openid", "open_id") ||
+    pickString(nestedMessage, "sender_open_id", "from_open_id", "user_openid", "open_id") ||
+    pickString(senderObject, "id", "open_id", "unique_identifier")
   const textFromContent = extractTikTokMessageText(
-    (rawData.content as string | undefined) ||
-      (nestedMessage?.content as string | undefined)
+    pickString(rawData, "content") ||
+      pickString(nestedMessage, "content")
   )
   const mediaFromRaw = pickMediaUrlFromObject(rawData)
   const mediaFromNested = pickMediaUrlFromObject(nestedMessage)
-  const mediaUrlCandidate = mediaFromRaw.url || mediaFromNested.url
-  const mediaTypeCandidate = mediaFromRaw.type || mediaFromNested.type
+  const mediaFromContent = pickMediaUrlFromObject(contentObject)
+  const mediaUrlCandidate = mediaFromRaw.url || mediaFromNested.url || mediaFromContent.url
+  const mediaTypeCandidate = mediaFromRaw.type || mediaFromNested.type || mediaFromContent.type
   const messageContent =
-    (rawData.message_content as { text?: string } | undefined) ||
-    (nestedMessage?.message_content as { text?: string } | undefined)
+    asObject(rawData.message_content) ||
+    asObject(nestedMessage?.message_content) ||
+    asObject(contentObject?.message_content)
   const text =
-    messageContent?.text?.trim() ||
-    (typeof rawData.text === "string" ? rawData.text.trim() : undefined) ||
-    (typeof nestedMessage?.text === "string" ? nestedMessage.text.trim() : undefined) ||
+    pickString(messageContent, "text", "body") ||
+    pickString(rawData, "text") ||
+    pickString(nestedMessage, "text") ||
+    pickString(contentObject, "text") ||
     textFromContent ||
     (mediaUrlCandidate ? placeholderFromTikTokType(mediaTypeCandidate) : undefined)
   const normalizedText = text ?? ""
   const messageId =
-    (rawData.message_id as string | undefined) ||
-    (nestedMessage?.message_id as string | undefined) ||
-    (typeof rawData.create_time === "number" ? rawData.create_time.toString() : undefined) ||
-    (typeof nestedMessage?.create_time === "number" ? nestedMessage.create_time.toString() : undefined)
+    pickString(rawData, "message_id", "messageId", "id") ||
+    pickString(nestedMessage, "message_id", "messageId", "id") ||
+    pickString(contentObject, "message_id", "messageId", "id") ||
+    pickNumber(rawData, "create_time", "timestamp")?.toString() ||
+    pickNumber(nestedMessage, "create_time", "timestamp")?.toString()
   const messageAt = parseTikTokTimestamp(
-    rawData.create_time ?? nestedMessage?.create_time ?? Date.now()
+    pickNumber(rawData, "create_time", "timestamp") ??
+      pickNumber(nestedMessage, "create_time", "timestamp") ??
+      Date.now()
   )
 
   const hasMessageShape = Boolean(senderId && text)
@@ -401,7 +566,10 @@ export async function processTikTokWebhook(
     return
   }
 
-  const isOutgoingFromOwn = Boolean(ownOpenId && senderId === ownOpenId)
+  const businessId = businessIdFromPayload || ownOpenId
+  const isOutgoingFromOwn = Boolean(
+    ownOpenId && (senderId === ownOpenId || senderId === businessId)
+  )
   if (ownOpenId && !isOutgoingFromOwn && recipientOpenId && recipientOpenId !== ownOpenId) {
     logger.debug(
       { recipientOpenId, ownOpenId },
@@ -410,7 +578,10 @@ export async function processTikTokWebhook(
     return
   }
 
-  const peerOpenId = isOutgoingFromOwn ? recipientOpenId : senderId
+  const peerOpenId =
+    isOutgoingFromOwn
+      ? recipientOpenId || pickParticipantIdByRole(rawData.participants, "PERSONAL_ACCOUNT")
+      : senderId
   if (!peerOpenId) {
     logger.warn(
       { senderId, recipientOpenId, ownOpenId },
@@ -420,6 +591,7 @@ export async function processTikTokWebhook(
   }
 
   const direction = isOutgoingFromOwn ? Direction.out : Direction.in
+  const conversationExternalId = conversationId || peerOpenId
   let mediaUrl: string | null = null
   let mediaType: string | null = null
 
@@ -465,12 +637,26 @@ export async function processTikTokWebhook(
     }
   }
 
+  const contactProfileSource = direction === Direction.in ? senderObject : recipientObject
+  const profileName = pickParticipantName(contactProfileSource)
+  const profileImage =
+    extractHttpUrl(pickString(contactProfileSource, "profile_image", "avatar_url", "picture"))
+
   const existingIdentity = await prisma.contactIdentity.findUnique({
     where: {
       workspaceId_provider_externalId: {
         workspaceId,
         provider: Provider.tiktok,
         externalId: peerOpenId,
+      },
+    },
+    include: {
+      contact: {
+        select: {
+          id: true,
+          name: true,
+          avatarUrl: true,
+        },
       },
     },
   })
@@ -481,7 +667,8 @@ export async function processTikTokWebhook(
     const contact = await prisma.contact.create({
       data: {
         workspaceId,
-        name: `TikTok User ${peerOpenId.slice(-6)}`,
+        name: profileName || `TikTok User ${peerOpenId.slice(-6)}`,
+        avatarUrl: profileImage,
         leadSourceId: leadSource.id,
       },
     })
@@ -492,6 +679,21 @@ export async function processTikTokWebhook(
         contactId,
         provider: Provider.tiktok,
         externalId: peerOpenId,
+        username: pickString(contactProfileSource, "username"),
+        firstName: profileName,
+      },
+    })
+  } else if (
+    (profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)) ||
+    (profileImage && !existingIdentity?.contact?.avatarUrl)
+  ) {
+    await prisma.contact.update({
+      where: { id: contactId },
+      data: {
+        ...(profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)
+          ? { name: profileName }
+          : {}),
+        ...(profileImage && !existingIdentity?.contact?.avatarUrl ? { avatarUrl: profileImage } : {}),
       },
     })
   }
@@ -503,7 +705,7 @@ export async function processTikTokWebhook(
       workspaceId_channelAccountId_externalChatId: {
         workspaceId,
         channelAccountId,
-        externalChatId: peerOpenId,
+        externalChatId: conversationExternalId,
       },
     },
     update: {
@@ -515,7 +717,7 @@ export async function processTikTokWebhook(
     create: {
       workspaceId,
       channelAccountId,
-      externalChatId: peerOpenId,
+      externalChatId: conversationExternalId,
       contactId,
       lastMessageAt: messageAt,
       unreadCount: unreadIncrement,

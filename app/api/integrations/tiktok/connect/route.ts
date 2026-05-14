@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth, shouldUseSecureCookies } from "@/lib/server/auth"
 import { getAppUrlBase } from "@/lib/server/app-url"
-import { buildTikTokOAuthUrl } from "@/lib/server/tiktok-client"
+import { buildTikTokBusinessOAuthUrl, buildTikTokOAuthUrl } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { logger } from "@/lib/server/logger"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
@@ -17,9 +17,15 @@ export async function GET(req: NextRequest) {
 
   const { session } = auth
 
+  const businessAppId = process.env.TIKTOK_BUSINESS_APP_ID
+  const businessAppSecret = process.env.TIKTOK_BUSINESS_APP_SECRET
   const clientKey = process.env.TIKTOK_CLIENT_KEY
-  if (!clientKey) {
-    return NextResponse.json({ error: "TikTok Client Key topilmadi" }, { status: 500 })
+  const useBusinessApi = Boolean(businessAppId && businessAppSecret)
+  if (!useBusinessApi && !clientKey) {
+    return NextResponse.json(
+      { error: "TikTok Business App ID yoki Login Kit Client Key topilmadi" },
+      { status: 500 }
+    )
   }
 
   const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
@@ -37,11 +43,20 @@ export async function GET(req: NextRequest) {
   const payload = {
     workspaceId: session.workspaceId,
     userId: session.userId,
+    mode: useBusinessApi ? "business" : "login_kit",
     ts: Date.now(),
   }
   const payloadJson = JSON.stringify(payload)
   const sig = crypto.createHmac("sha256", stateSecret).update(payloadJson).digest("hex")
   const state = Buffer.from(JSON.stringify({ payload, sig })).toString("base64")
+
+  if (useBusinessApi && businessAppId) {
+    return NextResponse.redirect(buildTikTokBusinessOAuthUrl(businessAppId, redirectUri, state))
+  }
+
+  if (!clientKey) {
+    return NextResponse.json({ error: "TikTok Client Key topilmadi" }, { status: 500 })
+  }
 
   const { url: authUrl, codeVerifier } = await buildTikTokOAuthUrl(clientKey, redirectUri, state)
 

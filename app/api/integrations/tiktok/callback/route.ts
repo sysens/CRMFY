@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@/lib/shared/prisma-enums"
-import { exchangeTikTokCodeForToken } from "@/lib/server/tiktok-client"
+import { exchangeTikTokBusinessAuthCode, exchangeTikTokCodeForToken } from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { encryptSecret } from "@/lib/server/crypto"
 import { getAppUrlBase } from "@/lib/server/app-url"
@@ -10,7 +10,7 @@ import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-aler
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
-  const code = searchParams.get("code")
+  const code = searchParams.get("auth_code") || searchParams.get("code")
   const stateB64 = searchParams.get("state")
   const appUrl = getAppUrlBase(process.env.NODE_ENV === "development" ? "http://localhost:3000" : "")
   if (!appUrl) {
@@ -33,10 +33,6 @@ export async function GET(req: NextRequest) {
     return redirectWithError("Kod yoki state topilmadi")
   }
 
-  if (!codeVerifier) {
-    return redirectWithError("Code verifier topilmadi")
-  }
-
     try {
       const stateSecret = process.env.TIKTOK_STATE_SECRET || process.env.SESSION_SECRET
       if (!stateSecret) {
@@ -44,7 +40,10 @@ export async function GET(req: NextRequest) {
       }
 
       const stateJson = Buffer.from(stateB64, "base64").toString("utf8")
-      const decoded = JSON.parse(stateJson) as { payload?: { workspaceId: string; userId: string; ts?: number }, sig?: string }
+      const decoded = JSON.parse(stateJson) as {
+        payload?: { workspaceId: string; userId: string; mode?: "business" | "login_kit"; ts?: number }
+        sig?: string
+      }
 
       if (!decoded.payload || !decoded.sig) {
         return redirectWithError("State format invalid")
@@ -61,14 +60,145 @@ export async function GET(req: NextRequest) {
 
       const { workspaceId, userId } = decoded.payload
 
+      const redirectUri = `${origin}/api/integrations/tiktok/callback`
+      const mode = decoded.payload.mode || (codeVerifier ? "login_kit" : "business")
+
+      if (mode === "business") {
+        const appId = process.env.TIKTOK_BUSINESS_APP_ID
+        const appSecret = process.env.TIKTOK_BUSINESS_APP_SECRET
+        if (!appId || !appSecret) {
+          throw new Error("TikTok Business App ID yoki Secret topilmadi")
+        }
+
+        const tokenData = await exchangeTikTokBusinessAuthCode(code, appId, appSecret)
+        const accessToken = tokenData.access_token
+        const businessId = tokenData.open_id || tokenData.advertiser_ids?.[0]
+
+        if (!businessId) {
+          throw new Error("TikTok Business ID olinmadi")
+        }
+
+        const existingAccount = await prisma.channelAccount.findFirst({
+          where: {
+            provider: Provider.tiktok,
+            externalId: businessId,
+          },
+          select: {
+            id: true,
+            workspaceId: true,
+          },
+        })
+
+        if (existingAccount && existingAccount.workspaceId !== workspaceId) {
+          throw new Error("Bu TikTok Business akkaunt boshqa workspace'ga ulangan")
+        }
+
+        const accountName = `TikTok Business ${businessId.slice(-6)}`
+        const account = await prisma.channelAccount.upsert({
+          where: {
+            workspaceId_provider_externalId: {
+              workspaceId,
+              provider: Provider.tiktok,
+              externalId: businessId,
+            },
+          },
+          update: {
+            accessTokenEncrypted: encryptSecret(accessToken),
+            status: "connected",
+            name: accountName,
+            userId,
+            credentials: {
+              mode: "business",
+              appId,
+              businessId,
+              advertiserIds: tokenData.advertiser_ids || [],
+              scope: tokenData.scope || [],
+              tokenType: tokenData.token_type || "Bearer",
+              expiresAt: tokenData.expires_in
+                ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString()
+                : null,
+              refreshTokenEncrypted: tokenData.refresh_token
+                ? encryptSecret(tokenData.refresh_token)
+                : null,
+              refreshTokenExpiresAt: tokenData.refresh_token_expires_in
+                ? new Date(Date.now() + tokenData.refresh_token_expires_in * 1000).toISOString()
+                : null,
+            },
+          },
+          create: {
+            workspaceId,
+            userId,
+            provider: Provider.tiktok,
+            externalId: businessId,
+            name: accountName,
+            accessTokenEncrypted: encryptSecret(accessToken),
+            status: "connected",
+            credentials: {
+              mode: "business",
+              appId,
+              businessId,
+              advertiserIds: tokenData.advertiser_ids || [],
+              scope: tokenData.scope || [],
+              tokenType: tokenData.token_type || "Bearer",
+              expiresAt: tokenData.expires_in
+                ? new Date(Date.now() + tokenData.expires_in * 1000).toISOString()
+                : null,
+              refreshTokenEncrypted: tokenData.refresh_token
+                ? encryptSecret(tokenData.refresh_token)
+                : null,
+              refreshTokenExpiresAt: tokenData.refresh_token_expires_in
+                ? new Date(Date.now() + tokenData.refresh_token_expires_in * 1000).toISOString()
+                : null,
+            },
+          },
+        })
+
+        await prisma.channelAccountMember.upsert({
+          where: {
+            workspaceId_channelAccountId_userId: {
+              workspaceId,
+              channelAccountId: account.id,
+              userId,
+            },
+          },
+          update: {
+            linkedByUserId: userId,
+          },
+          create: {
+            workspaceId,
+            channelAccountId: account.id,
+            userId,
+            linkedByUserId: userId,
+          },
+        })
+
+        void notifyIntegrationActivity({
+          event: "connected",
+          provider: "tiktok",
+          channelAccountId: account.id,
+          workspaceId,
+          actorUserId: userId,
+          status: account.status,
+          reason: "tiktok_business_connected",
+        }).catch((error: unknown) => {
+          logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report TikTok connect")
+        })
+
+        const response = NextResponse.redirect(`${origin}/settings?tab=integrations&tiktok=success`)
+        response.cookies.delete("tiktok_code_verifier")
+        return response
+      }
+
+      if (!codeVerifier) {
+        return redirectWithError("Code verifier topilmadi")
+      }
+
       const clientKey = process.env.TIKTOK_CLIENT_KEY
       const clientSecret = process.env.TIKTOK_CLIENT_SECRET
 
       if (!clientKey || !clientSecret) {
         throw new Error("TikTok Client Key yoki Secret topilmadi")
       }
-
-      const redirectUri = `${origin}/api/integrations/tiktok/callback`
 
     // 1. Exchange code for token (PKCE bilan)
     const tokenData = await exchangeTikTokCodeForToken(code, clientKey, clientSecret, redirectUri, codeVerifier)
@@ -137,6 +267,25 @@ export async function GET(req: NextRequest) {
         name: displayName,
         accessTokenEncrypted: encryptSecret(access_token),
         status: "connected",
+      },
+    })
+
+    await prisma.channelAccountMember.upsert({
+      where: {
+        workspaceId_channelAccountId_userId: {
+          workspaceId,
+          channelAccountId: account.id,
+          userId,
+        },
+      },
+      update: {
+        linkedByUserId: userId,
+      },
+      create: {
+        workspaceId,
+        channelAccountId: account.id,
+        userId,
+        linkedByUserId: userId,
       },
     })
 
