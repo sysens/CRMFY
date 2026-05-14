@@ -93,6 +93,7 @@ export interface LeadUpdateInput {
   ownerId?: string
   orgUnitId?: string | null
   status?: string
+  statusChangedAt?: Date
   boardOrder?: number
 }
 

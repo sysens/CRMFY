@@ -46,7 +46,7 @@ export class AutomationRuleService {
       return null
     }
 
-    await this.validateScope(
+    const scope = await this.validateScope(
       auth,
       workspaceId,
       input.pipelineId !== undefined ? input.pipelineId : existing.pipelineId,
