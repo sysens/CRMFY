@@ -8,11 +8,15 @@
 import { NextRequest } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { ADMIN_ONLY_LEAD_STAGE_IDS } from "@/lib/server/lead-stages"
+import { ADMIN_ONLY_LEAD_STAGE_IDS, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { leadService } from "@/lib/server/services"
 import { forbidden, jsonSuccess } from "@/lib/server/responses"
 
 export const dynamic = "force-dynamic"
+
+function isAdminOnlyLeadStage(stageId: string): boolean {
+  return ADMIN_ONLY_LEAD_STAGE_IDS.has(normalizeLeadStageId(stageId) ?? stageId)
+}
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "leads", "view"))) {
@@ -37,8 +41,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if (!canViewAllLeads) {
     return jsonSuccess({
       ...kanbanData,
-      statuses: kanbanData.statuses.filter((stage) => !ADMIN_ONLY_LEAD_STAGE_IDS.has(stage.id)),
-      leads: kanbanData.leads.filter((lead) => !ADMIN_ONLY_LEAD_STAGE_IDS.has(lead.status)),
+      statuses: kanbanData.statuses.filter((stage) => !isAdminOnlyLeadStage(stage.id)),
+      leads: kanbanData.leads.filter((lead) => !isAdminOnlyLeadStage(lead.status)),
     })
   }
 

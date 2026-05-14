@@ -1,4 +1,12 @@
 import { prisma } from "@/lib/server/db"
+import {
+  isCallCenterDepartmentName,
+  isDocumentsDepartmentName,
+  isOperatorRoleName,
+  isSalesDepartmentName,
+  isSellerRoleName,
+} from "@/lib/shared/business-rules"
+import type { Prisma } from "@prisma/client"
 
 export interface LeadDistributionWorkspace {
   inboxRoutingMode: string | null
@@ -16,6 +24,47 @@ export interface LeadDistributionMember {
   userId: string
   lastAssignedAt: Date | null
   createdAt: Date
+}
+
+const CALL_CENTER_UNIT_NAMES = ["Call Center", "CallCenter"] as const
+const SALES_UNIT_NAMES = ["Sotuv", "Sotuv bo'limi", "Sales"] as const
+const DOCUMENTS_UNIT_NAMES = ["Hujjat", "Hujjatlar", "Documents", "Document"] as const
+
+function unitNameFilter(names: readonly string[]): Prisma.StringFilter {
+  return { in: [...names], mode: "insensitive" }
+}
+
+function buildRoleFallbackFilters(roleName: string): Prisma.WorkspaceMemberWhereInput[] {
+  if (isOperatorRoleName(roleName)) {
+    return [
+      { customRole: { is: { name: { contains: "operator", mode: "insensitive" } } } },
+      { department: { is: { name: unitNameFilter(CALL_CENTER_UNIT_NAMES) } } },
+      { orgUnit: { is: { name: unitNameFilter(CALL_CENTER_UNIT_NAMES), isActive: true } } },
+    ]
+  }
+
+  if (isSellerRoleName(roleName)) {
+    return [
+      { customRole: { is: { name: { in: ["Sotuvchi", "Sales"], mode: "insensitive" } } } },
+      { department: { is: { name: unitNameFilter(SALES_UNIT_NAMES) } } },
+      { orgUnit: { is: { name: unitNameFilter(SALES_UNIT_NAMES), isActive: true } } },
+    ]
+  }
+
+  if (isDocumentsDepartmentName(roleName) || isCallCenterDepartmentName(roleName) || isSalesDepartmentName(roleName)) {
+    const unitNames = isCallCenterDepartmentName(roleName)
+      ? CALL_CENTER_UNIT_NAMES
+      : isSalesDepartmentName(roleName)
+        ? SALES_UNIT_NAMES
+        : DOCUMENTS_UNIT_NAMES
+
+    return [
+      { department: { is: { name: unitNameFilter(unitNames) } } },
+      { orgUnit: { is: { name: unitNameFilter(unitNames), isActive: true } } },
+    ]
+  }
+
+  return []
 }
 
 export function findLeadDistributionWorkspace(
@@ -51,14 +100,23 @@ export function listLeadDistributionMembers(
   workspaceId: string,
   roleName: string
 ): Promise<LeadDistributionMember[]> {
+  const normalizedRoleName = roleName.trim()
+  const roleFilters: Prisma.WorkspaceMemberWhereInput[] = [
+    {
+      customRole: {
+        is: {
+          name: { equals: normalizedRoleName, mode: "insensitive" },
+        },
+      },
+    },
+    ...buildRoleFallbackFilters(normalizedRoleName),
+  ]
+
   return prisma.workspaceMember.findMany({
     where: {
       workspaceId,
-      customRole: {
-        is: {
-          name: { equals: roleName, mode: "insensitive" },
-        },
-      },
+      role: "custom",
+      OR: roleFilters,
     },
     select: {
       id: true,

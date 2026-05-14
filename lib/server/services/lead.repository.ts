@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { getLeadStageFilterIds } from "@/lib/server/lead-stages"
+import { getWorkspaceLeadStageFilterIds } from "@/lib/server/lead-stages"
 
 type LeadDbClient = TransactionClient | typeof prisma
 
@@ -114,7 +114,7 @@ export async function findLeads(filters: LeadListFilters) {
     limit = 50,
     cursor,
   } = filters
-  const statusFilterIds = getLeadStageFilterIds(status)
+  const statusFilterIds = getWorkspaceLeadStageFilterIds(workspaceId, status)
 
   const where = {
     workspaceId,
@@ -211,12 +211,16 @@ export async function findKanbanLeads(
   pipelineId?: string | null,
   db: LeadDbClient = prisma
 ) {
+  const hiddenLeadStatuses = Array.from(
+    new Set(HIDDEN_LEAD_STATUSES.flatMap((status) => getWorkspaceLeadStageFilterIds(workspaceId, status)))
+  )
+  const unassignedLeadStatuses = getWorkspaceLeadStageFilterIds(workspaceId, "UNASSIGNED")
   // Owner-scope filter qo'llanganda (non-admin user) UNASSIGNED stage
   // ko'rinmaydi — bu admin ko'radigan "Saralanmaganlar" bosqichi.
   // Webhook/form orqali yaratilgan ownerId=null lidlar (per-user rejim) ko'rinadi.
   const ownerScopedStatusBlocklist = ownerId
-    ? [...HIDDEN_LEAD_STATUSES, "UNASSIGNED"]
-    : [...HIDDEN_LEAD_STATUSES]
+    ? [...hiddenLeadStatuses, ...unassignedLeadStatuses]
+    : hiddenLeadStatuses
 
   return db.lead.findMany({
     where: {
@@ -224,7 +228,7 @@ export async function findKanbanLeads(
       deletedAt: null,
       status: { notIn: ownerScopedStatusBlocklist },
       ...(ownerId
-        ? { OR: [{ ownerId }, { ownerId: null, status: { not: "UNASSIGNED" } }] }
+        ? { OR: [{ ownerId }, { ownerId: null, status: { notIn: unassignedLeadStatuses } }] }
         : {}),
     },
     include: {

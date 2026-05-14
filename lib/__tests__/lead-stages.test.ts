@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const pipelineFindFirstMock = vi.fn()
+const workspaceFindUniqueMock = vi.fn()
 const stageFindManyMock = vi.fn()
 const stageFindFirstMock = vi.fn()
 const stageUpsertMock = vi.fn()
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
+    workspace: {
+      findUnique: workspaceFindUniqueMock,
+    },
     pipeline: {
       findFirst: pipelineFindFirstMock,
       create: vi.fn(),
@@ -26,6 +30,8 @@ vi.mock("@/lib/server/db", () => ({
 
 describe("lead-stages", () => {
   beforeEach(() => {
+    workspaceFindUniqueMock.mockReset()
+    workspaceFindUniqueMock.mockResolvedValue({ inboxRoutingMode: "centralized" })
     pipelineFindFirstMock.mockReset()
     stageFindManyMock.mockReset()
     stageFindFirstMock.mockReset()
@@ -44,6 +50,10 @@ describe("lead-stages", () => {
 
     const stages = await listLeadStages("ws-1")
 
+    expect(workspaceFindUniqueMock).toHaveBeenCalledWith({
+      where: { id: "ws-1" },
+      select: { inboxRoutingMode: true },
+    })
     expect(pipelineFindFirstMock).not.toHaveBeenCalled()
     expect(stageFindManyMock).not.toHaveBeenCalled()
     expect(stageUpsertMock).not.toHaveBeenCalled()
@@ -89,6 +99,31 @@ describe("lead-stages", () => {
       name: "Saralanmaganlar",
       isCustom: false,
     })
+  })
+
+  it("per-user inbox routing rejimida UNASSIGNED stage'ini yashiradi", async () => {
+    workspaceFindUniqueMock.mockResolvedValue({ inboxRoutingMode: "per_user" })
+    stageFindManyMock.mockResolvedValue([
+      {
+        id: "__lead_stage__:ws-1:UNASSIGNED",
+        name: "Saralanmaganlar",
+        color: "#94a3b8",
+        order: 0,
+        stageType: "normal",
+      },
+      {
+        id: "stage_new",
+        name: "Yangi bosqich",
+        color: "#3b82f6",
+        order: 1,
+        stageType: "normal",
+      },
+    ])
+
+    const { listLeadStages } = await import("@/lib/server/lead-stages")
+    const stages = await listLeadStages("ws-1", "pipeline-call-center")
+
+    expect(stages.map((stage) => stage.id)).toEqual(["stage_new"])
   })
 
   it("default lead stage automation uchun semantic idni real stage rowga materialize qiladi", async () => {

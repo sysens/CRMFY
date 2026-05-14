@@ -20,6 +20,15 @@ export const LEAD_STATUSES = [
   { id: "JUNK", name: "Keraksiz", color: "#ef4444" },
 ] as const
 
+const LEGACY_STAGE_FALLBACK_ORDER = ["NEW", "CONTACTED", "CONVERTED", "JUNK"] as const
+
+const LEGACY_STAGE_NAME_KEYWORDS: Readonly<Record<(typeof LEGACY_STAGE_FALLBACK_ORDER)[number], readonly string[]>> = {
+  NEW: ["yangi", "new"],
+  CONTACTED: ["aloqa", "contact"],
+  CONVERTED: ["bitim", "convert"],
+  JUNK: ["keraksiz", "junk", "rad"],
+}
+
 function mapLeadStatus<T extends { status: string }>(lead: T): T {
   const normalizedStatus = normalizeLeadStageId(lead.status)
   if (!normalizedStatus || normalizedStatus === lead.status) {
@@ -30,6 +39,10 @@ function mapLeadStatus<T extends { status: string }>(lead: T): T {
     ...lead,
     status: normalizedStatus,
   }
+}
+
+function normalizeStageName(value: string): string {
+  return value.trim().toLocaleLowerCase("uz-UZ")
 }
 
 export interface LeadFilters {
@@ -224,6 +237,27 @@ export class LeadService {
       stageIdByNormalized.set(normalized, stage.id)
       stageIdByNormalized.set(stage.id, stage.id)
     }
+    const nonUnassignedStages = leadStages.filter((stage) => {
+      const normalized = normalizeLeadStageId(stage.id) ?? stage.id
+      return normalized !== "UNASSIGNED"
+    })
+    const legacyFallbackStageIds = new Map<string, string>()
+    for (const [index, legacyStatus] of LEGACY_STAGE_FALLBACK_ORDER.entries()) {
+      if (stageIdByNormalized.has(legacyStatus)) {
+        continue
+      }
+
+      const keywords = LEGACY_STAGE_NAME_KEYWORDS[legacyStatus]
+      const keywordMatch = nonUnassignedStages.find((stage) => {
+        const stageName = normalizeStageName(stage.name)
+        return keywords.some((keyword) => stageName.includes(keyword))
+      })
+      const positionalMatch = nonUnassignedStages[index] ?? null
+      const fallbackStageId = keywordMatch?.id ?? positionalMatch?.id ?? null
+      if (fallbackStageId) {
+        legacyFallbackStageIds.set(legacyStatus, fallbackStageId)
+      }
+    }
 
     const now = Date.now()
     const mappedLeads = leads.map((lead: (typeof leads)[number]) => {
@@ -244,6 +278,7 @@ export class LeadService {
       const mappedStatus = stageIdByNormalized.get(normalizedStatus)
         ?? stageIdByNormalized.get(normalizedLead.status)
         ?? (selectedPipelineDealStageId ? stageIdByNormalized.get(selectedPipelineDealStageId) : undefined)
+        ?? legacyFallbackStageIds.get(normalizedStatus)
         ?? normalizedLead.status
 
       const {

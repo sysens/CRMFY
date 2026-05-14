@@ -33,7 +33,7 @@ interface LeadStageValidationOptions {
 
 const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
   // Centralized inbox routing mode'da messenger'dan kelgan barcha lidlar shu yerga tushadi.
-  // Per-user mode'da ham qoladi (foydalanilmaydi) — schema bir xil bo'lsin.
+  // Per-user mode'da UI'da ko'rsatilmaydi, chunki lidlar to'g'ridan-to'g'ri xodim stage'lariga tushadi.
   { id: "UNASSIGNED", name: "Saralanmaganlar", color: "#94a3b8", order: 0 },
   { id: "NEW", name: "Yangi lid", color: "#3b82f6", order: 1 },
   { id: "CONTACTED", name: "Aloqa qilindi", color: "#f59e0b", order: 2 },
@@ -43,14 +43,18 @@ const DEFAULT_LEAD_STAGES: ReadonlyArray<Omit<LeadStageItem, "isCustom">> = [
 export const ADMIN_ONLY_LEAD_STAGE_IDS = new Set<string>(["UNASSIGNED"])
 const DEFAULT_LEAD_STAGE_IDS = new Set(DEFAULT_LEAD_STAGES.map((stage) => stage.id))
 const LEAD_STAGE_DB_ID_PREFIX = "__lead_stage__"
+const CENTRALIZED_INBOX_ROUTING_MODE = "centralized"
 
 const LEGACY_LEAD_STAGE_ALIASES: Readonly<Record<string, string>> = {
   QUALIFIED: "CONVERTED",
   UNQUALIFIED: "JUNK",
 }
 
-export function getDefaultLeadStages(): LeadStageItem[] {
-  return DEFAULT_LEAD_STAGES.map((stage) => ({ ...stage, isCustom: false }))
+export function getDefaultLeadStages(options: { includeUnassigned?: boolean } = {}): LeadStageItem[] {
+  const includeUnassigned = options.includeUnassigned ?? true
+  return DEFAULT_LEAD_STAGES
+    .filter((stage) => includeUnassigned || stage.id !== "UNASSIGNED")
+    .map((stage) => ({ ...stage, isCustom: false }))
 }
 
 function getDefaultLeadStage(stageId: string): LeadStageItem | null {
@@ -119,6 +123,20 @@ export function getLeadStageFilterIds(stageId?: string | null): string[] {
   for (const [legacyId, mappedId] of Object.entries(LEGACY_LEAD_STAGE_ALIASES)) {
     if (mappedId === normalized) {
       filterIds.add(legacyId)
+    }
+  }
+
+  return Array.from(filterIds)
+}
+
+export function getWorkspaceLeadStageFilterIds(workspaceId: string, stageId?: string | null): string[] {
+  const normalized = normalizeLeadStageId(stageId)
+  if (!normalized) return []
+
+  const filterIds = new Set<string>(getLeadStageFilterIds(normalized))
+  if (DEFAULT_LEAD_STAGE_IDS.has(normalized)) {
+    for (const candidateId of getLeadStageCandidateIds(workspaceId, normalized)) {
+      filterIds.add(candidateId)
     }
   }
 
@@ -195,10 +213,20 @@ export async function ensureDefaultLeadStageForPipeline(params: {
   return materializedStage.id
 }
 
+async function shouldIncludeUnassignedLeadStage(workspaceId: string): Promise<boolean> {
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+
+  return workspace?.inboxRoutingMode === CENTRALIZED_INBOX_ROUTING_MODE
+}
+
 export async function listLeadStages(workspaceId: string, overridePipelineId?: string | null): Promise<LeadStageItem[]> {
+  const includeUnassigned = await shouldIncludeUnassignedLeadStage(workspaceId)
   const pipelineId = overridePipelineId?.trim()
   if (!pipelineId) {
-    return getDefaultLeadStages()
+    return getDefaultLeadStages({ includeUnassigned })
   }
 
   const stages = (await prisma.stage.findMany({
@@ -218,7 +246,7 @@ export async function listLeadStages(workspaceId: string, overridePipelineId?: s
   })) as LeadStageSummaryRow[]
 
   if (stages.length === 0) {
-    return getDefaultLeadStages()
+    return getDefaultLeadStages({ includeUnassigned })
   }
 
   const items: LeadStageItem[] = []
@@ -227,6 +255,9 @@ export async function listLeadStages(workspaceId: string, overridePipelineId?: s
   for (const [index, stage] of stages.entries()) {
     const normalizedId = normalizeLeadStageId(stage.id)
     if (normalizedId && DEFAULT_LEAD_STAGE_IDS.has(normalizedId)) {
+      if (normalizedId === "UNASSIGNED" && !includeUnassigned) {
+        continue
+      }
       if (includedDefaultStageIds.has(normalizedId)) {
         continue
       }
@@ -250,7 +281,7 @@ export async function listLeadStages(workspaceId: string, overridePipelineId?: s
     })
   }
 
-  if (!includedDefaultStageIds.has("UNASSIGNED")) {
+  if (includeUnassigned && !includedDefaultStageIds.has("UNASSIGNED")) {
     const unassignedStage = getDefaultLeadStage("UNASSIGNED")
     if (unassignedStage) {
       items.unshift(unassignedStage)
