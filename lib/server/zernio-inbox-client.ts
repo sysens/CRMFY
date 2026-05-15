@@ -6,6 +6,7 @@ const ZERNIO_BASE_URL = "https://zernio.com/api/v1"
 export type ZernioInboxPlatform =
   | "facebook"
   | "instagram"
+  | "tiktok"
   | "twitter"
   | "bluesky"
   | "reddit"

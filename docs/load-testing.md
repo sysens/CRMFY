@@ -8,6 +8,59 @@ Bu runbook 100000 ta mijozdan keladigan webhook bosimini xavfsiz tekshirish uchu
 - Latency: p50, p95, p99, max.
 - DB/Redis bosimi: Dokploy loglarida pool timeout, Redis timeout, worker backlog.
 - Messaging flow: inbound xabar saqlanishi, conversation yaratilishi, realtime cache invalidation.
+- Ingestion sanog'i: K6 nechta accepted request olganini DB'dagi saqlangan yozuvlar bilan solishtirish.
+
+## Katta ingestion test uchun env
+
+K6 bitta yoki bir nechta IP'dan katta yuk beradi. Webform/Zernio/TikTok public webhook'lar normal holatda rate-limit ostida, shuning uchun load-test paytida maxsus secret-gated bypass ishlatiladi.
+
+Dokploy env:
+
+```env
+LOAD_TEST_ENABLED=true
+LOAD_TEST_SECRET=uzoq-random-secret
+ZERNIO_WEBHOOK_SECRET=zernio-webhook-secret
+```
+
+Test tugagach `LOAD_TEST_ENABLED=false` qiling yoki env'dan olib tashlang.
+
+## K6 100% source testlari
+
+K6 script har bir source uchun alohida 100% trafik yubora oladi. `TARGET=all` ishlatilsa `TARGETS` ichidagi har bir source o'zining 100% scenario'sini oladi; ya'ni `MODE=average` 1000 rps bo'lsa, 5 ta source tanlansa umumiy HTTP bosim taxminan 5000 rps bo'ladi.
+
+PowerShell:
+
+```powershell
+$env:BASE_URL="https://staging.crmfy.uz"
+$env:K6_RUN_ID="campaign-2026-05-15-01"
+$env:LOAD_TEST_SECRET="uzoq-random-secret"
+
+# 100% webform
+k6 run -e BASE_URL="$env:BASE_URL" -e K6_RUN_ID="$env:K6_RUN_ID" -e LOAD_TEST_SECRET="$env:LOAD_TEST_SECRET" -e TARGET=webform -e MODE=average -e WEBFORM_ID="WEBFORM_ID" scripts/load-tests/k6/crm-stress.js
+
+# 100% Zernio Instagram webhook, imzo bilan
+$env:ZERNIO_WEBHOOK_SECRET="zernio-webhook-secret"
+k6 run -e BASE_URL="$env:BASE_URL" -e K6_RUN_ID="$env:K6_RUN_ID" -e LOAD_TEST_SECRET="$env:LOAD_TEST_SECRET" -e TARGET=zernio-instagram -e MODE=average -e ZERNIO_WEBHOOK_SECRET="$env:ZERNIO_WEBHOOK_SECRET" -e ZERNIO_ACCOUNT_ID="ZERNIO_ACCOUNT_ID" -e ZERNIO_SOCIAL_ACCOUNT_ID="ZERNIO_SOCIAL_ACCOUNT_ID" scripts/load-tests/k6/crm-stress.js
+
+# 100% Telegram test endpoint
+k6 run -e BASE_URL="$env:BASE_URL" -e K6_RUN_ID="$env:K6_RUN_ID" -e LOAD_TEST_SECRET="$env:LOAD_TEST_SECRET" -e TARGET=telegram -e MODE=average -e TELEGRAM_CHANNEL_ACCOUNT_ID="TELEGRAM_CHANNEL_ACCOUNT_ID" scripts/load-tests/k6/crm-stress.js
+
+# Hammasi parallel 100% source rate bilan
+k6 run -e BASE_URL="$env:BASE_URL" -e K6_RUN_ID="$env:K6_RUN_ID" -e LOAD_TEST_SECRET="$env:LOAD_TEST_SECRET" -e TARGET=all -e TARGETS=webform,zernio-instagram,zernio-facebook,telegram,whatsapp-web,tiktok -e MODE=smoke -e WEBFORM_ID="WEBFORM_ID" -e ZERNIO_WEBHOOK_SECRET="$env:ZERNIO_WEBHOOK_SECRET" -e ZERNIO_INSTAGRAM_ACCOUNT_ID="IG_ZERNIO_ACCOUNT_ID" -e ZERNIO_INSTAGRAM_SOCIAL_ACCOUNT_ID="IG_SOCIAL_ID" -e ZERNIO_FACEBOOK_ACCOUNT_ID="FB_ZERNIO_ACCOUNT_ID" -e ZERNIO_FACEBOOK_SOCIAL_ACCOUNT_ID="FB_SOCIAL_ID" -e TELEGRAM_CHANNEL_ACCOUNT_ID="TELEGRAM_CHANNEL_ACCOUNT_ID" -e WHATSAPP_CHANNEL_ACCOUNT_ID="WHATSAPP_CHANNEL_ACCOUNT_ID" -e TIKTOK_WEBHOOK_SECRET="TIKTOK_SECRET" -e TIKTOK_ACCOUNT_ID="TIKTOK_ACCOUNT_ID" scripts/load-tests/k6/crm-stress.js
+```
+
+Script `k6-ingestion-summary.json` yaratadi. K6 accepted requestlar DB'ga tushganini solishtirish:
+
+```powershell
+bun run load:verify -- --run-id="$env:K6_RUN_ID" --summary=k6-ingestion-summary.json --webform-id="WEBFORM_ID"
+```
+
+Solishtirish nimani sanaydi:
+
+- Webform: `WebformSubmission.payloadJson.k6RunId`.
+- Zernio Instagram/Facebook/TikTok: `WebhookLog.externalEventId` bo'yicha webhook qabul qilinganini sanaydi. Zernio webhook payloadi leadni bevosita yaratmaydi; route webhookni qabul qilib real Zernio inbox sync'ni boshlaydi.
+- Telegram: load-test endpoint xabarni persist qilgandan keyin `WebhookLog` yozadi.
+- WhatsApp Web/TikTok: `Message.externalMessageId` prefixi bo'yicha saqlangan xabarni sanaydi.
 
 ## Telegram ramp testi
 

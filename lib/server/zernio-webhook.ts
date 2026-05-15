@@ -63,6 +63,7 @@ function providerFromPlatformString(platform: string): Provider | null {
   if (normalized === Provider.facebook || normalized.includes("facebook")) {
     return Provider.facebook
   }
+  if (normalized === Provider.tiktok) return Provider.tiktok
   return null
 }
 

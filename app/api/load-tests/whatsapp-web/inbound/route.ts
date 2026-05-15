@@ -1,9 +1,8 @@
-import { timingSafeEqual } from "node:crypto"
-
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
+import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { Provider } from "@/lib/shared/prisma-enums"
 
@@ -17,21 +16,8 @@ const inboundSchema = z.object({
   avatarUrl: z.string().url().nullable().optional(),
 })
 
-function secureCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b))
-}
-
-function isLoadTestEnabled(req: NextRequest): boolean {
-  if (process.env.LOAD_TEST_ENABLED !== "true") return false
-  const expectedSecret = process.env.LOAD_TEST_SECRET
-  const providedSecret = req.headers.get("x-load-test-secret") ?? ""
-  if (!expectedSecret || !providedSecret) return false
-  return secureCompare(providedSecret, expectedSecret)
-}
-
 export async function POST(req: NextRequest) {
-  if (!isLoadTestEnabled(req)) {
+  if (!isAuthorizedLoadTestRequest(req.headers)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 

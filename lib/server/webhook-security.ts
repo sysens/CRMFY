@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 
 interface WebhookProtectionOptions {
@@ -24,16 +25,18 @@ export async function protectWebhookRequest(
     return NextResponse.json({ error: "Payload too large" }, { status: 413 })
   }
 
-  const ip = getIP(req)
-  const rateLimitResult = await rateLimit({
-    key: `webhook:${options.provider}:${ip}`,
-    limit: options.maxRequests,
-    windowSeconds: options.windowSeconds,
-    onError: "deny",
-  })
+  if (!isAuthorizedLoadTestRequest(req.headers)) {
+    const ip = getIP(req)
+    const rateLimitResult = await rateLimit({
+      key: `webhook:${options.provider}:${ip}`,
+      limit: options.maxRequests,
+      windowSeconds: options.windowSeconds,
+      onError: "deny",
+    })
 
-  if (!rateLimitResult.isAllowed) {
-    return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
+    if (!rateLimitResult.isAllowed) {
+      return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
+    }
   }
 
   return null

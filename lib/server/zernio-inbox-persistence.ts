@@ -107,6 +107,7 @@ function providerFallbackName(provider: Provider, conversation: ZernioInboxConve
 
   if (provider === Provider.instagram) return `Instagram${suffix}`
   if (provider === Provider.facebook) return `Facebook${suffix}`
+  if (provider === Provider.tiktok) return `TikTok${suffix}`
   return `Zernio${suffix}`
 }
 

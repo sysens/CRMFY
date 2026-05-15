@@ -65,6 +65,7 @@
     "cache:warmup": "bun run scripts/cache-warmup.ts",
     "bench:dashboard": "bun run scripts/benchmark-dashboard.ts",
     "load:webhook": "bun run scripts/load-tests/webhook-load.ts",
+    "load:verify": "bun run scripts/load-tests/verify-ingestion.ts",
     "e2e": "node scripts/run-playwright-e2e.mjs",
     "e2e:cross-browser": "PLAYWRIGHT_CROSS_BROWSER=1 node scripts/run-playwright-e2e.mjs",
     "e2e:ui": "bunx playwright test --ui",

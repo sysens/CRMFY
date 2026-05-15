@@ -9,6 +9,7 @@ import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { emitEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { broadcastRealtime } from "@/lib/server/realtime"
@@ -120,15 +121,17 @@ export async function POST(
 ) {
   const { id } = await params
   const ip = getIP(req)
-  const rate = await rateLimit({
-    key: `webform-webhook:${id}:${ip}`,
-    limit: 30,
-    windowSeconds: 600,
-    onError: "deny",
-  })
+  if (!isAuthorizedLoadTestRequest(req.headers)) {
+    const rate = await rateLimit({
+      key: `webform-webhook:${id}:${ip}`,
+      limit: 30,
+      windowSeconds: 600,
+      onError: "deny",
+    })
 
-  if (!rate.isAllowed) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: CORS_HEADERS })
+    if (!rate.isAllowed) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: CORS_HEADERS })
+    }
   }
 
   try {

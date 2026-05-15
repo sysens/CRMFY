@@ -1,9 +1,8 @@
-import { timingSafeEqual } from "node:crypto"
-
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
+import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import {
   findOrCreateContact,
   recordWebhookLog,
@@ -21,23 +20,11 @@ const inboundSchema = z.object({
   text: z.string().trim().min(1),
   messageId: z.number().int().positive(),
   messageAt: z.string().datetime().optional(),
+  runId: z.string().trim().min(1).optional(),
 })
 
-function secureCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  return timingSafeEqual(Buffer.from(a), Buffer.from(b))
-}
-
-function isLoadTestEnabled(req: NextRequest): boolean {
-  if (process.env.LOAD_TEST_ENABLED !== "true") return false
-  const expectedSecret = process.env.LOAD_TEST_SECRET
-  const providedSecret = req.headers.get("x-load-test-secret") ?? ""
-  if (!expectedSecret || !providedSecret) return false
-  return secureCompare(providedSecret, expectedSecret)
-}
-
 export async function POST(req: NextRequest) {
-  if (!isLoadTestEnabled(req)) {
+  if (!isAuthorizedLoadTestRequest(req.headers)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
   }
 
@@ -107,10 +94,13 @@ export async function POST(req: NextRequest) {
 
   await recordWebhookLog({
     workspaceId: account.workspaceId,
-    externalEventId: `load-test:${parsed.data.messageId}`,
+    externalEventId: parsed.data.runId
+      ? `load-test:${parsed.data.runId}:${parsed.data.messageId}`
+      : `load-test:${parsed.data.messageId}`,
     status: "processed",
     message: "Telegram load-test inbound message processed",
     metadata: {
+      runId: parsed.data.runId ?? null,
       conversationId: result.conversationId,
       messageId: result.messageId,
       chatId,

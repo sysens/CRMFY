@@ -16,6 +16,11 @@ export const runtime = "nodejs"
 
 const MAX_BODY_BYTES = 512 * 1024
 
+function optionalStringField(payload: Record<string, unknown>, key: string): string | null {
+  const value = payload[key]
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null
+}
+
 export async function POST(request: NextRequest) {
   const gated = await protectWebhookRequest(request, {
     provider: "zernio",
@@ -57,6 +62,7 @@ export async function POST(request: NextRequest) {
   }
 
   const event = typeof parsed.event === "string" ? parsed.event : ""
+  const runId = optionalStringField(parsed, "runId") ?? optionalStringField(parsed, "k6RunId")
   const eventIdHeader =
     request.headers.get("x-zernio-event-id") ?? request.headers.get("X-Zernio-Event-Id")
   const idFromPayload =
@@ -87,6 +93,7 @@ export async function POST(request: NextRequest) {
           metadata: {
             provider: "zernio_inbox_webhook",
             event,
+            ...(runId ? { runId } : {}),
           },
         },
       })

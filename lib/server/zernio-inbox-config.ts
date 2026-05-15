@@ -63,6 +63,7 @@ export function getZernioInboxPlatform(
 ): ZernioInboxPlatform | null {
   if (provider === Provider.instagram) return "instagram"
   if (provider === Provider.facebook) return "facebook"
+  if (provider === Provider.tiktok) return "tiktok"
   return null
 }
 
