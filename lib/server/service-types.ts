@@ -5,6 +5,7 @@ import { DEFAULT_SERVICE_TYPES } from "@/lib/service-types"
 import { prisma } from "./db"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
+const seededDefaultServiceTypeWorkspaces = new Set<string>()
 
 function slugifyServiceTypeKey(value: string) {
   return value
@@ -20,15 +21,19 @@ function slugifyServiceTypeKey(value: string) {
 export async function ensureDefaultServiceTypes(workspaceId: string, db: DbClient = prisma) {
   if (!workspaceId) return []
 
-  await db.serviceType.createMany({
-    data: DEFAULT_SERVICE_TYPES.map((serviceType) => ({
-      workspaceId,
-      key: serviceType.key,
-      name: serviceType.name,
-      isSystem: serviceType.isSystem,
-    })),
-    skipDuplicates: true,
-  })
+  const seedCacheKey = `${workspaceId}:${DEFAULT_SERVICE_TYPES.map((serviceType) => serviceType.key).join(",")}`
+  if (!seededDefaultServiceTypeWorkspaces.has(seedCacheKey)) {
+    await db.serviceType.createMany({
+      data: DEFAULT_SERVICE_TYPES.map((serviceType) => ({
+        workspaceId,
+        key: serviceType.key,
+        name: serviceType.name,
+        isSystem: serviceType.isSystem,
+      })),
+      skipDuplicates: true,
+    })
+    seededDefaultServiceTypeWorkspaces.add(seedCacheKey)
+  }
 
   return db.serviceType.findMany({
     where: { workspaceId },
@@ -37,11 +42,7 @@ export async function ensureDefaultServiceTypes(workspaceId: string, db: DbClien
 }
 
 export async function listServiceTypes(workspaceId: string, db: DbClient = prisma) {
-  await ensureDefaultServiceTypes(workspaceId, db)
-  return db.serviceType.findMany({
-    where: { workspaceId },
-    orderBy: [{ isSystem: "desc" }, { name: "asc" }],
-  })
+  return ensureDefaultServiceTypes(workspaceId, db)
 }
 
 export async function getServiceTypeById(workspaceId: string, serviceTypeId: string, db: DbClient = prisma) {

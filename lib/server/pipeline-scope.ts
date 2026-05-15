@@ -22,6 +22,66 @@ interface ScopeFailure {
 
 type ScopeResult<T> = { value: T; failure?: never } | { value?: never; failure: ScopeFailure }
 
+interface PipelineScopeAccessContext {
+  workspaceManage?: Promise<boolean>
+  viewerOrgUnitId?: Promise<string | null>
+  targetOrgUnitIds: Map<string, Promise<string | null>>
+}
+
+const pipelineScopeContextByAuth = new WeakMap<AuthContext, Map<string, PipelineScopeAccessContext>>()
+
+function getScopeAccessContext(auth: AuthContext, workspaceId: string): PipelineScopeAccessContext {
+  let workspaceContexts = pipelineScopeContextByAuth.get(auth)
+  if (!workspaceContexts) {
+    workspaceContexts = new Map()
+    pipelineScopeContextByAuth.set(auth, workspaceContexts)
+  }
+
+  let context = workspaceContexts.get(workspaceId)
+  if (!context) {
+    context = {
+      targetOrgUnitIds: new Map(),
+    }
+    workspaceContexts.set(workspaceId, context)
+  }
+
+  return context
+}
+
+function getWorkspaceManageAccess(auth: AuthContext, context: PipelineScopeAccessContext): Promise<boolean> {
+  context.workspaceManage ??= hasPermissionForAuth(auth, "workspace:manage")
+  return context.workspaceManage
+}
+
+function getViewerOrgUnitId(
+  auth: AuthContext,
+  workspaceId: string,
+  context: PipelineScopeAccessContext
+): Promise<string | null> {
+  context.viewerOrgUnitId ??= resolveAuthOrgUnitId(auth, workspaceId)
+  return context.viewerOrgUnitId
+}
+
+function targetScopeKey(orgUnitId: string | null, departmentId: string | null): string {
+  return `${orgUnitId ?? "none"}:${departmentId ?? "none"}`
+}
+
+function getTargetOrgUnitId(
+  workspaceId: string,
+  scope: { orgUnitId: string | null; departmentId: string | null },
+  context: PipelineScopeAccessContext
+): Promise<string | null> {
+  const cacheKey = targetScopeKey(scope.orgUnitId, scope.departmentId)
+  const existing = context.targetOrgUnitIds.get(cacheKey)
+  if (existing) {
+    return existing
+  }
+
+  const resolved = resolveTargetOrgUnitId(workspaceId, scope.orgUnitId, scope.departmentId)
+  context.targetOrgUnitIds.set(cacheKey, resolved)
+  return resolved
+}
+
 export async function resolveAuthOrgUnitId(auth: AuthContext, workspaceId: string): Promise<string | null> {
   if (!auth.membership) return null
   return (
@@ -56,17 +116,18 @@ export async function canAccessPipelineScope(
   scope: { orgUnitId: string | null; departmentId: string | null }
 ): Promise<boolean> {
   if (!auth.membership) return false
-  if (await hasPermissionForAuth(auth, "workspace:manage")) return true
+  const accessContext = getScopeAccessContext(auth, workspaceId)
+  if (await getWorkspaceManageAccess(auth, accessContext)) return true
 
-  const viewerOrgUnitId = await resolveAuthOrgUnitId(auth, workspaceId)
+  const viewerOrgUnitId = await getViewerOrgUnitId(auth, workspaceId, accessContext)
   if (!viewerOrgUnitId) {
     return false
   }
 
-  const targetOrgUnitId = await resolveTargetOrgUnitId(
+  const targetOrgUnitId = await getTargetOrgUnitId(
     workspaceId,
-    scope.orgUnitId,
-    scope.departmentId
+    scope,
+    accessContext
   )
 
   return orgStructureService.isOrgUnitInScope(workspaceId, viewerOrgUnitId, targetOrgUnitId)

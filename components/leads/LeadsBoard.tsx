@@ -169,6 +169,10 @@ const SortableLeadItem = ({ lead }: { lead: Lead }) => {
 
 const LEADS_PIPELINE_STORAGE_KEY = 'leads_active_pipeline_id'
 
+function normalizeLeadSearchValue(value: string | null | undefined): string {
+  return typeof value === 'string' ? value.toLowerCase() : ''
+}
+
 const LeadsBoardInner = () => {
   const { confirmAsync } = useConfirmDialog()
   const [columns, setColumns] = useState<LeadColumn[]>([])
@@ -466,10 +470,10 @@ const LeadsBoardInner = () => {
     return columns.map(col => ({
       ...col,
       leads: col.leads.filter(l => 
-        l.title.toLowerCase().includes(q) || 
-        (l.name && l.name.toLowerCase().includes(q)) ||
-        (l.phone && l.phone.includes(q)) ||
-        (l.email && l.email.toLowerCase().includes(q))
+        normalizeLeadSearchValue(l.title).includes(q) ||
+        normalizeLeadSearchValue(l.name).includes(q) ||
+        normalizeLeadSearchValue(l.phone).includes(q) ||
+        normalizeLeadSearchValue(l.email).includes(q)
       )
     }))
   }, [columns, searchQuery])

@@ -14,6 +14,7 @@ import {
   getSentryTraceSampleRateForName,
   shouldDropSentryTransaction,
 } from "@/lib/shared/sentry-performance";
+import { shouldDropClientSentryEvent } from "@/lib/shared/sentry-event-filter";
 
 const sentryEnabled = isSentryEnabledForCurrentRuntime()
 const replayEnabled = isBrowserReplayEnabled()
@@ -35,6 +36,9 @@ if (sentryEnabled) {
     sendDefaultPii: process.env.NODE_ENV !== 'production',
     
     beforeSend(event) {
+      if (shouldDropClientSentryEvent(event)) {
+        return null
+      }
       if (event.request?.url?.includes('monitoring')) {
         return null
       }

@@ -90,6 +90,11 @@ const LEGACY_RESOURCE_FALLBACKS: Record<string, string[]> = {
   lead_stages: ["stages"],
 }
 
+export interface ResourceActionPermissionCheck {
+  resource: string
+  action: string
+}
+
 export function hasPermission(role: WorkspaceRole, permission: Permission): boolean {
   return ROLE_PERMISSIONS[role]?.includes(permission) ?? false
 }
@@ -231,6 +236,91 @@ export async function hasResourceActionForAuth(
   }
 
   return effectiveMembership.role === Role.admin
+}
+
+export async function hasAnyResourceActionForAuth(
+  auth: AuthContext,
+  checks: ReadonlyArray<ResourceActionPermissionCheck>
+): Promise<boolean> {
+  if (!auth.workspace || !auth.membership || checks.length === 0) return false
+
+  const effectiveMembership = await resolveEffectiveMembership(auth)
+  if (!effectiveMembership) return false
+
+  const normalizedRole = effectiveMembership.role === Role.admin ? "admin" : "custom"
+  const customRole = effectiveMembership.customRoleId
+    ? await prisma.customRole.findFirst({
+        where: {
+          id: effectiveMembership.customRoleId,
+          workspaceId: auth.workspace.id,
+        },
+        select: { id: true },
+      })
+    : await prisma.customRole.findFirst({
+        where: {
+          workspaceId: auth.workspace.id,
+          name: normalizedRole,
+        },
+        select: { id: true },
+      })
+
+  if (!customRole) {
+    return effectiveMembership.role === Role.admin
+  }
+
+  const resources = new Set<string>()
+  const actions = new Set<string>()
+  for (const check of checks) {
+    resources.add(check.resource)
+    actions.add(check.action)
+    for (const fallbackResource of LEGACY_RESOURCE_FALLBACKS[check.resource] ?? []) {
+      resources.add(fallbackResource)
+    }
+  }
+
+  const permissions = await prisma.permission.findMany({
+    where: {
+      workspaceId: auth.workspace.id,
+      roleId: customRole.id,
+      resource: { in: Array.from(resources) },
+      action: { in: Array.from(actions) },
+    },
+    select: {
+      resource: true,
+      action: true,
+      allowed: true,
+    },
+  })
+
+  const permissionByKey = new Map(
+    permissions.map((permission) => [
+      `${permission.resource}:${permission.action}`,
+      permission.allowed,
+    ])
+  )
+
+  for (const check of checks) {
+    const directPermission = permissionByKey.get(`${check.resource}:${check.action}`)
+    if (directPermission !== undefined) {
+      if (directPermission) return true
+      continue
+    }
+
+    const legacyFallbacks = LEGACY_RESOURCE_FALLBACKS[check.resource] ?? []
+    const fallbackPermission = legacyFallbacks
+      .map((resource) => permissionByKey.get(`${resource}:${check.action}`))
+      .find((allowed) => allowed !== undefined)
+    if (fallbackPermission !== undefined) {
+      if (fallbackPermission) return true
+      continue
+    }
+
+    if (normalizedRole === "admin") {
+      return true
+    }
+  }
+
+  return false
 }
 
 export async function canViewAnalyticsForAuth(auth: AuthContext): Promise<boolean> {

@@ -1,6 +1,7 @@
 import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
+import type { Prisma } from "@prisma/client"
 
 const CACHE_PREFIX = "cache:"
 const DEFAULT_TTL = 300
@@ -55,7 +56,7 @@ async function getCached<T>(key: string): Promise<T | null> {
       try {
         return JSON.parse(data) as T
       } catch {
-        return data as unknown as T
+        return data as T
       }
     }
     return data as T
@@ -228,6 +229,69 @@ export async function invalidateAllWorkspaceCache(workspaceId: string) {
   ])
 }
 
+interface UnreadConversationCountInput {
+  workspaceId: string
+  userId: string
+  canViewAll: boolean
+}
+
+function buildUnreadConversationCountWhere(input: UnreadConversationCountInput): Prisma.ConversationWhereInput {
+  return {
+    workspaceId: input.workspaceId,
+    unreadCount: { gt: 0 },
+    deletedAt: null,
+    archivedAt: null,
+    blockedAt: null,
+    ...(!input.canViewAll
+      ? {
+          OR: [
+            { assignedUserId: input.userId },
+            {
+              AND: [
+                { assignedUserId: null },
+                {
+                  channelAccount: {
+                    OR: [
+                      { userId: input.userId },
+                      {
+                        members: {
+                          some: {
+                            workspaceId: input.workspaceId,
+                            userId: input.userId,
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        }
+      : {}),
+  }
+}
+
+async function fetchUnreadConversationCount(input: UnreadConversationCountInput): Promise<number> {
+  return prisma.conversation.count({
+    where: buildUnreadConversationCountWhere(input),
+  })
+}
+
+export async function getCachedUnreadConversationCount(input: UnreadConversationCountInput): Promise<number> {
+  const scopeKey = input.canViewAll ? "all" : `user:${input.userId}`
+  const cacheKey = `unread-count:${input.workspaceId}:${scopeKey}`
+
+  const cached = await getCached<number>(cacheKey)
+  if (cached !== null) {
+    return cached
+  }
+
+  const count = await fetchUnreadConversationCount(input)
+  await setCached(cacheKey, count, { ttl: 10 })
+  return count
+}
+
 export async function getCachedUniversities(workspaceId: string) {
   const cacheKey = `universities:${workspaceId}`
 
@@ -293,7 +357,7 @@ async function fetchConversations(
   cursor?: string,
   limit: number = 50
 ) {
-  const where: Record<string, unknown> = {
+  const where: Prisma.ConversationWhereInput = {
     workspaceId,
     deletedAt: null,
     blockedAt: null,
@@ -375,5 +439,8 @@ async function fetchConversations(
 }
 
 export async function invalidateConversationsCache(workspaceId: string) {
-  await invalidateCachePattern(`conversations:${workspaceId}:*`)
+  await Promise.all([
+    invalidateCachePattern(`conversations:${workspaceId}:*`),
+    invalidateCachePattern(`unread-count:${workspaceId}:*`),
+  ])
 }

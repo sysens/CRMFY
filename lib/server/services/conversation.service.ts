@@ -1,5 +1,9 @@
 import type { AuthenticatedContext } from "@/lib/server/api-handler"
-import { getCachedConversations, invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
+import {
+  getCachedConversations,
+  getCachedUnreadConversationCount,
+  invalidateConversationsCache,
+} from "@/lib/server/cache/workspace-cache"
 import { canAccessEntity, hasPermissionForAuth } from "@/lib/server/permissions"
 import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
 import * as repository from "@/lib/server/services/conversation.repository"
@@ -454,7 +458,7 @@ export class ConversationService {
 
   async getUnreadCount(auth: AuthenticatedContext) {
     const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
-    return repository.findConversationCountByUserScope({
+    return getCachedUnreadConversationCount({
       workspaceId: auth.workspace.id,
       userId: auth.user.id,
       canViewAll: canViewAllConversations,

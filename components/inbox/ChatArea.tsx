@@ -5,6 +5,7 @@ import { ImageIcon, MessageCircle, X } from 'lucide-react'
 import { ChatHeader, ChatDetailsPanel, MessageList, MessageInput } from '@/components/inbox'
 import type { Message, Conversation, Template } from '@/lib/types/inbox'
 import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
 
 export interface MessageAttachmentDraft {
   id: string
@@ -41,6 +42,8 @@ export interface ChatAreaProps {
   onAddAttachments: (files: FileList | null) => void
   onRemoveAttachment: (attachmentId: string) => void
 }
+
+const MAX_LOCAL_WALLPAPER_BYTES = 1_500_000
 
 export function ChatArea({
   conversation,
@@ -87,13 +90,28 @@ export function ChatArea({
   const handleWallpaperChange = (files: FileList | null) => {
     const file = files?.[0]
     if (!file || !conversation?.id) return
+    if (!file.type.startsWith('image/')) {
+      toast.error("Faqat rasm faylini tanlang")
+      return
+    }
+    if (file.size > MAX_LOCAL_WALLPAPER_BYTES) {
+      toast.error("Fon rasmi juda katta. 1.5 MB dan kichik rasm tanlang")
+      return
+    }
 
     const reader = new FileReader()
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : null
       if (!result) return
-      window.localStorage.setItem(`inbox-wallpaper:${conversation.id}`, result)
-      refreshWallpaper((value) => value + 1)
+      try {
+        window.localStorage.setItem(`inbox-wallpaper:${conversation.id}`, result)
+        refreshWallpaper((value) => value + 1)
+      } catch {
+        toast.error("Brauzer xotirasida joy yetarli emas. Kichikroq rasm tanlang")
+      }
+    }
+    reader.onerror = () => {
+      toast.error("Fon rasmini o'qib bo'lmadi")
     }
     reader.readAsDataURL(file)
   }

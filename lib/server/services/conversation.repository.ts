@@ -333,49 +333,6 @@ export async function findMessagesByIds(messageIds: string[]) {
   })
 }
 
-export async function findConversationCountByUserScope(input: {
-  workspaceId: string
-  userId: string
-  canViewAll: boolean
-}) {
-  return prisma.conversation.count({
-    where: {
-      workspaceId: input.workspaceId,
-      unreadCount: { gt: 0 },
-      deletedAt: null,
-      archivedAt: null,
-      blockedAt: null,
-      ...(!input.canViewAll
-        ? {
-            OR: [
-              { assignedUserId: input.userId },
-              {
-                AND: [
-                  { assignedUserId: null },
-                  {
-                    channelAccount: {
-                      OR: [
-                        { userId: input.userId },
-                        {
-                          members: {
-                            some: {
-                              workspaceId: input.workspaceId,
-                              userId: input.userId,
-                            },
-                          },
-                        },
-                      ],
-                    },
-                  },
-                ],
-              },
-            ],
-          }
-        : {}),
-    },
-  })
-}
-
 export async function findUniversityValidationRecord(workspaceId: string, universityId: string) {
   return prisma.university.findFirst({
     where: { id: universityId, workspaceId },

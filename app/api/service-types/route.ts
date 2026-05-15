@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasAnyResourceActionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { createServiceType, listServiceTypes } from "@/lib/server/service-types"
 
@@ -10,21 +10,22 @@ const createSchema = z.object({
   name: z.string().trim().min(2).max(80),
 })
 
-export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  const canViewSettings = await hasResourceActionForAuth(auth, "settings", "view")
-  const canWorkWithEntities =
-    (await hasResourceActionForAuth(auth, "contacts", "view")) ||
-    (await hasResourceActionForAuth(auth, "contacts", "create")) ||
-    (await hasResourceActionForAuth(auth, "contacts", "edit")) ||
-    (await hasResourceActionForAuth(auth, "deals", "view")) ||
-    (await hasResourceActionForAuth(auth, "deals", "create")) ||
-    (await hasResourceActionForAuth(auth, "deals", "edit")) ||
-    (await hasResourceActionForAuth(auth, "leads", "view")) ||
-    (await hasResourceActionForAuth(auth, "leads", "create")) ||
-    (await hasResourceActionForAuth(auth, "leads", "edit")) ||
-    (await hasResourceActionForAuth(auth, "universities", "view"))
+const SERVICE_TYPE_READ_PERMISSIONS = [
+  { resource: "settings", action: "view" },
+  { resource: "contacts", action: "view" },
+  { resource: "contacts", action: "create" },
+  { resource: "contacts", action: "edit" },
+  { resource: "deals", action: "view" },
+  { resource: "deals", action: "create" },
+  { resource: "deals", action: "edit" },
+  { resource: "leads", action: "view" },
+  { resource: "leads", action: "create" },
+  { resource: "leads", action: "edit" },
+  { resource: "universities", action: "view" },
+] as const
 
-  if (!(canViewSettings || canWorkWithEntities)) {
+export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasAnyResourceActionForAuth(auth, SERVICE_TYPE_READ_PERMISSIONS))) {
     return forbidden("Missing permission to view service types")
   }
 
@@ -39,7 +40,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest("Invalid body", parsed.error.flatten().fieldErrors as Record<string, string[]>)
   }
 
   try {

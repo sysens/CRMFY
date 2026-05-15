@@ -5,6 +5,7 @@ const findWorkspaceInboxRoutingMode = vi.fn()
 const hasPermissionForAuth = vi.fn()
 const normalizePublicFileUrl = vi.fn((value: string | null) => value)
 const getCachedConversations = vi.fn()
+const getCachedUnreadConversationCount = vi.fn()
 const invalidateConversationsCache = vi.fn()
 const broadcastConversationUpdated = vi.fn()
 const broadcastRealtime = vi.fn()
@@ -18,6 +19,7 @@ vi.mock("@/lib/server/services/conversation.repository", () => ({
 
 vi.mock("@/lib/server/cache/workspace-cache", () => ({
   getCachedConversations,
+  getCachedUnreadConversationCount,
   invalidateConversationsCache,
 }))
 
