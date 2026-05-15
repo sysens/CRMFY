@@ -3,6 +3,7 @@ import { getAuth } from "@/lib/server/auth"
 import dns from "dns"
 import { promisify } from "util"
 import { logger } from "@/lib/server/logger"
+import { normalizePublicFileUrl } from "@/lib/server/storage"
 
 const dnsLookup = promisify(dns.lookup)
 
@@ -83,6 +84,20 @@ function isAllowedHost(hostname: string): boolean {
   return ALLOWED_HOST_PATTERNS.some(pattern => pattern.test(hostname))
 }
 
+function isR2PublicHost(hostname: string): boolean {
+  return hostname.endsWith(".r2.dev")
+}
+
+function r2RedirectUrl(input: string): string | null {
+  try {
+    const parsed = new URL(input)
+    if (!isR2PublicHost(parsed.hostname)) return null
+    return normalizePublicFileUrl(parsed.toString()) ?? parsed.toString()
+  } catch {
+    return null
+  }
+}
+
 function isAllowedContentType(contentType: string): boolean {
   return ALLOWED_CONTENT_TYPES.some(allowed => contentType.startsWith(allowed))
 }
@@ -146,6 +161,14 @@ export async function GET(req: NextRequest) {
   if (!urlCheck.allowed) {
     logger.warn({ userId: auth.user.id, url: toLogSafeUrl(url), reason: urlCheck.reason }, "[Media Proxy] Blocked request")
     return NextResponse.json({ error: "Invalid or blocked media URL" }, { status: 400 })
+  }
+
+  const directR2Url = r2RedirectUrl(url)
+  if (directR2Url) {
+    const response = NextResponse.redirect(directR2Url, 307)
+    response.headers.set("Cache-Control", "public, max-age=31536000, immutable")
+    response.headers.set("X-Content-Type-Options", "nosniff")
+    return response
   }
 
   try {

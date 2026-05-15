@@ -10,6 +10,7 @@ import {
 import {
   listInboxConversationMessages,
   listInboxConversations,
+  ZernioInboxRateLimitError,
   type ZernioInboxConversation,
   type ZernioInboxPlatform,
 } from "@/lib/server/zernio-inbox-client"
@@ -31,6 +32,7 @@ export interface ZernioInboxSyncResult {
   conversations: number
   messages: number
   errors: string[]
+  rateLimited: boolean
 }
 const ZERNIO_DEBUG_INBOX = process.env.ZERNIO_DEBUG_INBOX === "1"
 
@@ -53,6 +55,10 @@ function uniqueSocialAccountAttempts(account: ZernioSyncChannelAccount): string[
       )
     ),
   ].map((item) => item.trim())
+}
+
+function isZernioRateLimitError(error: Error): boolean {
+  return error instanceof ZernioInboxRateLimitError || error.message.includes("429")
 }
 
 async function listInboxConversationsWithAccountFallback(params: {
@@ -351,6 +357,7 @@ export async function syncConnectedZernioInboxes(input: {
     conversations: 0,
     messages: 0,
     errors: [],
+    rateLimited: false,
   }
 
   let rows
@@ -389,7 +396,11 @@ export async function syncConnectedZernioInboxes(input: {
     } catch (error) {
       const message = error instanceof Error ? error.message : "Zernio inbox sync failed"
       result.errors.push(`${account.id}: ${message}`)
+      if (error instanceof Error && isZernioRateLimitError(error)) {
+        result.rateLimited = true
+      }
       logger.warn({ err: error, channelAccountId: account.id }, "[zernio] inbox sync failed")
+      if (result.rateLimited) break
     }
   }
 

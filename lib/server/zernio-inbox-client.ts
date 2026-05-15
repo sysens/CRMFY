@@ -104,6 +104,19 @@ export interface ZernioSendMessageResponse {
 const ZERNIO_MAX_RETRY_ATTEMPTS = 3
 const ZERNIO_MAX_RETRY_WAIT_MS = 90_000
 
+export class ZernioInboxRateLimitError extends Error {
+  readonly status = 429
+  readonly path: string
+  readonly retryAfterMs: number | null
+
+  constructor(path: string, retryAfterMs: number | null) {
+    super("Zernio inbox API rate limit exceeded")
+    this.name = "ZernioInboxRateLimitError"
+    this.path = path
+    this.retryAfterMs = retryAfterMs
+  }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -142,7 +155,7 @@ async function zernioInboxFetch<T>(
   // 429 javobida server bergan retryAfterSeconds asosida back off qilamiz.
   // Bu worker tomondagi external backoff bilan birga ishlaydi: bu yerda
   // bir-ikki marta dasturiy retry, undan keyin worker o'zicha sekinlashadi.
-  let lastError: unknown
+  let lastError: Error | null = null
   for (let attempt = 1; attempt <= ZERNIO_MAX_RETRY_ATTEMPTS; attempt += 1) {
     const headers = new Headers(options?.headers)
     headers.set("Authorization", `Bearer ${apiKey}`)
@@ -155,18 +168,26 @@ async function zernioInboxFetch<T>(
       res = await fetch(`${ZERNIO_BASE_URL}${path}`, { ...options, headers })
     } catch (networkError) {
       // Network/DNS xatosi — kichik backoff bilan qayta urinamiz
-      lastError = networkError
+      lastError = networkError instanceof Error ? networkError : new Error("Zernio inbox network error")
       if (attempt < ZERNIO_MAX_RETRY_ATTEMPTS) {
         await delay(Math.min(1000 * 2 ** (attempt - 1), 5000))
         continue
       }
-      throw networkError
+      throw lastError
     }
 
     const bodyText = await res.text().catch(() => "")
 
-    if (res.status === 429 && attempt < ZERNIO_MAX_RETRY_ATTEMPTS) {
+    if (res.status === 429) {
       const retryMs = parseRetryAfterMs(res.headers.get("retry-after"), bodyText) ?? 5000
+      if (attempt >= ZERNIO_MAX_RETRY_ATTEMPTS) {
+        logger.warn(
+          { status: 429, path, attempt, retryMs },
+          "Zernio rate limit exhausted — handing off to sync backoff"
+        )
+        throw new ZernioInboxRateLimitError(path, retryMs)
+      }
+
       const waitMs = Math.min(retryMs + 200, ZERNIO_MAX_RETRY_WAIT_MS) // 200ms jitter
       logger.warn(
         { status: 429, path, attempt, waitMs },
@@ -184,9 +205,7 @@ async function zernioInboxFetch<T>(
     return (bodyText ? JSON.parse(bodyText) : {}) as T
   }
 
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("Zernio inbox API error: exhausted retries")
+  throw lastError ?? new Error("Zernio inbox API error: exhausted retries")
 }
 
 function appendQuery(path: string, query: Record<string, string | number | boolean | undefined>): string {

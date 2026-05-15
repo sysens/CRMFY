@@ -176,6 +176,16 @@ setInterval(async () => {
       conversationLimit: 50,
       messageLimit: 100,
     })
+    if (result.rateLimited) {
+      zernioInboxBackoffMs = Math.min(
+        zernioInboxBackoffMs > 0 ? zernioInboxBackoffMs * 2 : 60_000,
+        ZERNIO_INBOX_MAX_BACKOFF_MS
+      )
+      zernioInboxBackoffUntilMs = Date.now() + zernioInboxBackoffMs
+      logger.warn({ ...result, backoffMs: zernioInboxBackoffMs }, "[zernio] inbox sync rate limited")
+      return
+    }
+
     zernioInboxBackoffMs = 0
     if (result.accounts > 0 || result.errors.length > 0) {
       logger.info(result, "[zernio] inbox sync completed")

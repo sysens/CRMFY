@@ -3,12 +3,20 @@ import { NextRequest } from "next/server"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { ensureWorkspaceDefaultRoles, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib/server/custom-roles"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import { jsonSuccess } from "@/lib/server/responses"
 
 type PermissionMatrix = Record<string, Record<string, boolean>>
+type CachedPermissionMatrix = {
+  expiresAt: number
+  permissions: PermissionMatrix
+}
 
 const DEFAULT_ROLES_ENSURE_TTL_MS = 5 * 60 * 1000
+const PERMISSIONS_CACHE_TTL_MS = 15 * 1000
 const defaultRolesEnsuredAtByWorkspace = new Map<string, number>()
+const defaultRolesEnsureInFlightByWorkspace = new Map<string, Promise<void>>()
+const permissionsByMembershipCache = new Map<string, CachedPermissionMatrix>()
 
 function buildEmptyPermissions(): PermissionMatrix {
   const matrix: PermissionMatrix = {}
@@ -21,19 +29,60 @@ function buildEmptyPermissions(): PermissionMatrix {
   return matrix
 }
 
-async function ensureDefaultRolesOnce(workspaceId: string): Promise<void> {
+function clonePermissions(matrix: PermissionMatrix): PermissionMatrix {
+  const clone: PermissionMatrix = {}
+  for (const resource of ROLE_RESOURCES) {
+    clone[resource] = {}
+    for (const action of ROLE_ACTIONS) {
+      clone[resource][action] = matrix[resource]?.[action] ?? false
+    }
+  }
+  return clone
+}
+
+function permissionCacheKey(auth: AuthenticatedContext): string {
+  return [
+    auth.workspace.id,
+    auth.user.id,
+    auth.member.role,
+    auth.member.customRoleId ?? "default",
+  ].join(":")
+}
+
+function ensureDefaultRolesSoon(workspaceId: string): void {
   const now = Date.now()
   const lastEnsuredAt = defaultRolesEnsuredAtByWorkspace.get(workspaceId) ?? 0
   if (now - lastEnsuredAt < DEFAULT_ROLES_ENSURE_TTL_MS) {
     return
   }
+  if (defaultRolesEnsureInFlightByWorkspace.has(workspaceId)) {
+    return
+  }
 
-  await ensureWorkspaceDefaultRoles(workspaceId, prisma)
-  defaultRolesEnsuredAtByWorkspace.set(workspaceId, now)
+  const ensurePromise = ensureWorkspaceDefaultRoles(workspaceId, prisma)
+    .then(() => {
+      defaultRolesEnsuredAtByWorkspace.set(workspaceId, Date.now())
+    })
+    .catch((error) => {
+      logger.warn({ err: error, workspaceId }, "[me.permissions] default role ensure failed")
+    })
+    .finally(() => {
+      defaultRolesEnsureInFlightByWorkspace.delete(workspaceId)
+    })
+
+  defaultRolesEnsureInFlightByWorkspace.set(workspaceId, ensurePromise)
 }
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  await ensureDefaultRolesOnce(auth.workspace.id)
+  ensureDefaultRolesSoon(auth.workspace.id)
+
+  const cacheKey = permissionCacheKey(auth)
+  const cached = permissionsByMembershipCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    return jsonSuccess({
+      permissions: clonePermissions(cached.permissions),
+    })
+  }
 
   const permissions = buildEmptyPermissions()
 
@@ -76,6 +125,13 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
         permissions[resource][action] = true
       }
     }
+  }
+
+  if (roleId || auth.member.role === "admin") {
+    permissionsByMembershipCache.set(cacheKey, {
+      expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+      permissions: clonePermissions(permissions),
+    })
   }
 
   return jsonSuccess({
