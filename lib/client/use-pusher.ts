@@ -463,8 +463,11 @@ export function usePusher({
     if (onMessage || onConversationUpdate || onUserStatus) {
       desiredScopes.add("inbox")
     }
-    if (onDealUpdate || onLeadUpdate) {
+    if (onDealUpdate) {
       desiredScopes.add("deals")
+    }
+    if (onLeadUpdate) {
+      desiredScopes.add("leads")
     }
     if (onNotification && !userId) {
       desiredScopes.add("notifications")

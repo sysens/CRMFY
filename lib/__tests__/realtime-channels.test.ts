@@ -7,4 +7,9 @@ describe("getRealtimeScopeForEvent", () => {
     expect(getRealtimeScopeForEvent("deal.created")).toBe("deals")
     expect(getRealtimeScopeForEvent("deal_created")).toBe("deals")
   })
+
+  it("lead eventlarini leads kanaliga yo'naltiradi", () => {
+    expect(getRealtimeScopeForEvent("lead.created")).toBe("leads")
+    expect(getRealtimeScopeForEvent("lead_updated")).toBe("leads")
+  })
 })

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { getPusherServer } from "@/lib/server/pusher"
 import { logger } from "@/lib/server/logger"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import {
   getPrivateUserChannel,
   getPrivateWorkspaceChannel,
@@ -32,6 +32,8 @@ async function canSubscribeToWorkspaceScope(
       return hasPermissionForAuth(auth, "inbox:view_all")
     case "deals":
       return hasPermissionForAuth(auth, "deals:view_all")
+    case "leads":
+      return hasResourceActionForAuth(auth, "leads", "view")
     case "notifications":
       return hasPermissionForAuth(auth, "workspace:manage")
     default:

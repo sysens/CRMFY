@@ -1,4 +1,4 @@
-export type WorkspaceRealtimeScope = "inbox" | "deals" | "notifications"
+export type WorkspaceRealtimeScope = "inbox" | "deals" | "leads" | "notifications"
 
 const PRIVATE_WORKSPACE_PREFIX = "private-workspace-"
 const PRIVATE_USER_PREFIX = "private-user-"
@@ -6,6 +6,7 @@ const PRIVATE_USER_PREFIX = "private-user-"
 const VALID_SCOPES: ReadonlySet<WorkspaceRealtimeScope> = new Set([
   "inbox",
   "deals",
+  "leads",
   "notifications",
 ])
 
@@ -63,11 +64,12 @@ export function getRealtimeScopeForEvent(event: string): WorkspaceRealtimeScope 
     case "deal_updated":
     case "deal:change":
     case "deal.stage_changed":
+      return "deals"
     case "lead.created":
     case "lead.updated":
     case "lead_created":
     case "lead_updated":
-      return "deals"
+      return "leads"
     case "notification":
     case "TASK_REMINDER":
     case "task_reminder":

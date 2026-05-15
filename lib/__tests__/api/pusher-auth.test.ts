@@ -3,6 +3,7 @@ import { NextRequest } from "next/server"
 
 const getAuth = vi.fn()
 const hasPermissionForAuth = vi.fn()
+const hasResourceActionForAuth = vi.fn()
 const authorizeChannel = vi.fn()
 
 vi.mock("@/lib/server/auth", () => ({
@@ -11,6 +12,7 @@ vi.mock("@/lib/server/auth", () => ({
 
 vi.mock("@/lib/server/permissions", () => ({
   hasPermissionForAuth,
+  hasResourceActionForAuth,
 }))
 
 vi.mock("@/lib/server/pusher", () => ({
@@ -22,6 +24,7 @@ vi.mock("@/lib/server/pusher", () => ({
 vi.mock("@/lib/server/logger", () => ({
   logger: {
     warn: vi.fn(),
+    info: vi.fn(),
     debug: vi.fn(),
   },
 }))
@@ -46,6 +49,7 @@ describe("POST /api/pusher/auth", () => {
       membership: { role: "custom" },
     })
     authorizeChannel.mockReturnValue({ auth: "ok" })
+    hasResourceActionForAuth.mockResolvedValue(false)
   })
 
   it("allows private user channels without workspace-wide permissions", async () => {
@@ -77,6 +81,19 @@ describe("POST /api/pusher/auth", () => {
     const { POST } = await import("@/app/api/pusher/auth/route")
 
     const response = await POST(buildRequest("private-workspace-ws-1-inbox"))
+
+    expect(response.status).toBe(200)
+    expect(authorizeChannel).toHaveBeenCalled()
+  })
+
+  it("allows lead workspace channel for users with lead view permission", async () => {
+    hasPermissionForAuth.mockResolvedValue(false)
+    hasResourceActionForAuth.mockImplementation(async (_auth, resource: string, action: string) =>
+      resource === "leads" && action === "view"
+    )
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(buildRequest("private-workspace-ws-1-leads"))
 
     expect(response.status).toBe(200)
     expect(authorizeChannel).toHaveBeenCalled()
