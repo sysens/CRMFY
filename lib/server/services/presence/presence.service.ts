@@ -1,4 +1,5 @@
 import { logger } from "@/lib/server/logger"
+import { drainUnassignedLeads } from "../lead-distribution.service"
 import * as repository from "./presence.repository"
 import type {
   PresenceAction,
@@ -160,6 +161,19 @@ export class PresenceService {
       action: input.action,
       newStatus: nextStatus,
     })
+
+    if (nextStatus === "ONLINE") {
+      void drainUnassignedLeads({
+        workspaceId: input.workspaceId,
+        limit: 50,
+        source: "presence_online",
+      }).catch((err) => {
+        logger.warn(
+          { err, workspaceId: input.workspaceId, userId: input.userId },
+          "[lead-distribution] Backlog drain after presence update failed"
+        )
+      })
+    }
 
     return {
       status: updated.status,

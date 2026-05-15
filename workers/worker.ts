@@ -42,6 +42,7 @@ import {
   processDailySalaryAccrual,
 } from "../lib/server/services/salary-tasks"
 import { processLeadSlaMonitor } from "../lib/server/services/lead-sla-monitor.service"
+import { drainAllCentralizedUnassignedLeads } from "../lib/server/services/lead-distribution.service"
 
 const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
   const event = data as AppEvent
@@ -151,6 +152,7 @@ let zernioInboxSyncRunning = false
 let zernioInboxBackoffUntilMs = 0
 let zernioInboxBackoffMs = 0
 const ZERNIO_INBOX_MAX_BACKOFF_MS = 10 * 60 * 1000
+let leadDistributionDrainRunning = false
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -239,6 +241,30 @@ setInterval(async () => {
     trashPurgeRunning = false
   }
 }, 24 * 60 * 60 * 1000)
+
+setInterval(async () => {
+  if (leadDistributionDrainRunning) return
+  leadDistributionDrainRunning = true
+  try {
+    const result = await drainAllCentralizedUnassignedLeads({
+      workspaceLimit: 100,
+      leadLimitPerWorkspace: 50,
+      source: "worker_interval",
+    })
+    if (result.assigned > 0) {
+      logger.info(result, "[lead-distribution] Worker backlog drain assigned leads")
+    }
+  } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      await recoverPrismaAfterPoolPressure("lead-distribution-drain")
+      logger.warn({ err }, "[lead-distribution] Worker backlog drain skipped after database pool pressure")
+      return
+    }
+    logger.warn({ err }, "[lead-distribution] Worker backlog drain failed")
+  } finally {
+    leadDistributionDrainRunning = false
+  }
+}, 60 * 1000)
 
 // ============================================
 // Salary tasks: kechikish tekshiruvi + kunlik accrual

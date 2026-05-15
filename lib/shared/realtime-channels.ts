@@ -63,11 +63,14 @@ export function getRealtimeScopeForEvent(event: string): WorkspaceRealtimeScope 
     case "deal_updated":
     case "deal:change":
     case "deal.stage_changed":
+    case "lead.created":
+    case "lead.updated":
+    case "lead_created":
+    case "lead_updated":
       return "deals"
     case "notification":
     case "TASK_REMINDER":
     case "task_reminder":
-    case "lead.created":
     case "contact_updated":
     default:
       return "notifications"

@@ -44,6 +44,9 @@ import type { JsonValue } from "@/lib/shared/json"
 import type { AutomationRuleRecord } from "./types"
 import { emitEvent, recordTimelineEvent } from "../events"
 import type { z } from "zod"
+import { distributeUnassignedLead } from "../services/lead-distribution.service"
+import { normalizeLeadStageId } from "../lead-stages"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 const TIMELINE_ENTITY_DEAL = "deal"
 const CONVERSATION_EMAIL_TRIGGERS = {
@@ -145,6 +148,18 @@ function extractMessageTextFromPayload(payload?: Record<string, unknown>): strin
 }
 
 export async function handleAutomationsForEvent(event: AppEvent) {
+  if (event.name === "lead.created") {
+    const leadId =
+      typeof event.payload?.leadId === "string" && event.payload.leadId.length > 0
+        ? event.payload.leadId
+        : event.entityType === TimelineEntityType.lead
+          ? event.entityId
+          : null
+    if (leadId) {
+      await runLeadEntityCreatedAutomations({ workspaceId: event.workspaceId, leadId })
+    }
+  }
+
   if (event.name === "deal.stage_changed") {
     const toStageId = extractStageIdFromPayload(event.payload)
     if (!toStageId || !event.entityId) return
@@ -407,6 +422,54 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
       ctx,
       rule: typedRule,
       deal: buildDealContext(deal),
+    })
+  }
+}
+
+async function runLeadEntityCreatedAutomations(input: {
+  workspaceId: string
+  leadId: string
+}): Promise<void> {
+  const lead = await prisma.lead.findFirst({
+    where: {
+      id: input.leadId,
+      workspaceId: input.workspaceId,
+      deletedAt: null,
+    },
+    select: {
+      id: true,
+      status: true,
+    },
+  })
+  if (!lead) return
+
+  const normalizedLeadStatus = normalizeLeadStageId(lead.status) ?? lead.status
+  const rules = await prisma.automationRule.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      enabled: true,
+      triggerType: "lead_created",
+    },
+    include: { actions: { orderBy: { order: "asc" } } },
+  })
+
+  for (const rule of rules) {
+    const parsedTrigger = leadCreatedTriggerSchema.safeParse(rule.triggerConfigJson)
+    if (!parsedTrigger.success) continue
+
+    const configuredStageId = parsedTrigger.data.stageId
+      ? normalizeLeadStageId(parsedTrigger.data.stageId) ?? parsedTrigger.data.stageId
+      : null
+    if (configuredStageId && configuredStageId !== normalizedLeadStatus) continue
+
+    const hasLeadRoundRobinAction = rule.actions.some(
+      (action) => action.type === "assign_round_robin_online"
+    )
+    if (!hasLeadRoundRobinAction) continue
+
+    await distributeUnassignedLead({
+      workspaceId: input.workspaceId,
+      leadId: lead.id,
     })
   }
 }

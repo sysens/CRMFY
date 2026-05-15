@@ -11,6 +11,7 @@
 
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
+import { broadcastRealtime } from "@/lib/server/realtime"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 import * as repository from "./lead-distribution.repository"
 
@@ -19,6 +20,87 @@ export interface DistributeLeadResult {
   assignedUserId?: string | null
   /** Lead.status to'liq yangilangandagi yangi qiymat (odatda "NEW"). */
   newStatus?: string | null
+}
+
+export interface DrainLeadDistributionResult {
+  scanned: number
+  assigned: number
+  skipped: number
+  stoppedReason: DistributeLeadResult["status"] | null
+}
+
+function isOperatorRoleName(roleName: string | null | undefined, expectedRoleName: string): boolean {
+  return roleName?.trim().toLocaleLowerCase("en-US") === expectedRoleName.trim().toLocaleLowerCase("en-US")
+}
+
+export async function isEligibleLeadDistributionOwner(params: {
+  workspaceId: string
+  userId: string | null
+  roleName?: string | null
+}): Promise<boolean> {
+  if (!params.userId) {
+    return false
+  }
+
+  const userId = params.userId
+  const workspace = await repository.findLeadDistributionWorkspace(params.workspaceId)
+  const roleName = params.roleName?.trim() || workspace?.leadDistributionRoleName?.trim() || "Operator"
+  const member = await repository.findLeadDistributionOwner(params.workspaceId, userId)
+
+  if (!member) {
+    return false
+  }
+
+  const hasOperatorRole =
+    member.role === "custom" &&
+    !member.user.isAdmin &&
+    isOperatorRoleName(member.customRole?.name, roleName)
+  if (!hasOperatorRole) {
+    return false
+  }
+
+  if (workspace?.leadDistributionRequireOnline) {
+    const onlineUserIds = await repository.listOnlineLeadDistributionUserIds(params.workspaceId, [userId])
+    return onlineUserIds.includes(userId)
+  }
+
+  return true
+}
+
+export async function requeueLeadForDistribution(params: {
+  workspaceId: string
+  leadId: string
+  reason: "invalid_owner" | "admin_owner" | "manual_repair"
+}): Promise<void> {
+  const requeuedAt = new Date()
+  await repository.requeueLeadForDistribution({
+    workspaceId: params.workspaceId,
+    leadId: params.leadId,
+    requeuedAt,
+  })
+
+  await recordTimelineEvent({
+    workspaceId: params.workspaceId,
+    entityType: TimelineEntityType.lead,
+    entityId: params.leadId,
+    type: "automation.lead_distribution_requeued",
+    payload: {
+      reason: params.reason,
+      status: "UNASSIGNED",
+      via: "centralized_inbox_routing",
+    },
+  })
+
+  await broadcastRealtime(params.workspaceId, {
+    type: "lead.updated",
+    payload: {
+      leadId: params.leadId,
+      ownerId: null,
+      status: "UNASSIGNED",
+      reason: params.reason,
+      sourceTs: requeuedAt.getTime(),
+    },
+  })
 }
 
 /**
@@ -72,13 +154,19 @@ export async function distributeUnassignedLead(params: {
   }
 
   const assignedAt = new Date()
-
-  await repository.assignLeadToMember({
+  const assignment = await repository.assignLeadToNextAvailableMember({
     workspaceId: params.workspaceId,
-    lead,
-    member: selected,
+    leadId: lead.id,
+    roleName,
+    requireOnline: workspace.leadDistributionRequireOnline,
     assignedAt,
   })
+
+  if (!assignment) {
+    return { status: "lead_not_eligible" }
+  }
+
+  const selectedMember = assignment.member
 
   await recordTimelineEvent({
     workspaceId: params.workspaceId,
@@ -86,7 +174,7 @@ export async function distributeUnassignedLead(params: {
     entityId: lead.id,
     type: "automation.lead_distributed",
     payload: {
-      assignedUserId: selected.userId,
+      assignedUserId: selectedMember.userId,
       roleName,
       requireOnline: workspace.leadDistributionRequireOnline,
       via: "centralized_inbox_routing",
@@ -100,7 +188,7 @@ export async function distributeUnassignedLead(params: {
     entityType: TimelineEntityType.lead,
     entityId: lead.id,
     payload: {
-      ownerId: selected.userId,
+      ownerId: selectedMember.userId,
       previousOwnerId: null,
       status: "NEW",
       previousStatus: "UNASSIGNED",
@@ -108,12 +196,102 @@ export async function distributeUnassignedLead(params: {
     },
   })
 
+  await broadcastRealtime(params.workspaceId, {
+    type: "lead.updated",
+    payload: {
+      leadId: lead.id,
+      ownerId: selectedMember.userId,
+      previousOwnerId: null,
+      status: "NEW",
+      previousStatus: "UNASSIGNED",
+      via: "centralized_inbox_routing",
+      sourceTs: assignedAt.getTime(),
+    },
+  })
+
   logger.info(
-    { workspaceId: params.workspaceId, leadId: lead.id, assignedUserId: selected.userId, roleName },
+    { workspaceId: params.workspaceId, leadId: lead.id, assignedUserId: selectedMember.userId, roleName },
     "[lead-distribution] Lead distributed via round-robin"
   )
 
-  return { status: "assigned", assignedUserId: selected.userId, newStatus: "NEW" }
+  return { status: "assigned", assignedUserId: selectedMember.userId, newStatus: "NEW" }
+}
+
+export async function drainUnassignedLeads(params: {
+  workspaceId: string
+  limit?: number
+  source?: "presence_online" | "worker_interval" | "manual_repair" | "automation"
+}): Promise<DrainLeadDistributionResult> {
+  const limit = params.limit ?? 50
+  const leadIds = await repository.listUnassignedLeadIdsForDistribution(params.workspaceId, limit)
+  let assigned = 0
+  let skipped = 0
+  let stoppedReason: DistributeLeadResult["status"] | null = null
+
+  for (const leadId of leadIds) {
+    const result = await distributeUnassignedLead({
+      workspaceId: params.workspaceId,
+      leadId,
+    })
+
+    if (result.status === "assigned") {
+      assigned += 1
+      continue
+    }
+
+    skipped += 1
+    if (result.status === "no_members" || result.status === "no_online_members" || result.status === "mode_off") {
+      stoppedReason = result.status
+      break
+    }
+  }
+
+  if (assigned > 0 || skipped > 0) {
+    logger.info(
+      {
+        workspaceId: params.workspaceId,
+        source: params.source ?? "automation",
+        scanned: leadIds.length,
+        assigned,
+        skipped,
+        stoppedReason,
+      },
+      "[lead-distribution] Backlog drain completed"
+    )
+  }
+
+  return {
+    scanned: leadIds.length,
+    assigned,
+    skipped,
+    stoppedReason,
+  }
+}
+
+export async function drainAllCentralizedUnassignedLeads(params: {
+  workspaceLimit?: number
+  leadLimitPerWorkspace?: number
+  source?: "worker_interval" | "manual_repair"
+} = {}): Promise<{ workspaces: number; assigned: number; skipped: number }> {
+  const workspaceIds = await repository.listCentralizedWorkspaceIds(params.workspaceLimit ?? 100)
+  let assigned = 0
+  let skipped = 0
+
+  for (const workspaceId of workspaceIds) {
+    const result = await drainUnassignedLeads({
+      workspaceId,
+      limit: params.leadLimitPerWorkspace ?? 50,
+      source: params.source ?? "worker_interval",
+    })
+    assigned += result.assigned
+    skipped += result.skipped
+  }
+
+  return {
+    workspaces: workspaceIds.length,
+    assigned,
+    skipped,
+  }
 }
 
 async function logSkip(
@@ -122,17 +300,6 @@ async function logSkip(
   reason: "no_members" | "no_online_members",
   roleName: string
 ): Promise<void> {
-  await recordTimelineEvent({
-    workspaceId,
-    entityType: TimelineEntityType.lead,
-    entityId: leadId,
-    type: "automation.lead_distribution_skipped",
-    payload: {
-      reason,
-      roleName,
-      via: "centralized_inbox_routing",
-    },
-  })
   logger.warn(
     { workspaceId, leadId, reason, roleName },
     "[lead-distribution] Distribution skipped — lead remains UNASSIGNED"

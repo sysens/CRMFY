@@ -15,6 +15,7 @@ import { invalidateConversationsCache } from '../../cache/workspace-cache'
 import { trackMessageReceived } from '../../telegram-metrics'
 import { telegramMediaQueue } from '../../queue'
 import { resetConversationUnreadCountByConversationId } from '../../inbox/read-state'
+import { ensureLeadForConversation } from '../../services/inbox-lead-bridge'
 import { getReadyPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
@@ -33,6 +34,16 @@ type ContactPayload = {
 }
 
 const TELEGRAM_PROFILE_PHOTO_HOT_PATH_TIMEOUT_MS = 3000
+const CENTRALIZED_INBOX_ROUTING_MODE = 'centralized'
+
+async function isCentralizedInboxRouting(workspaceId: string): Promise<boolean> {
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+
+  return workspace?.inboxRoutingMode === CENTRALIZED_INBOX_ROUTING_MODE
+}
 
 function normalizePhone(value?: string): string | undefined {
   if (!value) return undefined
@@ -211,6 +222,7 @@ export async function handleIncomingTelegramMessage(
       return
     }
     const accountUserId = resolveTelegramAccountDefaultOwnerUserId(account)
+    const isCentralizedRouting = await isCentralizedInboxRouting(workspaceId)
 
     // Parse credentials safely
     const storedCredentials = parseTelegramCredentials(account.credentials)
@@ -290,7 +302,7 @@ export async function handleIncomingTelegramMessage(
           chatId,
           outgoingContactPayload,
           isHistory,
-          accountUserId,
+          isCentralizedRouting ? undefined : accountUserId,
           credentials
         )
         const existingByContact = await prisma.conversation.findFirst({
@@ -353,7 +365,7 @@ export async function handleIncomingTelegramMessage(
             create: {
               workspaceId,
               channelAccountId,
-              assignedUserId: accountUserId,
+              assignedUserId: isCentralizedRouting ? undefined : accountUserId,
               externalChatId: chatId,
               contactId,
               lastMessageAt: messageAt,
@@ -501,7 +513,7 @@ export async function handleIncomingTelegramMessage(
         avatarUrl,
       },
       isHistory,
-      accountUserId,
+      isCentralizedRouting ? undefined : accountUserId,
       credentials
     )
 
@@ -588,7 +600,7 @@ export async function handleIncomingTelegramMessage(
           create: {
             workspaceId,
             channelAccountId,
-            assignedUserId: accountUserId,
+            assignedUserId: isCentralizedRouting ? undefined : accountUserId,
             externalChatId: chatId,
             contactId,
             lastMessageAt: messageAt,
@@ -712,6 +724,16 @@ export async function handleIncomingTelegramMessage(
       } catch (error) {
         logger.error({ err: error, messageId: savedMessage.id, workspaceId }, "Failed to enqueue telegram media download")
       }
+    }
+
+    if (!isHistory) {
+      await ensureLeadForConversation({
+        workspaceId,
+        conversationId,
+        contactId,
+        provider: Provider.telegram,
+        providerLabel: 'Telegram',
+      })
     }
 
     // Track metrics
@@ -1025,6 +1047,7 @@ async function getOrCreateContact(
   credentials?: TelegramCredentials | null
 ): Promise<string> {
   const safeInfo = sanitizeTelegramContactInfoForPeer(chatId, info, credentials)
+  const isCentralizedRouting = await isCentralizedInboxRouting(workspaceId)
 
   // Check if contact identity exists
   const existingIdentity = await prisma.contactIdentity.findUnique({
@@ -1227,7 +1250,7 @@ async function getOrCreateContact(
       const createdContact = await tx.contact.create({
         data: {
           workspaceId,
-          ownerId,
+          ownerId: isCentralizedRouting ? undefined : ownerId,
           name: contactName,
           avatarUrl: resolvedAvatarUrl,
           phone: safePhone,
@@ -1276,7 +1299,7 @@ async function getOrCreateContact(
   )
 
   // Create lead for new contacts (only for non-history messages)
-  if (!isHistory) {
+  if (!isHistory && !isCentralizedRouting) {
     const lead = await prisma.lead.create({
       data: {
         workspaceId,

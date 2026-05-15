@@ -70,11 +70,16 @@ export async function findOrCreateContact(
     return existingIdentity.contactId
   }
 
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+  const isCentralizedRouting = workspace?.inboxRoutingMode === "centralized"
   const leadSource = await ensureLeadSource(workspaceId, "telegram", "Telegram")
   const contact = await prisma.contact.create({
     data: {
       workspaceId,
-      ownerId: ownerId ?? undefined,
+      ownerId: isCentralizedRouting ? undefined : ownerId ?? undefined,
       name: contactName,
       leadSourceId: leadSource.id,
       utmSource: "telegram",
@@ -91,23 +96,25 @@ export async function findOrCreateContact(
     },
   })
 
-  const lead = await prisma.lead.create({
-    data: {
-      workspaceId,
-      ownerId: ownerId ?? undefined,
-      contactId: contact.id,
-      title: `Telegram: ${contactName}`,
-      name: contactName,
-      leadSourceId: leadSource.id,
-      utmSource: "telegram",
-      status: "NEW",
-    },
-  })
+  if (!isCentralizedRouting) {
+    const lead = await prisma.lead.create({
+      data: {
+        workspaceId,
+        ownerId: ownerId ?? undefined,
+        contactId: contact.id,
+        title: `Telegram: ${contactName}`,
+        name: contactName,
+        leadSourceId: leadSource.id,
+        utmSource: "telegram",
+        status: "NEW",
+      },
+    })
 
-  broadcastRealtime(workspaceId, {
-    type: "lead.created",
-    payload: { leadId: lead.id, name: contactName, source: "Telegram" },
-  })
+    broadcastRealtime(workspaceId, {
+      type: "lead.created",
+      payload: { leadId: lead.id, name: contactName, source: "Telegram" },
+    })
+  }
 
   return contact.id
 }
@@ -125,6 +132,11 @@ export async function saveIncomingMessage(params: {
   const text = message.text ?? message.caption ?? ""
   const mediaInfo = getMediaInfo(message)
   const slaBreachAt = new Date(Date.now() + 60 * 60 * 1000)
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+  const isCentralizedRouting = workspace?.inboxRoutingMode === "centralized"
 
   const conversation = await prisma.conversation.upsert({
     where: {
@@ -147,7 +159,7 @@ export async function saveIncomingMessage(params: {
     create: {
       workspaceId,
       channelAccountId: accountId,
-      assignedUserId: ownerId ?? undefined,
+      assignedUserId: isCentralizedRouting ? undefined : ownerId ?? undefined,
       externalChatId: chatId,
       contactId,
       lastMessageAt: messageAt,

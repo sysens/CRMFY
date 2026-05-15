@@ -55,6 +55,8 @@ import {
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
 import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
 import { escapeCsvCell } from '@/lib/shared/csv'
+import { usePusher } from '@/lib/client/use-pusher'
+import type { LeadUpdatedEvent } from '@/lib/types/pusher'
 
 interface Lead {
   id: string
@@ -64,6 +66,7 @@ interface Lead {
   email?: string
   status: string
   createdAt: string
+  statusChangedAt?: string | null
   overdueTaskCount: number
   completedTaskCount?: number
   totalTaskCount?: number
@@ -188,6 +191,8 @@ const LeadsBoardInner = () => {
   const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
   const columnsRef = useRef<LeadColumn[]>([])
+  const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null)
 
   // Pipeline selector state
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
@@ -264,6 +269,55 @@ const LeadsBoardInner = () => {
       toast.error('Lidlarni yuklashda xatolik yuz berdi')
     } finally {
       setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const res = await fetch('/api/me')
+        if (!res.ok) return
+        const data = await res.json().catch(() => ({}))
+        const nextWorkspaceId =
+          typeof data?.workspace?.id === 'string' ? data.workspace.id : null
+        if (!cancelled) {
+          setWorkspaceId(nextWorkspaceId)
+        }
+      } catch {
+        if (!cancelled) {
+          setWorkspaceId(null)
+        }
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const scheduleRealtimeRefresh = useCallback((_event?: LeadUpdatedEvent) => {
+    if (realtimeRefreshTimerRef.current) {
+      clearTimeout(realtimeRefreshTimerRef.current)
+    }
+    realtimeRefreshTimerRef.current = setTimeout(() => {
+      realtimeRefreshTimerRef.current = null
+      void fetchBoard(activePipelineId)
+    }, 250)
+  }, [activePipelineId, fetchBoard])
+
+  usePusher({
+    workspaceId,
+    enabled: Boolean(workspaceId),
+    onLeadUpdate: scheduleRealtimeRefresh,
+  })
+
+  useEffect(() => {
+    return () => {
+      if (realtimeRefreshTimerRef.current) {
+        clearTimeout(realtimeRefreshTimerRef.current)
+        realtimeRefreshTimerRef.current = null
+      }
     }
   }, [])
 

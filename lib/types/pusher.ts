@@ -47,6 +47,14 @@ export interface DealStageChangedEvent {
   pipelineId: string
 }
 
+export interface LeadUpdatedEvent {
+  leadId: string
+  status?: string
+  ownerId?: string | null
+  previousStatus?: string | null
+  previousOwnerId?: string | null
+}
+
 // Notification Event
 export interface NotificationEvent {
   id: string
@@ -89,6 +97,7 @@ export type PusherEvent =
   | MessageReceivedEvent
   | MessageSentEvent
   | DealUpdatedEvent
+  | LeadUpdatedEvent
   | DealStageChangedEvent
   | NotificationEvent
   | ConversationUpdatedEvent

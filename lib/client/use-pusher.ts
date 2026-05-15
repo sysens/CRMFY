@@ -7,6 +7,7 @@ import type { Channel } from "pusher-js"
 import type {
   ConversationUpdatedEvent,
   DealUpdatedEvent,
+  LeadUpdatedEvent,
   MessageReceivedEvent,
   NotificationEvent,
   UserStatusEvent,
@@ -25,6 +26,7 @@ interface UsePusherOptions {
   userId?: string | null
   onMessage?: (data: MessageReceivedEvent) => void
   onDealUpdate?: (data: DealUpdatedEvent) => void
+  onLeadUpdate?: (data: LeadUpdatedEvent) => void
   onNotification?: (data: NotificationEvent) => void
   onConversationUpdate?: (data: ConversationUpdatedEvent) => void
   onUserStatus?: (data: UserStatusEvent) => void
@@ -233,6 +235,7 @@ export function usePusher({
   userId = null,
   onMessage,
   onDealUpdate,
+  onLeadUpdate,
   onNotification,
   onConversationUpdate,
   onUserStatus,
@@ -247,6 +250,7 @@ export function usePusher({
   const handlersRef = useRef({
     onMessage,
     onDealUpdate,
+    onLeadUpdate,
     onNotification,
     onConversationUpdate,
     onUserStatus,
@@ -256,11 +260,12 @@ export function usePusher({
     handlersRef.current = {
       onMessage,
       onDealUpdate,
+      onLeadUpdate,
       onNotification,
       onConversationUpdate,
       onUserStatus,
     }
-  }, [onMessage, onDealUpdate, onNotification, onConversationUpdate, onUserStatus])
+  }, [onMessage, onDealUpdate, onLeadUpdate, onNotification, onConversationUpdate, onUserStatus])
 
   useEffect(() => {
     const listener = (newState: ConnectionState) => setState(newState)
@@ -349,6 +354,22 @@ export function usePusher({
       "deal.stage_changed": (data) => {
         observeRealtimeLatency("deal.stage_changed", data)
         handleBatchedEvent<DealUpdatedEvent>(data, (item) => handlersRef.current.onDealUpdate?.(item))
+      },
+      "lead.created": (data) => {
+        observeRealtimeLatency("lead.created", data)
+        handleBatchedEvent<LeadUpdatedEvent>(data, (item) => handlersRef.current.onLeadUpdate?.(item))
+      },
+      "lead.updated": (data) => {
+        observeRealtimeLatency("lead.updated", data)
+        handleBatchedEvent<LeadUpdatedEvent>(data, (item) => handlersRef.current.onLeadUpdate?.(item))
+      },
+      lead_created: (data) => {
+        observeRealtimeLatency("lead_created", data)
+        handleBatchedEvent<LeadUpdatedEvent>(data, (item) => handlersRef.current.onLeadUpdate?.(item))
+      },
+      lead_updated: (data) => {
+        observeRealtimeLatency("lead_updated", data)
+        handleBatchedEvent<LeadUpdatedEvent>(data, (item) => handlersRef.current.onLeadUpdate?.(item))
       },
       notification: (data) => {
         observeRealtimeLatency("notification", data)
@@ -442,7 +463,7 @@ export function usePusher({
     if (onMessage || onConversationUpdate || onUserStatus) {
       desiredScopes.add("inbox")
     }
-    if (onDealUpdate) {
+    if (onDealUpdate || onLeadUpdate) {
       desiredScopes.add("deals")
     }
     if (onNotification && !userId) {
@@ -471,6 +492,7 @@ export function usePusher({
     enabled,
     onConversationUpdate,
     onDealUpdate,
+    onLeadUpdate,
     onMessage,
     onNotification,
     onUserStatus,

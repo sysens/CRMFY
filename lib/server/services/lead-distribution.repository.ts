@@ -1,12 +1,4 @@
 import { prisma } from "@/lib/server/db"
-import {
-  isCallCenterDepartmentName,
-  isDocumentsDepartmentName,
-  isOperatorRoleName,
-  isSalesDepartmentName,
-  isSellerRoleName,
-} from "@/lib/shared/business-rules"
-import type { Prisma } from "@prisma/client"
 
 export interface LeadDistributionWorkspace {
   inboxRoutingMode: string | null
@@ -26,45 +18,20 @@ export interface LeadDistributionMember {
   createdAt: Date
 }
 
-const CALL_CENTER_UNIT_NAMES = ["Call Center", "CallCenter"] as const
-const SALES_UNIT_NAMES = ["Sotuv", "Sotuv bo'limi", "Sales"] as const
-const DOCUMENTS_UNIT_NAMES = ["Hujjat", "Hujjatlar", "Documents", "Document"] as const
-
-function unitNameFilter(names: readonly string[]): Prisma.StringFilter {
-  return { in: [...names], mode: "insensitive" }
+export interface LeadDistributionAssignmentResult {
+  lead: LeadDistributionLead
+  member: LeadDistributionMember
 }
 
-function buildRoleFallbackFilters(roleName: string): Prisma.WorkspaceMemberWhereInput[] {
-  if (isOperatorRoleName(roleName)) {
-    return [
-      { customRole: { is: { name: { contains: "operator", mode: "insensitive" } } } },
-      { department: { is: { name: unitNameFilter(CALL_CENTER_UNIT_NAMES) } } },
-      { orgUnit: { is: { name: unitNameFilter(CALL_CENTER_UNIT_NAMES), isActive: true } } },
-    ]
+export interface LeadDistributionOwner {
+  userId: string
+  role: string
+  user: {
+    isAdmin: boolean
   }
-
-  if (isSellerRoleName(roleName)) {
-    return [
-      { customRole: { is: { name: { in: ["Sotuvchi", "Sales"], mode: "insensitive" } } } },
-      { department: { is: { name: unitNameFilter(SALES_UNIT_NAMES) } } },
-      { orgUnit: { is: { name: unitNameFilter(SALES_UNIT_NAMES), isActive: true } } },
-    ]
-  }
-
-  if (isDocumentsDepartmentName(roleName) || isCallCenterDepartmentName(roleName) || isSalesDepartmentName(roleName)) {
-    const unitNames = isCallCenterDepartmentName(roleName)
-      ? CALL_CENTER_UNIT_NAMES
-      : isSalesDepartmentName(roleName)
-        ? SALES_UNIT_NAMES
-        : DOCUMENTS_UNIT_NAMES
-
-    return [
-      { department: { is: { name: unitNameFilter(unitNames) } } },
-      { orgUnit: { is: { name: unitNameFilter(unitNames), isActive: true } } },
-    ]
-  }
-
-  return []
+  customRole: {
+    name: string
+  } | null
 }
 
 export function findLeadDistributionWorkspace(
@@ -101,22 +68,21 @@ export function listLeadDistributionMembers(
   roleName: string
 ): Promise<LeadDistributionMember[]> {
   const normalizedRoleName = roleName.trim()
-  const roleFilters: Prisma.WorkspaceMemberWhereInput[] = [
-    {
-      customRole: {
-        is: {
-          name: { equals: normalizedRoleName, mode: "insensitive" },
-        },
-      },
-    },
-    ...buildRoleFallbackFilters(normalizedRoleName),
-  ]
 
   return prisma.workspaceMember.findMany({
     where: {
       workspaceId,
       role: "custom",
-      OR: roleFilters,
+      customRole: {
+        is: {
+          name: { equals: normalizedRoleName, mode: "insensitive" },
+        },
+      },
+      user: {
+        is: {
+          isAdmin: false,
+        },
+      },
     },
     select: {
       id: true,
@@ -142,6 +108,198 @@ export async function listOnlineLeadDistributionUserIds(
   })
 
   return presences.map((presence) => presence.userId)
+}
+
+export async function assignLeadToNextAvailableMember(input: {
+  workspaceId: string
+  leadId: string
+  roleName: string
+  requireOnline: boolean
+  assignedAt: Date
+}): Promise<LeadDistributionAssignmentResult | null> {
+  return prisma.$transaction(async (tx) => {
+    const lead = await tx.$queryRaw<LeadDistributionLead[]>`
+      SELECT "id", "contactId"
+      FROM "Lead"
+      WHERE "id" = ${input.leadId}
+        AND "workspaceId" = ${input.workspaceId}
+        AND "deletedAt" IS NULL
+        AND "status" = 'UNASSIGNED'
+        AND "ownerId" IS NULL
+      FOR UPDATE SKIP LOCKED
+      LIMIT 1
+    `
+    const lockedLead = lead[0] ?? null
+    if (!lockedLead) {
+      return null
+    }
+
+    const lockedMembers = input.requireOnline
+      ? await tx.$queryRaw<LeadDistributionMember[]>`
+          SELECT wm."id", wm."userId", wm."lastAssignedAt", wm."createdAt"
+          FROM "WorkspaceMember" wm
+          INNER JOIN "User" u ON u."id" = wm."userId"
+          INNER JOIN "CustomRole" cr ON cr."workspaceId" = wm."workspaceId"
+            AND cr."id" = wm."customRoleId"
+          INNER JOIN "EmployeePresence" ep ON ep."workspaceId" = wm."workspaceId"
+            AND ep."userId" = wm."userId"
+            AND ep."status" = 'ONLINE'
+          WHERE wm."workspaceId" = ${input.workspaceId}
+            AND wm."role" = 'custom'
+            AND u."isAdmin" = false
+            AND lower(cr."name") = lower(${input.roleName})
+          ORDER BY wm."lastAssignedAt" ASC NULLS FIRST, wm."createdAt" ASC, wm."id" ASC
+          FOR UPDATE OF wm SKIP LOCKED
+          LIMIT 1
+        `
+      : await tx.$queryRaw<LeadDistributionMember[]>`
+          SELECT wm."id", wm."userId", wm."lastAssignedAt", wm."createdAt"
+          FROM "WorkspaceMember" wm
+          INNER JOIN "User" u ON u."id" = wm."userId"
+          INNER JOIN "CustomRole" cr ON cr."workspaceId" = wm."workspaceId"
+            AND cr."id" = wm."customRoleId"
+          WHERE wm."workspaceId" = ${input.workspaceId}
+            AND wm."role" = 'custom'
+            AND u."isAdmin" = false
+            AND lower(cr."name") = lower(${input.roleName})
+          ORDER BY wm."lastAssignedAt" ASC NULLS FIRST, wm."createdAt" ASC, wm."id" ASC
+          FOR UPDATE OF wm SKIP LOCKED
+          LIMIT 1
+        `
+
+    const selectedMember = lockedMembers[0] ?? null
+    if (!selectedMember) {
+      return null
+    }
+
+    await tx.lead.update({
+      where: { id: lockedLead.id, workspaceId: input.workspaceId },
+      data: {
+        ownerId: selectedMember.userId,
+        status: "NEW",
+        statusChangedAt: input.assignedAt,
+        updatedAt: input.assignedAt,
+      },
+    })
+
+    if (lockedLead.contactId) {
+      await tx.contact.updateMany({
+        where: {
+          id: lockedLead.contactId,
+          workspaceId: input.workspaceId,
+          ownerId: null,
+        },
+        data: { ownerId: selectedMember.userId },
+      })
+    }
+
+    await tx.conversation.updateMany({
+      where: { workspaceId: input.workspaceId, leadId: lockedLead.id },
+      data: { assignedUserId: selectedMember.userId },
+    })
+
+    await tx.workspaceMember.update({
+      where: { id: selectedMember.id },
+      data: { lastAssignedAt: input.assignedAt },
+    })
+
+    return {
+      lead: lockedLead,
+      member: selectedMember,
+    }
+  })
+}
+
+export async function findLeadDistributionOwner(
+  workspaceId: string,
+  userId: string
+): Promise<LeadDistributionOwner | null> {
+  return prisma.workspaceMember.findUnique({
+    where: {
+      workspaceId_userId: {
+        workspaceId,
+        userId,
+      },
+    },
+    select: {
+      userId: true,
+      role: true,
+      user: {
+        select: {
+          isAdmin: true,
+        },
+      },
+      customRole: {
+        select: {
+          name: true,
+        },
+      },
+    },
+  })
+}
+
+export async function requeueLeadForDistribution(input: {
+  workspaceId: string
+  leadId: string
+  requeuedAt: Date
+}): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await tx.lead.updateMany({
+      where: {
+        id: input.leadId,
+        workspaceId: input.workspaceId,
+        deletedAt: null,
+      },
+      data: {
+        ownerId: null,
+        status: "UNASSIGNED",
+        statusChangedAt: input.requeuedAt,
+        updatedAt: input.requeuedAt,
+      },
+    })
+
+    await tx.conversation.updateMany({
+      where: {
+        workspaceId: input.workspaceId,
+        leadId: input.leadId,
+      },
+      data: {
+        assignedUserId: null,
+      },
+    })
+  })
+}
+
+export async function listUnassignedLeadIdsForDistribution(
+  workspaceId: string,
+  limit: number
+): Promise<string[]> {
+  const leads = await prisma.lead.findMany({
+    where: {
+      workspaceId,
+      deletedAt: null,
+      status: "UNASSIGNED",
+      ownerId: null,
+    },
+    select: { id: true },
+    orderBy: [{ statusChangedAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    take: Math.max(1, Math.min(limit, 200)),
+  })
+
+  return leads.map((lead) => lead.id)
+}
+
+export async function listCentralizedWorkspaceIds(limit: number): Promise<string[]> {
+  const workspaces = await prisma.workspace.findMany({
+    where: {
+      inboxRoutingMode: "centralized",
+    },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+    take: Math.max(1, Math.min(limit, 200)),
+  })
+
+  return workspaces.map((workspace) => workspace.id)
 }
 
 export async function assignLeadToMember(input: {

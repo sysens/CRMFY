@@ -951,12 +951,18 @@ async function handleAssignRoundRobinOnlineAction(
     where: {
       workspaceId: ctx.workspaceId,
       ...(targetOrgUnitId ? { orgUnitId: targetOrgUnitId } : {}),
+      role: "custom",
       customRole: {
         is: {
           name: {
             equals: config.roleName,
             mode: "insensitive",
           },
+        },
+      },
+      user: {
+        is: {
+          isAdmin: false,
         },
       },
     },

@@ -23,7 +23,7 @@ describe("lead-distribution.repository", () => {
     workspaceMemberFindManyMock.mockResolvedValue([])
   })
 
-  it("Operator taqsimotida custom role bilan birga Call Center bo'lim fallbacklarini ham qidiradi", async () => {
+  it("Operator taqsimotida faqat admin bo'lmagan exact custom Operator rolini qidiradi", async () => {
     const { listLeadDistributionMembers } = await import("@/lib/server/services/lead-distribution.repository")
 
     await listLeadDistributionMembers("ws_1", "Operator")
@@ -34,12 +34,17 @@ describe("lead-distribution.repository", () => {
     expect(args.where).toMatchObject({
       workspaceId: "ws_1",
       role: "custom",
-      OR: [
-        { customRole: { is: { name: { equals: "Operator", mode: "insensitive" } } } },
-        { customRole: { is: { name: { contains: "operator", mode: "insensitive" } } } },
-        { department: { is: { name: { in: ["Call Center", "CallCenter"], mode: "insensitive" } } } },
-        { orgUnit: { is: { name: { in: ["Call Center", "CallCenter"], mode: "insensitive" }, isActive: true } } },
-      ],
+      customRole: {
+        is: {
+          name: { equals: "Operator", mode: "insensitive" },
+        },
+      },
+      user: {
+        is: {
+          isAdmin: false,
+        },
+      },
     })
+    expect(args.where).not.toHaveProperty("OR")
   })
 })
