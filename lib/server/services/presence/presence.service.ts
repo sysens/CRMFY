@@ -1,5 +1,4 @@
 import { logger } from "@/lib/server/logger"
-import { drainUnassignedLeads } from "../lead-distribution.service"
 import * as repository from "./presence.repository"
 import type {
   PresenceAction,
@@ -17,6 +16,23 @@ class NullPresenceSyncProvider implements PresenceSyncProvider {
   async setAvailable(): Promise<void> {}
   async setAway(): Promise<void> {}
   async setOffline(): Promise<void> {}
+}
+
+interface LeadBacklogDrainInput {
+  workspaceId: string
+  limit: number
+  source: "automation" | "manual_repair" | "presence_online" | "worker_interval"
+}
+
+interface LeadBacklogDrain {
+  drain(input: LeadBacklogDrainInput): Promise<void>
+}
+
+const defaultLeadBacklogDrain: LeadBacklogDrain = {
+  async drain(input: LeadBacklogDrainInput): Promise<void> {
+    const { drainUnassignedLeads } = await import("../lead-distribution.service")
+    await drainUnassignedLeads(input)
+  },
 }
 
 function resolveStatusFromAction(action: string | null | undefined): PresenceStatus {
@@ -83,7 +99,10 @@ function buildUserTimelineMap(logs: PresenceTimelineRecord[]): Map<string, Prese
 }
 
 export class PresenceService {
-  constructor(private readonly syncProvider: PresenceSyncProvider = new NullPresenceSyncProvider()) {}
+  constructor(
+    private readonly syncProvider: PresenceSyncProvider = new NullPresenceSyncProvider(),
+    private readonly leadBacklogDrain: LeadBacklogDrain = defaultLeadBacklogDrain
+  ) {}
 
   async getCurrentState(workspaceId: string, userId: string): Promise<PresenceCurrentState> {
     const presence = await repository.findCurrentPresence(workspaceId, userId)
@@ -163,7 +182,7 @@ export class PresenceService {
     })
 
     if (nextStatus === "ONLINE") {
-      void drainUnassignedLeads({
+      void this.leadBacklogDrain.drain({
         workspaceId: input.workspaceId,
         limit: 50,
         source: "presence_online",
