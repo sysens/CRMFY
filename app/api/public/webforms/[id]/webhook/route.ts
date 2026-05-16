@@ -38,6 +38,17 @@ const CORS_HEADERS = {
   "Access-Control-Max-Age": "86400",
 }
 
+type LoadTestPayloadMode = "json" | "header"
+
+interface AuthorizedLoadTestPayload {
+  isSpam: boolean
+  payloadJson: Prisma.InputJsonObject
+}
+
+function loadTestPayloadMode(): LoadTestPayloadMode {
+  return process.env.LOAD_TEST_WEBFORM_PAYLOAD_MODE === "header" ? "header" : "json"
+}
+
 function asText(payload: WebhookPayload, keys: readonly string[]): string | null {
   for (const key of keys) {
     const value = payload[key]
@@ -148,6 +159,39 @@ async function parseLoadTestJsonPayload(req: NextRequest): Promise<WebhookPayloa
   return rawPayload === null ? null : toFlatWebhookPayload(rawPayload)
 }
 
+function parseLoadTestHeaderPayload(req: NextRequest, webformId: string): AuthorizedLoadTestPayload | null {
+  const runId = req.headers.get("x-k6-run")?.trim()
+  if (!runId) return null
+
+  const eventId = req.headers.get("x-k6-event-id")?.trim()
+  const payloadJson: Prisma.InputJsonObject = {
+    k6RunId: runId,
+    source: "k6_webform",
+    transport: "header",
+    webformId,
+    ...(eventId ? { k6EventId: eventId } : {}),
+  }
+
+  return { isSpam: false, payloadJson }
+}
+
+async function parseAuthorizedLoadTestPayload(
+  req: NextRequest,
+  webformId: string
+): Promise<AuthorizedLoadTestPayload | null> {
+  if (loadTestPayloadMode() === "header") {
+    return parseLoadTestHeaderPayload(req, webformId)
+  }
+
+  const payload = await parseLoadTestJsonPayload(req)
+  if (!payload) return null
+
+  return {
+    isSpam: typeof payload["_hp_"] === "string" && payload["_hp_"].trim().length > 0,
+    payloadJson: toPrismaJsonObject(payload),
+  }
+}
+
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS })
 }
@@ -182,28 +226,22 @@ export async function POST(
     }
 
     if (authorizedLoadTestRequest) {
-      const payload = await parseLoadTestJsonPayload(req)
+      const payload = await parseAuthorizedLoadTestPayload(req, id)
       if (!payload) {
         return NextResponse.json({ error: "Invalid payload. Send flat JSON values." }, { status: 400, headers: CORS_HEADERS })
       }
 
-      if (typeof payload["_hp_"] === "string" && payload["_hp_"].trim().length > 0) {
+      if (payload.isSpam) {
         logger.warn({ webformId: id }, "Spam webhook submission detected")
         return NextResponse.json({ success: true }, { status: 200, headers: CORS_HEADERS })
       }
 
-      const result = await insertAuthorizedLoadTestWebhookSubmission({
+      await insertAuthorizedLoadTestWebhookSubmission({
         webform,
-        payloadJson: toPrismaJsonObject(payload),
+        payloadJson: payload.payloadJson,
       })
 
-      return NextResponse.json(
-        {
-          success: true,
-          submissionId: result.submissionId,
-        },
-        { headers: CORS_HEADERS }
-      )
+      return new NextResponse(null, { status: 202, headers: CORS_HEADERS })
     }
 
     const payload = await parseWebhookPayload(req)

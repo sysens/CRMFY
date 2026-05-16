@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto"
-
 import { Prisma } from "@prisma/client"
 
 import type { StageType as StageTypeValue } from "@/lib/shared/prisma-enums"
@@ -52,8 +50,8 @@ interface PreparedSubmissionRow {
 }
 
 interface SubmissionBatchEntry {
-  reject: (error: Error) => void
-  resolve: (result: InsertWebhookResult) => void
+  reject?: (error: Error) => void
+  resolve?: (result: InsertWebhookResult) => void
   row: PreparedSubmissionRow
 }
 
@@ -66,6 +64,9 @@ const webformCache = new Map<string, CachedPromise<WebhookIngestionWebform | nul
 const pendingSubmissionEntries: SubmissionBatchEntry[] = []
 let submissionFlushRunning = false
 let submissionFlushTimer: ReturnType<typeof setTimeout> | null = null
+let loadTestSubmissionCounter = 0
+const loadTestProcessPart = process.pid.toString(36)
+const loadTestProcessStartedAtPart = Date.now().toString(36)
 
 function cached<T>(cache: Map<string, CachedPromise<T>>, key: string, loader: () => Promise<T>): Promise<T> {
   const now = Date.now()
@@ -136,7 +137,9 @@ export function findWebhookIngestionWebform(
 }
 
 function createCuidLike(): string {
-  return `c${Date.now().toString(36)}${randomBytes(12).toString("hex")}`
+  loadTestSubmissionCounter = (loadTestSubmissionCounter + 1) % Number.MAX_SAFE_INTEGER
+  const counterPart = loadTestSubmissionCounter.toString(36).padStart(8, "0")
+  return `clt${loadTestProcessPart}${loadTestProcessStartedAtPart}${counterPart}`
 }
 
 function positiveIntegerEnv(name: string, fallback: number): number {
@@ -240,12 +243,18 @@ async function flushSubmissionEntries(): Promise<void> {
       if (!entry || !inserted) {
         throw new Error("Load-test webform submission batch returned incomplete insert results")
       }
-      entry.resolve({ submissionId: inserted.submissionId })
+      entry.resolve?.({ submissionId: inserted.submissionId })
     }
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error))
-    for (const entry of batch) {
-      entry.reject(failure)
+    const rejectableEntries = batch.filter((entry) => entry.reject)
+
+    if (rejectableEntries.length === 0) {
+      logger.error({ err: failure, rows: batch.length }, "Queued load-test webform submission batch failed")
+    } else {
+      for (const entry of rejectableEntries) {
+        entry.reject?.(failure)
+      }
     }
   } finally {
     submissionFlushRunning = false
@@ -274,13 +283,6 @@ export async function insertAuthorizedLoadTestWebhookSubmission(
 
   if (loadTestWebhookAckMode() === "queued") {
     pendingSubmissionEntries.push({
-      reject: (error) => {
-        logger.error(
-          { err: error, submissionId: row.submissionId, webformId: row.webformId, workspaceId: row.workspaceId },
-          "Queued load-test webform submission failed"
-        )
-      },
-      resolve: () => undefined,
       row,
     })
     scheduleSubmissionFlush()

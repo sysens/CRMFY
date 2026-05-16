@@ -137,6 +137,15 @@ function applySecurityHeaders(
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
+
+  if (
+    pathname.startsWith('/api/public/webforms/') &&
+    pathname.endsWith('/webhook') &&
+    isAuthorizedLoadTestRequest(request.headers)
+  ) {
+    return NextResponse.next()
+  }
+
   const sessionId = request.cookies.get('sid')?.value
   const isCsrfTokenRoute = pathname === '/api/auth/csrf'
   const isAuthApiRoute = pathname.startsWith('/api/auth')
