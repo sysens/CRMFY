@@ -92,21 +92,42 @@ export async function emitEvent(event: AppEvent): Promise<void> {
   };
 
   try {
-    await redis.publish(channel, JSON.stringify(eventData));
-    
     const recentKey = `recent:${channel}`;
-    await redis.lpush(recentKey, JSON.stringify(eventData));
-    await redis.ltrim(recentKey, 0, 99);
-    await redis.expire(recentKey, EVENT_TTL);
+    const serialized = JSON.stringify(eventData);
+
+    // Redis publish + recent buffer + (agar kerak) queue add — barchasini parallel
+    // ishlatamiz. Ilgari 4 ta sequential round-trip latency'ni keskin oshirar edi.
+    const tasks: Array<Promise<unknown>> = [
+      redis.publish(channel, serialized),
+      redis.lpush(recentKey, serialized),
+      redis.ltrim(recentKey, 0, 99),
+      redis.expire(recentKey, EVENT_TTL),
+    ];
 
     if (shouldQueueAppEvent(event)) {
-      await appEventsQueue.add(event.name, {
-        ...eventData,
-        skipTimelineRecord: true,
-      });
+      tasks.push(
+        appEventsQueue.add(event.name, {
+          ...eventData,
+          skipTimelineRecord: true,
+        })
+      );
     }
-    
-    logger.debug({ event: event.name, workspaceId: event.workspaceId }, 'Event emitted via Redis');
+
+    const results = await Promise.allSettled(tasks);
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed.length > 0) {
+      logger.error(
+        {
+          event: event.name,
+          workspaceId: event.workspaceId,
+          failedCount: failed.length,
+          reasons: failed.map((f) => (f.reason instanceof Error ? f.reason.message : String(f.reason))),
+        },
+        'Event emit partial failure'
+      );
+    } else {
+      logger.debug({ event: event.name, workspaceId: event.workspaceId }, 'Event emitted via Redis');
+    }
   } catch (error) {
     logger.error({ err: error, event: event.name }, 'Failed to emit event via Redis');
   }

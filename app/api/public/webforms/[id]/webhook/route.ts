@@ -1,21 +1,19 @@
-import { TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
-import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { emitEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
-import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
+import { scheduleWebformSideEffects } from "@/lib/server/webforms/side-effects"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const webhookPayloadSchema = z.record(webhookValueSchema)
@@ -288,41 +286,22 @@ export async function POST(
       return { contactId, dealId: deal.id, leadId: lead.id, priority }
     })
 
-    await invalidateDealCache(result.dealId, webform.workspaceId)
-
-    await broadcastRealtime(webform.workspaceId, {
-      type: "lead.created",
-      payload: {
-        leadId: result.leadId,
-        name,
-        priority: result.priority,
-        source: "Webhook",
-      },
-    })
-
-    await broadcastRealtime(webform.workspaceId, {
-      type: "deal.created",
-      payload: {
-        dealId: result.dealId,
-        pipelineId: webform.pipelineId,
-        stageId: webform.stageId,
-        title: `Webhook: ${name}`,
-      },
-    })
-
-    await emitEvent({
-      name: "deal.created",
+    // Pusher/Realtime, cache invalidation va event emission — javobni bloklamasdan
+    // background'da ishlaydi. Webhook client Pusher tugashini kutmaydi.
+    scheduleWebformSideEffects({
       workspaceId: webform.workspaceId,
-      entityType: TimelineEntityType.deal,
-      entityId: result.dealId,
-      payload: {
-        contactId: result.contactId,
-        leadId: result.leadId,
-        pipelineId: webform.pipelineId,
-        stageId: webform.stageId,
-        source: "webhook",
-        webformId: webform.id,
-      },
+      webformId: webform.id,
+      webformName: webform.name,
+      pipelineId: webform.pipelineId,
+      stageId: webform.stageId,
+      contactId: result.contactId,
+      leadId: result.leadId,
+      dealId: result.dealId,
+      leadName: name,
+      priority: result.priority,
+      source: "webhook",
+      sourceLabel: "Webhook",
+      emitFeedbackFormSubmitted: false,
     })
 
     return redirectUrl

@@ -1,11 +1,9 @@
-import { TimelineEntityType, CustomFieldEntityType } from "@/lib/shared/prisma-enums"
+import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
-import { invalidateDealCache } from "@/lib/server/cache"
 import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { emitEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
@@ -23,9 +21,9 @@ type WebformField = {
 }
 
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
-import { broadcastRealtime } from "@/lib/server/realtime"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
+import { scheduleWebformSideEffects } from "@/lib/server/webforms/side-effects"
 import {
   getWebformSubmissionCookieName,
   validateWebformSubmissionToken,
@@ -324,59 +322,22 @@ export async function POST(
         return { contactId, leadId: lead.id, dealId: deal.id, priority }
       })
 
-      await invalidateDealCache(result.dealId, webform.workspaceId)
-
-      await broadcastRealtime(webform.workspaceId, {
-        type: "lead.created",
-        payload: {
-          leadId: result.leadId,
-          name,
-          source: "Webform",
-          priority: result.priority,
-        },
-      })
-
-      await broadcastRealtime(webform.workspaceId, {
-        type: "deal.created",
-        payload: {
-          dealId: result.dealId,
-          title: `Web-form: ${name}`,
-          stageId: webform.stageId,
-          pipelineId: webform.pipelineId,
-        },
-      })
-
-      await emitEvent({
-        name: "deal.created",
+      // Pusher/Realtime, cache invalidation va event emission — javobni bloklamasdan
+      // background'da ishlaydi (load-testda p95'ni 3-5s'dan ~1s'gacha pasaytiradi).
+      scheduleWebformSideEffects({
         workspaceId: webform.workspaceId,
-        entityType: TimelineEntityType.deal,
-        entityId: result.dealId,
-        payload: {
-          pipelineId: webform.pipelineId,
-          stageId: webform.stageId,
-          contactId: result.contactId,
-          leadId: result.leadId,
-          source: "webform",
-          webformId: webform.id,
-          webformName: webform.name,
-        },
-      })
-
-      await emitEvent({
-        name: "feedback_form.submitted",
-        workspaceId: webform.workspaceId,
-        entityType: TimelineEntityType.deal,
-        entityId: result.dealId,
-        payload: {
-          webformId: webform.id,
-          webformName: webform.name,
-          contactId: result.contactId,
-          leadId: result.leadId,
-          dealId: result.dealId,
-          pipelineId: webform.pipelineId,
-          stageId: webform.stageId,
-          priority: result.priority,
-        },
+        webformId: webform.id,
+        webformName: webform.name,
+        pipelineId: webform.pipelineId,
+        stageId: webform.stageId,
+        contactId: result.contactId,
+        leadId: result.leadId,
+        dealId: result.dealId,
+        leadName: name,
+        priority: result.priority,
+        source: "submit",
+        sourceLabel: "Webform",
+        emitFeedbackFormSubmitted: true,
       })
 
       return NextResponse.json(

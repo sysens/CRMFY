@@ -35,6 +35,15 @@ const RECENT_EVENTS_TTL = 300
 const SLOW_PUSHER_BROADCAST_MS = 500
 const SLOW_REALTIME_TOTAL_MS = 900
 
+/**
+ * Load-test paytida Pusher/Redis fan-out'ni o'chirib, sof DB ingestion tezligini
+ * o'lchash uchun escape hatch. Faqat `LOAD_TEST_SKIP_REALTIME=true` bo'lganda yoqiladi.
+ * Production'da hech qachon yoqilmasligi kerak — UI realtime yangilanmaydi.
+ */
+function shouldSkipRealtimeForLoadTest(): boolean {
+  return process.env.LOAD_TEST_SKIP_REALTIME === "true"
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
@@ -93,23 +102,41 @@ function withTracePayload(
 }
 
 export async function broadcastToWorkspace(
-  workspaceId: string, 
+  workspaceId: string,
   event: RealtimeEvent
 ): Promise<void> {
+  if (shouldSkipRealtimeForLoadTest()) {
+    logger.debug({ event: event.type, workspaceId }, "Realtime broadcast skipped (LOAD_TEST_SKIP_REALTIME)")
+    return
+  }
+
   const startedAt = Date.now()
   const eventWithTs = { ...event, ts: event.ts ?? startedAt }
   const payloadWithTrace = withTracePayload(workspaceId, eventWithTs)
 
   try {
-    const pusherStartedAt = Date.now()
-    await pusherBroadcast(workspaceId, event.type, payloadWithTrace)
-    const pusherLatencyMs = Date.now() - pusherStartedAt
-
     const channel = `${CHANNEL_PREFIX}${workspaceId}`
     const recentKey = `recent:${channel}`
-    await redis.lpush(recentKey, JSON.stringify({ ...eventWithTs, payload: payloadWithTrace }))
-    await redis.ltrim(recentKey, 0, 99)
-    await redis.expire(recentKey, RECENT_EVENTS_TTL)
+    const serialized = JSON.stringify({ ...eventWithTs, payload: payloadWithTrace })
+
+    // Pusher fan-out va Redis recent-events buffer'ini parallel ishlatamiz.
+    // Ilgari sequential bo'lib ~3 ta network round-trip qo'shar edi; endi bitta
+    // eng sekin bog'liqlikga bog'liq.
+    const pusherStartedAt = Date.now()
+    const [pusherResult] = await Promise.allSettled([
+      pusherBroadcast(workspaceId, event.type, payloadWithTrace),
+      redis.lpush(recentKey, serialized),
+      redis.ltrim(recentKey, 0, 99),
+      redis.expire(recentKey, RECENT_EVENTS_TTL),
+    ])
+    const pusherLatencyMs = Date.now() - pusherStartedAt
+
+    if (pusherResult.status === "rejected") {
+      logger.error(
+        { err: pusherResult.reason, workspaceId, event: event.type },
+        "Pusher broadcast failed"
+      )
+    }
 
     const totalLatencyMs = Date.now() - startedAt
     const sourceToEmitMs =

@@ -65,6 +65,23 @@ Threshold'lar buzilsa, K6 exit code 99 bilan chiqadi (CI integration uchun).
 4. **Rate limiter** — `app/api/public/*` endpoint'larda IP-asosli rate
    limiting yoqilgan bo'lishi kerak (429 javobi DDOS bloklash signali).
 
+## Baseline o'lchash uchun escape hatch
+
+Webform submit/webhook endpoint'larida side-effect'lar (Pusher, Redis recent
+buffer, automation event) endi DB transaction'dan keyin background'da
+ishlaydi — javob darhol qaytadi. Lekin background ishi server resource'larini
+yeyaverdi va Pusher rate-limit'iga urilishi mumkin.
+
+Sof DB ingestion tezligini o'lchash uchun:
+
+```bash
+LOAD_TEST_SKIP_REALTIME=true bun run start
+```
+
+Bu flag bilan `broadcastToWorkspace` hech qachon Pusher'ga so'rov yubormaydi
+(early return). Realtime UI yangilanmaydi, lekin webhook latency'si toza
+DB+Redis bo'ladi. **Production'da hech qachon yoqmang** — UI sinadi.
+
 ## Natijani saqlash
 
 ```bash
