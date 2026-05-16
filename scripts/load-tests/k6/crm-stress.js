@@ -181,8 +181,8 @@ const RUN_PHONE_OFFSET = positiveInteger(__ENV.PHONE_OFFSET, stableNumericHash(R
 const MESSAGE_START = positiveInteger(__ENV.MESSAGE_START, Math.floor(Date.now() / 1000) * 100000)
 const CUSTOM_RATE = positiveInteger(__ENV.RATE || __ENV.RPS, 0)
 const CUSTOM_DURATION = __ENV.DURATION || '1m'
-const CUSTOM_PRE_ALLOCATED_VUS = positiveInteger(__ENV.PRE_ALLOCATED_VUS, Math.max(10, CUSTOM_RATE * 4))
-const CUSTOM_MAX_VUS = positiveInteger(__ENV.MAX_VUS, Math.max(50, CUSTOM_RATE * 10))
+const CUSTOM_PRE_ALLOCATED_VUS = positiveInteger(__ENV.PRE_ALLOCATED_VUS, defaultPreAllocatedVUs(CUSTOM_RATE))
+const CUSTOM_MAX_VUS = positiveInteger(__ENV.MAX_VUS, defaultMaxVUs(CUSTOM_RATE))
 
 const targetExec = {
   mixed: 'mixedTraffic',
@@ -357,6 +357,16 @@ function sanitizeRunId(value) {
 function positiveInteger(value, fallback) {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
+}
+
+function defaultPreAllocatedVUs(rate) {
+  if (rate <= 0) return 10
+  return Math.max(10, Math.ceil(rate * 1.5))
+}
+
+function defaultMaxVUs(rate) {
+  if (rate <= 0) return 50
+  return Math.max(50, Math.ceil(rate * 3))
 }
 
 function stableNumericHash(value) {
