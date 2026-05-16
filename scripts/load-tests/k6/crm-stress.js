@@ -39,6 +39,22 @@ import { randomIntBetween, randomString } from 'https://jslib.k6.io/k6-utils/1.4
 const ingestionSuccessRate = new Rate('ingestion_success_rate')
 const ingestionLatency = new Trend('ingestion_latency_ms', true)
 const droppedIterations = new Counter('iterations_dropped')
+const ingestionStatus0 = new Counter('ingestion_status_0')
+const ingestionStatus2xx = new Counter('ingestion_status_2xx')
+const ingestionStatus3xx = new Counter('ingestion_status_3xx')
+const ingestionStatus4xx = new Counter('ingestion_status_4xx')
+const ingestionStatus5xx = new Counter('ingestion_status_5xx')
+const ingestionStatus400 = new Counter('ingestion_status_400')
+const ingestionStatus401 = new Counter('ingestion_status_401')
+const ingestionStatus403 = new Counter('ingestion_status_403')
+const ingestionStatus404 = new Counter('ingestion_status_404')
+const ingestionStatus409 = new Counter('ingestion_status_409')
+const ingestionStatus422 = new Counter('ingestion_status_422')
+const ingestionStatus429 = new Counter('ingestion_status_429')
+const ingestionStatus500 = new Counter('ingestion_status_500')
+const ingestionStatus502 = new Counter('ingestion_status_502')
+const ingestionStatus503 = new Counter('ingestion_status_503')
+const ingestionStatus504 = new Counter('ingestion_status_504')
 
 const webformAttempted = new Counter('webform_attempted')
 const webformAccepted = new Counter('webform_accepted')
@@ -515,7 +531,7 @@ function commonHeaders(extra) {
   }
 
   if (LOAD_TEST_SECRET) {
-    base['X-Load-Test-Secret'] = LOAD_TEST_SECRET
+    base['x-load-test-secret'] = LOAD_TEST_SECRET
   }
 
   return Object.assign(base, extra || {})
@@ -545,6 +561,7 @@ function postJson(url, body, headers, target) {
     tags: { endpoint: target },
   })
   const latency = Date.now() - started
+  recordHttpStatus(res.status)
   const ok = check(res, {
     [`${target} accepted`]: (r) => r.status >= 200 && r.status < 300,
     [`${target} not 5xx`]: (r) => r.status < 500,
@@ -571,6 +588,30 @@ function recordResult(target, ok, latency) {
   } else {
     metrics.failed.add(1)
   }
+}
+
+function recordHttpStatus(status) {
+  if (!status) {
+    ingestionStatus0.add(1)
+    return
+  }
+
+  if (status >= 200 && status < 300) ingestionStatus2xx.add(1)
+  else if (status >= 300 && status < 400) ingestionStatus3xx.add(1)
+  else if (status >= 400 && status < 500) ingestionStatus4xx.add(1)
+  else if (status >= 500) ingestionStatus5xx.add(1)
+
+  if (status === 400) ingestionStatus400.add(1)
+  else if (status === 401) ingestionStatus401.add(1)
+  else if (status === 403) ingestionStatus403.add(1)
+  else if (status === 404) ingestionStatus404.add(1)
+  else if (status === 409) ingestionStatus409.add(1)
+  else if (status === 422) ingestionStatus422.add(1)
+  else if (status === 429) ingestionStatus429.add(1)
+  else if (status === 500) ingestionStatus500.add(1)
+  else if (status === 502) ingestionStatus502.add(1)
+  else if (status === 503) ingestionStatus503.add(1)
+  else if (status === 504) ingestionStatus504.add(1)
 }
 
 function dropIteration(reason) {
@@ -738,12 +779,15 @@ function textSummary(data, ingestion) {
   lines.push('================================================================')
   lines.push(`  EduCRM K6 ingestion test — mode: ${MODE}, target: ${TARGET}`)
   lines.push(`  runId: ${RUN_ID}`)
+  lines.push(`  loadTestSecret: ${LOAD_TEST_SECRET ? `provided length=${LOAD_TEST_SECRET.length}` : 'missing'}`)
   lines.push('================================================================')
   lines.push(`Requests: ${formatCount(m.http_reqs)}`)
   lines.push(`Failed:   ${formatRate(m.http_req_failed)}`)
   lines.push(`p95 lat:  ${formatTrend(m.http_req_duration, 'p(95)')} ms`)
   lines.push(`p99 lat:  ${formatTrend(m.http_req_duration, 'p(99)')} ms`)
   lines.push(`Dropped:  ${formatCount(m.iterations_dropped)}`)
+  lines.push(`Statuses: 0=${formatCount(m.ingestion_status_0)} 2xx=${formatCount(m.ingestion_status_2xx)} 3xx=${formatCount(m.ingestion_status_3xx)} 4xx=${formatCount(m.ingestion_status_4xx)} 5xx=${formatCount(m.ingestion_status_5xx)}`)
+  lines.push(`Common:   400=${formatCount(m.ingestion_status_400)} 401=${formatCount(m.ingestion_status_401)} 403=${formatCount(m.ingestion_status_403)} 404=${formatCount(m.ingestion_status_404)} 409=${formatCount(m.ingestion_status_409)} 422=${formatCount(m.ingestion_status_422)} 429=${formatCount(m.ingestion_status_429)} 500=${formatCount(m.ingestion_status_500)} 502=${formatCount(m.ingestion_status_502)} 503=${formatCount(m.ingestion_status_503)} 504=${formatCount(m.ingestion_status_504)}`)
   lines.push('----------------------------------------------------------------')
 
   for (const source of summarySources) {

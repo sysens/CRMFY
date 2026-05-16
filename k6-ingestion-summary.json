@@ -1,0 +1,52 @@
+{
+  "runId": "local-k6-webform-rate5-2026-05-16-05",
+  "mode": "smoke",
+  "target": "webform",
+  "allTargets": [
+    "webform",
+    "zernio-instagram",
+    "zernio-facebook",
+    "telegram",
+    "whatsapp-web",
+    "tiktok"
+  ],
+  "baseUrl": "http://localhost:3000",
+  "generatedAt": "2026-05-16T07:48:22.026Z",
+  "sources": {
+    "webform": {
+      "attempted": 300,
+      "accepted": 300,
+      "failed": 0
+    },
+    "zernioInstagram": {
+      "attempted": 0,
+      "accepted": 0,
+      "failed": 0
+    },
+    "zernioFacebook": {
+      "attempted": 0,
+      "accepted": 0,
+      "failed": 0
+    },
+    "zernioTikTok": {
+      "attempted": 0,
+      "accepted": 0,
+      "failed": 0
+    },
+    "telegram": {
+      "attempted": 0,
+      "accepted": 0,
+      "failed": 0
+    },
+    "whatsappWeb": {
+      "attempted": 0,
+      "accepted": 0,
+      "failed": 0
+    },
+    "tiktok": {
+      "attempted": 0,
+      "accepted": 0,
+      "failed": 0
+    }
+  }
+}

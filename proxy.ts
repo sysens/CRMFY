@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { isAuthorizedLoadTestRequest } from '@/lib/server/load-test-auth'
 import { getDevelopmentConnectSources } from '@/lib/shared/dev-origins'
 
 function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds: number } {
@@ -160,7 +161,8 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith('/api') &&
     !isCsrfTokenRoute &&
     !isAuthApiRoute &&
-    !isHealthcheckRoute
+    !isHealthcheckRoute &&
+    !isAuthorizedLoadTestRequest(request.headers)
   ) {
     const { checkApiRateLimit, getApiRateLimitId, getIP } = await import('@/lib/server/rate-limit')
     const ip = getIP(request)
