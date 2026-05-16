@@ -28,6 +28,8 @@ Test tugagach `LOAD_TEST_ENABLED=false` qiling yoki env'dan olib tashlang.
 
 K6 script har bir source uchun alohida 100% trafik yubora oladi. `TARGET=all` ishlatilsa `TARGETS` ichidagi har bir source o'zining 100% scenario'sini oladi; ya'ni `MODE=average` 1000 rps bo'lsa, 5 ta source tanlansa umumiy HTTP bosim taxminan 5000 rps bo'ladi.
 
+Lokal yoki staging diagnostika uchun `RATE` va `DURATION` bersangiz `MODE`dagi default rate override qilinadi. Masalan `-e RATE=5 -e DURATION=1m` aniq 5 rps yuboradi.
+
 PowerShell:
 
 ```powershell
@@ -37,6 +39,9 @@ $env:LOAD_TEST_SECRET="uzoq-random-secret"
 
 # 100% webform
 k6 run -e BASE_URL="$env:BASE_URL" -e K6_RUN_ID="$env:K6_RUN_ID" -e LOAD_TEST_SECRET="$env:LOAD_TEST_SECRET" -e TARGET=webform -e MODE=average -e WEBFORM_ID="WEBFORM_ID" scripts/load-tests/k6/crm-stress.js
+
+# 100% webform, past rate diagnostika
+k6 run -e BASE_URL="$env:BASE_URL" -e K6_RUN_ID="$env:K6_RUN_ID" -e LOAD_TEST_SECRET="$env:LOAD_TEST_SECRET" -e TARGET=webform -e RATE=5 -e DURATION=1m -e WEBFORM_ID="WEBFORM_ID" scripts/load-tests/k6/crm-stress.js
 
 # 100% Zernio Instagram webhook, imzo bilan
 $env:ZERNIO_WEBHOOK_SECRET="zernio-webhook-secret"

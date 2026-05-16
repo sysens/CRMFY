@@ -162,6 +162,10 @@ const RAW_RUN_ID = __ENV.K6_RUN_ID || `k6-${Date.now()}`
 const RUN_ID = sanitizeRunId(RAW_RUN_ID)
 const RUN_TOKEN = RUN_ID.replace(/[^A-Za-z0-9_-]/g, '_')
 const MESSAGE_START = positiveInteger(__ENV.MESSAGE_START, Math.floor(Date.now() / 1000) * 100000)
+const CUSTOM_RATE = positiveInteger(__ENV.RATE || __ENV.RPS, 0)
+const CUSTOM_DURATION = __ENV.DURATION || '1m'
+const CUSTOM_PRE_ALLOCATED_VUS = positiveInteger(__ENV.PRE_ALLOCATED_VUS, Math.max(10, CUSTOM_RATE * 4))
+const CUSTOM_MAX_VUS = positiveInteger(__ENV.MAX_VUS, Math.max(50, CUSTOM_RATE * 10))
 
 const targetExec = {
   mixed: 'mixedTraffic',
@@ -190,6 +194,19 @@ const summarySources = [
 // ============================================================================
 function buildScenario(execName, scenarioTarget) {
   const tags = { traffic_target: scenarioTarget }
+
+  if (CUSTOM_RATE > 0) {
+    return {
+      executor: 'constant-arrival-rate',
+      rate: CUSTOM_RATE,
+      timeUnit: '1s',
+      duration: CUSTOM_DURATION,
+      preAllocatedVUs: CUSTOM_PRE_ALLOCATED_VUS,
+      maxVUs: CUSTOM_MAX_VUS,
+      exec: execName,
+      tags,
+    }
+  }
 
   if (MODE === 'smoke') {
     return {

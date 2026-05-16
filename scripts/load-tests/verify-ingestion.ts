@@ -182,7 +182,7 @@ async function countWebhookLog(provider: string, prefix: string, workspaceId: st
       SELECT COUNT(*)::text AS count
       FROM "WebhookLog"
       WHERE "provider"::text = ${provider}
-        AND left("externalEventId", ${prefix.length}) = ${prefix}
+        AND starts_with("externalEventId", ${prefix})
         AND "workspaceId" = ${workspaceId}
     `
     return firstCount(rows)
@@ -192,7 +192,7 @@ async function countWebhookLog(provider: string, prefix: string, workspaceId: st
     SELECT COUNT(*)::text AS count
     FROM "WebhookLog"
     WHERE "provider"::text = ${provider}
-      AND left("externalEventId", ${prefix.length}) = ${prefix}
+      AND starts_with("externalEventId", ${prefix})
   `
   return firstCount(rows)
 }
@@ -202,7 +202,7 @@ async function countMessage(prefix: string, workspaceId: string | null): Promise
     const rows = await prisma.$queryRaw<CountRow[]>`
       SELECT COUNT(*)::text AS count
       FROM "Message"
-      WHERE left(COALESCE("externalMessageId", ''), ${prefix.length}) = ${prefix}
+      WHERE starts_with(COALESCE("externalMessageId", ''), ${prefix})
         AND "workspaceId" = ${workspaceId}
     `
     return firstCount(rows)
@@ -211,7 +211,7 @@ async function countMessage(prefix: string, workspaceId: string | null): Promise
   const rows = await prisma.$queryRaw<CountRow[]>`
     SELECT COUNT(*)::text AS count
     FROM "Message"
-    WHERE left(COALESCE("externalMessageId", ''), ${prefix.length}) = ${prefix}
+    WHERE starts_with(COALESCE("externalMessageId", ''), ${prefix})
   `
   return firstCount(rows)
 }
