@@ -34,6 +34,9 @@ export const TIMEOUT = {
   
   /** User info fetch timeout - 10 seconds */
   USER_INFO: 20000,
+
+  /** Peer info resolution timeout - 5 seconds (background, bloklamaslik kerak) */
+  PEER_INFO: 5000,
 } as const
 
 /**

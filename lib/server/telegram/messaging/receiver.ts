@@ -20,6 +20,7 @@ import { getReadyPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA } from '../config/constants'
 import { downloadProfilePhoto } from '../client/profile-photo'
+import { resolveTelegramPeerInfo } from '../client/peer-info'
 import { resolveTelegramAccountDefaultOwnerUserId } from '../../telegram-accounts'
 import { parseTelegramCredentials } from '../types'
 import type { IncomingTelegramMessage } from '../types'
@@ -305,6 +306,19 @@ export async function handleIncomingTelegramMessage(
           isCentralizedRouting ? undefined : accountUserId,
           credentials
         )
+
+        // Outbound xabar uchun gramJS entity hali keshda bo'lmasligi mumkin
+        // (brand-new bulk outreach holatida). Kontakt placeholder nom bilan
+        // yaratiladi va background'da haqiqiy ism resolve qilinishga harakat qilinadi.
+        if (likelySelfProfilePayload) {
+          schedulePeerProfileBackfill({
+            workspaceId,
+            channelAccountId,
+            chatId,
+            contactId,
+            credentials,
+          })
+        }
         const existingByContact = await prisma.conversation.findFirst({
           where: {
             workspaceId,
@@ -1009,6 +1023,145 @@ async function createTelegramIdentityForContact(
       throw retryError
     }
   }
+}
+
+/**
+ * Outbound xabar uchun yangi yaratilgan kontakt nomini fonda (background)
+ * yangilash. Yo'l: telegram-service'dan peer entity'sini bir necha bor
+ * resolve qilishga harakat qilamiz. gramJS keshi yangi yuborilgan xabardan
+ * keyin to'lib qolishi mumkin, shu sababli kichik kechikish bilan retry.
+ *
+ * "Fire-and-forget" — response yo'lini bloklamaydi; xato bo'lsa log yoziladi.
+ */
+const PEER_BACKFILL_RETRY_DELAYS_MS = [1500, 5000, 30000]
+
+function schedulePeerProfileBackfill(input: {
+  workspaceId: string
+  channelAccountId: string
+  chatId: string
+  contactId: string
+  credentials?: TelegramCredentials | null
+}): void {
+  void (async () => {
+    for (const delayMs of PEER_BACKFILL_RETRY_DELAYS_MS) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs))
+      try {
+        const applied = await tryBackfillPeerProfile(input)
+        if (applied) return
+      } catch (error) {
+        logger.debug(
+          { err: error, contactId: input.contactId, chatId: input.chatId },
+          '[peer-backfill] attempt failed; will retry'
+        )
+      }
+    }
+    logger.debug(
+      { contactId: input.contactId, chatId: input.chatId },
+      '[peer-backfill] gave up after retries; contact keeps Telegram <id> placeholder'
+    )
+  })().catch((error) => {
+    logger.warn(
+      { err: error, contactId: input.contactId, chatId: input.chatId },
+      '[peer-backfill] unexpected error'
+    )
+  })
+}
+
+async function tryBackfillPeerProfile(input: {
+  workspaceId: string
+  channelAccountId: string
+  chatId: string
+  contactId: string
+  credentials?: TelegramCredentials | null
+}): Promise<boolean> {
+  // Agar kontakt allaqachon javob orqali yangilangan bo'lsa, ish qilmaymiz.
+  const contact = await prisma.contact.findUnique({
+    where: { id: input.contactId },
+    select: { name: true, avatarUrl: true },
+  })
+  if (!contact) return true
+
+  const placeholderName =
+    !contact.name ||
+    contact.name.trim() === '' ||
+    contact.name === 'Unknown' ||
+    contact.name.startsWith('Telegram ') ||
+    contact.name.includes(input.chatId)
+  if (!placeholderName && contact.avatarUrl) {
+    return true
+  }
+
+  const peer = await resolveTelegramPeerInfo(input.channelAccountId, input.chatId)
+  if (!peer) return false
+
+  const peerInfo: TelegramContactInfo = {
+    firstName: peer.firstName ?? undefined,
+    lastName: peer.lastName ?? undefined,
+    username: peer.username ?? undefined,
+    phone: peer.phone ?? undefined,
+  }
+  const sanitizedPeerInfo = sanitizeTelegramContactInfoForPeer(
+    input.chatId,
+    peerInfo,
+    input.credentials ?? null
+  )
+
+  const resolvedName = buildTelegramContactName(input.chatId, sanitizedPeerInfo)
+  if (resolvedName === `Telegram ${input.chatId}`) {
+    // Peer ham bo'sh, hech qanday ma'lumot olinmadi
+    return false
+  }
+
+  const updateData: { name?: string; phone?: string } = {}
+  if (placeholderName && resolvedName) {
+    updateData.name = resolvedName
+  }
+  if (sanitizedPeerInfo.phone) {
+    updateData.phone = sanitizedPeerInfo.phone
+  }
+
+  if (Object.keys(updateData).length > 0) {
+    await prisma.contact.update({
+      where: { id: input.contactId },
+      data: updateData,
+    })
+    logger.info(
+      { contactId: input.contactId, chatId: input.chatId, newName: updateData.name },
+      '[peer-backfill] Outbound contact name backfilled from Telegram peer info'
+    )
+  }
+
+  // Identity ham yangilanadi (username/firstName/lastName)
+  const identity = await prisma.contactIdentity.findUnique({
+    where: {
+      workspaceId_provider_externalId: {
+        workspaceId: input.workspaceId,
+        provider: Provider.telegram,
+        externalId: input.chatId,
+      },
+    },
+    select: { id: true, username: true, firstName: true, lastName: true },
+  })
+  if (identity) {
+    const identityUpdate: { username?: string | null; firstName?: string | null; lastName?: string | null } = {}
+    if (sanitizedPeerInfo.username && identity.username !== sanitizedPeerInfo.username) {
+      identityUpdate.username = sanitizedPeerInfo.username
+    }
+    if (sanitizedPeerInfo.firstName && identity.firstName !== sanitizedPeerInfo.firstName) {
+      identityUpdate.firstName = sanitizedPeerInfo.firstName
+    }
+    if (sanitizedPeerInfo.lastName && identity.lastName !== sanitizedPeerInfo.lastName) {
+      identityUpdate.lastName = sanitizedPeerInfo.lastName
+    }
+    if (Object.keys(identityUpdate).length > 0) {
+      await prisma.contactIdentity.update({
+        where: { id: identity.id },
+        data: identityUpdate,
+      })
+    }
+  }
+
+  return true
 }
 
 async function resolveTelegramAvatarUrl(

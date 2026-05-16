@@ -591,6 +591,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           // Chiquvchi xabarda CRM uchun kontakt = peer (suhbatdoshi), emas sender.
           // Bot bo'lsa ham peer ma'lumotlarini qo'yamiz, aks holda sender (o'zimiz) ma'lumoti qolib ketadi.
           if (out && effectiveChatId && client && isPrivateUserChat) {
+            let peerResolved = false
             try {
               const peerEntity = await client.getEntity(effectiveChatId)
               if (peerEntity && 'firstName' in peerEntity) {
@@ -606,6 +607,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                 username = u.username || undefined
                 phone = u.phone || undefined
                 statusSnapshot = u.status
+                peerResolved = true
                 const peerAvatarKey = buildTelegramAvatarCacheKey(effectiveChatId)
                 try {
                   avatarUrl = await publisher?.get(peerAvatarKey) ?? undefined
@@ -623,6 +625,22 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               }
             } catch (e) {
               logger.debug(`Outgoing: could not get peer entity: ${e instanceof Error ? e.message : String(e)}`)
+            }
+
+            // getEntity muvaffaqiyatsiz bo'lsa, oldingi blocklarda fallback orqali sender (o'zimiz)
+            // ma'lumotlari to'planib qolgan bo'ladi. Bularni payloadga leak qilmaslik uchun tozalaymiz —
+            // CRM receiver bu holatda kontakt nomini `Telegram <chatId>` placeholder qilib qo'yadi va
+            // suhbatdosh javob berganda haqiqiy ma'lumotlar yangilanadi.
+            if (!peerResolved) {
+              firstName = undefined
+              lastName = undefined
+              username = undefined
+              phone = undefined
+              avatarUrl = undefined
+              statusSnapshot = undefined
+              logger.debug(
+                `Outgoing peer entity unresolved for ${effectiveChatId}; cleared sender-leaked fields before publish`
+              )
             }
           }
 

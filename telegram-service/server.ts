@@ -15,6 +15,7 @@ import { handleDownloadMedia } from './handlers/download-media'
 import { handleDownloadProfilePhoto } from './handlers/download-profile-photo'
 import { handleSendMessage } from './handlers/send'
 import { handleMarkChatRead } from './handlers/mark-read'
+import { handleGetPeerInfo } from './handlers/get-peer-info'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
 import { updateActivity } from './utils/connection-manager'
@@ -94,6 +95,7 @@ const inboundChannels = [
   channels.downloadProfilePhoto,
   channels.activateClient,
   channels.markRead,
+  channels.getPeerInfo,
 ]
 
 function scheduleInboundSubscribe(reason: string, delayMs: number = 0): void {
@@ -170,6 +172,9 @@ if (subscriber) {
             break
           case channels.markRead:
             await handleMarkChatRead(publisher, data)
+            break
+          case channels.getPeerInfo:
+            await handleGetPeerInfo(publisher, data)
             break
         }
 

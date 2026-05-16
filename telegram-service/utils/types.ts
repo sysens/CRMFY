@@ -65,3 +65,9 @@ export interface MarkChatReadData {
   chatId: string
   workspaceId: string
 }
+
+export interface GetPeerInfoData {
+  channelAccountId: string
+  userId: string
+  requestId: string
+}
