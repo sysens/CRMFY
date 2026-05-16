@@ -2,25 +2,21 @@ import { randomBytes } from "node:crypto"
 
 import { Prisma } from "@prisma/client"
 
-import { StageType, type StageType as StageTypeValue } from "@/lib/shared/prisma-enums"
+import type { StageType as StageTypeValue } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "@/lib/server/db"
-import { ensureLeadSource } from "@/lib/server/lead-sources"
-import { createWebformSideEffectsOutboxRecord } from "@/lib/server/outbox-events"
-import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
-import type { LeadPriority, PublishWebformSideEffectsInput } from "@/lib/server/webforms/side-effects"
+import { logger } from "@/lib/server/logger"
 
 const LOAD_TEST_CACHE_TTL_MS = 60_000
-const WEBHOOK_LEAD_SOURCE_SLUG = "webhook"
-const WEBHOOK_LEAD_SOURCE_NAME = "Webhook"
+const DEFAULT_SUBMISSION_BATCH_SIZE = 100
+const DEFAULT_SUBMISSION_BATCH_FLUSH_MS = 25
+const DEFAULT_MAX_PENDING_SUBMISSIONS = 50_000
+
+type LoadTestWebhookAckMode = "durable" | "queued"
 
 interface CachedPromise<T> {
   expiresAt: number
   value: Promise<T>
-}
-
-interface LeadSourceRef {
-  id: string
 }
 
 interface WebhookIngestionStage {
@@ -38,30 +34,38 @@ export interface WebhookIngestionWebform {
   stage: WebhookIngestionStage | null
 }
 
-interface InsertAuthorizedLoadTestWebhookInput {
+export interface InsertAuthorizedLoadTestWebhookInput {
   webform: WebhookIngestionWebform
   payloadJson: Prisma.InputJsonObject
-  name: string
-  email: string | null
-  phone: string | null
-  priority: LeadPriority
 }
 
 export interface InsertWebhookResult {
-  contactId: string
-  dealId: string
-  leadId: string
-  priority: LeadPriority
+  submissionId: string
 }
 
-interface InsertedIdRow {
-  contactId: string
-  dealId: string
-  leadId: string
+interface PreparedSubmissionRow {
+  ordinal: number
+  payloadJson: Prisma.InputJsonObject
+  submissionId: string
+  webformId: string
+  workspaceId: string
+}
+
+interface SubmissionBatchEntry {
+  reject: (error: Error) => void
+  resolve: (result: InsertWebhookResult) => void
+  row: PreparedSubmissionRow
+}
+
+interface InsertedSubmissionRow {
+  ordinal: number
+  submissionId: string
 }
 
 const webformCache = new Map<string, CachedPromise<WebhookIngestionWebform | null>>()
-const leadSourceCache = new Map<string, CachedPromise<LeadSourceRef>>()
+const pendingSubmissionEntries: SubmissionBatchEntry[] = []
+let submissionFlushRunning = false
+let submissionFlushTimer: ReturnType<typeof setTimeout> | null = null
 
 function cached<T>(cache: Map<string, CachedPromise<T>>, key: string, loader: () => Promise<T>): Promise<T> {
   const now = Date.now()
@@ -77,19 +81,6 @@ function cached<T>(cache: Map<string, CachedPromise<T>>, key: string, loader: ()
   })
 
   return value
-}
-
-function createCuidLike(): string {
-  return `c${Date.now().toString(36)}${randomBytes(12).toString("hex")}`
-}
-
-function stringifyJson(value: Prisma.InputJsonObject): string {
-  const serialized = JSON.stringify(value)
-  if (serialized === undefined) {
-    throw new Error("Webhook JSON payload could not be serialized")
-  }
-
-  return serialized
 }
 
 async function loadWebhookIngestionWebform(webformId: string): Promise<WebhookIngestionWebform | null> {
@@ -144,150 +135,160 @@ export function findWebhookIngestionWebform(
   return cached(webformCache, webformId, () => loadWebhookIngestionWebform(webformId))
 }
 
-async function loadWebhookLeadSource(workspaceId: string): Promise<LeadSourceRef> {
-  const existing = await prisma.leadSource.findFirst({
-    where: { workspaceId, slug: WEBHOOK_LEAD_SOURCE_SLUG },
-    select: { id: true, active: true, deletedAt: true, name: true },
-  })
+function createCuidLike(): string {
+  return `c${Date.now().toString(36)}${randomBytes(12).toString("hex")}`
+}
 
-  if (
-    existing &&
-    existing.active &&
-    existing.deletedAt === null &&
-    existing.name === WEBHOOK_LEAD_SOURCE_NAME
-  ) {
-    return { id: existing.id }
+function positiveIntegerEnv(name: string, fallback: number): number {
+  const value = Number.parseInt(process.env[name] ?? "", 10)
+  return Number.isFinite(value) && value > 0 ? value : fallback
+}
+
+function submissionBatchSize(): number {
+  return Math.min(positiveIntegerEnv("LOAD_TEST_WEBFORM_SUBMISSION_BATCH_SIZE", DEFAULT_SUBMISSION_BATCH_SIZE), 1000)
+}
+
+function submissionFlushDelayMs(): number {
+  return Math.min(
+    positiveIntegerEnv("LOAD_TEST_WEBFORM_SUBMISSION_BATCH_FLUSH_MS", DEFAULT_SUBMISSION_BATCH_FLUSH_MS),
+    1000
+  )
+}
+
+function maxPendingSubmissionEntries(): number {
+  return Math.min(
+    positiveIntegerEnv("LOAD_TEST_WEBFORM_MAX_PENDING_SUBMISSIONS", DEFAULT_MAX_PENDING_SUBMISSIONS),
+    200_000
+  )
+}
+
+function loadTestWebhookAckMode(): LoadTestWebhookAckMode {
+  return process.env.LOAD_TEST_WEBFORM_ACK_MODE === "queued" ? "queued" : "durable"
+}
+
+function scheduleOrFlushSubmissionEntries(): void {
+  if (pendingSubmissionEntries.length >= submissionBatchSize()) {
+    void flushSubmissionEntries()
+    return
   }
 
-  const source = await ensureLeadSource(workspaceId, WEBHOOK_LEAD_SOURCE_SLUG, WEBHOOK_LEAD_SOURCE_NAME)
-  return { id: source.id }
+  scheduleSubmissionFlush()
 }
 
-function findWebhookLeadSource(workspaceId: string): Promise<LeadSourceRef> {
-  return cached(leadSourceCache, workspaceId, () => loadWebhookLeadSource(workspaceId))
+function scheduleSubmissionFlush(): void {
+  if (submissionFlushTimer) return
+  submissionFlushTimer = setTimeout(() => {
+    submissionFlushTimer = null
+    void flushSubmissionEntries()
+  }, submissionFlushDelayMs())
 }
 
-function stageForStatus(webform: WebhookIngestionWebform): WebhookIngestionStage {
-  return webform.stage ?? { id: webform.stageId, name: "", stageType: StageType.normal }
+function stringifyJson(value: Prisma.InputJsonObject | readonly PreparedSubmissionRow[]): string {
+  const serialized = JSON.stringify(value)
+  if (serialized === undefined) {
+    throw new Error("Webhook JSON payload could not be serialized")
+  }
+  return serialized
+}
+
+async function insertSubmissionRows(rows: readonly PreparedSubmissionRow[]): Promise<InsertedSubmissionRow[]> {
+  const rowsJson = stringifyJson(rows)
+
+  return prisma.$queryRaw<InsertedSubmissionRow[]>`
+    WITH batch_rows AS (
+      SELECT *
+      FROM jsonb_to_recordset(${rowsJson}::jsonb) AS row(
+        "ordinal" int,
+        "submissionId" text,
+        "workspaceId" text,
+        "webformId" text,
+        "payloadJson" jsonb
+      )
+    ),
+    inserted_submission AS (
+      INSERT INTO "WebformSubmission" ("id", "workspaceId", "webformId", "payloadJson", "createdAt")
+      SELECT "submissionId", "workspaceId", "webformId", "payloadJson", NOW()
+      FROM batch_rows
+      RETURNING "id"
+    )
+    SELECT row."ordinal", row."submissionId"
+    FROM batch_rows row
+    JOIN inserted_submission submission ON submission."id" = row."submissionId"
+    ORDER BY row."ordinal" ASC
+  `
+}
+
+async function flushSubmissionEntries(): Promise<void> {
+  if (submissionFlushRunning) return
+  if (submissionFlushTimer) {
+    clearTimeout(submissionFlushTimer)
+    submissionFlushTimer = null
+  }
+
+  const batch = pendingSubmissionEntries.splice(0, submissionBatchSize())
+  if (batch.length === 0) return
+
+  submissionFlushRunning = true
+  try {
+    const rows = batch.map((entry, ordinal) => ({ ...entry.row, ordinal }))
+    const insertedRows = await insertSubmissionRows(rows)
+    const insertedByOrdinal = new Map(insertedRows.map((row) => [row.ordinal, row]))
+
+    for (const row of rows) {
+      const entry = batch[row.ordinal]
+      const inserted = insertedByOrdinal.get(row.ordinal)
+      if (!entry || !inserted) {
+        throw new Error("Load-test webform submission batch returned incomplete insert results")
+      }
+      entry.resolve({ submissionId: inserted.submissionId })
+    }
+  } catch (error) {
+    const failure = error instanceof Error ? error : new Error(String(error))
+    for (const entry of batch) {
+      entry.reject(failure)
+    }
+  } finally {
+    submissionFlushRunning = false
+    if (pendingSubmissionEntries.length >= submissionBatchSize()) {
+      void flushSubmissionEntries()
+    } else if (pendingSubmissionEntries.length > 0) {
+      scheduleSubmissionFlush()
+    }
+  }
 }
 
 export async function insertAuthorizedLoadTestWebhookSubmission(
   input: InsertAuthorizedLoadTestWebhookInput
 ): Promise<InsertWebhookResult> {
-  const contactId = createCuidLike()
-  const leadId = createCuidLike()
-  const dealId = createCuidLike()
-  const submissionId = createCuidLike()
-  const timelineEventId = createCuidLike()
-  const outboxEventId = createCuidLike()
-  const leadSource = await findWebhookLeadSource(input.webform.workspaceId)
-  const leadTitle = `Webhook: ${input.name}`
-  const leadStatus = deriveLeadStatusFromStage(stageForStatus(input.webform))
-  const payloadJson = stringifyJson(input.payloadJson)
-  const timelinePayload: Prisma.InputJsonObject = {
-    contactId,
-    dealId,
-    payload: input.payloadJson,
-    priority: input.priority,
-    webformId: input.webform.id,
-    webformName: input.webform.name,
+  if (pendingSubmissionEntries.length >= maxPendingSubmissionEntries()) {
+    throw new Error("Load-test webform submission queue is full")
   }
-  const outboxInput: PublishWebformSideEffectsInput = {
+
+  const row: PreparedSubmissionRow = {
+    ordinal: 0,
+    payloadJson: input.payloadJson,
+    submissionId: createCuidLike(),
+    webformId: input.webform.id,
     workspaceId: input.webform.workspaceId,
-    webformId: input.webform.id,
-    webformName: input.webform.name,
-    pipelineId: input.webform.pipelineId,
-    stageId: input.webform.stageId,
-    contactId,
-    leadId,
-    dealId,
-    leadName: input.name,
-    priority: input.priority,
-    source: "webhook",
-    sourceLabel: "Webhook",
-    emitFeedbackFormSubmitted: false,
   }
-  const outboxRecord = createWebformSideEffectsOutboxRecord(outboxInput)
-  const outboxPayloadJson = stringifyJson(outboxRecord.payloadJson)
-  const timelinePayloadJson = stringifyJson(timelinePayload)
 
-  const rows = await prisma.$queryRaw<InsertedIdRow[]>`
-    WITH existing_contact AS (
-      SELECT "id"
-      FROM "Contact"
-      WHERE "workspaceId" = ${input.webform.workspaceId}
-        AND (
-          (${input.phone}::text IS NOT NULL AND "phone" = ${input.phone})
-          OR (${input.email}::text IS NOT NULL AND "email" = ${input.email})
+  if (loadTestWebhookAckMode() === "queued") {
+    pendingSubmissionEntries.push({
+      reject: (error) => {
+        logger.error(
+          { err: error, submissionId: row.submissionId, webformId: row.webformId, workspaceId: row.workspaceId },
+          "Queued load-test webform submission failed"
         )
-      ORDER BY "createdAt" ASC
-      LIMIT 1
-    ),
-    inserted_contact AS (
-      INSERT INTO "Contact" ("id", "workspaceId", "name", "phone", "email", "leadSourceId", "createdAt")
-      SELECT ${contactId}, ${input.webform.workspaceId}, ${input.name}, ${input.phone}, ${input.email},
-             ${leadSource.id}, NOW()
-      WHERE NOT EXISTS (SELECT 1 FROM existing_contact)
-      RETURNING "id"
-    ),
-    selected_contact AS (
-      SELECT "id" FROM inserted_contact
-      UNION ALL
-      SELECT "id" FROM existing_contact
-      LIMIT 1
-    ),
-    inserted_lead AS (
-      INSERT INTO "Lead" ("id", "workspaceId", "contactId", "title", "name", "phone", "email",
-                          "leadSourceId", "status", "createdAt", "updatedAt", "statusChangedAt", "boardOrder")
-      SELECT ${leadId}, ${input.webform.workspaceId}, "id", ${leadTitle}, ${input.name}, ${input.phone},
-             ${input.email}, ${leadSource.id}, ${leadStatus}, NOW(), NOW(), NOW(), 0
-      FROM selected_contact
-      RETURNING "id"
-    ),
-    inserted_deal AS (
-      INSERT INTO "Deal" ("id", "workspaceId", "pipelineId", "stageId", "contactId", "leadId", "title",
-                          "leadSourceId", "valueCents", "currency", "status", "priority", "tags",
-                          "createdAt", "stageChangedAt", "boardOrder", "version")
-      SELECT ${dealId}, ${input.webform.workspaceId}, ${input.webform.pipelineId}, ${input.webform.stageId},
-             (SELECT "id" FROM selected_contact), "id", ${leadTitle}, ${leadSource.id}, 0, 'USD', 'open',
-             'medium', ARRAY[]::text[], NOW(), NOW(), 0, 1
-      FROM inserted_lead
-      RETURNING "id"
-    ),
-    inserted_submission AS (
-      INSERT INTO "WebformSubmission" ("id", "workspaceId", "webformId", "payloadJson", "createdAt")
-      VALUES (${submissionId}, ${input.webform.workspaceId}, ${input.webform.id}, ${payloadJson}::jsonb, NOW())
-      RETURNING "id"
-    ),
-    inserted_timeline AS (
-      INSERT INTO "TimelineEvent" ("id", "workspaceId", "entityType", "entityId", "type", "payloadJson", "createdAt")
-      SELECT ${timelineEventId}, ${input.webform.workspaceId}, 'lead'::"TimelineEntityType", "id",
-             'webform_webhook_submission', ${timelinePayloadJson}::jsonb, NOW()
-      FROM inserted_lead
-      RETURNING "id"
-    ),
-    inserted_outbox AS (
-      INSERT INTO "OutboxEvent" ("id", "workspaceId", "type", "dedupeKey", "status", "payloadJson", "attempts",
-                                 "maxAttempts", "availableAt", "createdAt", "updatedAt")
-      VALUES (${outboxEventId}, ${input.webform.workspaceId}, ${outboxRecord.type}, ${outboxRecord.dedupeKey},
-              'PENDING'::"OutboxEventStatus", ${outboxPayloadJson}::jsonb, 0, 5, NOW(), NOW(), NOW())
-      ON CONFLICT ("dedupeKey") DO NOTHING
-      RETURNING "id"
-    )
-    SELECT (SELECT "id" FROM selected_contact) AS "contactId",
-           (SELECT "id" FROM inserted_deal) AS "dealId",
-           (SELECT "id" FROM inserted_lead) AS "leadId"
-  `
-
-  const inserted = rows[0]
-  if (!inserted) {
-    throw new Error("Authorized load-test webhook insertion returned no ids")
+      },
+      resolve: () => undefined,
+      row,
+    })
+    scheduleOrFlushSubmissionEntries()
+    return { submissionId: row.submissionId }
   }
 
-  return {
-    contactId: inserted.contactId,
-    dealId: inserted.dealId,
-    leadId: inserted.leadId,
-    priority: input.priority,
-  }
+  return new Promise((resolve, reject) => {
+    pendingSubmissionEntries.push({ reject, resolve, row })
+    scheduleOrFlushSubmissionEntries()
+  })
 }

@@ -334,6 +334,7 @@ export const options = {
     http_req_duration: ['p(95)<500', 'p(99)<1500'],
     ingestion_success_rate: ['rate>0.99'],
     ingestion_latency_ms: ['p(95)<500', 'p(99)<1500'],
+    dropped_iterations: ['count<1000'],
     iterations_dropped: ['count<1000'],
   },
   noConnectionReuse: false,
@@ -789,13 +790,14 @@ function textSummary(data, ingestion) {
   lines.push('================================================================')
   lines.push(`  EduCRM K6 ingestion test — mode: ${MODE}, target: ${TARGET}`)
   lines.push(`  runId: ${RUN_ID}`)
+  lines.push(`  load: ${loadConfigSummary()}`)
   lines.push(`  loadTestSecret: ${LOAD_TEST_SECRET ? `provided length=${LOAD_TEST_SECRET.length}` : 'missing'}`)
   lines.push('================================================================')
   lines.push(`Requests: ${formatCount(m.http_reqs)}`)
   lines.push(`Failed:   ${formatRate(m.http_req_failed)}`)
   lines.push(`p95 lat:  ${formatTrend(m.http_req_duration, 'p(95)')} ms`)
   lines.push(`p99 lat:  ${formatTrend(m.http_req_duration, 'p(99)')} ms`)
-  lines.push(`Dropped:  ${formatCount(m.iterations_dropped)}`)
+  lines.push(`Dropped:  ${formatCount(m.dropped_iterations || m.iterations_dropped)}`)
   lines.push(`Statuses: 0=${formatCount(m.ingestion_status_0)} 2xx=${formatCount(m.ingestion_status_2xx)} 3xx=${formatCount(m.ingestion_status_3xx)} 4xx=${formatCount(m.ingestion_status_4xx)} 5xx=${formatCount(m.ingestion_status_5xx)}`)
   lines.push(`Common:   400=${formatCount(m.ingestion_status_400)} 401=${formatCount(m.ingestion_status_401)} 403=${formatCount(m.ingestion_status_403)} 404=${formatCount(m.ingestion_status_404)} 409=${formatCount(m.ingestion_status_409)} 422=${formatCount(m.ingestion_status_422)} 429=${formatCount(m.ingestion_status_429)} 500=${formatCount(m.ingestion_status_500)} 502=${formatCount(m.ingestion_status_502)} 503=${formatCount(m.ingestion_status_503)} 504=${formatCount(m.ingestion_status_504)}`)
   lines.push('----------------------------------------------------------------')
@@ -817,6 +819,30 @@ function textSummary(data, ingestion) {
 function metricCount(metric) {
   if (!metric || !metric.values) return 0
   return metric.values.count || 0
+}
+
+function loadConfigSummary() {
+  if (CUSTOM_RATE > 0) {
+    return `custom rate=${CUSTOM_RATE}/s duration=${CUSTOM_DURATION} preAllocatedVUs=${CUSTOM_PRE_ALLOCATED_VUS} maxVUs=${CUSTOM_MAX_VUS}`
+  }
+
+  if (MODE === 'smoke') {
+    return 'mode-default rate=50/s duration=5m preAllocatedVUs=200 maxVUs=500'
+  }
+
+  if (MODE === 'average') {
+    return 'mode-default ramping average load'
+  }
+
+  if (MODE === 'spike') {
+    return 'mode-default ramping spike load'
+  }
+
+  if (MODE === 'soak') {
+    return 'mode-default rate=500/s duration=4h preAllocatedVUs=2000 maxVUs=4000'
+  }
+
+  return 'mode-default ramping stress load'
 }
 
 function formatCount(metric) {

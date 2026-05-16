@@ -23,6 +23,13 @@ const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null(
 const webhookPayloadSchema = z.record(webhookValueSchema)
 
 type WebhookPayload = z.infer<typeof webhookPayloadSchema>
+type WebhookPayloadCandidate =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly WebhookPayloadCandidate[]
+  | { readonly [key: string]: WebhookPayloadCandidate }
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -113,6 +120,34 @@ async function parseWebhookPayload(req: NextRequest): Promise<WebhookPayload | n
   return parsed.success ? parsed.data : null
 }
 
+function isWebhookPayloadRecord(
+  value: WebhookPayloadCandidate
+): value is { readonly [key: string]: WebhookPayloadCandidate } {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+function toFlatWebhookPayload(value: WebhookPayloadCandidate): WebhookPayload | null {
+  if (!isWebhookPayloadRecord(value)) return null
+
+  const payload: WebhookPayload = {}
+  for (const [key, entry] of Object.entries(value)) {
+    if (entry === null || typeof entry === "string" || typeof entry === "boolean") {
+      payload[key] = entry
+    } else if (typeof entry === "number" && Number.isFinite(entry)) {
+      payload[key] = entry
+    } else {
+      return null
+    }
+  }
+
+  return payload
+}
+
+async function parseLoadTestJsonPayload(req: NextRequest): Promise<WebhookPayload | null> {
+  const rawPayload = (await req.json().catch(() => null)) as WebhookPayloadCandidate | null
+  return rawPayload === null ? null : toFlatWebhookPayload(rawPayload)
+}
+
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS })
 }
@@ -146,6 +181,31 @@ export async function POST(
       return NextResponse.json({ error: "Webhook not found or disabled" }, { status: 404, headers: CORS_HEADERS })
     }
 
+    if (authorizedLoadTestRequest) {
+      const payload = await parseLoadTestJsonPayload(req)
+      if (!payload) {
+        return NextResponse.json({ error: "Invalid payload. Send flat JSON values." }, { status: 400, headers: CORS_HEADERS })
+      }
+
+      if (typeof payload["_hp_"] === "string" && payload["_hp_"].trim().length > 0) {
+        logger.warn({ webformId: id }, "Spam webhook submission detected")
+        return NextResponse.json({ success: true }, { status: 200, headers: CORS_HEADERS })
+      }
+
+      const result = await insertAuthorizedLoadTestWebhookSubmission({
+        webform,
+        payloadJson: toPrismaJsonObject(payload),
+      })
+
+      return NextResponse.json(
+        {
+          success: true,
+          submissionId: result.submissionId,
+        },
+        { headers: CORS_HEADERS }
+      )
+    }
+
     const payload = await parseWebhookPayload(req)
     if (!payload) {
       return NextResponse.json({ error: "Invalid payload. Send flat JSON or form-data values." }, { status: 400, headers: CORS_HEADERS })
@@ -166,29 +226,6 @@ export async function POST(
     const phone = normalizePhone(asText(payload, ["phone", "tel", "telefon", "mobile", "whatsapp"]))
     const payloadJson = toPrismaJsonObject(payload)
     const priority = calculateLeadPriority({ hasEmail: Boolean(email), hasPhone: Boolean(phone) })
-
-    if (authorizedLoadTestRequest) {
-      const result = await insertAuthorizedLoadTestWebhookSubmission({
-        webform,
-        payloadJson,
-        name,
-        email,
-        phone,
-        priority,
-      })
-
-      return redirectUrl
-        ? NextResponse.redirect(redirectUrl, { status: 303, headers: CORS_HEADERS })
-        : NextResponse.json(
-            {
-              success: true,
-              contactId: result.contactId,
-              dealId: result.dealId,
-              leadId: result.leadId,
-            },
-            { headers: CORS_HEADERS }
-          )
-    }
 
     const result = await prisma.$transaction(async (tx: TransactionClient) => {
       const leadSource = await ensureLeadSource(webform.workspaceId, "webhook", "Webhook", tx)

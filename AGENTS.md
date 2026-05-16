@@ -4,7 +4,7 @@ CRMFY - Yuqori unumdorlikka ega, ko'p kanalli xabarlashuv tizimi bilan integrats
 ## Tech Stack
 - Runtime: Bun
 - Frontend: Next.js 16 (App Router), Tailwind CSS, Radix UI
-- Database: Neon (PostgreSQL) + Prisma (Modular schema)
+- Database: Self hosted + Prisma (Modular schema)
 - Caching: Redis 
 - Messaging: Telegram (GramJS), WhatsApp (Baileys), Meta API
 - Monitoring: Sentry

@@ -1,5 +1,5 @@
 {
-  "runId": "local-k6-webform-rate5-2026-05-16-05",
+  "runId": "local-k6-webform-rate100-fastpath-queued-sentry1-warm2-2026-05-16-01",
   "mode": "smoke",
   "target": "webform",
   "allTargets": [
@@ -11,12 +11,12 @@
     "tiktok"
   ],
   "baseUrl": "http://localhost:3000",
-  "generatedAt": "2026-05-16T10:10:39.117Z",
+  "generatedAt": "2026-05-16T17:47:11.699Z",
   "sources": {
     "webform": {
-      "attempted": 3001,
-      "accepted": 3001,
-      "failed": 0
+      "attempted": 5749,
+      "accepted": 4314,
+      "failed": 1435
     },
     "zernioInstagram": {
       "attempted": 0,

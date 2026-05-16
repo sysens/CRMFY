@@ -57,6 +57,8 @@ Options:
   --summary                K6 summary JSON path (default: k6-ingestion-summary.json)
   --workspace-id           Ixtiyoriy workspace filter
   --webform-id             Ixtiyoriy webform filter
+  --wait-ms                Missing row bo'lsa shu vaqtgacha qayta tekshiradi
+  --interval-ms            --wait-ms uchun polling intervali (default: 1000)
   --expected-webform       Summary bo'lmasa qo'lda expected count
   --expected-zernio-instagram
   --expected-zernio-facebook
@@ -87,6 +89,8 @@ function parseArgs(argv: string[]) {
   let summaryPath = "k6-ingestion-summary.json"
   let workspaceId: string | null = null
   let webformId: string | null = null
+  let waitMs = 0
+  let intervalMs = 1000
   const expected = new Map<SourceKey, number>()
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -102,6 +106,8 @@ function parseArgs(argv: string[]) {
     else if (key === "--summary") summaryPath = value
     else if (key === "--workspace-id") workspaceId = value
     else if (key === "--webform-id") webformId = value
+    else if (key === "--wait-ms") waitMs = parseCount(key, value)
+    else if (key === "--interval-ms") intervalMs = Math.max(100, parseCount(key, value))
     else if (key === "--expected-webform") expected.set("webform", parseCount(key, value))
     else if (key === "--expected-zernio-instagram") expected.set("zernioInstagram", parseCount(key, value))
     else if (key === "--expected-zernio-facebook") expected.set("zernioFacebook", parseCount(key, value))
@@ -114,7 +120,7 @@ function parseArgs(argv: string[]) {
 
   if (!runId) throw new Error("--run-id is required")
 
-  return { runId, summaryPath, workspaceId, webformId, expected }
+  return { runId, summaryPath, workspaceId, webformId, waitMs, intervalMs, expected }
 }
 
 function parseCount(name: string, value: string): number {
@@ -283,6 +289,34 @@ function printRows(runId: string, rows: VerificationRow[]): void {
   console.log("----------------------------------------------------------------")
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function collectRows(
+  sources: readonly SourceKey[],
+  runId: string,
+  workspaceId: string | null,
+  webformId: string | null,
+  summary: IngestionSummary | null,
+  expected: Map<SourceKey, number>
+): Promise<VerificationRow[]> {
+  const rows: VerificationRow[] = []
+  for (const source of sources) {
+    const expectedAccepted = expectedCount(source, summary, expected)
+    rows.push(
+      await verifySource(
+        source,
+        runId,
+        workspaceId,
+        webformId,
+        expectedAccepted
+      )
+    )
+  }
+  return rows
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2))
   const summary = await readSummary(args.summaryPath)
@@ -296,18 +330,12 @@ async function main(): Promise<void> {
     "tiktok",
   ]
 
-  const rows: VerificationRow[] = []
-  for (const source of sources) {
-    const expectedAccepted = expectedCount(source, summary, args.expected)
-    rows.push(
-      await verifySource(
-        source,
-        args.runId,
-        args.workspaceId,
-        args.webformId,
-        expectedAccepted
-      )
-    )
+  const startedAt = Date.now()
+  let rows = await collectRows(sources, args.runId, args.workspaceId, args.webformId, summary, args.expected)
+
+  while (rows.some((row) => row.missing > 0) && Date.now() - startedAt < args.waitMs) {
+    await sleep(args.intervalMs)
+    rows = await collectRows(sources, args.runId, args.workspaceId, args.webformId, summary, args.expected)
   }
 
   printRows(args.runId, rows)

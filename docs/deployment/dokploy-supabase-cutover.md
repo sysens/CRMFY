@@ -1,4 +1,4 @@
-# Dokploy: Neon'dan Self-hosted Supabase'ga ko'chirish (CRMFY)
+# Dokploy: Self-hosted Supabase'ga ko'chirish (CRMFY)
 
 Bu yo'riqnoma Dokploy panelidagi real UI qadamlar + migratsiya komandalarini beradi.
 
