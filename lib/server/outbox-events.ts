@@ -42,6 +42,12 @@ const webformSideEffectsPayloadSchema = z.object({
 
 type WebformSideEffectsPayload = z.infer<typeof webformSideEffectsPayloadSchema>
 
+export interface WebformSideEffectsOutboxRecord {
+  type: string
+  dedupeKey: string
+  payloadJson: Prisma.InputJsonObject
+}
+
 export interface OutboxProcessResult {
   recovered: number
   processed: number
@@ -94,6 +100,16 @@ function webformSideEffectsDedupeKey(input: PublishWebformSideEffectsInput): str
   return `${OUTBOX_EVENT_TYPES.WEBFORM_SIDE_EFFECTS}:${input.source}:${input.dealId}`
 }
 
+export function createWebformSideEffectsOutboxRecord(
+  input: PublishWebformSideEffectsInput
+): WebformSideEffectsOutboxRecord {
+  return {
+    type: OUTBOX_EVENT_TYPES.WEBFORM_SIDE_EFFECTS,
+    dedupeKey: webformSideEffectsDedupeKey(input),
+    payloadJson: toWebformSideEffectsPayload(input),
+  }
+}
+
 function errorMessage(error: Error | string | null | undefined): string {
   if (error instanceof Error) return error.message
   if (typeof error === "string") return error
@@ -121,12 +137,13 @@ export async function enqueueWebformSideEffectsOutbox(
   input: PublishWebformSideEffectsInput
 ): Promise<void> {
   try {
+    const record = createWebformSideEffectsOutboxRecord(input)
     await db.outboxEvent.create({
       data: {
         workspaceId: input.workspaceId,
-        type: OUTBOX_EVENT_TYPES.WEBFORM_SIDE_EFFECTS,
-        dedupeKey: webformSideEffectsDedupeKey(input),
-        payloadJson: toWebformSideEffectsPayload(input),
+        type: record.type,
+        dedupeKey: record.dedupeKey,
+        payloadJson: record.payloadJson,
       },
     })
   } catch (error) {

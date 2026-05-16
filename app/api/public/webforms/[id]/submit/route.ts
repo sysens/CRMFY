@@ -21,10 +21,7 @@ type WebformField = {
 }
 
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
-import {
-  enqueueWebformSideEffectsOutbox,
-  scheduleOutboxEventsProcessing,
-} from "@/lib/server/outbox-events"
+import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 import {
@@ -340,8 +337,6 @@ export async function POST(
 
         return { contactId, leadId: lead.id, dealId: deal.id, priority }
       })
-
-      scheduleOutboxEventsProcessing()
 
       return NextResponse.json(
         {

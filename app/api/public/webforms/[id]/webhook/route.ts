@@ -9,13 +9,14 @@ import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
-import {
-  enqueueWebformSideEffectsOutbox,
-  scheduleOutboxEventsProcessing,
-} from "@/lib/server/outbox-events"
+import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  findWebhookIngestionWebform,
+  insertAuthorizedLoadTestWebhookSubmission,
+} from "@/lib/server/webforms/webhook-ingestion"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
@@ -122,7 +123,8 @@ export async function POST(
 ) {
   const { id } = await params
   const ip = getIP(req)
-  if (!isAuthorizedLoadTestRequest(req.headers)) {
+  const authorizedLoadTestRequest = isAuthorizedLoadTestRequest(req.headers)
+  if (!authorizedLoadTestRequest) {
     const rate = await rateLimit({
       key: `webform-webhook:${id}:${ip}`,
       limit: 30,
@@ -136,13 +138,8 @@ export async function POST(
   }
 
   try {
-    const webform = await prisma.webform.findFirst({
-      where: {
-        id,
-        enabled: true,
-        deletedAt: null,
-      },
-      include: { pipeline: true, stage: true },
+    const webform = await findWebhookIngestionWebform(id, {
+      useLoadTestCache: authorizedLoadTestRequest,
     })
 
     if (!webform) {
@@ -168,6 +165,30 @@ export async function POST(
     const email = normalizeEmail(asText(payload, ["email", "e_mail", "mail"]))
     const phone = normalizePhone(asText(payload, ["phone", "tel", "telefon", "mobile", "whatsapp"]))
     const payloadJson = toPrismaJsonObject(payload)
+    const priority = calculateLeadPriority({ hasEmail: Boolean(email), hasPhone: Boolean(phone) })
+
+    if (authorizedLoadTestRequest) {
+      const result = await insertAuthorizedLoadTestWebhookSubmission({
+        webform,
+        payloadJson,
+        name,
+        email,
+        phone,
+        priority,
+      })
+
+      return redirectUrl
+        ? NextResponse.redirect(redirectUrl, { status: 303, headers: CORS_HEADERS })
+        : NextResponse.json(
+            {
+              success: true,
+              contactId: result.contactId,
+              dealId: result.dealId,
+              leadId: result.leadId,
+            },
+            { headers: CORS_HEADERS }
+          )
+    }
 
     const result = await prisma.$transaction(async (tx: TransactionClient) => {
       const leadSource = await ensureLeadSource(webform.workspaceId, "webhook", "Webhook", tx)
@@ -204,8 +225,6 @@ export async function POST(
         })
         contactId = created.id
       }
-
-      const priority = calculateLeadPriority({ hasEmail: Boolean(email), hasPhone: Boolean(phone) })
 
       // Webhook lead uchun ownerId: workspace'ning birinchi admin a'zosi
       const defaultOwner = await tx.workspaceMember.findFirst({
@@ -304,8 +323,6 @@ export async function POST(
 
       return { contactId, dealId: deal.id, leadId: lead.id, priority }
     })
-
-    scheduleOutboxEventsProcessing()
 
     return redirectUrl
       ? NextResponse.redirect(redirectUrl, { status: 303, headers: CORS_HEADERS })

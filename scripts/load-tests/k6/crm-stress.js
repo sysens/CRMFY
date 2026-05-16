@@ -177,6 +177,7 @@ const REQUEST_TIMEOUT = __ENV.REQUEST_TIMEOUT || '30s'
 const RAW_RUN_ID = __ENV.K6_RUN_ID || `k6-${Date.now()}`
 const RUN_ID = sanitizeRunId(RAW_RUN_ID)
 const RUN_TOKEN = RUN_ID.replace(/[^A-Za-z0-9_-]/g, '_')
+const RUN_PHONE_OFFSET = positiveInteger(__ENV.PHONE_OFFSET, stableNumericHash(RUN_TOKEN))
 const MESSAGE_START = positiveInteger(__ENV.MESSAGE_START, Math.floor(Date.now() / 1000) * 100000)
 const CUSTOM_RATE = positiveInteger(__ENV.RATE || __ENV.RPS, 0)
 const CUSTOM_DURATION = __ENV.DURATION || '1m'
@@ -357,6 +358,15 @@ function positiveInteger(value, fallback) {
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback
 }
 
+function stableNumericHash(value) {
+  const text = String(value || '')
+  let hash = 0
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) % 8999999
+  }
+  return hash
+}
+
 function normalizeTarget(value) {
   const normalized = String(value || '').toLowerCase().trim()
   if (normalized === 'zernio') return 'zernio'
@@ -381,8 +391,8 @@ function parseTargets(value) {
 
 function uzbekPhone(vu, iter) {
   const prefixes = ['90', '91', '93', '94', '97', '98', '99']
-  const prefix = prefixes[(vu + iter) % prefixes.length]
-  const suffix = String(1000000 + ((vu * 100003 + iter) % 8999999))
+  const prefix = prefixes[(RUN_PHONE_OFFSET + vu + iter) % prefixes.length]
+  const suffix = String(1000000 + ((RUN_PHONE_OFFSET + vu * 100003 + iter) % 8999999))
   return `+998${prefix}${suffix}`
 }
 
