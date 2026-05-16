@@ -31,8 +31,8 @@ if (sentryEnabled) {
 
     tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
     enableLogs: process.env.NODE_ENV !== 'production',
-    replaysSessionSampleRate: replayEnabled ? 0.01 : 0,
-    replaysOnErrorSampleRate: replayEnabled ? 0.1 : 0,
+    replaysSessionSampleRate: replayEnabled ? 0.1 : 0,
+    replaysOnErrorSampleRate: replayEnabled ? 1.0 : 0,
     sendDefaultPii: process.env.NODE_ENV !== 'production',
     
     beforeSend(event) {

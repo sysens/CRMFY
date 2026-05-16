@@ -89,6 +89,7 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com${isProduction ? '' : " 'unsafe-eval'"}`,
     // Sileo/Next dev overlay kabi client-side UI kutubxonalari runtime style tag inject qiladi.
+    // Sentry Session Replay ham runtime'da <style> tag inject qiladi.
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     `style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     "style-src-attr 'unsafe-inline'",
@@ -96,7 +97,10 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
     "media-src 'self' data: https: blob:",
     "font-src 'self' data: https://fonts.gstatic.com",
     `connect-src ${Array.from(connectSources).join(' ')}`,
+    // Sentry Session Replay Web Worker'i blob: orqali ishlaydi. Safari 15.4
+    // va eski versiyalar `child-src` ni ham tekshiradi, shuning uchun ikkalasi ham bor.
     "worker-src 'self' blob:",
+    "child-src 'self' blob:",
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
