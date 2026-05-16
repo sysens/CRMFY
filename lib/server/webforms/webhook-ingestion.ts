@@ -151,7 +151,7 @@ function submissionBatchSize(): number {
 function submissionFlushDelayMs(): number {
   return Math.min(
     positiveIntegerEnv("LOAD_TEST_WEBFORM_SUBMISSION_BATCH_FLUSH_MS", DEFAULT_SUBMISSION_BATCH_FLUSH_MS),
-    1000
+    120_000
   )
 }
 
@@ -283,7 +283,7 @@ export async function insertAuthorizedLoadTestWebhookSubmission(
       resolve: () => undefined,
       row,
     })
-    scheduleOrFlushSubmissionEntries()
+    scheduleSubmissionFlush()
     return { submissionId: row.submissionId }
   }
 
