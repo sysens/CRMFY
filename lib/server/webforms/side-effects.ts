@@ -2,23 +2,21 @@
  * Webform side-effects: response yo'lidan tashqari ishlaydigan operatsiyalar.
  *
  * Maqsad: webhook/submit response p95'ini past tutish uchun Pusher/Realtime/cache
- * invalidation/event emission ishlarini DB transaction'dan keyin AWAIT QILMAY,
- * background'da `Promise.allSettled` orqali bajaramiz.
- *
- * Eslatma: bu helper kelajakda outbox/queue pattern bilan almashtirilishi mumkin —
- * hozirgi vaziyatda eng minimal va ishonchli yechim.
+ * invalidation/event emission ishlarini DB transaction'dan keyin durable outbox
+ * orqali bajaramiz. Route faqat outbox row yozadi; worker/cron shu pipeline'ni
+ * ishga tushiradi.
  */
 
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 import { invalidateDealCache } from "@/lib/server/cache"
-import { emitEvent } from "@/lib/server/events"
+import { emitEvent, emitEventOrThrow } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
 
-type LeadPriority = "low" | "medium" | "high"
+export type LeadPriority = "low" | "medium" | "high"
 
-interface PublishWebformSideEffectsInput {
+export interface PublishWebformSideEffectsInput {
   workspaceId: string
   webformId: string
   webformName: string
@@ -37,6 +35,10 @@ interface PublishWebformSideEffectsInput {
   emitFeedbackFormSubmitted?: boolean
 }
 
+interface PublishWebformSideEffectsOptions {
+  requireCriticalEvents?: boolean
+}
+
 /**
  * Bitta `await` qilinmaydigan side-effect pipeline'i:
  * 1. Cache invalidation
@@ -45,13 +47,18 @@ interface PublishWebformSideEffectsInput {
  * 4. Event: deal.created (queue'ga ham boradi)
  * 5. Event: feedback_form.submitted (faqat submit uchun)
  *
- * Hammasi `Promise.allSettled` orqali parallel ishlaydi. Birortasi xato bersa,
- * boshqalari to'xtamaydi va hech qachon HTTP javobiga ta'sir qilmaydi.
+ * Hammasi `Promise.allSettled` orqali parallel ishlaydi. Route response'i bu
+ * helperni kutmaydi. Outbox processor esa critical event queue'ga yozilmasa,
+ * row'ni retry qilish uchun xatoni yuqoriga chiqarishi mumkin.
  */
-export async function publishWebformSideEffects(input: PublishWebformSideEffectsInput): Promise<void> {
+export async function publishWebformSideEffects(
+  input: PublishWebformSideEffectsInput,
+  options: PublishWebformSideEffectsOptions = {}
+): Promise<void> {
   const dealTitle = `${input.sourceLabel === "Webform" ? "Web-form" : "Webhook"}: ${input.leadName}`
+  const emitCriticalEvent = options.requireCriticalEvents ? emitEventOrThrow : emitEvent
 
-  const tasks: Array<Promise<unknown>> = [
+  const nonCriticalTasks: Array<Promise<void>> = [
     invalidateDealCache(input.dealId, input.workspaceId),
     broadcastRealtime(input.workspaceId, {
       type: "lead.created",
@@ -71,7 +78,10 @@ export async function publishWebformSideEffects(input: PublishWebformSideEffects
         pipelineId: input.pipelineId,
       },
     }),
-    emitEvent({
+  ]
+
+  const criticalTasks: Array<Promise<void>> = [
+    emitCriticalEvent({
       name: "deal.created",
       workspaceId: input.workspaceId,
       entityType: TimelineEntityType.deal,
@@ -89,8 +99,8 @@ export async function publishWebformSideEffects(input: PublishWebformSideEffects
   ]
 
   if (input.emitFeedbackFormSubmitted) {
-    tasks.push(
-      emitEvent({
+    criticalTasks.push(
+      emitCriticalEvent({
         name: "feedback_form.submitted",
         workspaceId: input.workspaceId,
         entityType: TimelineEntityType.deal,
@@ -109,8 +119,15 @@ export async function publishWebformSideEffects(input: PublishWebformSideEffects
     )
   }
 
-  const results = await Promise.allSettled(tasks)
-  const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected")
+  const [nonCriticalResults, criticalResults] = await Promise.all([
+    Promise.allSettled(nonCriticalTasks),
+    Promise.allSettled(criticalTasks),
+  ])
+  const failed = [...nonCriticalResults, ...criticalResults].filter(
+    (r): r is PromiseRejectedResult => r.status === "rejected"
+  )
+  const criticalFailed = criticalResults.filter((r): r is PromiseRejectedResult => r.status === "rejected")
+
   if (failed.length > 0) {
     logger.error(
       {
@@ -122,12 +139,16 @@ export async function publishWebformSideEffects(input: PublishWebformSideEffects
       "Webform side-effects partial failure"
     )
   }
+
+  if (options.requireCriticalEvents && criticalFailed.length > 0) {
+    throw new Error(`Webform critical side-effects failed: ${criticalFailed.length}`)
+  }
 }
 
 /**
- * `publishWebformSideEffects` chaqirig'ini "fire-and-forget" tarzda ishga tushiradi.
- * Route uchun qulay wrapper: response oldida `void scheduleWebformSideEffects(...)`
- * deb yozish kifoya — Promise ushlanmagani uchun unhandled rejection bo'lmaydi.
+ * `publishWebformSideEffects` chaqirig'ini fire-and-forget tarzda ishga tushiradi.
+ * Legacy/manual callerlar uchun qoldirilgan; public webform route'lari durable
+ * outbox orqali ishlaydi.
  */
 export function scheduleWebformSideEffects(input: PublishWebformSideEffectsInput): void {
   void publishWebformSideEffects(input).catch((error) => {

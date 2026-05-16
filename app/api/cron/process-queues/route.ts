@@ -3,6 +3,7 @@ import { processQueueOnce, requeueTimedOutProcessingJobs } from "@/lib/server/qu
 import { logger } from "@/lib/server/logger"
 import { sendEmail } from "@/lib/server/email"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
+import { processOutboxEventsOnce, type OutboxProcessResult } from "@/lib/server/outbox-events"
 import { processOutboundMessage } from "@/lib/server/outbound"
 import { processInboundMessage } from "@/lib/server/inbound"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
@@ -69,6 +70,16 @@ async function processAutomation(data: {
   logger.info({ ruleId: data.ruleId, entityId: data.entityId }, "Processing automation job")
 }
 
+function emptyOutboxProcessResult(): OutboxProcessResult {
+  return {
+    recovered: 0,
+    processed: 0,
+    retried: 0,
+    failed: 0,
+    skipped: 0,
+  }
+}
+
 export async function GET(req: NextRequest) {
   const authError = verifyCronAuth(req)
   if (authError) return authError
@@ -81,6 +92,7 @@ export async function GET(req: NextRequest) {
     pdf: 0,
     outbound: 0,
     inbound: 0,
+    outboxEvents: emptyOutboxProcessResult(),
     zernioInbox: {
       accounts: 0,
       conversations: 0,
@@ -96,6 +108,14 @@ export async function GET(req: NextRequest) {
       pdf: 0,
     },
     errors: [] as string[],
+  }
+
+  try {
+    results.outboxEvents = await processOutboxEventsOnce({ limit: 25 })
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`outbox-events: ${msg}`)
+    logger.error({ err }, "Failed to process outbox events")
   }
 
   // Chiquvchi xabarlar (Telegram/WhatsApp/...) – worker ishlamasa ham cron orqali ishlanadi
@@ -212,6 +232,7 @@ export async function GET(req: NextRequest) {
     results.pdf +
     results.outbound +
     results.inbound +
+    results.outboxEvents.processed +
     results.zernioInbox.messages
   
   logger.info({ results }, "Queue processing completed")

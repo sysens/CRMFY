@@ -13,12 +13,16 @@ const {
   validateToken,
   getTurnstileConfigErrorMock,
   verifyTurnstileTokenMock,
+  enqueueWebformSideEffectsOutboxMock,
+  scheduleOutboxEventsProcessingMock,
 } = vi.hoisted(() => ({
   findFirst: vi.fn(),
   legacyRateLimit: vi.fn(),
   validateToken: vi.fn(),
   getTurnstileConfigErrorMock: vi.fn(() => null),
   verifyTurnstileTokenMock: vi.fn<() => Promise<TurnstileMockResult>>(async () => ({ success: true })),
+  enqueueWebformSideEffectsOutboxMock: vi.fn(),
+  scheduleOutboxEventsProcessingMock: vi.fn(),
 }))
 
 vi.mock('@/lib/server/app-url', () => ({
@@ -57,6 +61,11 @@ vi.mock('@/lib/server/contacts', () => ({
 
 vi.mock('@/lib/server/realtime', () => ({
   broadcastRealtime: vi.fn(),
+}))
+
+vi.mock('@/lib/server/outbox-events', () => ({
+  enqueueWebformSideEffectsOutbox: enqueueWebformSideEffectsOutboxMock,
+  scheduleOutboxEventsProcessing: scheduleOutboxEventsProcessingMock,
 }))
 
 vi.mock('@/lib/server/scoring', () => ({

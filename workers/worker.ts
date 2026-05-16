@@ -27,6 +27,7 @@ import {
 import { OUTBOUND_MESSAGE_QUEUE, processOutboundMessage, type OutboundMessageJob } from "../lib/server/outbound"
 import { INBOUND_MESSAGE_QUEUE, processInboundMessage, type InboundMessageJob } from "../lib/server/inbound"
 import { logger } from "../lib/server/logger"
+import { startOutboxEventWorker, stopOutboxEventWorker } from "../lib/server/outbox-events"
 import { PDF_PROCESSING_QUEUE, processPdfProcessingJob, type PdfProcessingJob } from "../lib/server/pdf-processing"
 import { startTelegramHealthCheck, stopTelegramHealthCheck } from "../lib/server/telegram-health-check"
 import { startTelegramMediaWorker, stopTelegramMediaWorker } from "./telegram-media.worker"
@@ -126,6 +127,7 @@ delayedAutomationWorker.start()
 workflowExecutionWorker.start()
 pdfWorker.start()
 outboundWorker.start()
+startOutboxEventWorker()
 startTelegramHealthCheck()
 startTelegramMediaWorker()
 startTelegramMonitoringBot()
@@ -139,6 +141,7 @@ logger.info({ queue: TIME_BASED_AUTOMATION_QUEUE }, "[automation-time-based] lis
 logger.info({ queue: DELAYED_AUTOMATION_QUEUE }, "[automation-delayed] listening on queue")
 logger.info({ queue: WORKFLOW_EXECUTION_QUEUE }, "[workflow-executions] listening on queue")
 logger.info({ queue: PDF_PROCESSING_QUEUE }, "[pdf-processing] listening on queue")
+logger.info("[outbox] Event worker attached to worker runtime")
 logger.info("[telegram] Health check started via worker")
 logger.info("[telegram-media] Worker started via worker runtime")
 logger.info("[monitoring-bot] Worker started via worker runtime")
@@ -340,6 +343,7 @@ setInterval(async () => {
 async function shutdown() {
   await stopTelegramBridge().catch(() => {})
   await stopTelegramHealthCheck().catch(() => {})
+  stopOutboxEventWorker()
   stopTelegramMediaWorker()
   stopTelegramMonitoringBot()
   await Promise.allSettled([

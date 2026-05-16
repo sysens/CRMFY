@@ -9,11 +9,14 @@ import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
+import {
+  enqueueWebformSideEffectsOutbox,
+  scheduleOutboxEventsProcessing,
+} from "@/lib/server/outbox-events"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
-import { scheduleWebformSideEffects } from "@/lib/server/webforms/side-effects"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const webhookPayloadSchema = z.record(webhookValueSchema)
@@ -283,26 +286,26 @@ export async function POST(
         },
       })
 
+      await enqueueWebformSideEffectsOutbox(tx, {
+        workspaceId: webform.workspaceId,
+        webformId: webform.id,
+        webformName: webform.name,
+        pipelineId: webform.pipelineId,
+        stageId: webform.stageId,
+        contactId,
+        leadId: lead.id,
+        dealId: deal.id,
+        leadName: name,
+        priority,
+        source: "webhook",
+        sourceLabel: "Webhook",
+        emitFeedbackFormSubmitted: false,
+      })
+
       return { contactId, dealId: deal.id, leadId: lead.id, priority }
     })
 
-    // Pusher/Realtime, cache invalidation va event emission — javobni bloklamasdan
-    // background'da ishlaydi. Webhook client Pusher tugashini kutmaydi.
-    scheduleWebformSideEffects({
-      workspaceId: webform.workspaceId,
-      webformId: webform.id,
-      webformName: webform.name,
-      pipelineId: webform.pipelineId,
-      stageId: webform.stageId,
-      contactId: result.contactId,
-      leadId: result.leadId,
-      dealId: result.dealId,
-      leadName: name,
-      priority: result.priority,
-      source: "webhook",
-      sourceLabel: "Webhook",
-      emitFeedbackFormSubmitted: false,
-    })
+    scheduleOutboxEventsProcessing()
 
     return redirectUrl
       ? NextResponse.redirect(redirectUrl, { status: 303, headers: CORS_HEADERS })

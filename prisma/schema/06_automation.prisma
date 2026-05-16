@@ -460,6 +460,29 @@ model WebhookLog {
   @@index([workspaceId, createdAt])
 }
 
+model OutboxEvent {
+  id          String            @id @default(cuid())
+  workspaceId String
+  type        String
+  dedupeKey   String            @unique
+  status      OutboxEventStatus @default(PENDING)
+  payloadJson Json
+  attempts    Int               @default(0)
+  maxAttempts Int               @default(5)
+  availableAt DateTime          @default(now())
+  lockedAt    DateTime?
+  lockedBy    String?
+  processedAt DateTime?
+  lastError   String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@index([workspaceId, status])
+  @@index([lockedAt])
+}
+
 model WebhookSubscription {
   id          String    @id @default(cuid())
   workspaceId String

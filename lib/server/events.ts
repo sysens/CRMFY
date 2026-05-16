@@ -84,7 +84,10 @@ function shouldQueueAppEvent(event: AppEvent): boolean {
   return QUEUED_APP_EVENT_NAMES.has(event.name);
 }
 
-export async function emitEvent(event: AppEvent): Promise<void> {
+type EventEmitFailureMode = "log" | "throw";
+type EventEmitTaskResult = number | string | object | null | void;
+
+async function emitEventInternal(event: AppEvent, failureMode: EventEmitFailureMode): Promise<void> {
   const channel = `${EVENT_CHANNEL_PREFIX}${event.workspaceId}`;
   const eventData = {
     ...event,
@@ -97,14 +100,16 @@ export async function emitEvent(event: AppEvent): Promise<void> {
 
     // Redis publish + recent buffer + (agar kerak) queue add — barchasini parallel
     // ishlatamiz. Ilgari 4 ta sequential round-trip latency'ni keskin oshirar edi.
-    const tasks: Array<Promise<unknown>> = [
+    const tasks: Array<Promise<EventEmitTaskResult>> = [
       redis.publish(channel, serialized),
       redis.lpush(recentKey, serialized),
       redis.ltrim(recentKey, 0, 99),
       redis.expire(recentKey, EVENT_TTL),
     ];
+    let queueTaskIndex: number | null = null;
 
     if (shouldQueueAppEvent(event)) {
+      queueTaskIndex = tasks.length;
       tasks.push(
         appEventsQueue.add(event.name, {
           ...eventData,
@@ -115,6 +120,8 @@ export async function emitEvent(event: AppEvent): Promise<void> {
 
     const results = await Promise.allSettled(tasks);
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
+    const queueFailed =
+      queueTaskIndex !== null && results[queueTaskIndex]?.status === "rejected";
     if (failed.length > 0) {
       logger.error(
         {
@@ -125,12 +132,26 @@ export async function emitEvent(event: AppEvent): Promise<void> {
         },
         'Event emit partial failure'
       );
+      if (failureMode === "throw" && queueFailed) {
+        throw new Error(`Event emit failed: ${event.name}`)
+      }
     } else {
       logger.debug({ event: event.name, workspaceId: event.workspaceId }, 'Event emitted via Redis');
     }
   } catch (error) {
     logger.error({ err: error, event: event.name }, 'Failed to emit event via Redis');
+    if (failureMode === "throw") {
+      throw error
+    }
   }
+}
+
+export async function emitEvent(event: AppEvent): Promise<void> {
+  await emitEventInternal(event, "log")
+}
+
+export async function emitEventOrThrow(event: AppEvent): Promise<void> {
+  await emitEventInternal(event, "throw")
 }
 
 export async function getRecentEvents(workspaceId: string, limit: number = 10): Promise<AppEvent[]> {

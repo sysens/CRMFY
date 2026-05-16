@@ -21,9 +21,12 @@ type WebformField = {
 }
 
 import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  enqueueWebformSideEffectsOutbox,
+  scheduleOutboxEventsProcessing,
+} from "@/lib/server/outbox-events"
 import { calculateLeadPriority } from "@/lib/server/scoring"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
-import { scheduleWebformSideEffects } from "@/lib/server/webforms/side-effects"
 import {
   getWebformSubmissionCookieName,
   validateWebformSubmissionToken,
@@ -319,26 +322,26 @@ export async function POST(
           },
         })
 
+        await enqueueWebformSideEffectsOutbox(tx, {
+          workspaceId: webform.workspaceId,
+          webformId: webform.id,
+          webformName: webform.name,
+          pipelineId: webform.pipelineId,
+          stageId: webform.stageId,
+          contactId,
+          leadId: lead.id,
+          dealId: deal.id,
+          leadName: name,
+          priority,
+          source: "submit",
+          sourceLabel: "Webform",
+          emitFeedbackFormSubmitted: true,
+        })
+
         return { contactId, leadId: lead.id, dealId: deal.id, priority }
       })
 
-      // Pusher/Realtime, cache invalidation va event emission — javobni bloklamasdan
-      // background'da ishlaydi (load-testda p95'ni 3-5s'dan ~1s'gacha pasaytiradi).
-      scheduleWebformSideEffects({
-        workspaceId: webform.workspaceId,
-        webformId: webform.id,
-        webformName: webform.name,
-        pipelineId: webform.pipelineId,
-        stageId: webform.stageId,
-        contactId: result.contactId,
-        leadId: result.leadId,
-        dealId: result.dealId,
-        leadName: name,
-        priority: result.priority,
-        source: "submit",
-        sourceLabel: "Webform",
-        emitFeedbackFormSubmitted: true,
-      })
+      scheduleOutboxEventsProcessing()
 
       return NextResponse.json(
         {

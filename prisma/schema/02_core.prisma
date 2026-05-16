@@ -62,6 +62,7 @@ model Workspace {
   branches               Branch[]
   departments            Department[]
   internalMessages       InternalMessage[]
+  outboxEvents           OutboxEvent[]
   inboxTemplates         InboxTemplate[]
   notifications          Notification[]
   salesTargets           SalesTarget[]

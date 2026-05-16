@@ -88,3 +88,10 @@ enum StageType {
   won
   lost
 }
+
+enum OutboxEventStatus {
+  PENDING
+  PROCESSING
+  PROCESSED
+  FAILED
+}
