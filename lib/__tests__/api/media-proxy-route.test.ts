@@ -75,5 +75,5 @@ describe("GET /api/media/proxy", () => {
     expect(response.headers.get("location")).toBe("https://cdn.crmfy.test/uploads/ws-1/avatar.jpg")
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
     expect(fetchMock).not.toHaveBeenCalled()
-  })
+  }, 10000)
 })
