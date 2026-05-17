@@ -154,6 +154,8 @@ const metricByTarget = {
 // Env config
 // ============================================================================
 const BASE_URL = trimTrailingSlash(__ENV.BASE_URL || 'http://localhost:3000')
+const ORIGIN_IP = (__ENV.ORIGIN_IP || '').trim()
+const ORIGIN_HOST = (__ENV.ORIGIN_HOST || hostFromUrl(BASE_URL)).trim()
 const WEBFORM_ID = __ENV.WEBFORM_ID || ''
 const LOAD_TEST_SECRET = __ENV.LOAD_TEST_SECRET || ''
 const CHANNEL_ACCOUNT_ID = __ENV.CHANNEL_ACCOUNT_ID || ''
@@ -335,6 +337,7 @@ function buildScenarios() {
 
 export const options = {
   scenarios: buildScenarios(),
+  hosts: buildHostsOverride(),
   thresholds: {
     http_req_failed: ['rate<0.01'],
     http_req_duration: ['p(95)<500', 'p(99)<1500'],
@@ -353,6 +356,19 @@ export const options = {
 // ============================================================================
 function trimTrailingSlash(value) {
   return value.replace(/\/+$/, '')
+}
+
+function hostFromUrl(value) {
+  try {
+    return new URL(value).hostname
+  } catch {
+    return ''
+  }
+}
+
+function buildHostsOverride() {
+  if (!ORIGIN_IP || !ORIGIN_HOST) return {}
+  return { [ORIGIN_HOST]: ORIGIN_IP }
 }
 
 function sanitizeRunId(value) {

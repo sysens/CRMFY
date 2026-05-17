@@ -1,5 +1,5 @@
 {
-  "runId": "dokploy-webform-r75-vu800-2026-05-17-01",
+  "runId": "origin-webform-r55-2026-05-17-01",
   "mode": "smoke",
   "target": "webform",
   "allTargets": [
@@ -11,12 +11,12 @@
     "tiktok"
   ],
   "baseUrl": "https://crmfy.uz",
-  "generatedAt": "2026-05-17T07:24:08.178Z",
+  "generatedAt": "2026-05-17T10:28:11.861Z",
   "sources": {
     "webform": {
-      "attempted": 4037,
-      "accepted": 3504,
-      "failed": 533
+      "attempted": 3301,
+      "accepted": 3089,
+      "failed": 212
     },
     "zernioInstagram": {
       "attempted": 0,
