@@ -38,6 +38,20 @@ type PortalRequestsResponse = {
   error?: string
 }
 
+async function fetchPortalRequests(): Promise<PortalRequest[]> {
+  const response = await fetch("/api/customer-portal/admin/access-requests", {
+    credentials: "include",
+    cache: "no-store",
+  })
+  const body = (await response.json().catch(() => ({ error: "So'rovlarni o'qib bo'lmadi" }))) as PortalRequestsResponse
+
+  if (!response.ok || !body.requests) {
+    throw new Error(body.error || "So'rovlar yuklanmadi")
+  }
+
+  return body.requests
+}
+
 function initials(label: string): string {
   return label
     .split(" ")
@@ -101,26 +115,36 @@ export default function CustomerPortalAccessSettings() {
     setLoading(true)
     setError(null)
 
-    const response = await fetch("/api/customer-portal/admin/access-requests", {
-      credentials: "include",
-      cache: "no-store",
-    })
-    const body = (await response.json().catch(() => ({ error: "So'rovlarni o'qib bo'lmadi" }))) as PortalRequestsResponse
-
-    if (!response.ok || !body.requests) {
+    try {
+      setRequests(await fetchPortalRequests())
+    } catch (requestError) {
       setRequests([])
-      setError(body.error || "So'rovlar yuklanmadi")
+      setError(requestError instanceof Error ? requestError.message : "So'rovlar yuklanmadi")
+    } finally {
       setLoading(false)
-      return
     }
-
-    setRequests(body.requests)
-    setLoading(false)
   }, [])
 
   useEffect(() => {
-    void loadRequests()
-  }, [loadRequests])
+    let cancelled = false
+
+    fetchPortalRequests()
+      .then((nextRequests) => {
+        if (cancelled) return
+        setRequests(nextRequests)
+        setLoading(false)
+      })
+      .catch((requestError) => {
+        if (cancelled) return
+        setRequests([])
+        setError(requestError instanceof Error ? requestError.message : "So'rovlar yuklanmadi")
+        setLoading(false)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const updateStatus = useCallback(
     async (requestId: string, status: AccessStatus) => {
