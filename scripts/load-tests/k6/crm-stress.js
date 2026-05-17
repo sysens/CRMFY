@@ -176,6 +176,7 @@ const MODE = (__ENV.MODE || 'stress').toLowerCase()
 const TARGET = normalizeTarget(__ENV.TARGET || __ENV.SOURCE || 'mixed')
 const ALL_TARGETS = parseTargets(__ENV.TARGETS || __ENV.ALL_TARGETS || 'webform,zernio-instagram,zernio-facebook,telegram,whatsapp-web,tiktok')
 const REQUEST_TIMEOUT = __ENV.REQUEST_TIMEOUT || '30s'
+const WEBFORM_PAYLOAD_MODE = (__ENV.WEBFORM_PAYLOAD_MODE || __ENV.LOAD_TEST_WEBFORM_PAYLOAD_MODE || 'json').toLowerCase()
 const RAW_RUN_ID = __ENV.K6_RUN_ID || `k6-${Date.now()}`
 const RUN_ID = sanitizeRunId(RAW_RUN_ID)
 const RUN_TOKEN = RUN_ID.replace(/[^A-Za-z0-9_-]/g, '_')
@@ -470,6 +471,11 @@ function zernioAccountFor(platform) {
   }
 }
 
+function webformEventId(vu, iter) {
+  const key = eventKey(vu, iter)
+  return `webform:${key}`
+}
+
 function webformPayload(vu, iter) {
   const key = eventKey(vu, iter)
   return JSON.stringify({
@@ -478,7 +484,7 @@ function webformPayload(vu, iter) {
     email: `k6+${RUN_TOKEN}.${vu}.${iter}.${randomString(6)}@example.com`,
     comment: `K6 webform load-test run=${RUN_ID} event=${key}`,
     k6RunId: RUN_ID,
-    k6EventId: `webform:${key}`,
+    k6EventId: webformEventId(vu, iter),
     source: 'k6_webform',
   })
 }
@@ -586,6 +592,20 @@ function commonHeaders(extra) {
   }
 
   return Object.assign(base, extra || {})
+}
+
+function webformHeaders(vu, iter) {
+  if (WEBFORM_PAYLOAD_MODE === 'header') {
+    return commonHeaders({
+      'X-K6-Event-Id': webformEventId(vu, iter),
+    })
+  }
+
+  return commonHeaders()
+}
+
+function webformRequestBody(vu, iter) {
+  return WEBFORM_PAYLOAD_MODE === 'header' ? '' : webformPayload(vu, iter)
 }
 
 function zernioHeaders(body) {
@@ -728,7 +748,7 @@ function submitWebform(vu, iter) {
   recordAttempt(target)
   group('webform_submit', () => {
     const url = `${BASE_URL}/api/public/webforms/${WEBFORM_ID}/webhook`
-    postJson(url, webformPayload(vu, iter), commonHeaders(), target)
+    postJson(url, webformRequestBody(vu, iter), webformHeaders(vu, iter), target)
   })
 }
 
@@ -831,6 +851,7 @@ function textSummary(data, ingestion) {
   lines.push(`  EduCRM K6 ingestion test — mode: ${MODE}, target: ${TARGET}`)
   lines.push(`  runId: ${RUN_ID}`)
   lines.push(`  load: ${loadConfigSummary()}`)
+  lines.push(`  webformPayloadMode: ${WEBFORM_PAYLOAD_MODE}`)
   lines.push(`  loadTestSecret: ${LOAD_TEST_SECRET ? `provided length=${LOAD_TEST_SECRET.length}` : 'missing'}`)
   lines.push('================================================================')
   lines.push(`Requests: ${formatCount(m.http_reqs)}`)

@@ -139,8 +139,10 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl
 
   if (
-    pathname.startsWith('/api/public/webforms/') &&
-    pathname.endsWith('/webhook') &&
+    (
+      pathname.startsWith('/api/load-tests/') ||
+      (pathname.startsWith('/api/public/webforms/') && pathname.endsWith('/webhook'))
+    ) &&
     isAuthorizedLoadTestRequest(request.headers)
   ) {
     return NextResponse.next()
