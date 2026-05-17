@@ -145,4 +145,36 @@ describe("webform webhook ingestion helpers", () => {
       workspaceId: "ws_1",
     })
   })
+
+  it("flushes queued load-test submissions when the configured batch size is reached", async () => {
+    process.env.LOAD_TEST_WEBFORM_ACK_MODE = "queued"
+    process.env.LOAD_TEST_WEBFORM_SUBMISSION_BATCH_SIZE = "1"
+
+    const result = await insertAuthorizedLoadTestWebhookSubmission({
+      payloadJson: {
+        k6RunId: "run_queued",
+        source: "k6_webform",
+      },
+      webform,
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(result.submissionId).toMatch(/^clt/)
+    expect(mocks.queryRaw).toHaveBeenCalledTimes(1)
+
+    const rowsJson = mocks.queryRaw.mock.calls[0]?.[1]
+    const rows = JSON.parse(rowsJson ?? "[]") as PreparedSubmissionJsonRow[]
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      ordinal: 0,
+      payloadJson: {
+        k6RunId: "run_queued",
+        source: "k6_webform",
+      },
+      submissionId: result.submissionId,
+      webformId: "wf_ingestion",
+      workspaceId: "ws_1",
+    })
+  })
 })

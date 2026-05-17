@@ -480,9 +480,6 @@ export function SipTelephonySettings() {
           </p>
         )}
 
-        <p className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 p-3 text-sm text-neutral-500 dark:text-neutral-400">
-          O&apos;zbekiston va Turkiya raqamlarini ketma-ket ulang. Qo&apos;ng&apos;iroq mijoz raqami prefiksiga qarab mos trunk orqali chiqadi.
-        </p>
 
         {loading ? (
           <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">

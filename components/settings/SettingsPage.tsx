@@ -88,9 +88,6 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
       <section>
         <div className="mb-6">
           <h3 className="text-xl font-semibold text-neutral-950 dark:text-neutral-50">Messengerlar Integratsiyasi</h3>
-          <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-            Ijtimoiy tarmoqlar va messenjerlarni ulash orqali barcha xabarlarni bir joyda boshqaring
-          </p>
         </div>
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           <TelegramSettings workspaceId={workspaceId} />
@@ -408,7 +405,7 @@ const SettingsPage = () => {
           </div>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
-          <div className="inline-flex w-full flex-wrap gap-1.5 rounded-lg border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-1.5">
+          <div className="inline-flex w-full flex-wrap gap-1.5">
             {visibleTabs.map((tab) => {
               const Icon = tab.icon
               const isActive = effectiveActiveTab === tab.id

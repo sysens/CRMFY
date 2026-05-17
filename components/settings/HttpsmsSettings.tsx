@@ -208,11 +208,6 @@ export function HttpsmsSettings() {
               {error}
             </div>
           ) : null}
-          {!account && !loading ? (
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Workspace SMS yuborishi uchun httpSMS API key va raqamni ulang.
-            </p>
-          ) : null}
         </IntegrationCard>
       ))}
 

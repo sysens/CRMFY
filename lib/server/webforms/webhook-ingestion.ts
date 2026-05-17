@@ -285,7 +285,7 @@ export async function insertAuthorizedLoadTestWebhookSubmission(
     pendingSubmissionEntries.push({
       row,
     })
-    scheduleSubmissionFlush()
+    scheduleOrFlushSubmissionEntries()
     return { submissionId: row.submissionId }
   }
 
