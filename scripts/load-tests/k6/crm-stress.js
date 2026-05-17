@@ -156,6 +156,7 @@ const metricByTarget = {
 const BASE_URL = trimTrailingSlash(__ENV.BASE_URL || 'http://localhost:3000')
 const ORIGIN_IP = (__ENV.ORIGIN_IP || '').trim()
 const ORIGIN_HOST = (__ENV.ORIGIN_HOST || hostFromUrl(BASE_URL)).trim()
+const LOAD_TEST_WORKSPACE_ID = (__ENV.LOAD_TEST_WORKSPACE_ID || '').trim()
 const WEBFORM_ID = __ENV.WEBFORM_ID || ''
 const LOAD_TEST_SECRET = __ENV.LOAD_TEST_SECRET || ''
 const CHANNEL_ACCOUNT_ID = __ENV.CHANNEL_ACCOUNT_ID || ''
@@ -587,6 +588,10 @@ function commonHeaders(extra) {
     'X-CRMFY-Load-Test': 'true',
   }
 
+  if (LOAD_TEST_WORKSPACE_ID) {
+    base['X-Load-Test-Workspace-Id'] = LOAD_TEST_WORKSPACE_ID
+  }
+
   if (LOAD_TEST_SECRET) {
     base['x-load-test-secret'] = LOAD_TEST_SECRET
   }
@@ -839,6 +844,7 @@ function ingestionSummary(data) {
     target: TARGET,
     allTargets: ALL_TARGETS,
     baseUrl: BASE_URL,
+    loadTestWorkspaceId: LOAD_TEST_WORKSPACE_ID || null,
     generatedAt: new Date().toISOString(),
     sources,
   }
@@ -852,6 +858,7 @@ function textSummary(data, ingestion) {
   lines.push(`  runId: ${RUN_ID}`)
   lines.push(`  load: ${loadConfigSummary()}`)
   lines.push(`  webformPayloadMode: ${WEBFORM_PAYLOAD_MODE}`)
+  if (LOAD_TEST_WORKSPACE_ID) lines.push(`  loadTestWorkspaceId: ${LOAD_TEST_WORKSPACE_ID}`)
   lines.push(`  loadTestSecret: ${LOAD_TEST_SECRET ? `provided length=${LOAD_TEST_SECRET.length}` : 'missing'}`)
   lines.push('================================================================')
   lines.push(`Requests: ${formatCount(m.http_reqs)}`)

@@ -4,6 +4,7 @@ import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
+import { isAllowedLoadTestWorkspace, isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { processTikTokWebhook } from "@/lib/server/tiktok-client"
 import { verifyTikTokSignature } from "@/lib/server/webhook-verification"
@@ -267,6 +268,14 @@ export async function POST(req: NextRequest) {
           matchedWorkspaces: resolution.workspaceCount,
         },
         "[tiktok webhook] no resolvable connected channel account for openId candidates"
+      )
+      return NextResponse.json({ error: "Channel not found" }, { status: 404 })
+    }
+
+    if (isAuthorizedLoadTestRequest(req.headers) && !isAllowedLoadTestWorkspace(channelAccount.workspaceId, req.headers)) {
+      logger.warn(
+        { workspaceId: channelAccount.workspaceId },
+        "[tiktok webhook] load-test workspace is not allowed"
       )
       return NextResponse.json({ error: "Channel not found" }, { status: 404 })
     }

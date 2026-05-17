@@ -36,6 +36,10 @@ export function ApplicationBoardCard({
         transform: CSS.Translate.toString(transform),
       }
     : undefined
+  const customer = {
+    ...toWorkflowCustomer(application.contact, 'Nomsiz mijoz'),
+    href: `/contacts/${application.contact.id}`,
+  }
 
   return (
     <div
@@ -61,7 +65,7 @@ export function ApplicationBoardCard({
           serviceType: { key: 'university', name: 'Universitet' },
           university: application.university,
         })}
-        customer={toWorkflowCustomer(application.contact, 'Nomsiz mijoz')}
+        customer={customer}
         metrics={{
           documents: 1,
           mentions: application.paymentCount,

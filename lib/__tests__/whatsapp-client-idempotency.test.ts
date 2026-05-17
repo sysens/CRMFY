@@ -16,6 +16,7 @@ const recordTimelineEvent = vi.fn()
 const emitEvent = vi.fn()
 const broadcastToWorkspace = vi.fn()
 const invalidateConversationsCache = vi.fn()
+const ensureLeadForConversation = vi.fn()
 
 vi.mock("@whiskeysockets/baileys", () => ({
   default: vi.fn(),
@@ -105,7 +106,7 @@ vi.mock("@/lib/server/inbox/read-state", () => ({
 }))
 
 vi.mock("@/lib/server/services/inbox-lead-bridge", () => ({
-  ensureLeadForConversation: vi.fn(),
+  ensureLeadForConversation,
 }))
 
 function duplicateError(): PrismaClientKnownRequestError {
@@ -180,6 +181,7 @@ describe("WhatsApp client idempotency", () => {
 
     expect(result.deduped).toBe(true)
     expect(conversationUpdate).not.toHaveBeenCalled()
+    expect(ensureLeadForConversation).not.toHaveBeenCalled()
     expect(recordTimelineEvent).not.toHaveBeenCalled()
     expect(emitEvent).not.toHaveBeenCalled()
     expect(broadcastToWorkspace).not.toHaveBeenCalled()
@@ -219,5 +221,12 @@ describe("WhatsApp client idempotency", () => {
         }),
       })
     )
+    expect(ensureLeadForConversation).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      conversationId: "conversation-1",
+      contactId: "contact-existing",
+      provider: "whatsapp",
+      providerLabel: "WhatsApp",
+    })
   })
 })

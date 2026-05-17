@@ -101,6 +101,7 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
     },
     'Lid mijozi'
   )
+  const customerWithLink = lead.contact?.id ? { ...customer, href: `/contacts/${lead.contact.id}` } : customer
 
   return (
     <div className="relative cursor-pointer">
@@ -112,7 +113,7 @@ export const LeadCard = ({ lead }: LeadCardProps) => {
       <WorkflowKanbanCard
         badges={[]}
         className={lead.overdueTaskCount > 0 ? 'pt-8' : undefined}
-        customer={customer}
+        customer={customerWithLink}
         metrics={{
           documents: lead.crmDocumentsCount ?? 0,
           mentions: lead.mentionCount ?? 0,

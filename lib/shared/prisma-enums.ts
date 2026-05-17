@@ -136,6 +136,16 @@ export const PaymentStatus = {
 
 export type PaymentStatus = (typeof PaymentStatus)[keyof typeof PaymentStatus]
 
+export const CustomerPortalAccessStatus = {
+  pending: "pending",
+  approved: "approved",
+  rejected: "rejected",
+  revoked: "revoked",
+} as const
+
+export type CustomerPortalAccessStatus =
+  (typeof CustomerPortalAccessStatus)[keyof typeof CustomerPortalAccessStatus]
+
 export const VisaAppStatus = {
   NOT_STARTED: "NOT_STARTED",
   DOCUMENTS_PREPARING: "DOCUMENTS_PREPARING",

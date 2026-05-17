@@ -18,3 +18,16 @@ export function isAuthorizedLoadTestRequest(headers: HeaderReader): boolean {
 
   return secureCompare(providedSecret, expectedSecret)
 }
+
+export function getLoadTestWorkspaceId(headers?: HeaderReader): string | null {
+  const envWorkspaceId = process.env.LOAD_TEST_WORKSPACE_ID?.trim()
+  if (envWorkspaceId) return envWorkspaceId
+
+  const headerWorkspaceId = headers?.get("x-load-test-workspace-id")?.trim()
+  return headerWorkspaceId ? headerWorkspaceId : null
+}
+
+export function isAllowedLoadTestWorkspace(workspaceId: string, headers?: HeaderReader): boolean {
+  const expectedWorkspaceId = getLoadTestWorkspaceId(headers)
+  return expectedWorkspaceId === null || workspaceId === expectedWorkspaceId
+}

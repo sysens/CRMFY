@@ -30,6 +30,12 @@ interface VerificationRow {
   expectedAccepted: number
   stored: number
   missing: number
+  messages: number | null
+  conversations: number | null
+  leads: number | null
+  messageMissing: number | null
+  conversationMissing: number | null
+  leadMissing: number | null
   note: string
 }
 
@@ -222,6 +228,140 @@ async function countMessage(prefix: string, workspaceId: string | null): Promise
   return firstCount(rows)
 }
 
+async function countMessageConversations(prefix: string, workspaceId: string | null): Promise<number> {
+  if (workspaceId) {
+    const rows = await prisma.$queryRaw<CountRow[]>`
+      SELECT COUNT(DISTINCT c."id")::text AS count
+      FROM "Message" m
+      JOIN "Conversation" c ON c."workspaceId" = m."workspaceId" AND c."id" = m."conversationId"
+      WHERE starts_with(COALESCE(m."externalMessageId", ''), ${prefix})
+        AND m."workspaceId" = ${workspaceId}
+        AND c."deletedAt" IS NULL
+    `
+    return firstCount(rows)
+  }
+
+  const rows = await prisma.$queryRaw<CountRow[]>`
+    SELECT COUNT(DISTINCT c."id")::text AS count
+    FROM "Message" m
+    JOIN "Conversation" c ON c."workspaceId" = m."workspaceId" AND c."id" = m."conversationId"
+    WHERE starts_with(COALESCE(m."externalMessageId", ''), ${prefix})
+      AND c."deletedAt" IS NULL
+  `
+  return firstCount(rows)
+}
+
+async function countMessageConversationLeads(prefix: string, workspaceId: string | null): Promise<number> {
+  if (workspaceId) {
+    const rows = await prisma.$queryRaw<CountRow[]>`
+      SELECT COUNT(DISTINCT l."id")::text AS count
+      FROM "Message" m
+      JOIN "Conversation" c ON c."workspaceId" = m."workspaceId" AND c."id" = m."conversationId"
+      JOIN "Lead" l ON l."workspaceId" = c."workspaceId" AND l."id" = c."leadId"
+      WHERE starts_with(COALESCE(m."externalMessageId", ''), ${prefix})
+        AND m."workspaceId" = ${workspaceId}
+        AND c."deletedAt" IS NULL
+        AND l."deletedAt" IS NULL
+    `
+    return firstCount(rows)
+  }
+
+  const rows = await prisma.$queryRaw<CountRow[]>`
+    SELECT COUNT(DISTINCT l."id")::text AS count
+    FROM "Message" m
+    JOIN "Conversation" c ON c."workspaceId" = m."workspaceId" AND c."id" = m."conversationId"
+    JOIN "Lead" l ON l."workspaceId" = c."workspaceId" AND l."id" = c."leadId"
+    WHERE starts_with(COALESCE(m."externalMessageId", ''), ${prefix})
+      AND c."deletedAt" IS NULL
+      AND l."deletedAt" IS NULL
+  `
+  return firstCount(rows)
+}
+
+async function countTelegramLogMessages(runId: string, workspaceId: string | null): Promise<number> {
+  const prefix = `load-test:${runId}:`
+  if (workspaceId) {
+    const rows = await prisma.$queryRaw<CountRow[]>`
+      SELECT COUNT(DISTINCT m."id")::text AS count
+      FROM "WebhookLog" wl
+      JOIN "Message" m ON m."workspaceId" = wl."workspaceId" AND m."id" = wl."metadata"->>'messageId'
+      WHERE wl."provider"::text = 'telegram'
+        AND starts_with(wl."externalEventId", ${prefix})
+        AND wl."workspaceId" = ${workspaceId}
+    `
+    return firstCount(rows)
+  }
+
+  const rows = await prisma.$queryRaw<CountRow[]>`
+    SELECT COUNT(DISTINCT m."id")::text AS count
+    FROM "WebhookLog" wl
+    JOIN "Message" m ON m."workspaceId" = wl."workspaceId" AND m."id" = wl."metadata"->>'messageId'
+    WHERE wl."provider"::text = 'telegram'
+      AND starts_with(wl."externalEventId", ${prefix})
+  `
+  return firstCount(rows)
+}
+
+async function countTelegramLogConversations(runId: string, workspaceId: string | null): Promise<number> {
+  const prefix = `load-test:${runId}:`
+  if (workspaceId) {
+    const rows = await prisma.$queryRaw<CountRow[]>`
+      SELECT COUNT(DISTINCT c."id")::text AS count
+      FROM "WebhookLog" wl
+      JOIN "Conversation" c ON c."workspaceId" = wl."workspaceId" AND c."id" = wl."metadata"->>'conversationId'
+      WHERE wl."provider"::text = 'telegram'
+        AND starts_with(wl."externalEventId", ${prefix})
+        AND wl."workspaceId" = ${workspaceId}
+        AND c."deletedAt" IS NULL
+    `
+    return firstCount(rows)
+  }
+
+  const rows = await prisma.$queryRaw<CountRow[]>`
+    SELECT COUNT(DISTINCT c."id")::text AS count
+    FROM "WebhookLog" wl
+    JOIN "Conversation" c ON c."workspaceId" = wl."workspaceId" AND c."id" = wl."metadata"->>'conversationId'
+    WHERE wl."provider"::text = 'telegram'
+      AND starts_with(wl."externalEventId", ${prefix})
+      AND c."deletedAt" IS NULL
+  `
+  return firstCount(rows)
+}
+
+async function countTelegramLogLeads(runId: string, workspaceId: string | null): Promise<number> {
+  const prefix = `load-test:${runId}:`
+  if (workspaceId) {
+    const rows = await prisma.$queryRaw<CountRow[]>`
+      SELECT COUNT(DISTINCT l."id")::text AS count
+      FROM "WebhookLog" wl
+      JOIN "Conversation" c ON c."workspaceId" = wl."workspaceId" AND c."id" = wl."metadata"->>'conversationId'
+      JOIN "Lead" l ON l."workspaceId" = c."workspaceId" AND l."id" = c."leadId"
+      WHERE wl."provider"::text = 'telegram'
+        AND starts_with(wl."externalEventId", ${prefix})
+        AND wl."workspaceId" = ${workspaceId}
+        AND c."deletedAt" IS NULL
+        AND l."deletedAt" IS NULL
+    `
+    return firstCount(rows)
+  }
+
+  const rows = await prisma.$queryRaw<CountRow[]>`
+    SELECT COUNT(DISTINCT l."id")::text AS count
+    FROM "WebhookLog" wl
+    JOIN "Conversation" c ON c."workspaceId" = wl."workspaceId" AND c."id" = wl."metadata"->>'conversationId'
+    JOIN "Lead" l ON l."workspaceId" = c."workspaceId" AND l."id" = c."leadId"
+    WHERE wl."provider"::text = 'telegram'
+      AND starts_with(wl."externalEventId", ${prefix})
+      AND c."deletedAt" IS NULL
+      AND l."deletedAt" IS NULL
+  `
+  return firstCount(rows)
+}
+
+function missingCount(expectedAccepted: number, actual: number | null): number | null {
+  return actual === null ? null : Math.max(0, expectedAccepted - actual)
+}
+
 function expectedCount(
   source: SourceKey,
   summary: IngestionSummary | null,
@@ -240,11 +380,14 @@ async function verifySource(
   expectedAccepted: number
 ): Promise<VerificationRow> {
   let stored = 0
+  let messages: number | null = null
+  let conversations: number | null = null
+  let leads: number | null = null
   let note = "stored rows"
 
   if (source === "webform") {
     stored = await countWebform(runId, workspaceId, webformId)
-    note = "WebformSubmission rows with payloadJson.k6RunId"
+    note = "WebformSubmission rows with payloadJson.k6RunId; load-test fast path does not create leads"
   } else if (source === "zernioInstagram") {
     stored = await countWebhookLog("instagram", `zernio:${runId}:instagram:`, workspaceId)
     note = "WebhookLog received rows; Zernio route then starts inbox sync"
@@ -256,13 +399,24 @@ async function verifySource(
     note = "WebhookLog received rows; Zernio route then starts inbox sync"
   } else if (source === "telegram") {
     stored = await countWebhookLog("telegram", `load-test:${runId}:`, workspaceId)
-    note = "Telegram load-test WebhookLog rows after message persistence"
+    messages = await countTelegramLogMessages(runId, workspaceId)
+    conversations = await countTelegramLogConversations(runId, workspaceId)
+    leads = await countTelegramLogLeads(runId, workspaceId)
+    note = "Telegram WebhookLog plus linked Message, Conversation, Lead rows"
   } else if (source === "whatsappWeb") {
-    stored = await countMessage(`wa-web-load:${runId}:`, workspaceId)
-    note = "Message rows by WhatsApp Web externalMessageId"
+    const prefix = `wa-web-load:${runId}:`
+    stored = await countMessage(prefix, workspaceId)
+    messages = stored
+    conversations = await countMessageConversations(prefix, workspaceId)
+    leads = await countMessageConversationLeads(prefix, workspaceId)
+    note = "WhatsApp Web Message rows plus linked Conversation and Lead rows"
   } else if (source === "tiktok") {
-    stored = await countMessage(`tt-load:${runId}:`, workspaceId)
-    note = "Message rows by TikTok externalMessageId"
+    const prefix = `tt-load:${runId}:`
+    stored = await countMessage(prefix, workspaceId)
+    messages = stored
+    conversations = await countMessageConversations(prefix, workspaceId)
+    leads = await countMessageConversationLeads(prefix, workspaceId)
+    note = "TikTok Message rows plus linked Conversation and Lead rows"
   }
 
   return {
@@ -271,8 +425,21 @@ async function verifySource(
     expectedAccepted,
     stored,
     missing: Math.max(0, expectedAccepted - stored),
+    messages,
+    conversations,
+    leads,
+    messageMissing: missingCount(expectedAccepted, messages),
+    conversationMissing: missingCount(expectedAccepted, conversations),
+    leadMissing: missingCount(expectedAccepted, leads),
     note,
   }
+}
+
+function hasMissingRows(row: VerificationRow): boolean {
+  return row.missing > 0 ||
+    (row.messageMissing ?? 0) > 0 ||
+    (row.conversationMissing ?? 0) > 0 ||
+    (row.leadMissing ?? 0) > 0
 }
 
 function printRows(runId: string, rows: VerificationRow[]): void {
@@ -280,10 +447,17 @@ function printRows(runId: string, rows: VerificationRow[]): void {
   console.log("----------------------------------------------------------------")
   for (const row of rows) {
     if (row.expectedAccepted === 0 && row.stored === 0) continue
-    const status = row.missing === 0 ? "OK" : "MISSING"
+    const status = hasMissingRows(row) ? "MISSING" : "OK"
     console.log(
       `${status.padEnd(8)} ${row.label.padEnd(18)} accepted=${row.expectedAccepted} stored=${row.stored} missing=${row.missing}`
     )
+    if (row.messages !== null || row.conversations !== null || row.leads !== null) {
+      console.log(
+        `         messages=${row.messages ?? "-"} missing=${row.messageMissing ?? "-"} ` +
+        `conversations=${row.conversations ?? "-"} missing=${row.conversationMissing ?? "-"} ` +
+        `leads=${row.leads ?? "-"} missing=${row.leadMissing ?? "-"}`
+      )
+    }
     console.log(`         ${row.note}`)
   }
   console.log("----------------------------------------------------------------")
@@ -333,7 +507,7 @@ async function main(): Promise<void> {
   const startedAt = Date.now()
   let rows = await collectRows(sources, args.runId, args.workspaceId, args.webformId, summary, args.expected)
 
-  while (rows.some((row) => row.missing > 0) && Date.now() - startedAt < args.waitMs) {
+  while (rows.some(hasMissingRows) && Date.now() - startedAt < args.waitMs) {
     await sleep(args.intervalMs)
     rows = await collectRows(sources, args.runId, args.workspaceId, args.webformId, summary, args.expected)
   }
@@ -341,7 +515,7 @@ async function main(): Promise<void> {
   printRows(args.runId, rows)
   console.log(JSON.stringify({ runId: args.runId, rows }, null, 2))
 
-  if (rows.some((row) => row.missing > 0)) {
+  if (rows.some(hasMissingRows)) {
     process.exitCode = 1
   }
 }

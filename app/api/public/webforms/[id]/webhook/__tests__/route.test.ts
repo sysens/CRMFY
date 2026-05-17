@@ -80,6 +80,7 @@ const envSnapshot = {
   LOAD_TEST_ENABLED: process.env.LOAD_TEST_ENABLED,
   LOAD_TEST_SECRET: process.env.LOAD_TEST_SECRET,
   LOAD_TEST_WEBFORM_PAYLOAD_MODE: process.env.LOAD_TEST_WEBFORM_PAYLOAD_MODE,
+  LOAD_TEST_WORKSPACE_ID: process.env.LOAD_TEST_WORKSPACE_ID,
 }
 
 function restoreEnv(): void {
@@ -148,6 +149,23 @@ describe("POST /api/public/webforms/[id]/webhook load-test path", () => {
 
     expect(response.status).toBe(400)
     expect(body).toEqual({ error: "Invalid payload. Send flat JSON values." })
+    expect(mocks.insertAuthorizedLoadTestWebhookSubmission).not.toHaveBeenCalled()
+  })
+
+  it("rejects authorized load tests for a different configured workspace", async () => {
+    process.env.LOAD_TEST_WORKSPACE_ID = "ws_allowed"
+
+    const response = await POST(
+      loadTestRequest({
+        "x-k6-event-id": "event_1",
+        "x-k6-run": "run_1",
+      }),
+      { params: Promise.resolve({ id: "wf_1" }) }
+    )
+    const body = await response.json()
+
+    expect(response.status).toBe(404)
+    expect(body).toEqual({ error: "Webhook not found or disabled" })
     expect(mocks.insertAuthorizedLoadTestWebhookSubmission).not.toHaveBeenCalled()
   })
 

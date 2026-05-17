@@ -1,6 +1,7 @@
 "use client"
 
 import { CheckSquare, Clock, MessageSquare, Paperclip } from "lucide-react"
+import Link from "next/link"
 import type { CSSProperties, ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
@@ -12,6 +13,7 @@ export interface WorkflowKanbanBadge {
 
 export interface WorkflowKanbanPerson {
   avatarUrl?: string | null
+  href?: string
   initials: string
   name: string
   role: string
@@ -58,6 +60,13 @@ function AvatarBubble({
   person: WorkflowKanbanPerson
   reverse?: boolean
 }) {
+  const textNode = (
+    <div className="min-w-0 leading-none">
+      <div className="truncate text-[12px] font-semibold text-neutral-950 dark:text-neutral-50">{person.name}</div>
+      <div className="mt-1 truncate text-[10px] font-medium text-neutral-500 dark:text-neutral-400">{person.role}</div>
+    </div>
+  )
+
   return (
     <div className={cn("flex min-w-0 items-center gap-2.5", reverse && "flex-row-reverse text-right")}>
       <div
@@ -67,10 +76,18 @@ function AvatarBubble({
       >
         {person.avatarUrl ? null : person.initials}
       </div>
-      <div className="min-w-0 leading-none">
-        <div className="truncate text-[12px] font-semibold text-neutral-950 dark:text-neutral-50">{person.name}</div>
-        <div className="mt-1 truncate text-[10px] font-medium text-neutral-500 dark:text-neutral-400">{person.role}</div>
-      </div>
+      {person.href ? (
+        <Link
+          href={person.href}
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => event.stopPropagation()}
+          className="min-w-0 transition-colors hover:[&_div:first-child]:text-orange-500"
+        >
+          {textNode}
+        </Link>
+      ) : (
+        textNode
+      )}
     </div>
   )
 }

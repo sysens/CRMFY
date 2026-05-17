@@ -834,6 +834,14 @@ export async function simulateIncomingWhatsAppWebMessage(
       },
     })
 
+    await ensureLeadForConversation({
+      workspaceId: input.workspaceId,
+      conversationId: conversation.id,
+      contactId,
+      provider: Provider.whatsapp,
+      providerLabel: "WhatsApp",
+    })
+
     await recordTimelineEvent({
       workspaceId: input.workspaceId,
       entityType: TimelineEntityType.conversation,

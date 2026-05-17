@@ -102,6 +102,7 @@ model Workspace {
   crmPaymentLinks        CrmPaymentLink[]
   crmPayments            CrmPayment[]
   crmPaymentResources    CrmPaymentResource[]
+  customerPortalAccessGrants CustomerPortalAccessGrant[]
 
   @@index([id])
 }

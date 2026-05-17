@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
-import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
+import { isAllowedLoadTestWorkspace, isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { Provider } from "@/lib/shared/prisma-enums"
 
@@ -37,6 +37,10 @@ export async function POST(req: NextRequest) {
   })
 
   if (!account || account.provider !== Provider.whatsapp) {
+    return NextResponse.json({ error: "WhatsApp channel account not found" }, { status: 404 })
+  }
+
+  if (!isAllowedLoadTestWorkspace(account.workspaceId, req.headers)) {
     return NextResponse.json({ error: "WhatsApp channel account not found" }, { status: 404 })
   }
 

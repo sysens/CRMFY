@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import {
   Search,
   Plus,
@@ -329,7 +330,13 @@ export function ContactsList() {
                                   </AvatarFallback>
                                 </Avatar>
                                 <div className="min-w-0">
-                                  <div className="font-medium text-neutral-950 dark:text-neutral-50 truncate">{getContactDisplayName(contact)}</div>
+                                  <Link
+                                    href={`/contacts/${contact.id}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="block truncate font-medium text-neutral-950 transition-colors hover:text-orange-500 dark:text-neutral-50"
+                                  >
+                                    {getContactDisplayName(contact)}
+                                  </Link>
                                   {identities.length > 0 && (
                                     <div className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
                                       {identities[0].provider}: {getContactIdentityDisplayValue(identities[0])}

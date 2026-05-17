@@ -95,3 +95,10 @@ enum OutboxEventStatus {
   PROCESSED
   FAILED
 }
+
+enum CustomerPortalAccessStatus {
+  pending
+  approved
+  rejected
+  revoked
+}

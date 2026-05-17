@@ -13,7 +13,8 @@ import {
   Settings as SettingsIcon,
   Shield,
   Zap,
-  BarChart3
+  BarChart3,
+  KeyRound
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -44,6 +45,7 @@ import ReportBuilder from './ReportBuilder'
 import SalesScriptsSettings from './SalesScriptsSettings'
 import InboxRoutingSettings from './InboxRoutingSettings'
 import PenaltyRulesSettings from './PenaltyRulesSettings'
+import CustomerPortalAccessSettings from './CustomerPortalAccessSettings'
 import type { WorkspaceStructureMode } from '@/lib/types/api'
 import {
   isDocumentRoleName,
@@ -125,7 +127,7 @@ function SettingsPageSkeleton() {
   )
 }
 
-type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'workflows' | 'reports' | 'others'
+type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'ozpermit' | 'workflows' | 'reports' | 'others'
 type PermissionMatrix = Record<string, Record<string, boolean>>
 
 const ALLOWED_TABS: TabType[] = [
@@ -137,6 +139,7 @@ const ALLOWED_TABS: TabType[] = [
   'members',
   'integrations',
   'roles',
+  'ozpermit',
   'workflows',
   'reports',
   'others',
@@ -256,6 +259,7 @@ const SettingsPage = () => {
     ] : []),
     { id: 'members', label: 'Xodimlar', icon: Users, visible: can('members', 'view') },
     { id: 'roles', label: 'Rollar', icon: Shield, visible: canOpenSettingsAdminTabs },
+    { id: 'ozpermit', label: 'Ozpermit', icon: KeyRound, visible: canOpenSettingsAdminTabs },
     { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, visible: canOpenIntegrationsTab },
     { id: 'workflows', label: 'Workflow', icon: Zap, visible: can('workflows', 'view') },
     { id: 'reports', label: 'Hisobotlar', icon: BarChart3, visible: can('reports', 'view') },
@@ -301,6 +305,7 @@ const SettingsPage = () => {
       members: can('members', 'view'),
       integrations: canOpenIntegrationsTab,
       roles: canOpenSettingsAdminTabs,
+      ozpermit: canOpenSettingsAdminTabs,
       workflows: can('workflows', 'view'),
       reports: can('reports', 'view'),
       others: canOpenSettingsAdminTabs,
@@ -337,6 +342,8 @@ const SettingsPage = () => {
         )
         case 'roles':
           return <RolesSettings />
+        case 'ozpermit':
+          return <CustomerPortalAccessSettings />
         case 'workflows':
           return <WorkflowBuilder />
         case 'reports':

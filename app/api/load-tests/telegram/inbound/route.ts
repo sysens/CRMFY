@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
-import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
+import { isAllowedLoadTestWorkspace, isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import {
   findOrCreateContact,
   recordWebhookLog,
@@ -45,6 +45,10 @@ export async function POST(req: NextRequest) {
   })
 
   if (!account || account.provider !== Provider.telegram || !["active", "connected"].includes(account.status)) {
+    return NextResponse.json({ error: "Telegram channel account not found" }, { status: 404 })
+  }
+
+  if (!isAllowedLoadTestWorkspace(account.workspaceId, req.headers)) {
     return NextResponse.json({ error: "Telegram channel account not found" }, { status: 404 })
   }
 

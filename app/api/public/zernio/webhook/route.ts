@@ -2,6 +2,7 @@ import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
+import { isAllowedLoadTestWorkspace, isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { protectWebhookRequest } from "@/lib/server/webhook-security"
 import {
@@ -78,6 +79,14 @@ export async function POST(request: NextRequest) {
   const matched = await resolveZernioMessageWebhookChannelAccount(parsed)
   if (!matched) {
     logger.warn({ event }, "[zernio] webhook: channel account not resolved")
+    return NextResponse.json({ ok: true, ignored: true })
+  }
+
+  if (isAuthorizedLoadTestRequest(request.headers) && !isAllowedLoadTestWorkspace(matched.workspaceId, request.headers)) {
+    logger.warn(
+      { event, workspaceId: matched.workspaceId },
+      "[zernio] webhook: load-test workspace is not allowed"
+    )
     return NextResponse.json({ ok: true, ignored: true })
   }
 

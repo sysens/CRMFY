@@ -7,7 +7,7 @@ import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
-import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
+import { isAllowedLoadTestWorkspace, isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
 import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
@@ -222,6 +222,10 @@ export async function POST(
     })
 
     if (!webform) {
+      return NextResponse.json({ error: "Webhook not found or disabled" }, { status: 404, headers: CORS_HEADERS })
+    }
+
+    if (authorizedLoadTestRequest && !isAllowedLoadTestWorkspace(webform.workspaceId, req.headers)) {
       return NextResponse.json({ error: "Webhook not found or disabled" }, { status: 404, headers: CORS_HEADERS })
     }
 

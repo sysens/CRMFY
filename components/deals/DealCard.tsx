@@ -74,6 +74,7 @@ export const DealCard = ({
   })
   const owner = toWorkflowPerson(deal.owner ?? {}, "Mas'ul belgilanmagan", "Xodim")
   const customer = toWorkflowCustomer(deal.contact, "Mijoz biriktirilmagan")
+  const customerWithLink = deal.contact?.id ? { ...customer, href: `/contacts/${deal.contact.id}` } : customer
 
   const cornerBadges = badges.slice(0, 2)
 
@@ -135,7 +136,7 @@ export const DealCard = ({
             ) : null}
           </div>
         }
-        customer={customer}
+        customer={customerWithLink}
         metrics={{
           documents: deal.crmDocumentsCount ?? 0,
           mentions: deal.mentionCount ?? 0,

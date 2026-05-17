@@ -58,6 +58,7 @@ model Contact {
   crmPaymentLinks CrmPaymentLink[] @relation("ContactCrmPaymentLinks")
   crmPayments CrmPayment[] @relation("ContactCrmPayments")
   crmPaymentResources CrmPaymentResource[] @relation("ContactCrmPaymentResources")
+  customerPortalAccessGrants CustomerPortalAccessGrant[]
   applications  Application[]
 
   @@unique([workspaceId, id])
@@ -74,6 +75,30 @@ model Contact {
   @@index([workspaceId, programId])
   @@index([branchId])
   @@index([ownerId])
+}
+
+model CustomerPortalAccessGrant {
+  id                String                     @id @default(cuid())
+  workspaceId       String
+  contactId         String
+  externalApp       String                     @default("bitrx")
+  externalUserId    String
+  externalUserEmail String?
+  status            CustomerPortalAccessStatus @default(pending)
+  requestedAt       DateTime                   @default(now())
+  decidedAt         DateTime?
+  decidedByUserId   String?
+  createdAt         DateTime                   @default(now())
+  updatedAt         DateTime                   @updatedAt
+
+  workspace         Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact           Contact                    @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([workspaceId, externalApp, externalUserId, contactId])
+  @@index([workspaceId, status, requestedAt])
+  @@index([workspaceId, contactId])
+  @@index([externalApp, externalUserId])
+  @@index([decidedByUserId])
 }
 
 model ContactIdentity {
