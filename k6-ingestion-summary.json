@@ -1,5 +1,5 @@
 {
-  "runId": "k6-r100-final-header-fastpath-01",
+  "runId": "codex-webform-r75-vu800-2026-05-17-01",
   "mode": "smoke",
   "target": "webform",
   "allTargets": [
@@ -10,13 +10,13 @@
     "whatsapp-web",
     "tiktok"
   ],
-  "baseUrl": "http://localhost:3000",
-  "generatedAt": "2026-05-16T19:54:12.730Z",
+  "baseUrl": "https://crmfy.uz",
+  "generatedAt": "2026-05-17T06:48:37.125Z",
   "sources": {
     "webform": {
-      "attempted": 5699,
-      "accepted": 5699,
-      "failed": 0
+      "attempted": 2077,
+      "accepted": 2040,
+      "failed": 37
     },
     "zernioInstagram": {
       "attempted": 0,
