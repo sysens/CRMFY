@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { isCustomerPortalAuthorized, customerPortalUnauthorized } from "@/lib/server/customer-portal-auth"
-import { getCustomerProfileForContact } from "@/lib/server/customer-profile"
-import { prisma } from "@/lib/server/db"
-import { CustomerPortalAccessStatus } from "@/lib/shared/prisma-enums"
+import { readCustomerPortalProfile } from "@/lib/server/customer-portal-access"
 
 export async function GET(req: NextRequest) {
   if (!isCustomerPortalAuthorized(req)) {
@@ -18,27 +16,19 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "contactId and externalUserId are required" }, { status: 400 })
   }
 
-  const grant = await prisma.customerPortalAccessGrant.findFirst({
-    where: {
-      contactId,
-      externalUserId,
-      externalApp,
-    },
-    select: { id: true, status: true, workspaceId: true, contactId: true },
-  })
+  const result = await readCustomerPortalProfile({ contactId, externalUserId, externalApp })
 
-  if (!grant) {
+  if (result.kind === "missing_request") {
     return NextResponse.json({ error: "Access request not found", status: null }, { status: 403 })
   }
 
-  if (grant.status !== CustomerPortalAccessStatus.approved) {
-    return NextResponse.json({ error: "Access is not approved", status: grant.status }, { status: 403 })
+  if (result.kind === "not_approved") {
+    return NextResponse.json({ error: "Access is not approved", status: result.status }, { status: 403 })
   }
 
-  const profile = await getCustomerProfileForContact(grant.workspaceId, grant.contactId)
-  if (!profile) {
+  if (result.kind === "missing_profile") {
     return NextResponse.json({ error: "Contact profile not found" }, { status: 404 })
   }
 
-  return NextResponse.json({ profile, status: grant.status })
+  return NextResponse.json({ profile: result.profile, status: result.status })
 }
