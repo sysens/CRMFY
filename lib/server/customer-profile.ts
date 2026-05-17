@@ -20,7 +20,7 @@ import type {
   CustomerProfileLead,
 } from "@/lib/types/customer-profile"
 
-type JsonRecord = Record<string, Prisma.JsonValue>
+type JsonRecord = Record<string, Prisma.JsonValue | undefined>
 
 function toIso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null

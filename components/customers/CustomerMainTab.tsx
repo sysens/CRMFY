@@ -169,7 +169,7 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
           </CardHeader>
           <CardContent className="space-y-2">
             {profile.deals.slice(0, 4).map((deal) => (
-              <TimelineRow key={deal.id} title={dealTitle(deal)} meta={deal.pipeline.name || "Pipeline"} badge={deal.stage.name} />
+              <TimelineRow key={deal.id} title={dealTitle(deal)} meta={deal.pipeline.name || "Pipeline"} badge={deal.stage.name || "Bosqich"} />
             ))}
             {profile.applications.slice(0, 4).map((application) => (
               <TimelineRow key={application.id} title={applicationTitle(application)} meta={formatDate(application.createdAt)} badge={application.status} />
