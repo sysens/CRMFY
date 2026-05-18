@@ -2,6 +2,7 @@ import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
 import type { Prisma } from "@prisma/client"
+import type { Provider } from "@/lib/shared/prisma-enums"
 
 const CACHE_PREFIX = "cache:"
 const DEFAULT_TTL = 300
@@ -336,6 +337,7 @@ export async function invalidateUniversitiesCache(workspaceId: string) {
 interface ConversationCacheFilters {
   contactId?: string
   dealId?: string
+  provider?: Provider
   unreadOnly?: boolean
   includeArchived?: boolean
   userId?: string
@@ -375,6 +377,7 @@ async function fetchConversations(
     ...(filters.contactId && { contactId: filters.contactId }),
     ...(filters.dealId && { dealId: filters.dealId }),
     ...(filters.unreadOnly && { unreadCount: { gt: 0 } }),
+    ...(filters.provider && { channelAccount: { provider: filters.provider } }),
   }
 
   if (filters.restrictToCurrentUser && filters.userId) {

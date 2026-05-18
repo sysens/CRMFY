@@ -8,6 +8,11 @@ import { SyncHistoryData } from "../utils/types"
 import { extractMediaInfo, extractSenderId, normalizeChatId } from "../utils/utils"
 import { formatTelegramEntitiesToMarkdown } from "../utils/format-entities"
 
+interface PersonalDialogSnapshot {
+  id: string
+  unreadCount: number
+}
+
 async function ensureClientConnected(channelAccountId: string) {
   const client = activeClients.get(channelAccountId)
   if (!client) {
@@ -157,9 +162,9 @@ async function syncSingleChatHistory(
   return messages.length
 }
 
-async function resolvePersonalDialogIds(channelAccountId: string): Promise<string[]> {
+async function resolvePersonalDialogSnapshots(channelAccountId: string): Promise<PersonalDialogSnapshot[]> {
   const client = await ensureClientConnected(channelAccountId)
-  const dialogIds: string[] = []
+  const snapshots: PersonalDialogSnapshot[] = []
 
   for await (const dialog of client.iterDialogs({ limit: 100 })) {
     if (!dialog.entity || dialog.entity.className !== "User") {
@@ -173,27 +178,64 @@ async function resolvePersonalDialogIds(channelAccountId: string): Promise<strin
 
     const dialogId = dialog.id?.toString()
     if (dialogId) {
-      dialogIds.push(dialogId)
+      snapshots.push({
+        id: dialogId,
+        unreadCount: Math.max(0, Math.trunc(dialog.unreadCount ?? 0)),
+      })
     }
   }
 
-  return dialogIds
+  return snapshots
+}
+
+async function publishUnreadSnapshot(
+  publisher: Redis | null,
+  payload: {
+    channelAccountId: string
+    workspaceId: string
+    chatId: string
+    unreadCount: number
+  }
+) {
+  await safeRedisPublish(
+    publisher,
+    telegramChannels.message,
+    JSON.stringify({
+      type: "inbox_unread_snapshot",
+      channelAccountId: payload.channelAccountId,
+      workspaceId: payload.workspaceId,
+      chatId: payload.chatId,
+      unreadCount: payload.unreadCount,
+      timestamp: Date.now(),
+    })
+  )
 }
 
 export async function handleSyncHistory(publisher: Redis | null, data: SyncHistoryData) {
   const { channelAccountId, workspaceId, chatId, limit = 100 } = data
 
   try {
-    const dialogIds = chatId ? [String(chatId)] : await resolvePersonalDialogIds(channelAccountId)
+    const dialogSnapshots = chatId
+      ? [{ id: String(chatId), unreadCount: 0 }]
+      : await resolvePersonalDialogSnapshots(channelAccountId)
     let totalMessages = 0
 
-    for (const dialogId of dialogIds) {
+    for (const dialog of dialogSnapshots) {
       totalMessages += await syncSingleChatHistory(publisher, {
         channelAccountId,
         workspaceId,
-        chatId: dialogId,
+        chatId: dialog.id,
         limit,
       })
+
+      if (!chatId) {
+        await publishUnreadSnapshot(publisher, {
+          channelAccountId,
+          workspaceId,
+          chatId: dialog.id,
+          unreadCount: dialog.unreadCount,
+        })
+      }
     }
 
     await safeRedisPublish(
@@ -202,13 +244,13 @@ export async function handleSyncHistory(publisher: Redis | null, data: SyncHisto
       JSON.stringify({
         channelAccountId,
         chatId: chatId ?? null,
-        chats: dialogIds.length,
+        chats: dialogSnapshots.length,
         count: totalMessages,
         success: true,
       })
     )
 
-    logger.info(`History synced: ${totalMessages} messages across ${dialogIds.length} chats`)
+    logger.info(`History synced: ${totalMessages} messages across ${dialogSnapshots.length} chats`)
   } catch (error) {
     logger.error("Failed to sync history:", error)
 

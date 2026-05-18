@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { Provider } from "@/lib/shared/prisma-enums"
 
 const findConversationDetail = vi.fn()
 const findWorkspaceInboxRoutingMode = vi.fn()
@@ -186,6 +187,32 @@ describe("conversation service access", () => {
     )
     expect(countConversationTotals).toHaveBeenCalledWith(
       expect.not.objectContaining({ unreadCount: { gt: 0 } })
+    )
+  })
+
+  it("applies provider filtering to list and counts without shrinking provider options", async () => {
+    hasPermissionForAuth.mockResolvedValue(true)
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    await conversationService.listConversations(createAuth("agent-1"), {
+      limit: 100,
+      provider: Provider.telegram,
+      unreadOnly: false,
+      includeArchived: false,
+      includeStatus: false,
+    })
+
+    expect(getCachedConversations).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({ provider: Provider.telegram }),
+      undefined,
+      100
+    )
+    expect(countConversationTotals).toHaveBeenCalledWith(
+      expect.objectContaining({ channelAccount: { provider: Provider.telegram } })
+    )
+    expect(findAvailableConversationProviders).toHaveBeenCalledWith(
+      expect.not.objectContaining({ channelAccount: { provider: Provider.telegram } })
     )
   })
 })

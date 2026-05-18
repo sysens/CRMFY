@@ -712,7 +712,7 @@ export async function handleIncomingTelegramMessage(
       where: { id: conversation.id },
       data: {
         lastMessageAt: messageAt,
-        unreadCount: { increment: 1 },
+        ...(isHistory ? {} : { unreadCount: { increment: 1 } }),
         contactId,
         channelAccountId,
         archivedAt: null,

@@ -188,4 +188,50 @@ describe("zernio inbox media extraction", () => {
       mediaType: "video/mp4",
     })
   })
+
+  it("prefers direct media aliases over Instagram permalink URLs", () => {
+    const message = {
+      id: "msg-media-4",
+      conversationId: "conv-1",
+      accountId: "account-1",
+      platform: "instagram",
+      direction: "incoming",
+      attachments: [
+        {
+          type: "file",
+          url: "https://www.instagram.com/reel/DXWlaMdDQaC/",
+          downloadUrl: "https://cdn.zernio.example/video.mp4",
+          filename: "video.mp4",
+        },
+      ],
+    } satisfies ZernioInboxMessage
+
+    expect(zernioMessageContentFromMessage(message)).toEqual({
+      text: "[Video]",
+      mediaUrl: "https://cdn.zernio.example/video.mp4",
+      mediaType: "video/mp4",
+    })
+  })
+
+  it("does not persist Instagram post pages as playable media URLs", () => {
+    const message = {
+      id: "msg-media-5",
+      conversationId: "conv-1",
+      accountId: "account-1",
+      platform: "instagram",
+      direction: "incoming",
+      attachments: [
+        {
+          mediaType: "video",
+          url: "https://www.instagram.com/reel/DVT25sQAqQ9/",
+        },
+      ],
+    } satisfies ZernioInboxMessage
+
+    expect(zernioMessageContentFromMessage(message)).toEqual({
+      text: "[Video]",
+      mediaUrl: null,
+      mediaType: "video/mp4",
+    })
+  })
 })

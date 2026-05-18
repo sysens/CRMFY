@@ -7,6 +7,7 @@ import type { Conversation, ConversationsResponse } from '@/lib/types/inbox'
 interface UseInboxConversationsOptions {
   includeArchived: boolean
   unreadOnly: boolean
+  providerFilter?: string
 }
 
 interface RealtimeConversationMessage {
@@ -29,12 +30,14 @@ const CONVERSATION_PAGE_LIMIT = 100
 function buildConversationsKey(
   includeArchived: boolean,
   includeStatus: boolean,
-  unreadOnly: boolean
+  unreadOnly: boolean,
+  providerFilter?: string
 ): string {
   const params = new URLSearchParams()
   if (includeArchived) params.set('includeArchived', 'true')
   if (!includeStatus) params.set('includeStatus', 'false')
   if (unreadOnly) params.set('unreadOnly', 'true')
+  if (providerFilter) params.set('provider', providerFilter)
   return `/api/inbox/conversations?${params.toString()}`
 }
 
@@ -150,10 +153,10 @@ function deriveAvailableProviders(conversations: Conversation[]): string[] {
   )
 }
 
-export function useInboxConversations({ includeArchived, unreadOnly }: UseInboxConversationsOptions) {
+export function useInboxConversations({ includeArchived, unreadOnly, providerFilter }: UseInboxConversationsOptions) {
   const key = useMemo(
-    () => buildConversationsKey(includeArchived, false, unreadOnly),
-    [includeArchived, unreadOnly]
+    () => buildConversationsKey(includeArchived, false, unreadOnly, providerFilter),
+    [includeArchived, providerFilter, unreadOnly]
   )
   const [loadingMore, setLoadingMore] = useState(false)
 
@@ -175,7 +178,7 @@ export function useInboxConversations({ includeArchived, unreadOnly }: UseInboxC
       try {
         const nextPage = await fetchConversationPage(
           buildPaginatedConversationsUrl(
-            buildConversationsKey(includeArchived, opts?.includeStatus !== false, unreadOnly),
+            buildConversationsKey(includeArchived, opts?.includeStatus !== false, unreadOnly, providerFilter),
             null
           )
         )
@@ -196,7 +199,7 @@ export function useInboxConversations({ includeArchived, unreadOnly }: UseInboxC
         return { success: false }
       }
     },
-    [includeArchived, mutate, unreadOnly]
+    [includeArchived, mutate, providerFilter, unreadOnly]
   )
 
   const refreshFirstPage = useCallback(async () => {

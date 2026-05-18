@@ -120,6 +120,7 @@ export function InboxPage() {
   })
   const workspaceId = meData?.workspace?.id ?? null
   const isAdmin = Boolean(meData?.user?.isAdmin || meData?.membership?.role === "admin")
+  const serverProviderFilter = sourceFilter === 'all' ? undefined : sourceFilter
 
   const {
     conversations,
@@ -134,7 +135,11 @@ export function InboxPage() {
     updateConversation,
     applyRealtimeMessage,
     removeConversation,
-  } = useInboxConversations({ includeArchived: showArchived, unreadOnly })
+  } = useInboxConversations({
+    includeArchived: showArchived,
+    unreadOnly,
+    providerFilter: serverProviderFilter,
+  })
 
   const {
     messages,
@@ -760,8 +765,8 @@ export function InboxPage() {
             <div className="relative flex min-h-0 w-full min-w-0 flex-row">
               <ConversationsSidebar
                 conversations={filteredConversations}
-                totalCount={searchQuery || sourceFilter !== 'all' ? searchableConversations.length : totalCount}
-                unreadCount={searchQuery || sourceFilter !== 'all' ? filteredUnreadConversationCount : unreadConversationCount}
+                totalCount={searchQuery ? searchableConversations.length : totalCount}
+                unreadCount={searchQuery ? filteredUnreadConversationCount : unreadConversationCount}
                 hasMoreConversations={hasMoreConversations}
                 loadingMoreConversations={loadingMoreConversations}
                 selectedId={selectedId}

@@ -12,6 +12,7 @@ import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { normalizePublicFileUrl } from "@/lib/server/storage"
 import { setZernioConversationStatus } from "@/lib/server/zernio-inbox-actions"
 import { logger } from "@/lib/server/logger"
+import type { Provider } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 
 type InboxRoutingMode = "per_user" | "centralized"
@@ -20,6 +21,7 @@ interface ConversationWhereOptions {
   workspaceId: string
   contactId?: string
   dealId?: string
+  provider?: Provider
   unreadOnly: boolean
   includeArchived: boolean
   restrictToCurrentUser: boolean
@@ -43,6 +45,7 @@ export interface ConversationListInput {
   cursor?: string
   contactId?: string
   dealId?: string
+  provider?: Provider
   unreadOnly: boolean
   includeArchived: boolean
   includeStatus: boolean
@@ -94,6 +97,7 @@ function buildConversationWhere({
   workspaceId,
   contactId,
   dealId,
+  provider,
   unreadOnly,
   includeArchived,
   restrictToCurrentUser,
@@ -107,6 +111,7 @@ function buildConversationWhere({
     ...(includeArchived ? {} : { archivedAt: null }),
     ...(contactId ? { contactId } : {}),
     ...(dealId ? { dealId } : {}),
+    ...(provider ? { channelAccount: { provider } } : {}),
     ...(unreadOnly ? { unreadCount: { gt: 0 } } : {}),
   }
 
@@ -217,6 +222,7 @@ export class ConversationService {
       workspaceId: auth.workspace.id,
       contactId: input.contactId,
       dealId: input.dealId,
+      provider: input.provider,
       unreadOnly: input.unreadOnly,
       includeArchived: input.includeArchived,
       restrictToCurrentUser,
@@ -224,6 +230,17 @@ export class ConversationService {
       inboxRoutingMode,
     })
     const countWhere = buildConversationWhere({
+      workspaceId: auth.workspace.id,
+      contactId: input.contactId,
+      dealId: input.dealId,
+      provider: input.provider,
+      unreadOnly: false,
+      includeArchived: input.includeArchived,
+      restrictToCurrentUser,
+      userId: restrictToCurrentUser ? auth.user.id : undefined,
+      inboxRoutingMode,
+    })
+    const providerOptionsWhere = buildConversationWhere({
       workspaceId: auth.workspace.id,
       contactId: input.contactId,
       dealId: input.dealId,
@@ -240,6 +257,7 @@ export class ConversationService {
         {
           contactId: input.contactId,
           dealId: input.dealId,
+          provider: input.provider,
           unreadOnly: input.unreadOnly,
           includeArchived: input.includeArchived,
           userId: restrictToCurrentUser ? auth.user.id : undefined,
@@ -249,7 +267,7 @@ export class ConversationService {
         input.cursor,
         input.limit
       ),
-      fetchAvailableProviders(countWhere),
+      fetchAvailableProviders(providerOptionsWhere),
       fetchConversationCounts(countWhere),
     ])
 

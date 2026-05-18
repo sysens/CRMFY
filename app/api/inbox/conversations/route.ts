@@ -3,6 +3,17 @@ import { NextRequest, NextResponse } from "next/server"
 import { withAuth } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationService } from "@/lib/server/services/conversation.service"
+import { Provider, type Provider as ProviderValue } from "@/lib/shared/prisma-enums"
+
+function parseProviderFilter(value: string | null): ProviderValue | undefined {
+  const normalized = value?.trim().toLowerCase()
+  if (!normalized) return undefined
+
+  const providers = Object.values(Provider)
+  return providers.includes(normalized as ProviderValue)
+    ? normalized as ProviderValue
+    : undefined
+}
 
 export const GET = withAuth(async (req, auth) => {
   if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
@@ -18,6 +29,7 @@ export const GET = withAuth(async (req, auth) => {
   const cursor = url.searchParams.get("cursor") ?? undefined
   const contactId = url.searchParams.get("contactId") ?? undefined
   const dealId = url.searchParams.get("dealId") ?? undefined
+  const provider = parseProviderFilter(url.searchParams.get("provider"))
   const unreadOnly = url.searchParams.get("unreadOnly") === "true"
   const includeArchived = url.searchParams.get("includeArchived") === "true"
   const includeStatus = url.searchParams.get("includeStatus") !== "false"
@@ -26,6 +38,7 @@ export const GET = withAuth(async (req, auth) => {
     cursor,
     contactId,
     dealId,
+    provider,
     unreadOnly,
     includeArchived,
     includeStatus,

@@ -62,6 +62,31 @@ function inferSemanticTypeFromFilename(value: string | null | undefined): string
   return null
 }
 
+function isSocialMediaPermalink(value: string | null | undefined): boolean {
+  const trimmed = value?.trim()
+  if (!trimmed) return false
+
+  try {
+    const parsedUrl = new URL(trimmed)
+    const host = parsedUrl.hostname.toLowerCase()
+    const path = parsedUrl.pathname.toLowerCase()
+    const isInstagramHost = /(^|\.)instagram\.com$/.test(host)
+    const isFacebookHost = /(^|\.)facebook\.com$/.test(host)
+
+    if (isInstagramHost) {
+      return /^\/(p|reel|reels|tv)\//.test(path)
+    }
+
+    if (isFacebookHost) {
+      return /^\/(share|watch|reel|reels|video|videos)\//.test(path)
+    }
+
+    return false
+  } catch {
+    return false
+  }
+}
+
 function attachmentSemanticType(attachment: ZernioInboxAttachment | null): string | null {
   const explicitType = firstNonEmpty(
     attachment?.contentType,
@@ -87,14 +112,20 @@ function attachmentSemanticType(attachment: ZernioInboxAttachment | null): strin
 }
 
 function attachmentMediaUrl(attachment: ZernioInboxAttachment | null): string | null {
-  return firstNonEmpty(
-    attachment?.url,
+  const directMediaUrl = firstNonEmpty(
     attachment?.mediaUrl,
     attachment?.downloadUrl,
-    attachment?.fileUrl,
+    attachment?.fileUrl
+  )
+  if (directMediaUrl) return directMediaUrl
+
+  const fallbackUrl = firstNonEmpty(
+    attachment?.url,
     attachment?.previewUrl,
     attachment?.thumbnailUrl
   )
+
+  return isSocialMediaPermalink(fallbackUrl) ? null : fallbackUrl
 }
 
 function attachmentMimeType(attachment: ZernioInboxAttachment | null): string | null {
@@ -121,10 +152,10 @@ function attachmentPlaceholder(attachment: ZernioInboxAttachment | null): string
 
 function topLevelMessageAttachment(message: ZernioInboxMessage): ZernioInboxAttachment | null {
   const url = firstNonEmpty(
-    message.attachmentUrl,
     message.mediaUrl,
     message.downloadUrl,
     message.fileUrl,
+    message.attachmentUrl,
     message.previewUrl
   )
   const type = firstNonEmpty(
@@ -157,14 +188,14 @@ export interface ZernioMessageContent {
 
 export function zernioMessageContentFromMessage(message: ZernioInboxMessage): ZernioMessageContent {
   const firstAttachment =
-    message.attachments?.find((item) => attachmentMediaUrl(item)) ??
+    message.attachments?.find((item) => attachmentMediaUrl(item) || attachmentSemanticType(item)) ??
     topLevelMessageAttachment(message)
   const mediaUrl = attachmentMediaUrl(firstAttachment)
 
   return {
     text:
       firstNonEmpty(message.message, message.subject) ??
-      (mediaUrl ? attachmentPlaceholder(firstAttachment) : ""),
+      (firstAttachment ? attachmentPlaceholder(firstAttachment) : ""),
     mediaUrl,
     mediaType: attachmentMimeType(firstAttachment),
   }

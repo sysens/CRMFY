@@ -86,6 +86,21 @@ export interface InboxReadUpdate {
 }
 
 /**
+ * Inbox unread snapshot – Telegram dialog ro'yxatidagi unreadCount bilan
+ * CRM conversation.unreadCount ni aniq moslashtirish uchun.
+ */
+export interface InboxUnreadSnapshotUpdate {
+  type: 'inbox_unread_snapshot'
+  channelAccountId: string
+  workspaceId: string
+  /** Telegram chat ID (user chatda = userId) */
+  chatId: string
+  /** Telegram dialogidagi hozirgi unread count */
+  unreadCount: number
+  timestamp: number
+}
+
+/**
  * Session Terminated Event
  */
 export interface SessionTerminatedEvent {

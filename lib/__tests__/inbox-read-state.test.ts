@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { prisma } from "@/lib/server/db"
-import { resetConversationUnreadCountByConversationId } from "@/lib/server/inbox/read-state"
+import {
+  resetConversationUnreadCountByConversationId,
+  setConversationUnreadCount,
+} from "@/lib/server/inbox/read-state"
 import { broadcastConversationUpdated } from "@/lib/server/realtime"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 
@@ -121,6 +124,62 @@ describe("resetConversationUnreadCountByConversationId", () => {
       workspaceId: "ws-1",
       conversationId: "conv-1",
       source: "test_outgoing_activity",
+    })
+
+    expect(result).toBe("conv-1")
+    expect(mockConversationUpdate).not.toHaveBeenCalled()
+    expect(mockBroadcastConversationUpdated).not.toHaveBeenCalled()
+    expect(mockInvalidateConversationsCache).not.toHaveBeenCalled()
+  })
+})
+
+describe("setConversationUnreadCount", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("sets Telegram unread snapshot and broadcasts when count changes", async () => {
+    mockConversationFindFirst.mockResolvedValue(createConversation({ unreadCount: 4 }))
+    mockConversationUpdate.mockResolvedValue(createConversation({ unreadCount: 2 }))
+    mockBroadcastConversationUpdated.mockResolvedValue()
+    mockInvalidateConversationsCache.mockResolvedValue()
+
+    const result = await setConversationUnreadCount({
+      workspaceId: "ws-1",
+      channelAccountId: "channel-1",
+      externalChatIds: ["chat-1", "100chat-1"],
+      unreadCount: 2,
+      source: "telegram_unread_snapshot",
+    })
+
+    expect(result).toBe("conv-1")
+    expect(mockConversationFindFirst).toHaveBeenCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        channelAccountId: "channel-1",
+        externalChatId: { in: ["chat-1", "100chat-1"] },
+      },
+      select: { id: true, unreadCount: true },
+    })
+    expect(mockConversationUpdate).toHaveBeenCalledWith({
+      where: { id: "conv-1" },
+      data: { unreadCount: 2 },
+    })
+    expect(mockBroadcastConversationUpdated).toHaveBeenCalledWith("ws-1", "conv-1", {
+      unreadCount: 2,
+    })
+    expect(mockInvalidateConversationsCache).toHaveBeenCalledWith("ws-1")
+  })
+
+  it("skips snapshot update when unread count is already synced", async () => {
+    mockConversationFindFirst.mockResolvedValue(createConversation({ unreadCount: 2 }))
+
+    const result = await setConversationUnreadCount({
+      workspaceId: "ws-1",
+      channelAccountId: "channel-1",
+      externalChatIds: ["chat-1"],
+      unreadCount: 2,
+      source: "telegram_unread_snapshot",
     })
 
     expect(result).toBe("conv-1")

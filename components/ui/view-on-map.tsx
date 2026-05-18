@@ -33,7 +33,7 @@ function decodeLocationValue(value: string): string {
 function extractCoordinates(value: string): Coordinates | null {
   const decoded = decodeLocationValue(value.trim());
   const coordinatePatterns = [
-    /(?:[?&]q=|geo:|@)(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i,
+    /(?:[?&](?:q|query|ll|center)=|geo:|@)(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)/i,
     /^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/,
   ];
 
@@ -63,7 +63,7 @@ function buildOpenMapUrl(address: string, coordinates: Coordinates | null): stri
 
 function buildEmbedMapUrl(address: string, coordinates: Coordinates | null): string {
   if (!coordinates) {
-    return `https://maps.google.com/maps?q=${encodeURIComponent(address)}&t=&z=16&ie=UTF8&iwloc=&output=embed`;
+    return "";
   }
 
   const latDelta = 0.004;
@@ -152,26 +152,41 @@ export const ViewOnMap: React.FC<ViewOnMapProps> = ({
               transition={{ delay: 0.15 }}
               className="absolute inset-0 h-full w-full brightness-[1.02] contrast-[1.05] grayscale-[0.55] saturate-[0.9]"
             >
-              <iframe
-                title="Map"
-                width="100%"
-                height="100%"
-                style={{ border: 0 }}
-                src={embedMapUrl}
-                allowFullScreen
-                referrerPolicy="no-referrer-when-downgrade"
-                onLoad={() => setIsMapLoaded(true)}
-                className={`transition-opacity duration-700 ${isMapLoaded ? 'opacity-100' : 'opacity-0'}`}
-              />
+              {embedMapUrl ? (
+                <iframe
+                  title="Map"
+                  width="100%"
+                  height="100%"
+                  style={{ border: 0 }}
+                  src={embedMapUrl}
+                  allowFullScreen
+                  referrerPolicy="no-referrer-when-downgrade"
+                  onLoad={() => setIsMapLoaded(true)}
+                  className={`transition-opacity duration-700 ${isMapLoaded ? 'opacity-100' : 'opacity-0'}`}
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-center bg-neutral-100 px-8 text-center dark:bg-neutral-900">
+                  <a
+                    href={openMapUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-full bg-neutral-950 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-neutral-900"
+                  >
+                    <MapIcon className="h-5 w-5" />
+                    View on Map
+                  </a>
+                </div>
+              )}
             </motion.div>
 
-            {!isMapLoaded && (
+            {embedMapUrl && !isMapLoaded && (
               <div className="absolute inset-0 flex items-center justify-center bg-neutral-200 transition-colors dark:bg-neutral-900">
                 <Loader2 className="h-8 w-8 animate-spin text-gray-400" />
               </div>
             )}
 
             <motion.button
+              type="button"
               initial={{ opacity: 0, scale: 0.5 }}
               animate={{ opacity: 1, scale: 1 }}
               onClick={toggleOpen}

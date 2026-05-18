@@ -11,10 +11,17 @@ import { telegramChannels } from '../config/channels'
 import { handleIncomingTelegramMessage } from '../messaging/receiver'
 import { handleSessionTerminated } from '../session/terminator'
 import { handleReadReceipt } from '../messaging/read-receipt'
-import { handleInboxRead } from '../messaging/inbox-read'
+import { handleInboxRead, handleInboxUnreadSnapshot } from '../messaging/inbox-read'
 import { broadcastRealtime } from '../../realtime'
 import { saveTelegramUserStatus } from '../contact-status'
-import type { IncomingTelegramMessage, SessionTerminatedEvent, UserStatusUpdate, ReadReceiptUpdate, InboxReadUpdate } from '../types'
+import type {
+  IncomingTelegramMessage,
+  SessionTerminatedEvent,
+  UserStatusUpdate,
+  ReadReceiptUpdate,
+  InboxReadUpdate,
+  InboxUnreadSnapshotUpdate,
+} from '../types'
 
 let messageSubscriber: Redis | null = null
 
@@ -100,6 +107,20 @@ export async function startMessageSubscriber(): Promise<void> {
           if (rawData.type === 'inbox_read') {
             const inboxData = rawData as unknown as InboxReadUpdate
             await handleInboxRead(inboxData)
+            return
+          }
+
+          if (rawData.type === 'inbox_unread_snapshot') {
+            const snapshotData: InboxUnreadSnapshotUpdate = {
+              type: 'inbox_unread_snapshot',
+              channelAccountId:
+                typeof rawData.channelAccountId === 'string' ? rawData.channelAccountId : '',
+              workspaceId: typeof rawData.workspaceId === 'string' ? rawData.workspaceId : '',
+              chatId: typeof rawData.chatId === 'string' ? rawData.chatId : '',
+              unreadCount: typeof rawData.unreadCount === 'number' ? rawData.unreadCount : 0,
+              timestamp: typeof rawData.timestamp === 'number' ? rawData.timestamp : receivedAt,
+            }
+            await handleInboxUnreadSnapshot(snapshotData)
             return
           }
 

@@ -100,7 +100,8 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
     // Sentry Session Replay Web Worker'i blob: orqali ishlaydi. Safari 15.4
     // va eski versiyalar `child-src` ni ham tekshiradi, shuning uchun ikkalasi ham bor.
     "worker-src 'self' blob:",
-    "child-src 'self' blob:",
+    "frame-src 'self' blob: https://www.openstreetmap.org",
+    "child-src 'self' blob: https://www.openstreetmap.org",
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",

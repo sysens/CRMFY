@@ -30,8 +30,21 @@ interface ResetConversationUnreadByIdInput {
   source: string
 }
 
+interface SetConversationUnreadInput {
+  workspaceId: string
+  channelAccountId: string
+  externalChatIds: string[]
+  unreadCount: number
+  source: string
+}
+
 function normalizeIdList(values: string[]): string[] {
   return [...new Set(values.map((value) => value.trim()).filter((value) => value.length > 0))]
+}
+
+function normalizeUnreadCount(value: number): number {
+  if (!Number.isFinite(value)) return 0
+  return Math.max(0, Math.trunc(value))
 }
 
 async function applyUnreadReset(params: {
@@ -70,6 +83,71 @@ async function applyUnreadReset(params: {
   )
 
   return params.conversationId
+}
+
+export async function setConversationUnreadCount(
+  input: SetConversationUnreadInput
+): Promise<string | null> {
+  const externalChatIds = normalizeIdList(input.externalChatIds)
+  if (externalChatIds.length === 0) {
+    return null
+  }
+
+  const nextUnreadCount = normalizeUnreadCount(input.unreadCount)
+  const conversation = await prisma.conversation.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      channelAccountId: input.channelAccountId,
+      externalChatId: { in: externalChatIds },
+    },
+    select: {
+      id: true,
+      unreadCount: true,
+    },
+  })
+
+  if (!conversation) {
+    logger.debug(
+      {
+        workspaceId: input.workspaceId,
+        channelAccountId: input.channelAccountId,
+        externalChatIds,
+        source: input.source,
+      },
+      "Conversation not found for unread snapshot"
+    )
+    return null
+  }
+
+  if ((conversation.unreadCount ?? 0) === nextUnreadCount) {
+    return conversation.id
+  }
+
+  await prisma.conversation.update({
+    where: { id: conversation.id },
+    data: { unreadCount: nextUnreadCount },
+  })
+
+  await Promise.all([
+    broadcastConversationUpdated(input.workspaceId, conversation.id, {
+      unreadCount: nextUnreadCount,
+    }),
+    invalidateConversationsCache(input.workspaceId),
+  ])
+
+  logger.info(
+    {
+      workspaceId: input.workspaceId,
+      channelAccountId: input.channelAccountId,
+      externalChatIds,
+      conversationId: conversation.id,
+      unreadCount: nextUnreadCount,
+      source: input.source,
+    },
+    "Conversation unread count synced"
+  )
+
+  return conversation.id
 }
 
 export async function resetConversationUnreadCount(

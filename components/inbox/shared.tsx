@@ -178,18 +178,33 @@ export const getMediaUrl = (url: string | undefined | null) => {
   const isWhatsAppAvatar = trimmedUrl.includes('pps.whatsapp.net/');
 
   let metaHost = ''
+  let metaPath = ''
   try {
-    metaHost = new URL(trimmedUrl).hostname.toLowerCase()
+    const parsedMetaUrl = new URL(trimmedUrl)
+    metaHost = parsedMetaUrl.hostname.toLowerCase()
+    metaPath = parsedMetaUrl.pathname.toLowerCase()
   } catch {
     metaHost = ''
+    metaPath = ''
   }
 
+  const isInstagramPermalink =
+    /(^|\.)instagram\.com$/i.test(metaHost) &&
+    /^\/(p|reel|reels|tv)\//i.test(metaPath)
+  const isFacebookPermalink =
+    /(^|\.)facebook\.com$/i.test(metaHost) &&
+    /^\/(share|watch|reel|reels|video|videos)\//i.test(metaPath)
   const isMetaAvatar =
     metaHost.endsWith('fbcdn.net') ||
     metaHost.endsWith('cdninstagram.com') ||
-    /\.instagram\.com$/i.test(metaHost) ||
     metaHost.endsWith('fbsbx.com') ||
-    /\.facebook\.com$/i.test(metaHost);
+    ((/\.instagram\.com$/i.test(metaHost) || /\.facebook\.com$/i.test(metaHost)) &&
+      !isInstagramPermalink &&
+      !isFacebookPermalink);
+
+  if (isInstagramPermalink || isFacebookPermalink) {
+    return undefined;
+  }
   
   if (isTelegram || isR2 || isWhatsAppAvatar || isMetaAvatar) {
     return `/api/media/proxy?url=${encodeURIComponent(trimmedUrl)}`;
