@@ -39,9 +39,29 @@ function isSameOptionalDate(left: Date | null, right: Date | null): boolean {
   return left.getTime() === right.getTime()
 }
 
+function attachmentSemanticType(attachment: ZernioInboxAttachment | null): string | null {
+  return firstNonEmpty(
+    attachment?.contentType,
+    attachment?.mimeType,
+    attachment?.mediaType,
+    attachment?.type
+  )?.toLowerCase() ?? null
+}
+
+function attachmentMediaUrl(attachment: ZernioInboxAttachment | null): string | null {
+  return firstNonEmpty(
+    attachment?.url,
+    attachment?.mediaUrl,
+    attachment?.downloadUrl,
+    attachment?.fileUrl,
+    attachment?.previewUrl,
+    attachment?.thumbnailUrl
+  )
+}
+
 function attachmentMimeType(attachment: ZernioInboxAttachment | null): string | null {
-  if (!attachment?.type) return null
-  const type = attachment.type.toLowerCase()
+  const type = attachmentSemanticType(attachment)
+  if (!type) return null
   if (type.includes("/")) return type
   if (type === "image") return "image/jpeg"
   if (type === "video") return "video/mp4"
@@ -50,12 +70,65 @@ function attachmentMimeType(attachment: ZernioInboxAttachment | null): string | 
 }
 
 function attachmentPlaceholder(attachment: ZernioInboxAttachment | null): string {
-  if (!attachment?.type) return "[Media]"
-  const type = attachment.type.toLowerCase()
+  const type = attachmentSemanticType(attachment)
+  if (!type) return "[Media]"
   if (type === "image") return "[Image]"
   if (type === "video") return "[Video]"
   if (type === "audio") return "[Audio]"
+  if (type.startsWith("image/")) return "[Image]"
+  if (type.startsWith("video/")) return "[Video]"
+  if (type.startsWith("audio/")) return "[Audio]"
   return "[File]"
+}
+
+function topLevelMessageAttachment(message: ZernioInboxMessage): ZernioInboxAttachment | null {
+  const url = firstNonEmpty(
+    message.attachmentUrl,
+    message.mediaUrl,
+    message.downloadUrl,
+    message.fileUrl,
+    message.previewUrl
+  )
+  const type = firstNonEmpty(
+    message.attachmentType,
+    message.contentType,
+    message.mimeType,
+    message.mediaType
+  )
+
+  if (!url && !type) return null
+
+  return {
+    url: url ?? undefined,
+    type: type ?? undefined,
+    contentType: message.contentType,
+    mimeType: message.mimeType,
+    mediaType: message.mediaType,
+    previewUrl: message.previewUrl,
+    fileUrl: message.fileUrl,
+    downloadUrl: message.downloadUrl,
+  }
+}
+
+export interface ZernioMessageContent {
+  text: string
+  mediaUrl: string | null
+  mediaType: string | null
+}
+
+export function zernioMessageContentFromMessage(message: ZernioInboxMessage): ZernioMessageContent {
+  const firstAttachment =
+    message.attachments?.find((item) => attachmentMediaUrl(item)) ??
+    topLevelMessageAttachment(message)
+  const mediaUrl = attachmentMediaUrl(firstAttachment)
+
+  return {
+    text:
+      firstNonEmpty(message.message, message.subject) ??
+      (mediaUrl ? attachmentPlaceholder(firstAttachment) : ""),
+    mediaUrl,
+    mediaType: attachmentMimeType(firstAttachment),
+  }
 }
 
 const PLACEHOLDER_NAME_PATTERNS: RegExp[] = [
@@ -318,11 +391,7 @@ export async function syncZernioMessage(
   const externalMessageId = message.id.trim()
   if (!externalMessageId) return { createdIncoming: false }
 
-  const firstAttachment = message.attachments?.find((item) => item.url || item.previewUrl) ?? null
-  const mediaUrl = firstNonEmpty(firstAttachment?.url, firstAttachment?.previewUrl)
-  const text =
-    firstNonEmpty(message.message, message.subject) ??
-    (mediaUrl ? attachmentPlaceholder(firstAttachment) : "")
+  const { text, mediaUrl, mediaType } = zernioMessageContentFromMessage(message)
 
   const existing = await tx.message.findUnique({
     where: {
@@ -348,7 +417,7 @@ export async function syncZernioMessage(
     direction: message.direction === "outgoing" ? Direction.out : Direction.in,
     text,
     mediaUrl,
-    mediaType: attachmentMimeType(firstAttachment),
+    mediaType,
     status: MessageStatus.sent,
     createdAt: zernioDate(message.createdAt ?? message.sentAt),
     deletedAt: message.isDeleted ? zernioDate(message.deletedAt) : null,

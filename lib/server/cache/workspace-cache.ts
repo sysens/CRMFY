@@ -233,17 +233,20 @@ interface UnreadConversationCountInput {
   workspaceId: string
   userId: string
   canViewAll: boolean
+  inboxRoutingMode?: "per_user" | "centralized"
 }
 
 function buildUnreadConversationCountWhere(input: UnreadConversationCountInput): Prisma.ConversationWhereInput {
-  return {
-    workspaceId: input.workspaceId,
-    unreadCount: { gt: 0 },
-    deletedAt: null,
-    archivedAt: null,
-    blockedAt: null,
-    ...(!input.canViewAll
+  const restrictedScope =
+    input.inboxRoutingMode === "centralized"
       ? {
+          OR: [
+            { assignedUserId: input.userId },
+            { lead: { ownerId: input.userId } },
+            { contact: { ownerId: input.userId } },
+          ],
+        }
+      : {
           OR: [
             { assignedUserId: input.userId },
             {
@@ -268,7 +271,14 @@ function buildUnreadConversationCountWhere(input: UnreadConversationCountInput):
             },
           ],
         }
-      : {}),
+
+  return {
+    workspaceId: input.workspaceId,
+    unreadCount: { gt: 0 },
+    deletedAt: null,
+    archivedAt: null,
+    blockedAt: null,
+    ...(!input.canViewAll ? restrictedScope : {}),
   }
 }
 
@@ -279,7 +289,7 @@ async function fetchUnreadConversationCount(input: UnreadConversationCountInput)
 }
 
 export async function getCachedUnreadConversationCount(input: UnreadConversationCountInput): Promise<number> {
-  const scopeKey = input.canViewAll ? "all" : `user:${input.userId}`
+  const scopeKey = input.canViewAll ? "all" : `user:${input.userId}:${input.inboxRoutingMode ?? "per_user"}`
   const cacheKey = `unread-count:${input.workspaceId}:${scopeKey}`
 
   const cached = await getCached<number>(cacheKey)
@@ -407,7 +417,7 @@ async function fetchConversations(
     take: limit + 1,
     cursor: cursor ? { id: cursor } : undefined,
     skip: cursor ? 1 : 0,
-    orderBy: { lastMessageAt: "desc" },
+    orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
     include: {
       contact: {
         select: {

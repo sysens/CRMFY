@@ -6,8 +6,9 @@ import {
   participantUsernameFromConversation,
   zernioConversationWithSenderNameFallback,
   zernioContactNameFromConversation,
+  zernioMessageContentFromMessage,
 } from "@/lib/server/zernio-inbox-persistence"
-import type { ZernioInboxConversation } from "@/lib/server/zernio-inbox-client"
+import type { ZernioInboxConversation, ZernioInboxMessage } from "@/lib/server/zernio-inbox-client"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 describe("zernio inbox avatar extraction", () => {
@@ -121,5 +122,47 @@ describe("zernio inbox contact naming", () => {
     ])
 
     expect(zernioContactNameFromConversation(Provider.facebook, enriched)).toBe("Raximov 22297")
+  })
+})
+
+describe("zernio inbox media extraction", () => {
+  it("uses top-level media fields when Zernio does not send attachments array", () => {
+    const message = {
+      id: "msg-media-1",
+      conversationId: "conv-1",
+      accountId: "account-1",
+      platform: "instagram",
+      direction: "incoming",
+      mediaUrl: "https://cdn.zernio.example/media/image-1.jpg",
+      contentType: "image/jpeg",
+    } satisfies ZernioInboxMessage
+
+    expect(zernioMessageContentFromMessage(message)).toEqual({
+      text: "[Image]",
+      mediaUrl: "https://cdn.zernio.example/media/image-1.jpg",
+      mediaType: "image/jpeg",
+    })
+  })
+
+  it("uses attachment URL aliases instead of falling back to media-only text", () => {
+    const message = {
+      id: "msg-media-2",
+      conversationId: "conv-1",
+      accountId: "account-1",
+      platform: "instagram",
+      direction: "incoming",
+      attachments: [
+        {
+          mediaUrl: "https://cdn.zernio.example/media/video-1.mp4",
+          mediaType: "video",
+        },
+      ],
+    } satisfies ZernioInboxMessage
+
+    expect(zernioMessageContentFromMessage(message)).toEqual({
+      text: "[Video]",
+      mediaUrl: "https://cdn.zernio.example/media/video-1.mp4",
+      mediaType: "video/mp4",
+    })
   })
 })

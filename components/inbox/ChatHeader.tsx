@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useSyncExternalStore } from 'react';
+import Link from 'next/link';
 import {
   Phone,
   Video,
@@ -285,6 +286,9 @@ interface ChatHeaderProps {
 
 export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, onToggleScripts, contactStatusOverride }: ChatHeaderProps) {
   const displayName = getConversationDisplayName(conversation);
+  const contactProfileHref = conversation.contact?.id
+    ? `/contacts/${encodeURIComponent(conversation.contact.id)}`
+    : null;
   const status = contactStatusOverride ?? conversation.contactStatus;
   const isOnline = status?.isOnline ?? false;
   const lastSeenAt = status?.lastSeenAt;
@@ -308,9 +312,18 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
         </Avatar>
         <div className="flex flex-col">
           <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold leading-none tracking-tight">
-              {displayName}
-            </span>
+            {contactProfileHref ? (
+              <Link
+                href={contactProfileHref}
+                className="text-sm font-semibold leading-none tracking-tight underline-offset-4 hover:text-orange-500 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+              >
+                {displayName}
+              </Link>
+            ) : (
+              <span className="text-sm font-semibold leading-none tracking-tight">
+                {displayName}
+              </span>
+            )}
             {conversation.channel && (
               <PlatformIcon provider={conversation.channel.provider} className="w-4 h-4" />
             )}

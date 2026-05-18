@@ -83,7 +83,18 @@ export async function findConversationDetail(workspaceId: string, id: string) {
       assignedUserId: true,
       archivedAt: true,
       blockedAt: true,
-      channelAccount: { select: { id: true, name: true, provider: true, userId: true } },
+      channelAccount: {
+        select: {
+          id: true,
+          name: true,
+          provider: true,
+          userId: true,
+          members: {
+            where: { workspaceId },
+            select: { userId: true },
+          },
+        },
+      },
       contact: {
         select: {
           id: true,
@@ -123,6 +134,10 @@ export async function findConversationPermissionRecord(workspaceId: string, id: 
           externalId: true,
           accessTokenEncrypted: true,
           credentials: true,
+          members: {
+            where: { workspaceId },
+            select: { userId: true },
+          },
         },
       },
       contact: { select: { ownerId: true } },

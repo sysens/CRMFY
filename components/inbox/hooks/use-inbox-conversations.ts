@@ -6,6 +6,7 @@ import type { Conversation, ConversationsResponse } from '@/lib/types/inbox'
 
 interface UseInboxConversationsOptions {
   includeArchived: boolean
+  unreadOnly: boolean
 }
 
 interface RealtimeConversationMessage {
@@ -27,11 +28,13 @@ const CONVERSATION_PAGE_LIMIT = 100
 
 function buildConversationsKey(
   includeArchived: boolean,
-  includeStatus: boolean
+  includeStatus: boolean,
+  unreadOnly: boolean
 ): string {
   const params = new URLSearchParams()
   if (includeArchived) params.set('includeArchived', 'true')
   if (!includeStatus) params.set('includeStatus', 'false')
+  if (unreadOnly) params.set('unreadOnly', 'true')
   return `/api/inbox/conversations?${params.toString()}`
 }
 
@@ -94,6 +97,49 @@ function countUnreadConversations(conversations: Conversation[]): number {
   return conversations.filter((conversation) => conversation.unreadCount > 0).length
 }
 
+function adjustUnreadConversationCount(
+  currentCount: number,
+  previousUnreadCount: number,
+  nextUnreadCount: number
+): number {
+  const wasUnread = previousUnreadCount > 0
+  const isUnread = nextUnreadCount > 0
+
+  if (wasUnread === isUnread) {
+    return currentCount
+  }
+
+  return Math.max(0, currentCount + (isUnread ? 1 : -1))
+}
+
+function mergeRefreshedFirstPage(
+  existing: Conversation[],
+  refreshed: Conversation[]
+): Conversation[] {
+  if (existing.length === 0) {
+    return refreshed
+  }
+
+  const refreshedIds = new Set(refreshed.map((conversation) => conversation.id))
+  return [
+    ...refreshed,
+    ...existing.filter((conversation) => !refreshedIds.has(conversation.id)),
+  ]
+}
+
+function nextCursorAfterRefresh(
+  previous: ConversationsResponse | undefined,
+  refreshed: ConversationsResponse
+): string | null {
+  if (!previous) {
+    return refreshed.nextCursor
+  }
+
+  return previous.conversations.length > refreshed.conversations.length
+    ? previous.nextCursor
+    : refreshed.nextCursor
+}
+
 function deriveAvailableProviders(conversations: Conversation[]): string[] {
   return Array.from(
     new Set(
@@ -104,10 +150,10 @@ function deriveAvailableProviders(conversations: Conversation[]): string[] {
   )
 }
 
-export function useInboxConversations({ includeArchived }: UseInboxConversationsOptions) {
+export function useInboxConversations({ includeArchived, unreadOnly }: UseInboxConversationsOptions) {
   const key = useMemo(
-    () => buildConversationsKey(includeArchived, false),
-    [includeArchived]
+    () => buildConversationsKey(includeArchived, false, unreadOnly),
+    [includeArchived, unreadOnly]
   )
   const [loadingMore, setLoadingMore] = useState(false)
 
@@ -122,14 +168,14 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
   const conversations = useMemo(() => data?.conversations ?? [], [data?.conversations])
   const availableProviders = useMemo(() => data?.availableProviders ?? [], [data?.availableProviders])
   const totalCount = data?.totalCount ?? conversations.length
-  const unreadConversationCount = data?.unreadConversationCount ?? conversations.filter((item) => item.unreadCount > 0).length
+  const unreadConversationCount = data?.unreadConversationCount ?? countUnreadConversations(conversations)
 
   const fetchConversations = useCallback(
     async (opts?: { silent?: boolean; includeStatus?: boolean }) => {
       try {
         const nextPage = await fetchConversationPage(
           buildPaginatedConversationsUrl(
-            buildConversationsKey(includeArchived, opts?.includeStatus !== false),
+            buildConversationsKey(includeArchived, opts?.includeStatus !== false, unreadOnly),
             null
           )
         )
@@ -150,16 +196,16 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
         return { success: false }
       }
     },
-    [includeArchived, mutate]
+    [includeArchived, mutate, unreadOnly]
   )
 
   const refreshFirstPage = useCallback(async () => {
     try {
       const page = await fetchConversationPage(buildPaginatedConversationsUrl(key, null))
       await mutate(
-        () => ({
-          conversations: page.conversations,
-          nextCursor: page.nextCursor,
+        (prev) => ({
+          conversations: mergeRefreshedFirstPage(prev?.conversations ?? [], page.conversations),
+          nextCursor: nextCursorAfterRefresh(prev, page),
           availableProviders: page.availableProviders,
           totalCount: page.totalCount,
           unreadConversationCount: page.unreadConversationCount,
@@ -208,8 +254,8 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
               nextPage.availableProviders.length > 0
                 ? Array.from(new Set([...deriveAvailableProviders(nextConversations), ...nextPage.availableProviders]))
                 : deriveAvailableProviders(nextConversations),
-            totalCount: Math.max(nextPage.totalCount, nextConversations.length),
-            unreadConversationCount: countUnreadConversations(nextConversations),
+            totalCount: nextPage.totalCount,
+            unreadConversationCount: nextPage.unreadConversationCount,
           }
         },
         false
@@ -235,16 +281,17 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
           const current = prev.conversations[index]
           const updated = { ...current, ...update }
           const shouldPromote = update.lastMessageAt !== undefined || update.lastMessage !== undefined
+          const nextConversations = shouldPromote
+            ? reorderWithConversationOnTop(prev.conversations, id, updated)
+            : prev.conversations.map((item) => (item.id === id ? updated : item))
 
           return {
             ...prev,
-            conversations: shouldPromote
-              ? reorderWithConversationOnTop(prev.conversations, id, updated)
-              : prev.conversations.map((item) => (item.id === id ? updated : item)),
-            unreadConversationCount: countUnreadConversations(
-              shouldPromote
-                ? reorderWithConversationOnTop(prev.conversations, id, updated)
-                : prev.conversations.map((item) => (item.id === id ? updated : item))
+            conversations: nextConversations,
+            unreadConversationCount: adjustUnreadConversationCount(
+              prev.unreadConversationCount,
+              current.unreadCount,
+              updated.unreadCount
             ),
           }
         },
@@ -304,8 +351,10 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
           return {
             ...prev,
             conversations: reorderWithConversationOnTop(prev.conversations, conversationId, updated),
-            unreadConversationCount: countUnreadConversations(
-              reorderWithConversationOnTop(prev.conversations, conversationId, updated)
+            unreadConversationCount: adjustUnreadConversationCount(
+              prev.unreadConversationCount,
+              current.unreadCount,
+              updated.unreadCount
             ),
           }
         },
@@ -323,12 +372,15 @@ export function useInboxConversations({ includeArchived }: UseInboxConversations
         (prev) => {
           if (!prev) return prev
           const nextConversations = prev.conversations.filter((item) => item.id !== id)
+          const removedConversation = prev.conversations.find((item) => item.id === id)
           return {
             ...prev,
             conversations: nextConversations,
             availableProviders: deriveAvailableProviders(nextConversations),
             totalCount: Math.max(prev.totalCount - 1, nextConversations.length),
-            unreadConversationCount: countUnreadConversations(nextConversations),
+            unreadConversationCount: removedConversation
+              ? adjustUnreadConversationCount(prev.unreadConversationCount, removedConversation.unreadCount, 0)
+              : prev.unreadConversationCount,
           }
         },
         false

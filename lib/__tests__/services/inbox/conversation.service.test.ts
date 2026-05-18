@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const findConversationDetail = vi.fn()
 const findWorkspaceInboxRoutingMode = vi.fn()
+const findAvailableConversationProviders = vi.fn()
+const countConversationTotals = vi.fn()
 const hasPermissionForAuth = vi.fn()
 const normalizePublicFileUrl = vi.fn((value: string | null) => value)
 const getCachedConversations = vi.fn()
@@ -15,6 +17,8 @@ const markTelegramChatRead = vi.fn()
 vi.mock("@/lib/server/services/conversation.repository", () => ({
   findConversationDetail,
   findWorkspaceInboxRoutingMode,
+  findAvailableConversationProviders,
+  countConversationTotals,
 }))
 
 vi.mock("@/lib/server/cache/workspace-cache", () => ({
@@ -87,6 +91,10 @@ describe("conversation service access", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     findWorkspaceInboxRoutingMode.mockResolvedValue("centralized")
+    findAvailableConversationProviders.mockResolvedValue([])
+    countConversationTotals.mockResolvedValue({ totalCount: 0, unreadConversationCount: 0 })
+    getCachedConversations.mockResolvedValue({ conversations: [], nextCursor: null })
+    getCachedUnreadConversationCount.mockResolvedValue(0)
   })
 
   it("blocks users from viewing conversations outside their own scope", async () => {
@@ -140,5 +148,44 @@ describe("conversation service access", () => {
       provider: "telegram",
     })
     expect(result.contact?.avatarUrl).toBe("/avatar.png")
+  })
+
+  it("counts unread conversations with the same centralized scope used by the list", async () => {
+    hasPermissionForAuth.mockResolvedValue(false)
+    findWorkspaceInboxRoutingMode.mockResolvedValue("centralized")
+    getCachedUnreadConversationCount.mockResolvedValue(20)
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    const result = await conversationService.getUnreadCount(createAuth("agent-1"))
+
+    expect(result).toBe(20)
+    expect(getCachedUnreadConversationCount).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      userId: "agent-1",
+      canViewAll: false,
+      inboxRoutingMode: "centralized",
+    })
+  })
+
+  it("uses unread filtering for the page without shrinking total tab counts", async () => {
+    hasPermissionForAuth.mockResolvedValue(true)
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    await conversationService.listConversations(createAuth("agent-1"), {
+      limit: 100,
+      unreadOnly: true,
+      includeArchived: false,
+      includeStatus: false,
+    })
+
+    expect(getCachedConversations).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({ unreadOnly: true }),
+      undefined,
+      100
+    )
+    expect(countConversationTotals).toHaveBeenCalledWith(
+      expect.not.objectContaining({ unreadCount: { gt: 0 } })
+    )
   })
 })

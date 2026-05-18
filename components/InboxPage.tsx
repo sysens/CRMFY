@@ -134,7 +134,7 @@ export function InboxPage() {
     updateConversation,
     applyRealtimeMessage,
     removeConversation,
-  } = useInboxConversations({ includeArchived: showArchived })
+  } = useInboxConversations({ includeArchived: showArchived, unreadOnly })
 
   const {
     messages,

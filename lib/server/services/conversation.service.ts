@@ -27,16 +27,7 @@ interface ConversationWhereOptions {
   inboxRoutingMode?: InboxRoutingMode
 }
 
-type ConversationAssignmentScope =
-  | { assignedUserId: string }
-  | { lead: { ownerId: string } }
-  | { contact: { ownerId: string } }
-  | {
-      AND: [
-        { assignedUserId: null },
-        { channelAccount: { userId: string } },
-      ]
-    }
+type ConversationAssignmentScope = Prisma.ConversationWhereInput
 
 async function loadWorkspaceInboxMode(workspaceId: string): Promise<InboxRoutingMode> {
   return repository.findWorkspaceInboxRoutingMode(workspaceId)
@@ -138,7 +129,21 @@ function buildConversationWhere({
           {
             AND: [
               { assignedUserId: null },
-              { channelAccount: { userId } },
+              {
+                channelAccount: {
+                  OR: [
+                    { userId },
+                    {
+                      members: {
+                        some: {
+                          workspaceId,
+                          userId,
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
             ],
           },
         ]
@@ -164,7 +169,7 @@ async function ensureConversationPermission(
   auth: AuthenticatedContext,
   conversation: {
     assignedUserId: string | null
-    channelAccount: { userId: string | null } | null
+    channelAccount: { userId: string | null; members?: Array<{ userId: string }> } | null
     lead?: { ownerId: string | null } | null
     contact?: { ownerId: string | null } | null
   },
@@ -192,8 +197,10 @@ async function ensureConversationPermission(
   }
 
   // Per-user rejimda (default): channel account egasi unassigned chatlarni ko'radi.
+  const isChannelMember =
+    conversation.channelAccount?.members?.some((member) => member.userId === auth.user.id) ?? false
   const isOwnUnassigned =
-    !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
+    !conversation.assignedUserId && (conversation.channelAccount?.userId === auth.user.id || isChannelMember)
   if (!isOwnUnassigned) {
     throw new Error("Forbidden")
   }
@@ -216,6 +223,16 @@ export class ConversationService {
       userId: restrictToCurrentUser ? auth.user.id : undefined,
       inboxRoutingMode,
     })
+    const countWhere = buildConversationWhere({
+      workspaceId: auth.workspace.id,
+      contactId: input.contactId,
+      dealId: input.dealId,
+      unreadOnly: false,
+      includeArchived: input.includeArchived,
+      restrictToCurrentUser,
+      userId: restrictToCurrentUser ? auth.user.id : undefined,
+      inboxRoutingMode,
+    })
 
     const [{ conversations, nextCursor }, availableProviders, counts] = await Promise.all([
       getCachedConversations(
@@ -232,8 +249,8 @@ export class ConversationService {
         input.cursor,
         input.limit
       ),
-      fetchAvailableProviders(conversationWhere),
-      fetchConversationCounts(conversationWhere),
+      fetchAvailableProviders(countWhere),
+      fetchConversationCounts(countWhere),
     ])
 
     const mappedConversations = await Promise.all(
@@ -458,10 +475,14 @@ export class ConversationService {
 
   async getUnreadCount(auth: AuthenticatedContext) {
     const canViewAllConversations = await hasPermissionForAuth(auth, "inbox:view_all")
+    const inboxRoutingMode = canViewAllConversations
+      ? undefined
+      : await loadWorkspaceInboxMode(auth.workspace.id)
     return getCachedUnreadConversationCount({
       workspaceId: auth.workspace.id,
       userId: auth.user.id,
       canViewAll: canViewAllConversations,
+      inboxRoutingMode,
     })
   }
 }

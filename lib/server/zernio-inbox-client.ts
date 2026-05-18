@@ -40,6 +40,13 @@ export interface ZernioInboxAttachment {
   url?: string
   filename?: string
   previewUrl?: string
+  mediaUrl?: string
+  downloadUrl?: string
+  fileUrl?: string
+  thumbnailUrl?: string
+  mimeType?: string
+  contentType?: string
+  mediaType?: string
 }
 
 export interface ZernioInboxMessageSender {
@@ -61,6 +68,15 @@ export interface ZernioInboxMessage {
   direction?: "incoming" | "outgoing" | string
   createdAt?: string
   attachments?: ZernioInboxAttachment[]
+  attachmentUrl?: string
+  attachmentType?: ZernioAttachmentType | string
+  mediaUrl?: string
+  mediaType?: string
+  previewUrl?: string
+  fileUrl?: string
+  downloadUrl?: string
+  mimeType?: string
+  contentType?: string
   subject?: string
   isEdited?: boolean
   editedAt?: string
