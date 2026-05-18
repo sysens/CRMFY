@@ -39,13 +39,51 @@ function isSameOptionalDate(left: Date | null, right: Date | null): boolean {
   return left.getTime() === right.getTime()
 }
 
+function normalizedPathLike(value: string | null | undefined): string {
+  const trimmed = value?.trim()
+  if (!trimmed) return ""
+
+  try {
+    return new URL(trimmed, "https://crmfy.local").pathname.toLowerCase()
+  } catch {
+    return trimmed.split(/[?#]/, 1)[0]?.toLowerCase() ?? ""
+  }
+}
+
+function inferSemanticTypeFromFilename(value: string | null | undefined): string | null {
+  const raw = value?.trim().toLowerCase() ?? ""
+  const path = normalizedPathLike(value)
+  const candidate = `${path} ${raw}`
+  if (!candidate.trim()) return null
+
+  if (/\.(jpe?g|png|gif|webp|heic)(?:$|[?#&=\s])/i.test(candidate)) return "image"
+  if (/\.(mp4|mov|webm|m4v|avi)(?:$|[?#&=\s])/i.test(candidate)) return "video"
+  if (/\.(mp3|m4a|ogg|wav|aac)(?:$|[?#&=\s])/i.test(candidate)) return "audio"
+  return null
+}
+
 function attachmentSemanticType(attachment: ZernioInboxAttachment | null): string | null {
-  return firstNonEmpty(
+  const explicitType = firstNonEmpty(
     attachment?.contentType,
     attachment?.mimeType,
-    attachment?.mediaType,
+    attachment?.mediaType
+  )?.toLowerCase()
+  const inferredType =
+    inferSemanticTypeFromFilename(attachment?.filename) ??
+    inferSemanticTypeFromFilename(attachmentMediaUrl(attachment))
+  const providerType = firstNonEmpty(
     attachment?.type
   )?.toLowerCase() ?? null
+
+  if (!explicitType || explicitType === "application/octet-stream") {
+    return inferredType ?? providerType
+  }
+
+  if (providerType === "file" || providerType === "attachment" || providerType === "media") {
+    return inferredType ?? explicitType
+  }
+
+  return firstNonEmpty(explicitType, inferredType, providerType)?.toLowerCase() ?? null
 }
 
 function attachmentMediaUrl(attachment: ZernioInboxAttachment | null): string | null {
@@ -104,6 +142,7 @@ function topLevelMessageAttachment(message: ZernioInboxMessage): ZernioInboxAtta
     contentType: message.contentType,
     mimeType: message.mimeType,
     mediaType: message.mediaType,
+    filename: message.filename ?? message.fileName,
     previewUrl: message.previewUrl,
     fileUrl: message.fileUrl,
     downloadUrl: message.downloadUrl,

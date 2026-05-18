@@ -75,6 +75,8 @@ export interface ZernioInboxMessage {
   previewUrl?: string
   fileUrl?: string
   downloadUrl?: string
+  filename?: string
+  fileName?: string
   mimeType?: string
   contentType?: string
   subject?: string

@@ -402,29 +402,51 @@ function inferMediaKind(msg: Message): {
   const mediaUrl = (msg.mediaUrl ?? "").toLowerCase();
   const mediaType = (msg.mediaType ?? "").toLowerCase();
   const hasMediaUrl = mediaUrl.length > 0;
+  const mediaPath = mediaUrl.split(/[?#]/, 1)[0] ?? mediaUrl;
+  const isGenericFileType =
+    mediaType === "file" ||
+    mediaType === "attachment" ||
+    mediaType === "media" ||
+    mediaType === "application/octet-stream";
 
-  const looksLikeTelegramPhoto = mediaUrl.includes("/photo_");
+  const looksLikeTelegramPhoto = mediaPath.includes("/photo_");
   const looksLikeImageByExt =
-    mediaUrl.endsWith(".jpg") ||
-    mediaUrl.endsWith(".jpeg") ||
-    mediaUrl.endsWith(".png") ||
-    mediaUrl.endsWith(".gif") ||
-    mediaUrl.endsWith(".webp");
+    mediaPath.endsWith(".jpg") ||
+    mediaPath.endsWith(".jpeg") ||
+    mediaPath.endsWith(".png") ||
+    mediaPath.endsWith(".gif") ||
+    mediaPath.endsWith(".webp") ||
+    mediaPath.endsWith(".heic");
   const looksLikeAudioByExt =
-    mediaUrl.endsWith(".mp3") ||
-    mediaUrl.endsWith(".m4a") ||
-    mediaUrl.endsWith(".ogg") ||
-    mediaUrl.endsWith(".wav");
+    mediaPath.endsWith(".mp3") ||
+    mediaPath.endsWith(".m4a") ||
+    mediaPath.endsWith(".ogg") ||
+    mediaPath.endsWith(".wav") ||
+    mediaPath.endsWith(".aac");
   const looksLikeVideoByExt =
-    mediaUrl.endsWith(".mp4") ||
-    mediaUrl.endsWith(".mov") ||
-    mediaUrl.endsWith(".webm");
+    mediaPath.endsWith(".mp4") ||
+    mediaPath.endsWith(".mov") ||
+    mediaPath.endsWith(".webm") ||
+    mediaPath.endsWith(".m4v") ||
+    mediaPath.endsWith(".avi");
 
-  const isSticker = mediaType === "image/webp";
+  const isSticker = mediaType === "image/webp" || mediaType === "sticker";
   const isVideoNote = mediaType === "video_note";
-  const isImage = mediaType.startsWith("image/") || (!mediaType && (looksLikeTelegramPhoto || looksLikeImageByExt));
-  const isAudio = mediaType.startsWith("audio/") || (!mediaType && looksLikeAudioByExt);
-  const isVideo = isVideoNote || mediaType.startsWith("video/") || (!mediaType && looksLikeVideoByExt);
+  const isImage =
+    mediaType === "image" ||
+    mediaType.startsWith("image/") ||
+    ((mediaType.length === 0 || isGenericFileType) && (looksLikeTelegramPhoto || looksLikeImageByExt));
+  const isAudio =
+    mediaType === "audio" ||
+    mediaType.startsWith("audio/") ||
+    ((mediaType.length === 0 || isGenericFileType) && looksLikeAudioByExt);
+  const isVideo =
+    isVideoNote ||
+    mediaType === "video" ||
+    mediaType.startsWith("video/") ||
+    mediaType === "application/mp4" ||
+    mediaType === "application/x-mpegurl" ||
+    ((mediaType.length === 0 || isGenericFileType) && looksLikeVideoByExt);
   const isFile = hasMediaUrl && !isImage && !isAudio && !isVideo && !isSticker;
 
   return { isImage, isAudio, isVideo, isVideoNote, isSticker, isFile };
@@ -640,44 +662,53 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     return null;
   };
   const { isAudio, isVideo } = inferMediaKind(message);
-  const isSticker = message.mediaType === 'image/webp';
+  const isSticker = message.mediaType === 'image/webp' || message.mediaType === 'sticker';
   const locationAddress = !hasItems ? parseLocationAddress(message) : null;
+  const isLocationMessage = Boolean(locationAddress);
   const groupText = hasItems 
     ? message.items?.map(i => i.text).filter(Boolean).join('\n') 
     : message.text;
   const visibleText = locationAddress ? '' : groupText;
   const isCallMessage = Boolean(message.callType);
   const hasMedia = hasItems || Boolean(message.mediaUrl);
+  const hasVisualContent = hasMedia || isLocationMessage;
   const isAudioMessage = !hasItems && isAudio;
-  const isSimpleTextMessage = !isCallMessage && !hasMedia && !locationAddress && Boolean(visibleText);
+  const isSimpleTextMessage = !isCallMessage && !hasVisualContent && Boolean(visibleText);
 
   return (
     <div className={cn("flex flex-col px-4 py-2", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
         "flex flex-col max-w-116 text-[14px] shadow-sm overflow-hidden",
-        hasMedia ? "px-0.5 pb-2" : "px-3 py-2",
+        hasVisualContent ? "px-0.5 pb-2" : "px-3 py-2",
         isSimpleTextMessage && "rounded",
         isAudioMessage && "bg-transparent p-0 shadow-none",
         isVideo && "rounded-full shadow-none bg-[rgb(118,106,200,1)] px-0 py-0",
-        isCallMessage
-          ? "bg-transparent shadow-none p-0"
-          : isSticker && !groupText
-            ? "bg-transparent shadow-none px-0 py-0"
-            : isAudioMessage
-              ? "bg-transparent text-neutral-950 dark:text-neutral-50"
-            : isOutgoing
-              ? cn(
-                "bg-[rgb(118,106,200,1)] text-white flex-row",
-                isSimpleTextMessage ? "rounded" : "rounded-full rounded-br-none"
-              )
-              : cn(
-                "bg-transparent dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50",
-                isSimpleTextMessage ? "rounded" : "rounded-full rounded-bl-none"
-              ),isVideo && "dark:bg-transparent",
-              hasMedia && "flex-col rounded"
+        isLocationMessage
+          ? cn(
+              isOutgoing
+                ? "rounded-[28px] bg-[rgb(118,106,200,1)] px-2 py-2"
+                : "bg-transparent p-0 shadow-none"
+            )
+          : isCallMessage
+            ? "bg-transparent shadow-none p-0"
+            : isSticker && !groupText
+              ? "bg-transparent shadow-none px-0 py-0"
+              : isAudioMessage
+                ? "bg-transparent text-neutral-950 dark:text-neutral-50"
+                : isOutgoing
+                  ? cn(
+                      "bg-[rgb(118,106,200,1)] text-white flex-row",
+                      isSimpleTextMessage ? "rounded" : "rounded-full rounded-br-none"
+                    )
+                  : cn(
+                      "bg-transparent dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50",
+                      isSimpleTextMessage ? "rounded" : "rounded-full rounded-bl-none"
+                    ),
+        isVideo && "dark:bg-transparent",
+        hasVisualContent && "flex-col rounded"
       )}>
         {locationAddress ? (
-          <ViewOnMap address={locationAddress} className="my-1" />
+          <ViewOnMap address={locationAddress} isOutgoing={isOutgoing} />
         ) : isCallMessage ? (
           <CallMessageBubble
             text={message.text}
@@ -743,7 +774,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
           </p>
         )}
 
-        {!isCallMessage && !groupText && !message.mediaUrl && !hasItems && (
+        {!isCallMessage && !groupText && !message.mediaUrl && !hasItems && !locationAddress && (
           <p className="italic text-xs opacity-50">Media xabar keldi</p>
         )}
         {!isCallMessage && (

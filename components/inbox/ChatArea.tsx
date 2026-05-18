@@ -163,8 +163,8 @@ export function ChatArea({
             className={cn(
               "pointer-events-none absolute inset-0",
               wallpaper
-                ? "bg-neutral-50/[0.08] dark:bg-neutral-950/[0.14]"
-                : "bg-neutral-50/18 dark:bg-neutral-950/18 backdrop-blur-[1px]"
+                ? "bg-neutral-50/8 dark:bg-neutral-950/[0.14]"
+                : "bg-neutral-50/18 dark:bg-neutral-950/18"
             )}
           />
           <div className="absolute right-4 top-4 z-10 flex items-center gap-2">

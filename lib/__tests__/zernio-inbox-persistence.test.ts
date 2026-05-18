@@ -165,4 +165,27 @@ describe("zernio inbox media extraction", () => {
       mediaType: "video/mp4",
     })
   })
+
+  it("infers Instagram videos from file-like Zernio attachments", () => {
+    const message = {
+      id: "msg-media-3",
+      conversationId: "conv-1",
+      accountId: "account-1",
+      platform: "instagram",
+      direction: "incoming",
+      attachments: [
+        {
+          type: "file",
+          filename: "instagram-video.mp4",
+          downloadUrl: "https://cdn.zernio.example/download?id=video",
+        },
+      ],
+    } satisfies ZernioInboxMessage
+
+    expect(zernioMessageContentFromMessage(message)).toEqual({
+      text: "[Video]",
+      mediaUrl: "https://cdn.zernio.example/download?id=video",
+      mediaType: "video/mp4",
+    })
+  })
 })
