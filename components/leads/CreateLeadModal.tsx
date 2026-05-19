@@ -47,6 +47,10 @@ interface LeadStage {
   isCustom?: boolean
 }
 
+function isSingleSelectCustomField(field: CustomFieldDefinition): boolean {
+  return field.type === 'single_select'
+}
+
 export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId }: CreateLeadModalProps) => {
   const { confirmAsync } = useConfirmDialog()
   const [formData, setFormData] = useState({
@@ -90,6 +94,19 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
     return matchesDegree && matchesFaculty
   })
+  const leadingSelectCount = customFields.slice(0, 3).filter(isSingleSelectCustomField).length
+  const compactSelectCount =
+    customFields.slice(0, leadingSelectCount).every(isSingleSelectCustomField)
+      ? leadingSelectCount >= 3
+        ? 3
+        : leadingSelectCount >= 2
+          ? 2
+          : 0
+      : 0
+  const customFieldGridClassName =
+    compactSelectCount === 3
+      ? 'grid grid-cols-1 gap-3 lg:grid-cols-3'
+      : 'grid grid-cols-1 gap-3 sm:grid-cols-2'
   const defaultServiceTypeId = useMemo(() => {
     const general = serviceTypes.find((serviceType) => serviceType.key === 'general')
     return general?.id || serviceTypes[0]?.id || ''
@@ -444,6 +461,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
               <MemberPicker
@@ -453,9 +473,6 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                 roleNames={['Operator']}
               />
             </div>
-          </div>
-
-          <div className={isStagePreset ? "grid grid-cols-1 gap-4" : "grid grid-cols-2 gap-4"}>
             <div className="space-y-1">
               <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
               <Select
@@ -581,17 +598,26 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
           {customFields.length > 0 && (
             <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
               <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Qo'shimcha maydonlar</label>
-              <div className="space-y-3">
-                {customFields.map((field) => (
-                  <div key={field.id} className="space-y-1">
-                    <label className="text-xs text-neutral-500 dark:text-neutral-400">
-                      {field.label}
-                      {field.required ? <span className="ml-1 text-destructive">*</span> : null}
-                    </label>
+              <div className={customFieldGridClassName}>
+                {customFields.map((field, index) => {
+                  const isSelectField = isSingleSelectCustomField(field)
+                  const shouldSpanFull =
+                    (compactSelectCount === 2 && index >= 2) ||
+                    (compactSelectCount === 3 && index >= 3)
+                  const spanClassName = compactSelectCount === 3 ? 'space-y-1 lg:col-span-3' : 'space-y-1 sm:col-span-2'
+                  return (
+                  <div key={field.id} className={shouldSpanFull ? spanClassName : 'space-y-1'}>
+                    {!isSelectField ? (
+                      <label className="text-xs text-neutral-500 dark:text-neutral-400">
+                        {field.label}
+                        {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                      </label>
+                    ) : null}
                     <CustomFieldValueInput
                       field={field}
                       value={customFieldValues[field.id]}
                       disabled={isSaving}
+                      placeholder={`${field.label}${field.required ? ' *' : ''}`}
                       onChange={(value) =>
                         setCustomFieldValues((prev) => ({
                           ...prev,
@@ -600,7 +626,8 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                       }
                     />
                   </div>
-                ))}
+                  )
+                })}
               </div>
             </div>
           )}

@@ -59,6 +59,47 @@ describe("LeadService.getKanbanData", () => {
     expect(data.leads[0]).not.toHaveProperty("deals")
   })
 
+  it("pipeline tanlanganda deal stage legacy lead statusidan ustun turadi", async () => {
+    listLeadStagesMock.mockResolvedValue([
+      {
+        id: "NEW",
+        name: "Yangi lid",
+        color: "#3b82f6",
+        order: 1,
+        isCustom: false,
+      },
+      {
+        id: "CONTACTED",
+        name: "Aloqa qilindi",
+        color: "#f59e0b",
+        order: 2,
+        isCustom: false,
+      },
+    ])
+    findKanbanLeadsMock.mockResolvedValue([
+      {
+        id: "lead_pipeline_stage",
+        workspaceId: "ws_1",
+        status: "NEW",
+        title: "Pipeline lead",
+        name: "Test",
+        tasks: [],
+        internalMessages: [],
+        _count: { crmDocuments: 0 },
+        owner: null,
+        deals: [{ stageId: "CONTACTED" }],
+      },
+    ])
+
+    const { LeadService } = await import("@/lib/server/services/lead.service")
+    const data = await new LeadService().getKanbanData("ws_1", undefined, "pipeline_call")
+
+    expect(data.leads[0]).toMatchObject({
+      id: "lead_pipeline_stage",
+      status: "CONTACTED",
+    })
+  })
+
   it("legacy NEW statusli lidlarni pipeline'dagi birinchi mos custom stage'ga joylaydi", async () => {
     listLeadStagesMock.mockResolvedValue([
       {

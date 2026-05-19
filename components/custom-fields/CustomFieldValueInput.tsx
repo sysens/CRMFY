@@ -40,6 +40,7 @@ interface CustomFieldValueInputProps {
   field: CustomFieldValueInputDefinition
   value: CustomFieldFormValue | undefined
   disabled?: boolean
+  placeholder?: string
   onChange: (value: CustomFieldFormValue) => void
   onCommit?: (value: CustomFieldFormValue) => void | Promise<void>
 }
@@ -69,6 +70,7 @@ export function CustomFieldValueInput({
   field,
   value,
   disabled,
+  placeholder,
   onChange,
   onCommit,
 }: CustomFieldValueInputProps) {
@@ -147,8 +149,8 @@ export function CustomFieldValueInput({
         }}
         disabled={disabled}
       >
-        <SelectTrigger>
-          <SelectValue placeholder="Tanlang" />
+        <SelectTrigger className="w-full">
+          <SelectValue placeholder={placeholder ?? 'Tanlang'} />
         </SelectTrigger>
         <SelectContent className="z-[80]">
           {(field.optionsJson ?? []).map((option) => (

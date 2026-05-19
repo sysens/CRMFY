@@ -86,6 +86,11 @@ interface Lead {
     phone: string | null
     avatarUrl?: string | null
   } | null
+  leadSource?: {
+    id: string
+    name: string
+    slug?: string | null
+  } | null
   serviceType?: { id: string; key: string; name: string } | null
   university?: { id: string; name: string } | null
   faculty?: { id: string; name: string } | null
@@ -122,6 +127,11 @@ interface LeadColumn {
 interface LeadBoardOrderUpdate {
   id: string
   boardOrder: number
+}
+
+interface LeadSourceFilterOption {
+  id: string
+  name: string
 }
 
 async function persistLeadOrderUpdates(updates: LeadBoardOrderUpdate[]) {
@@ -196,11 +206,13 @@ const LeadsBoardInner = () => {
   const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
   const columnsRef = useRef<LeadColumn[]>([])
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const boardRequestIdRef = useRef(0)
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
 
   // Pipeline selector state
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [activePipelineId, setActivePipelineIdState] = useState<string | null>(null)
+  const [leadSourceFilter, setLeadSourceFilter] = useState('all')
 
   const searchParams = useSearchParams()
   const router = useRouter()
@@ -227,6 +239,10 @@ const LeadsBoardInner = () => {
   )
 
   const setActivePipelineId = useCallback((id: string) => {
+    boardRequestIdRef.current += 1
+    setColumns([])
+    setCollapsedStageIds(new Set())
+    setDndKey((key) => key + 1)
     setActivePipelineIdState(id)
     try { localStorage.setItem(LEADS_PIPELINE_STORAGE_KEY, id) } catch { /* ignore */ }
   }, [])
@@ -250,6 +266,8 @@ const LeadsBoardInner = () => {
   }, [])
 
   const fetchBoard = useCallback(async (pipelineId?: string | null) => {
+    const requestId = boardRequestIdRef.current + 1
+    boardRequestIdRef.current = requestId
     setIsLoading(true)
     try {
       const params = new URLSearchParams()
@@ -267,12 +285,16 @@ const LeadsBoardInner = () => {
           leads: data.leads.filter((l: Lead) => l.status === status.id)
         }))
       
+      if (requestId !== boardRequestIdRef.current) return
       setColumns(mappedColumns)
     } catch (err) {
+      if (requestId !== boardRequestIdRef.current) return
       console.error('Failed to fetch leads:', err)
       toast.error('Lidlarni yuklashda xatolik yuz berdi')
     } finally {
-      setIsLoading(false)
+      if (requestId === boardRequestIdRef.current) {
+        setIsLoading(false)
+      }
     }
   }, [])
 
@@ -464,19 +486,44 @@ const LeadsBoardInner = () => {
     return map
   }, [columns])
 
+  const leadSourceOptions = useMemo<LeadSourceFilterOption[]>(() => {
+    const sources = new Map<string, LeadSourceFilterOption>()
+    for (const column of columns) {
+      for (const lead of column.leads) {
+        if (lead.leadSource?.id) {
+          sources.set(lead.leadSource.id, {
+            id: lead.leadSource.id,
+            name: lead.leadSource.name,
+          })
+        }
+      }
+    }
+    return Array.from(sources.values()).sort((first, second) => first.name.localeCompare(second.name))
+  }, [columns])
+
+  useEffect(() => {
+    if (leadSourceFilter === 'all') return
+    if (!leadSourceOptions.some((source) => source.id === leadSourceFilter)) {
+      setLeadSourceFilter('all')
+    }
+  }, [leadSourceFilter, leadSourceOptions])
+
   const filteredColumns = useMemo(() => {
-    if (!searchQuery) return columns
     const q = searchQuery.toLowerCase()
     return columns.map(col => ({
       ...col,
-      leads: col.leads.filter(l => 
-        normalizeLeadSearchValue(l.title).includes(q) ||
-        normalizeLeadSearchValue(l.name).includes(q) ||
-        normalizeLeadSearchValue(l.phone).includes(q) ||
-        normalizeLeadSearchValue(l.email).includes(q)
-      )
+      leads: col.leads.filter((lead) => {
+        const matchesSource = leadSourceFilter === 'all' || lead.leadSource?.id === leadSourceFilter
+        const matchesSearch =
+          !q ||
+          normalizeLeadSearchValue(lead.title).includes(q) ||
+          normalizeLeadSearchValue(lead.name).includes(q) ||
+          normalizeLeadSearchValue(lead.phone).includes(q) ||
+          normalizeLeadSearchValue(lead.email).includes(q)
+        return matchesSource && matchesSearch
+      })
     }))
-  }, [columns, searchQuery])
+  }, [columns, leadSourceFilter, searchQuery])
 
   const findColumnId = (id: string) => {
     const currentColumns = columnsRef.current
@@ -765,6 +812,20 @@ const LeadsBoardInner = () => {
               </SelectContent>
             </Select>
           )}
+
+          <Select value={leadSourceFilter} onValueChange={setLeadSourceFilter}>
+            <SelectTrigger className="h-8 min-w-36 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
+              <SelectValue placeholder="Manba" />
+            </SelectTrigger>
+            <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+              <SelectItem value="all">Barcha manbalar</SelectItem>
+              {leadSourceOptions.map((source) => (
+                <SelectItem key={source.id} value={source.id}>
+                  {source.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
 
           <div className="relative ml-auto w-full max-w-70 flex-1">
             <Search

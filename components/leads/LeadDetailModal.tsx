@@ -53,6 +53,7 @@ interface LeadNote {
   body: string
   createdAt: string
   author?: { name: string | null }
+  status?: 'pending' | 'failed'
 }
 
 interface LeadSource {
@@ -90,6 +91,17 @@ interface LeadStageOption {
   color: string
 }
 
+interface LeadTask {
+  id: string
+  title?: string | null
+  description?: string | null
+  dueAt: string
+  isDone: boolean
+  ownerId?: string | null
+  owner?: { id: string; name: string | null } | null
+  status?: 'pending' | 'failed'
+}
+
 interface Lead {
   id: string
   title?: string
@@ -111,7 +123,16 @@ interface Lead {
   leadSource?: LeadSource
   contact?: LeadContact | null
   notes?: LeadNote[]
+  tasks?: LeadTask[]
   customFields?: FrontendCustomFieldEntry[]
+}
+
+interface CreateNoteResponse {
+  note: LeadNote
+}
+
+interface CreateTaskResponse {
+  task: LeadTask
 }
 
 const CHANNEL_PROVIDER_LABELS: Record<ChannelProvider, string> = {
@@ -150,6 +171,24 @@ function formatIdentityValue(provider: ChannelProvider, value: string): string {
   return trimmedValue
 }
 
+function createPendingId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+function getDefaultTaskDueAtIso(): string {
+  const dueAt = new Date()
+  dueAt.setHours(23, 59, 0, 0)
+  if (dueAt.getTime() <= Date.now()) {
+    dueAt.setDate(dueAt.getDate() + 1)
+  }
+  return dueAt.toISOString()
+}
+
+function buildTaskTitle(value: string): string {
+  const trimmed = value.trim()
+  return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed
+}
+
 export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: LeadDetailModalProps) => {
   const [lead, setLead] = useState<Lead | null>(null)
   const [isLoading, setIsLoading] = useState(true)
@@ -165,6 +204,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
   const [selectedDealOwnerId, setSelectedDealOwnerId] = useState('')
   const [newNote, setNewNote] = useState('')
   const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null)
+  const [pendingNotes, setPendingNotes] = useState<LeadNote[]>([])
+  const [newTask, setNewTask] = useState('')
+  const [taskOwner, setTaskOwner] = useState<{ id: string; name: string | null } | null>(null)
+  const [pendingTasks, setPendingTasks] = useState<LeadTask[]>([])
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
@@ -187,6 +230,14 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
     const matchesFaculty = facultyId ? program.facultyId === facultyId : true
     return matchesDegree && matchesFaculty
   })
+  const sidePanelNotes = React.useMemo(
+    () => [...pendingNotes, ...(lead?.notes ?? [])],
+    [lead?.notes, pendingNotes]
+  )
+  const sidePanelTasks = React.useMemo(
+    () => [...pendingTasks, ...(lead?.tasks ?? [])],
+    [lead?.tasks, pendingTasks]
+  )
   const leadDisplayName =
     [lead?.firstName, lead?.lastName].filter(Boolean).join(' ').trim() ||
     lead?.name ||
@@ -447,17 +498,94 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
   }
 
   const handleAddNote = async () => {
-    if (!newNote.trim()) return
+    const body = newNote.trim()
+    if (!body) return
+
+    const pendingId = createPendingId('note')
+    const pendingNote: LeadNote = {
+      id: pendingId,
+      body,
+      createdAt: new Date().toISOString(),
+      author: { name: 'Siz' },
+      status: 'pending',
+    }
+
+    setNewNote('')
+    setPendingNotes((current) => [pendingNote, ...current])
     try {
-      await api.request(`/api/leads/${leadId}/notes`, {
+      const response = await api.request<CreateNoteResponse>(`/api/leads/${leadId}/notes`, {
         method: 'POST',
-        body: JSON.stringify({ body: newNote })
+        body: JSON.stringify({ body })
       })
-      setNewNote('')
-      fetchLead()
+      setPendingNotes((current) => current.filter((note) => note.id !== pendingId))
+      setLead((current) =>
+        current
+          ? {
+              ...current,
+              notes: [response.note, ...(current.notes ?? [])],
+            }
+          : current
+      )
       toast.success('Eslatma qoʻshildi')
     } catch {
+      setPendingNotes((current) =>
+        current.map((note) => (note.id === pendingId ? { ...note, status: 'failed' } : note))
+      )
+      setNewNote((current) => current || body)
       toast.error('Eslatma qoʻshishda xatolik')
+    }
+  }
+
+  const handleAddTask = async () => {
+    const description = newTask.trim()
+    if (!description) return
+
+    const dueAt = getDefaultTaskDueAtIso()
+    const title = buildTaskTitle(description)
+    const pendingId = createPendingId('task')
+    const pendingTask: LeadTask = {
+      id: pendingId,
+      title,
+      description,
+      dueAt,
+      isDone: false,
+      ownerId: taskOwner?.id ?? null,
+      owner: taskOwner,
+      status: 'pending',
+    }
+
+    setNewTask('')
+    setPendingTasks((current) => [pendingTask, ...current])
+    try {
+      const response = await api.request<CreateTaskResponse>('/api/tasks', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: 'message',
+          title,
+          description,
+          dueAt,
+          leadId,
+          ownerId: taskOwner?.id,
+          assigneeIds: taskOwner ? [taskOwner.id] : undefined,
+        }),
+      })
+      setPendingTasks((current) => current.filter((task) => task.id !== pendingId))
+      setLead((current) =>
+        current
+          ? {
+              ...current,
+              tasks: [response.task, ...(current.tasks ?? [])],
+            }
+          : current
+      )
+      onUpdated()
+      toast.success("Vazifa qo'shildi")
+    } catch {
+      setPendingTasks((current) =>
+        current.map((task) => (task.id === pendingId ? { ...task, status: 'failed' } : task))
+      )
+      setNewTask((current) => current || description)
+      toast.error("Vazifa qo'shishda xatolik")
     }
   }
 
@@ -554,11 +682,17 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
           sidePanels={
             <LeadDetailSidePanels
               mentionMember={mentionMember}
+              newTask={newTask}
               newNote={newNote}
-              notes={lead?.notes || []}
+              notes={sidePanelNotes}
+              taskOwner={taskOwner}
+              tasks={sidePanelTasks}
               onAddNote={handleAddNote}
+              onAddTask={handleAddTask}
               onMentionMemberChange={handleMentionMember}
               onNewNoteChange={setNewNote}
+              onNewTaskChange={setNewTask}
+              onTaskOwnerChange={setTaskOwner}
             />
           }
           subtitle={`Lid ID: ${lead?.id || leadId}`}

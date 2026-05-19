@@ -29,6 +29,32 @@ const leadDetailInclude = {
       },
     },
   },
+  notes: {
+    where: { deletedAt: null },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+    select: {
+      id: true,
+      body: true,
+      createdAt: true,
+      author: { select: { name: true } },
+    },
+  },
+  tasks: {
+    where: { deletedAt: null },
+    orderBy: { dueAt: "asc" },
+    take: 100,
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      dueAt: true,
+      isDone: true,
+      ownerId: true,
+      owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
+      assignees: { select: { id: true, name: true, email: true, avatarUrl: true } },
+    },
+  },
 } as const
 
 interface LeadListFilters {

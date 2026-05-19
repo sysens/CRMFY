@@ -1,5 +1,6 @@
 import * as repo from "./task.repository"
 import {
+  TaskAssignmentNotificationInput,
   TaskFilters,
   TaskCreateInput,
   TaskUpdateInput,
@@ -46,7 +47,7 @@ function presetRange(preset: string, tzOffsetMinutes?: number) {
 
 export class TaskService {
   async findMany(filters: TaskFilters) {
-    const { workspaceId, contactId, dealId, ownerId, isDone, preset, from, to, tzOffsetMinutes, limit = 200 } = filters
+    const { workspaceId, contactId, dealId, leadId, ownerId, isDone, preset, from, to, tzOffsetMinutes, limit = 200 } = filters
     const take = Math.min(Math.max(limit, 1), 500)
 
     const where: TaskWhereClause = {
@@ -54,6 +55,7 @@ export class TaskService {
       deletedAt: null,
       ...(contactId && { contactId }),
       ...(dealId && { dealId }),
+      ...(leadId && { leadId }),
       ...(ownerId && { ownerId }),
       ...(isDone !== undefined && { isDone }),
     }
@@ -163,6 +165,10 @@ export class TaskService {
     return repo.findDeal(dealId, workspaceId)
   }
 
+  async validateLead(leadId: string, workspaceId: string) {
+    return repo.findLead(leadId, workspaceId)
+  }
+
   async validateOwner(ownerId: string, workspaceId: string) {
     return repo.findWorkspaceMember(workspaceId, ownerId)
   }
@@ -177,6 +183,32 @@ export class TaskService {
       },
     })
     return count === uniqueAssigneeIds.length
+  }
+
+  async notifyTaskAssignment(input: TaskAssignmentNotificationInput) {
+    if (input.userIds.length === 0) return
+
+    try {
+      await repo.createTaskAssignmentNotifications(input)
+
+      await Promise.all(
+        input.userIds.map((userId) =>
+          sendRealtimeNotification(
+            input.workspaceId,
+            "TASK_CREATED",
+            {
+              title: "Yangi vazifa biriktirildi",
+              description: input.title,
+              link: `/tasks?id=${input.taskId}`,
+              taskId: input.taskId,
+            },
+            { userId }
+          )
+        )
+      )
+    } catch (error) {
+      logger.warn({ error, taskId: input.taskId }, "[tasks] Failed to notify task assignees")
+    }
   }
 }
 

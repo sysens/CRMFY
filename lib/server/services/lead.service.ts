@@ -276,9 +276,15 @@ export class LeadService {
       // Lead status ni board stage ID'siga moslashtir
       const normalizedStatus = normalizeLeadStageId(normalizedLead.status) ?? normalizedLead.status
       const selectedPipelineDealStageId = pipelineId ? lead.deals[0]?.stageId ?? null : null
-      const mappedStatus = stageIdByNormalized.get(normalizedStatus)
+      const selectedPipelineDealStageKey =
+        normalizeLeadStageId(selectedPipelineDealStageId) ?? selectedPipelineDealStageId
+      const selectedPipelineMappedStatus = selectedPipelineDealStageKey
+        ? stageIdByNormalized.get(selectedPipelineDealStageKey)
+          ?? (selectedPipelineDealStageId ? stageIdByNormalized.get(selectedPipelineDealStageId) : undefined)
+        : undefined
+      const mappedStatus = selectedPipelineMappedStatus
+        ?? stageIdByNormalized.get(normalizedStatus)
         ?? stageIdByNormalized.get(normalizedLead.status)
-        ?? (selectedPipelineDealStageId ? stageIdByNormalized.get(selectedPipelineDealStageId) : undefined)
         ?? legacyFallbackStageIds.get(normalizedStatus)
         ?? normalizedLead.status
 

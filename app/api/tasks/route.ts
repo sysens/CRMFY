@@ -17,6 +17,7 @@ const createSchema = z.object({
   dueAt: z.string().datetime(),
   contactId: z.string().trim().optional(),
   dealId: z.string().trim().optional(),
+  leadId: z.string().trim().optional(),
   ownerId: z.string().trim().optional(),
   assigneeIds: z.array(z.string()).optional(),
   reminderAt: z.string().datetime().nullable().optional(),
@@ -42,6 +43,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : undefined
   const contactId = url.searchParams.get("contactId") || undefined
   const dealId = url.searchParams.get("dealId") || undefined
+  const leadId = url.searchParams.get("leadId") || undefined
   const ownerId = url.searchParams.get("ownerId") || undefined
   const limitParam = Number(url.searchParams.get("limit") || 200)
   const canViewAllTasks = await hasPermissionForAuth(auth, "tasks:view_all")
@@ -79,6 +81,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     workspaceId: auth.workspace.id,
     contactId,
     dealId,
+    leadId,
     ownerId: canViewAllTasks ? ownerId : auth.user.id,
     isDone: doneParam !== undefined ? doneParam : (includeDone ? undefined : false),
     preset: parsePreset(presetParam) || undefined,
@@ -118,6 +121,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (!deal) return notFound("Bitim topilmadi")
   }
 
+  if (body.leadId) {
+    const lead = await taskService.validateLead(body.leadId, workspaceId)
+    if (!lead) return notFound("Lid topilmadi")
+  }
+
   let ownerId = body.ownerId ?? auth.user.id
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
   if (!canEditAllTasks) {
@@ -143,6 +151,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     dueAt,
     contactId: body.contactId,
     dealId: body.dealId,
+    leadId: body.leadId,
     ownerId,
     assigneeIds: body.assigneeIds,
     reminderAt: body.reminderAt ? new Date(body.reminderAt) : null,
@@ -159,8 +168,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       dueAt: task!.dueAt,
       contactId: task!.contactId,
       dealId: task!.dealId,
+      leadId: task!.leadId,
       ownerId: task!.ownerId,
     },
+  })
+
+  const notificationUserIds = Array.from(
+    new Set([task!.ownerId, ...(task!.assignees ?? []).map((assignee) => assignee.id)])
+  ).filter((userId): userId is string => Boolean(userId) && userId !== auth.user.id)
+
+  await taskService.notifyTaskAssignment({
+    workspaceId,
+    taskId: task!.id,
+    title: task!.title || "Yangi vazifa",
+    userIds: notificationUserIds,
   })
 
   return jsonSuccess({ task })

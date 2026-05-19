@@ -292,12 +292,13 @@ export const api = {
   },
 
   tasks: {
-    list: (params?: { preset?: string; includeDone?: boolean; contactId?: string; dealId?: string; ownerId?: string }) => {
+    list: (params?: { preset?: string; includeDone?: boolean; contactId?: string; dealId?: string; leadId?: string; ownerId?: string }) => {
       const searchParams = new URLSearchParams()
       if (params?.preset) searchParams.set("preset", params.preset)
       if (params?.includeDone) searchParams.set("includeDone", "true")
       if (params?.contactId) searchParams.set("contactId", params.contactId)
       if (params?.dealId) searchParams.set("dealId", params.dealId)
+      if (params?.leadId) searchParams.set("leadId", params.leadId)
       if (params?.ownerId) searchParams.set("ownerId", params.ownerId)
       return request<TasksListResponse>(`/api/tasks?${searchParams}`)
     },

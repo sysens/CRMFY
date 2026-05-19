@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/server/db"
 import {
+  TaskAssignmentNotificationInput,
   TaskCreateMutationData,
   TaskUpdateMutationData,
   TaskWhereClause,
@@ -14,9 +15,11 @@ const TASK_LIST_SELECT = {
   doneAt: true,
   contactId: true,
   dealId: true,
+  leadId: true,
   ownerId: true,
   contact: { select: { id: true, name: true } },
   deal: { select: { id: true, title: true } },
+  lead: { select: { id: true, title: true, name: true } },
   owner: { select: { id: true, name: true, avatarUrl: true } },
 } as const
 
@@ -32,9 +35,11 @@ const TASK_SELECT = {
   createdAt: true,
   contactId: true,
   dealId: true,
+  leadId: true,
   ownerId: true,
   contact: { select: { id: true, name: true, email: true } },
   deal: { select: { id: true, title: true, valueCents: true, currency: true } },
+  lead: { select: { id: true, title: true, name: true } },
   owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
   assignees: { select: { id: true, name: true, email: true, avatarUrl: true } },
 } as const
@@ -129,6 +134,25 @@ export async function findContact(id: string, workspaceId: string) {
 
 export async function findDeal(id: string, workspaceId: string) {
   return prisma.deal.findFirst({ where: { id, workspaceId } })
+}
+
+export async function findLead(id: string, workspaceId: string) {
+  return prisma.lead.findFirst({ where: { id, workspaceId } })
+}
+
+export async function createTaskAssignmentNotifications(input: TaskAssignmentNotificationInput) {
+  return prisma.notification.createMany({
+    data: input.userIds.map((userId) => ({
+      workspaceId: input.workspaceId,
+      userId,
+      dedupeKey: `task_created:${input.taskId}:${userId}`,
+      type: "task_created",
+      title: "Yangi vazifa biriktirildi",
+      body: input.title,
+      link: `/tasks?id=${input.taskId}`,
+    })),
+    skipDuplicates: true,
+  })
 }
 
 export async function findWorkspaceMember(workspaceId: string, userId: string) {

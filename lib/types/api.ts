@@ -135,10 +135,12 @@ export interface Task {
   reminderAt: string | null
   contactId: string | null
   dealId: string | null
+  leadId?: string | null
   ownerId: string | null
   orgUnitId?: string | null
   contact?: Pick<Contact, "id" | "name" | "email" | "avatarUrl"> | null
   deal?: Pick<Deal, "id" | "title" | "valueCents" | "currency"> | null
+  lead?: Pick<Lead, "id" | "title" | "name"> | null
   owner?: Pick<User, "id" | "name" | "email" | "avatarUrl"> | null
   assignees?: Pick<User, "id" | "name" | "email" | "avatarUrl">[]
   createdAt: string

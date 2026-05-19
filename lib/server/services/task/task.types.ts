@@ -4,6 +4,7 @@ export interface TaskFilters {
   workspaceId: string
   contactId?: string
   dealId?: string
+  leadId?: string
   ownerId?: string
   isDone?: boolean
   preset?: "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
@@ -21,6 +22,7 @@ export interface TaskCreateInput {
   dueAt: Date
   contactId?: string
   dealId?: string
+  leadId?: string
   ownerId: string
   assigneeIds?: string[]
   reminderAt?: Date | null
@@ -33,6 +35,7 @@ export interface TaskUpdateInput {
   dueAt?: Date
   contactId?: string | null
   dealId?: string | null
+  leadId?: string | null
   ownerId?: string
   assigneeIds?: string[]
   reminderAt?: Date | null
@@ -55,6 +58,7 @@ export interface TaskWhereClause {
   deletedAt?: null | { not: null }
   contactId?: string
   dealId?: string
+  leadId?: string
   ownerId?: string
   isDone?: boolean
   reminderSent?: boolean
@@ -80,6 +84,7 @@ export interface TaskCreateMutationData {
   dueAt: Date
   contactId?: string
   dealId?: string
+  leadId?: string
   ownerId: string
   reminderAt?: Date | null
   assignees?: TaskAssigneesMutation
@@ -92,9 +97,17 @@ export interface TaskUpdateMutationData {
   dueAt?: Date
   contactId?: string | null
   dealId?: string | null
+  leadId?: string | null
   ownerId?: string
   reminderAt?: Date | null
   assignees?: TaskAssigneesMutation
   isDone?: boolean
   doneAt?: Date | null
+}
+
+export interface TaskAssignmentNotificationInput {
+  workspaceId: string
+  taskId: string
+  title: string
+  userIds: string[]
 }
