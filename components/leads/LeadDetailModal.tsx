@@ -8,9 +8,6 @@ import {
   Loader2,
   Mail,
   MapPin,
-  MessageSquare,
-  Plus,
-  ListTodo,
   Save,
   Trash2,
   UserRound
@@ -19,10 +16,10 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { MemberPicker } from '@/components/ui/MemberPicker'
-import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { TimedUndoAction } from '@/components/ui/shimmer-button'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { LeadDetailSidePanels } from '@/components/leads/LeadDetailSidePanels'
 import { RecordProfileModalShell } from '@/components/shared/record-profile-modal-shell'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/client/api'
@@ -64,7 +61,7 @@ interface LeadSource {
 }
 
 type ChannelProvider = 'telegram' | 'whatsapp' | 'instagram' | 'facebook' | 'tiktok'
-type LeadDetailTab = 'info' | 'notes' | 'tasks'
+type LeadDetailTab = 'info'
 
 interface LeadIdentity {
   provider: ChannelProvider
@@ -178,7 +175,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
   const [facultyId, setFacultyId] = useState('')
   const [programDegree, setProgramDegree] = useState('')
   const [programId, setProgramId] = useState('')
-  const [activeTab, setActiveTab] = useState<LeadDetailTab>('info')
+  const activeTab: LeadDetailTab = 'info'
   const selectedServiceType = serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
   const isUniversityServiceType = selectedServiceTypeKey === 'university'
@@ -518,7 +515,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[820px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[820px]"
+        className="left-4 top-4 flex h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-transparent p-0 shadow-none backdrop-blur-none sm:max-w-none dark:border-0 dark:bg-transparent dark:shadow-none"
       >
         <DialogTitle className="sr-only">{leadTitle}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -533,11 +530,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
               label: "Bitimga o'tkazish",
               onClick: () => void handleConvert(),
               tone: 'primary',
-            },
-            {
-              icon: <MessageSquare aria-hidden="true" />,
-              label: 'Eslatmalar',
-              onClick: () => setActiveTab('notes'),
             },
           ]}
           avatarFallback={avatarFallback}
@@ -557,12 +549,21 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
             },
           ]}
           onClose={onClose}
-          onTabChange={setActiveTab}
+          onTabChange={() => undefined}
+          showTabs={false}
+          sidePanels={
+            <LeadDetailSidePanels
+              mentionMember={mentionMember}
+              newNote={newNote}
+              notes={lead?.notes || []}
+              onAddNote={handleAddNote}
+              onMentionMemberChange={handleMentionMember}
+              onNewNoteChange={setNewNote}
+            />
+          }
           subtitle={`Lid ID: ${lead?.id || leadId}`}
           tabs={[
             { value: 'info', label: 'Profil', icon: <UserRound aria-hidden="true" /> },
-            { value: 'notes', label: 'Eslatmalar', icon: <MessageSquare aria-hidden="true" /> },
-            { value: 'tasks', label: 'Vazifalar', icon: <ListTodo aria-hidden="true" /> },
           ]}
           title={leadTitle}
           verified={lead?.status === 'CONVERTED'}
@@ -616,8 +617,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
             </div>
           }
         >
-          {activeTab === 'info' ? (
-            <>
+          <>
           <div className="grid grid-cols-1 gap-4">
             <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
               <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">Asosiy maʼlumotlar</h3>
@@ -931,54 +931,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
             </div>
           </div>
 
-            </>
-          ) : null}
-
-          {activeTab === 'notes' ? (
-          <div className="overflow-hidden rounded-md border border-neutral-800 bg-neutral-900 shadow-sm">
-            <div className="flex items-center gap-2 border-b border-neutral-800 bg-neutral-900 p-4">
-              <MessageSquare size={16} className="text-neutral-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Eslatmalar</h3>
-            </div>
-            <div className="p-4 space-y-4">
-              <MemberPicker
-                value={mentionMember}
-                onChange={handleMentionMember}
-                placeholder="@ xodimni belgilang"
-                purpose="mentions"
-                className="max-w-xs"
-              />
-              <div className="flex gap-2">
-                <Textarea 
-                  placeholder="Yangi eslatma yozing... Mention uchun @email yoki @[Ism](userId)"
-                  className="min-h-[80px] resize-none rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
-                  value={newNote}
-                  onChange={(e) => setNewNote(e.target.value)}
-                />
-                <Button className="h-auto shrink-0 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white" onClick={handleAddNote}>
-                  <Plus size={20} />
-                </Button>
-              </div>
-              <div className="space-y-3">
-                {lead?.notes?.map((note: LeadNote) => (
-                  <div key={note.id} className="rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm">
-                    <p className="whitespace-pre-wrap break-words text-neutral-100">{note.body}</p>
-                    <div className="mt-2 flex items-center justify-between text-[10px] italic text-neutral-500">
-                      <span>{note.author?.name || 'Tizim'}</span>
-                      <span>{new Date(note.createdAt).toLocaleString()}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          ) : null}
-
-          {activeTab === 'tasks' ? (
-            <div className="rounded-md border border-neutral-800 bg-neutral-900 p-5 text-sm text-neutral-500 shadow-sm">
-              Bu lidga bog'langan vazifalar shu yerda ko'rsatiladi. Vazifa qo'shish uchun Vazifalar modulidagi yangi kanbandan foydalaniladi.
-            </div>
-          ) : null}
+          </>
         </RecordProfileModalShell>
       </DialogContent>
     </Dialog>

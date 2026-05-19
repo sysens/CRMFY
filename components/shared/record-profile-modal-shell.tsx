@@ -34,11 +34,14 @@ interface RecordProfileModalShellProps<TValue extends string> {
   avatarImageUrl?: string | null
   children: ReactNode
   chips?: string[]
+  contentClassName?: string
   coverClassName?: string
   footer?: ReactNode
   metaItems?: RecordProfileMetaItem[]
   onClose: () => void
   onTabChange: (value: TValue) => void
+  showTabs?: boolean
+  sidePanels?: ReactNode
   subtitle?: ReactNode
   tabs: RecordProfileTab<TValue>[]
   title: string
@@ -51,19 +54,28 @@ export function RecordProfileModalShell<TValue extends string>({
   avatarImageUrl,
   children,
   chips = [],
+  contentClassName,
   coverClassName,
   footer,
   metaItems = [],
   onClose,
   onTabChange,
+  showTabs = true,
+  sidePanels,
   subtitle,
   tabs,
   title,
 }: RecordProfileModalShellProps<TValue>) {
   const [statusChip, ...detailChips] = chips
+  const tabBarVisible = showTabs && tabs.length > 0
 
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-100 shadow-2xl">
+  const primaryPanel = (
+    <section
+      className={cn(
+        'flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-100 shadow-2xl',
+        sidePanels ? 'min-w-0 flex-1 basis-1/2' : 'w-full'
+      )}
+    >
       <div className={cn('relative shrink-0 border-b border-neutral-800 bg-neutral-900 px-5 pb-4 pt-5', coverClassName)}>
         <Button
           type="button"
@@ -122,36 +134,55 @@ export function RecordProfileModalShell<TValue extends string>({
         </div>
       </div>
 
-      <div className="shrink-0 border-b border-neutral-800 px-5">
-        <div className="flex gap-5 overflow-x-auto">
-          {tabs.map((tab) => {
-            const isActive = tab.value === activeTab
+      {tabBarVisible ? (
+        <div className="shrink-0 border-b border-neutral-800 px-5">
+          <div className="flex gap-5 overflow-x-auto">
+            {tabs.map((tab) => {
+              const isActive = tab.value === activeTab
 
-            return (
-              <button
-                key={tab.value}
-                type="button"
-                onClick={() => onTabChange(tab.value)}
-                className={cn(
-                  'flex h-11 shrink-0 items-center gap-2 border-b-2 px-0 text-[11px] font-semibold transition-colors',
-                  isActive
-                    ? 'border-neutral-300 text-neutral-100'
-                    : 'border-transparent text-neutral-500 hover:text-neutral-200'
-                )}
-              >
-                {tab.icon ? <span className="[&>svg]:h-3.5 [&>svg]:w-3.5">{tab.icon}</span> : null}
-                {tab.label}
-              </button>
-            )
-          })}
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => onTabChange(tab.value)}
+                  className={cn(
+                    'flex h-11 shrink-0 items-center gap-2 border-b-2 px-0 text-[11px] font-semibold transition-colors',
+                    isActive
+                      ? 'border-neutral-300 text-neutral-100'
+                      : 'border-transparent text-neutral-500 hover:text-neutral-200'
+                  )}
+                >
+                  {tab.icon ? <span className="[&>svg]:h-3.5 [&>svg]:w-3.5">{tab.icon}</span> : null}
+                  {tab.label}
+                </button>
+              )
+            })}
+          </div>
         </div>
-      </div>
+      ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto bg-neutral-900 px-4 py-4 sm:px-5">{children}</div>
+      <div className={cn('min-h-0 flex-1 overflow-y-auto bg-neutral-900 px-4 py-4 sm:px-5', contentClassName)}>
+        {children}
+      </div>
 
       {footer ? (
         <div className="shrink-0 border-t border-neutral-800 bg-neutral-900 px-4 py-3 sm:px-5">{footer}</div>
       ) : null}
+    </section>
+  )
+
+  if (sidePanels) {
+    return (
+      <div className="flex h-full min-h-0 w-full gap-4 max-lg:flex-col">
+        {primaryPanel}
+        <aside className="min-h-0 min-w-0 flex-1 basis-1/2">{sidePanels}</aside>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex h-full min-h-0 w-full">
+      {primaryPanel}
     </div>
   )
 }
