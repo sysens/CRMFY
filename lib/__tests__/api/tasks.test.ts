@@ -27,6 +27,11 @@ const createAuditLogMock = vi.fn()
 const findManyMock = vi.fn()
 const findAllBucketsMock = vi.fn()
 const createMock = vi.fn()
+const validateContactMock = vi.fn()
+const validateDealMock = vi.fn()
+const validateLeadMock = vi.fn()
+const validateAssigneesMock = vi.fn()
+const notifyTaskAssignmentMock = vi.fn()
 const validateOwnerMock = vi.fn()
 const findByIdMock = vi.fn()
 const completeMock = vi.fn()
@@ -75,6 +80,11 @@ vi.mock('@/lib/server/services/task/task.service', () => ({
     findMany: findManyMock,
     findAllBuckets: findAllBucketsMock,
     create: createMock,
+    validateContact: validateContactMock,
+    validateDeal: validateDealMock,
+    validateLead: validateLeadMock,
+    validateAssignees: validateAssigneesMock,
+    notifyTaskAssignment: notifyTaskAssignmentMock,
     validateOwner: validateOwnerMock,
     findById: findByIdMock,
     complete: completeMock,
@@ -131,6 +141,11 @@ describe('Tasks API', () => {
     findManyMock.mockResolvedValue({ data: [createTask(), createTask({ id: 'task-2', isDone: true, doneAt: new Date('2026-03-10T12:00:00.000Z') })] })
     findAllBucketsMock.mockResolvedValue({ buckets: [] })
     createMock.mockResolvedValue(createTask({ id: 'task-new', title: 'New Task' }))
+    validateContactMock.mockResolvedValue({ id: 'contact-1' })
+    validateDealMock.mockResolvedValue({ id: 'deal-1' })
+    validateLeadMock.mockResolvedValue({ id: 'lead-1' })
+    validateAssigneesMock.mockResolvedValue(true)
+    notifyTaskAssignmentMock.mockResolvedValue(undefined)
     validateOwnerMock.mockResolvedValue({
       id: 'member-1',
       userId: 'user-1',
@@ -205,6 +220,12 @@ describe('Tasks API', () => {
           workspaceId: 'ws-1',
           ownerId: 'user-1',
           title: 'New Task',
+        })
+      )
+      expect(notifyTaskAssignmentMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: 'ws-1',
+          taskId: 'task-new',
         })
       )
       expect(recordTimelineEventMock).toHaveBeenCalled()
