@@ -1,0 +1,271 @@
+"use client"
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
+
+import {
+  acquireUtelSoftphoneLock,
+  refreshUtelSoftphoneLock,
+  releaseUtelSoftphoneLock,
+} from "@/lib/client/utel-softphone/tab-lock"
+import type {
+  UtelSoftphoneConfig,
+  UtelSoftphoneContextValue,
+  UtelSoftphoneStatus,
+} from "@/lib/client/utel-softphone/types"
+import {
+  createUtelSoftphoneTabId,
+  normalizeUtelDialTarget,
+  readUtelSoftphoneConfig,
+  softphoneDisabledMessage,
+} from "@/lib/client/utel-softphone/client"
+
+import { UtelSoftphonePanel } from "./UtelSoftphonePanel"
+
+type SipJsModule = typeof import("sip.js")
+type SipSimpleUser = InstanceType<SipJsModule["Web"]["SimpleUser"]>
+
+const UtelSoftphoneContext = createContext<UtelSoftphoneContextValue | null>(null)
+
+export function UtelSoftphoneProvider({ children }: { children: React.ReactNode }) {
+  const tabId = useMemo(createUtelSoftphoneTabId, [])
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const simpleUserRef = useRef<SipSimpleUser | null>(null)
+  const configRef = useRef<UtelSoftphoneConfig | null>(null)
+  const heartbeatRef = useRef<ReturnType<typeof window.setInterval> | null>(null)
+  const readyResetRef = useRef<ReturnType<typeof window.setTimeout> | null>(null)
+
+  const [status, setStatus] = useState<UtelSoftphoneStatus>("offline")
+  const [config, setConfig] = useState<UtelSoftphoneConfig | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [activeNumber, setActiveNumber] = useState<string | null>(null)
+
+  const clearReadyReset = useCallback(() => {
+    if (readyResetRef.current) {
+      window.clearTimeout(readyResetRef.current)
+      readyResetRef.current = null
+    }
+  }, [])
+
+  const stopHeartbeat = useCallback(() => {
+    if (heartbeatRef.current) {
+      window.clearInterval(heartbeatRef.current)
+      heartbeatRef.current = null
+    }
+  }, [])
+
+  const beginHeartbeat = useCallback(() => {
+    stopHeartbeat()
+    heartbeatRef.current = window.setInterval(() => {
+      const refreshed = refreshUtelSoftphoneLock(tabId)
+      if (!refreshed) {
+        setError("Softphone boshqa tabda yoqildi. Bu tabdagi ulanish to'xtatildi.")
+        void simpleUserRef.current?.disconnect()
+        simpleUserRef.current = null
+        stopHeartbeat()
+        setStatus("failed")
+      }
+    }, 5_000)
+  }, [stopHeartbeat, tabId])
+
+  const disconnectCurrent = useCallback(async () => {
+    clearReadyReset()
+    stopHeartbeat()
+    const user = simpleUserRef.current
+    simpleUserRef.current = null
+    if (user) {
+      user.delegate = undefined
+      try {
+        await user.unregister()
+      } catch {
+        // already unregistered or server closed
+      }
+      try {
+        await user.disconnect()
+      } catch {
+        // already disconnected
+      }
+    }
+    releaseUtelSoftphoneLock(tabId)
+  }, [clearReadyReset, stopHeartbeat, tabId])
+
+  const start = useCallback(async (): Promise<boolean> => {
+    if (simpleUserRef.current && (status === "ready" || status === "ringing" || status === "in-call")) {
+      return true
+    }
+
+    setStatus("connecting")
+    setError(null)
+
+    let currentConfig: UtelSoftphoneConfig
+    try {
+      currentConfig = configRef.current ?? (await readUtelSoftphoneConfig())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "UTEL softphone sozlamasi olinmadi")
+      setStatus("failed")
+      return false
+    }
+    configRef.current = currentConfig
+    setConfig(currentConfig)
+
+    if (!currentConfig.enabled) {
+      setError(softphoneDisabledMessage(currentConfig))
+      setStatus("failed")
+      return false
+    }
+
+    if (!acquireUtelSoftphoneLock(tabId)) {
+      setError("Bu user softphone boshqa tabda yoqilgan.")
+      setStatus("failed")
+      return false
+    }
+
+    try {
+      const sipModule = await import("sip.js")
+      const simpleUser = new sipModule.Web.SimpleUser(currentConfig.wsUri, {
+        aor: `sip:${currentConfig.sipUsername}@${currentConfig.domain}`,
+        media: {
+          constraints: { audio: true, video: false },
+          remote: audioRef.current ? { audio: audioRef.current } : undefined,
+        },
+        userAgentOptions: {
+          authorizationUsername: currentConfig.sipUsername,
+          authorizationPassword: currentConfig.sipPassword,
+          displayName: currentConfig.displayName,
+        },
+        delegate: {
+          onCallCreated: () => {
+            clearReadyReset()
+            setStatus("calling")
+          },
+          onCallReceived: () => {
+            clearReadyReset()
+            setActiveNumber("Kiruvchi qo'ng'iroq")
+            setStatus("ringing")
+          },
+          onCallAnswered: () => {
+            clearReadyReset()
+            setStatus("in-call")
+          },
+          onCallHangup: () => {
+            setStatus("ended")
+            setActiveNumber(null)
+            readyResetRef.current = window.setTimeout(() => {
+              if (simpleUserRef.current) setStatus("ready")
+            }, 1600)
+          },
+          onRegistered: () => setStatus("ready"),
+          onUnregistered: () => setStatus("offline"),
+          onServerDisconnect: (err) => {
+            if (err) setError(err.message)
+            setStatus("failed")
+          },
+        },
+      })
+
+      simpleUserRef.current = simpleUser
+      await simpleUser.connect()
+      await simpleUser.register()
+      beginHeartbeat()
+      setStatus("ready")
+      return true
+    } catch (err) {
+      await disconnectCurrent()
+      setError(err instanceof Error ? err.message : "UTEL softphone ulanishida xatolik")
+      setStatus("failed")
+      return false
+    }
+  }, [beginHeartbeat, clearReadyReset, disconnectCurrent, status, tabId])
+
+  const stop = useCallback(async () => {
+    await disconnectCurrent()
+    setActiveNumber(null)
+    setStatus("offline")
+  }, [disconnectCurrent])
+
+  const call = useCallback(async (phoneNumber: string) => {
+    const ready = await start()
+    if (!ready) return
+    const enabledConfig = configRef.current
+    const user = simpleUserRef.current
+    const target = normalizeUtelDialTarget(phoneNumber)
+    if (!enabledConfig?.enabled || !user || !target) {
+      setError("Qo'ng'iroq uchun raqam topilmadi")
+      setStatus("failed")
+      return
+    }
+
+    clearReadyReset()
+    setActiveNumber(target)
+    setStatus("calling")
+    try {
+      await user.call(`sip:${target}@${enabledConfig.domain}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Qo'ng'iroq boshlanmadi")
+      setStatus("failed")
+    }
+  }, [clearReadyReset, start])
+
+  const answer = useCallback(async () => {
+    clearReadyReset()
+    await simpleUserRef.current?.answer()
+  }, [clearReadyReset])
+
+  const reject = useCallback(async () => {
+    clearReadyReset()
+    await simpleUserRef.current?.decline()
+    setActiveNumber(null)
+    setStatus(simpleUserRef.current ? "ready" : "offline")
+  }, [clearReadyReset])
+
+  const hangup = useCallback(async () => {
+    clearReadyReset()
+    await simpleUserRef.current?.hangup()
+    setActiveNumber(null)
+    setStatus(simpleUserRef.current ? "ready" : "offline")
+  }, [clearReadyReset])
+
+  React.useEffect(() => {
+    return () => {
+      void disconnectCurrent()
+    }
+  }, [disconnectCurrent])
+
+  const value = useMemo<UtelSoftphoneContextValue>(
+    () => ({
+      status,
+      config,
+      error,
+      activeNumber,
+      start,
+      stop,
+      call,
+      answer,
+      reject,
+      hangup,
+    }),
+    [activeNumber, answer, call, config, error, hangup, reject, start, status, stop],
+  )
+
+  return (
+    <UtelSoftphoneContext.Provider value={value}>
+      {children}
+      <audio ref={audioRef} autoPlay playsInline className="hidden" />
+      <UtelSoftphonePanel />
+    </UtelSoftphoneContext.Provider>
+  )
+}
+
+export function useUtelSoftphone(): UtelSoftphoneContextValue {
+  const value = useContext(UtelSoftphoneContext)
+  if (!value) {
+    throw new Error("useUtelSoftphone must be used inside UtelSoftphoneProvider")
+  }
+  return value
+}

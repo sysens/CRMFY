@@ -233,6 +233,10 @@ model UtelExtensionMapping {
   extension     String
   title         String?
   reachable     Boolean?
+  sipUsername   String?
+  sipPasswordEncrypted String?
+  sipState      String?
+  softphoneEnabled Boolean @default(false)
   userId        String?
   syncedAt      DateTime?
   createdAt     DateTime @default(now())
@@ -244,6 +248,7 @@ model UtelExtensionMapping {
 
   @@unique([workspaceId, utelAccountId, extension])
   @@index([workspaceId, userId])
+  @@index([workspaceId, softphoneEnabled])
 }
 
 // Call records — har bir qo'ng'iroq (incoming/outgoing/internal)

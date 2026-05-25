@@ -1,9 +1,10 @@
 "use client"
 
 import { useCallback, useEffect, useState } from "react"
-import { Loader2, RefreshCw } from "lucide-react"
+import { Loader2, PhoneCall, RefreshCw } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface UtelMappingUser {
@@ -18,6 +19,10 @@ interface UtelExtensionMappingRow {
   extension: string
   title: string | null
   reachable: boolean | null
+  sipUsername: string | null
+  sipState: string | null
+  softphoneEnabled: boolean
+  hasSipPassword: boolean
   userId: string | null
   user: UtelMappingUser | null
 }
@@ -76,14 +81,14 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
     void loadMappings(false)
   }, [loadMappings])
 
-  const updateMapping = async (mappingId: string, userId: string | null) => {
+  const updateMapping = async (mappingId: string, patch: { userId?: string | null; softphoneEnabled?: boolean }) => {
     setSavingId(mappingId)
     setError(null)
     try {
       const res = await fetchWithCsrf("/api/utel/extensions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mappingId, userId }),
+        body: JSON.stringify({ mappingId, ...patch }),
       })
       const body = await readJsonSafe(res)
       if (!res.ok) {
@@ -92,8 +97,19 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
       setMappings((current) =>
         current.map((mapping) => {
           if (mapping.id !== mappingId) return mapping
-          const user = users.find((item) => item.id === userId) ?? null
-          return { ...mapping, userId, user }
+          const userId = Object.prototype.hasOwnProperty.call(patch, "userId") ? patch.userId ?? null : mapping.userId
+          const user = userId ? users.find((item) => item.id === userId) ?? null : null
+          return {
+            ...mapping,
+            userId,
+            user,
+            softphoneEnabled:
+              Object.prototype.hasOwnProperty.call(patch, "userId") && !userId
+                ? false
+                : typeof patch.softphoneEnabled === "boolean"
+                  ? patch.softphoneEnabled
+                  : mapping.softphoneEnabled,
+          }
         }),
       )
     } catch (err) {
@@ -146,16 +162,24 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
           {mappings.map((mapping) => (
             <div
               key={mapping.id}
-              className="grid gap-2 rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900 md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,12rem)] md:items-center"
+              className="grid gap-2 rounded-md bg-neutral-50 p-2 text-xs dark:bg-neutral-900 md:grid-cols-[5rem_minmax(0,1fr)_minmax(0,12rem)_minmax(0,11rem)] md:items-center"
             >
               <span className="font-semibold">#{mapping.extension}</span>
-              <span className="truncate text-neutral-600 dark:text-neutral-300">
-                {mapping.title ?? (mapping.reachable === false ? "Offline" : "Utel user")}
-              </span>
+              <div className="min-w-0">
+                <p className="truncate font-medium text-neutral-700 dark:text-neutral-200">
+                  {mapping.title ?? (mapping.reachable === false ? "Offline" : "Utel user")}
+                </p>
+                <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-neutral-500 dark:text-neutral-400">
+                  <PhoneCall className="h-3 w-3" />
+                  {mapping.sipUsername && mapping.hasSipPassword
+                    ? `SIP: ${mapping.sipUsername}${mapping.sipState ? ` (${mapping.sipState})` : ""}`
+                    : "SIP credential topilmadi"}
+                </p>
+              </div>
               <div className="flex items-center gap-2">
                 <select
                   value={mapping.userId ?? ""}
-                  onChange={(event) => void updateMapping(mapping.id, event.target.value || null)}
+                  onChange={(event) => void updateMapping(mapping.id, { userId: event.target.value || null })}
                   disabled={savingId === mapping.id}
                   className="h-8 w-full rounded-md border border-neutral-300 bg-white px-2 text-xs dark:border-neutral-700 dark:bg-neutral-950"
                 >
@@ -168,6 +192,19 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
                 </select>
                 {savingId === mapping.id ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
               </div>
+              <label className="flex items-center justify-between gap-2 rounded-md border border-neutral-200 bg-white px-2 py-1.5 dark:border-neutral-800 dark:bg-neutral-950">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium">CRM softphone</span>
+                  <span className="block truncate text-[11px] text-neutral-500">
+                    {mapping.softphoneEnabled ? "Yoqilgan" : "O'chirilgan"}
+                  </span>
+                </span>
+                <Switch
+                  checked={mapping.softphoneEnabled}
+                  disabled={savingId === mapping.id || !mapping.userId || !mapping.sipUsername || !mapping.hasSipPassword}
+                  onCheckedChange={(checked) => void updateMapping(mapping.id, { softphoneEnabled: checked })}
+                />
+              </label>
             </div>
           ))}
         </div>

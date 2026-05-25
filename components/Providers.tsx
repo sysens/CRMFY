@@ -1,6 +1,7 @@
 'use client';
 
 import { SWRConfig } from 'swr';
+import { UtelSoftphoneProvider } from '@/components/utel/UtelSoftphoneProvider';
 
 /** SWR: bir xil so'rov qisqa vaqt ichida takrorlanmasin, fokusda avtomatik yangilanish kamroq bo'lsin */
 const swrDefaults = {
@@ -12,7 +13,9 @@ const swrDefaults = {
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <SWRConfig value={swrDefaults}>
-      {children}
+      <UtelSoftphoneProvider>
+        {children}
+      </UtelSoftphoneProvider>
     </SWRConfig>
   );
 }

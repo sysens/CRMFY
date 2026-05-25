@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -51,6 +52,7 @@ import {
   toggleConversationMute,
   toggleGlobalMute,
 } from '@/lib/client/sound-manager';
+import { useUtelSoftphone } from '@/components/utel/UtelSoftphoneProvider';
 
 function formatLastSeen(lastSeenAt: string): string {
   try {
@@ -62,6 +64,25 @@ function formatLastSeen(lastSeenAt: string): string {
   } catch {
     return '—';
   }
+}
+
+function toCallablePhone(value: string | null | undefined): string | null {
+  const text = value?.trim()
+  if (!text) return null
+  const digits = text.replace(/\D/g, "")
+  return digits.length >= 5 ? text : null
+}
+
+function getConversationCallTarget(conversation: Conversation): string | null {
+  const contactPhone = toCallablePhone(conversation.contact?.phone)
+  if (contactPhone) return contactPhone
+
+  const identityPhone = conversation.contact?.identities
+    ?.map((identity) => toCallablePhone(identity.phone))
+    .find((phone): phone is string => Boolean(phone))
+  if (identityPhone) return identityPhone
+
+  return toCallablePhone(conversation.externalChatId)
 }
 
 interface ConversationHeaderProps {
@@ -286,6 +307,8 @@ interface ChatHeaderProps {
 
 export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, onToggleScripts, contactStatusOverride }: ChatHeaderProps) {
   const displayName = getConversationDisplayName(conversation);
+  const softphone = useUtelSoftphone();
+  const callTarget = getConversationCallTarget(conversation);
   const contactProfileHref = conversation.contact?.id
     ? `/contacts/${encodeURIComponent(conversation.contact.id)}`
     : null;
@@ -297,6 +320,19 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
     : lastSeenAt
       ? formatLastSeen(lastSeenAt)
       : '—';
+  const callBusy =
+    softphone.status === "connecting" ||
+    softphone.status === "calling" ||
+    softphone.status === "ringing" ||
+    softphone.status === "in-call";
+
+  const handleCall = useCallback(async () => {
+    if (!callTarget) {
+      toast.error("Bu suhbatda telefon raqami topilmadi")
+      return
+    }
+    await softphone.call(callTarget)
+  }, [callTarget, softphone])
 
   return (
     <div className="relative z-20 flex h-14 items-center justify-between border-b border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 px-4 backdrop-blur-xl">
@@ -345,11 +381,18 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
         <ConversationMuteButton conversationId={conversation.id} />
         <Tooltip>
           <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60"
+              onClick={() => void handleCall()}
+              disabled={!callTarget || callBusy}
+              aria-label="UTEL orqali qo'ng'iroq"
+            >
               <Phone size={16} />
             </Button>
           </TooltipTrigger>
-          <TooltipContent>Qo'ng'iroq</TooltipContent>
+          <TooltipContent>{callTarget ? "UTEL orqali qo'ng'iroq" : "Telefon raqami topilmadi"}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>

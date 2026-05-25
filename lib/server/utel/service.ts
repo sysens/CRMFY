@@ -74,7 +74,7 @@ function decryptAccessToken(encrypted: string | null): string {
 }
 
 function extensionFromPsUser(user: UtelPsUserResource): string | null {
-  const value = user.number ?? user.extension ?? user.id
+  const value = user.number ?? user.extension ?? user.username ?? user.id
   const text = String(value).trim()
   return text.length > 0 ? text : null
 }
@@ -84,7 +84,23 @@ function psUserTitle(user: UtelPsUserResource): string | null {
     .map((part) => part?.trim())
     .filter((part): part is string => Boolean(part))
     .join(" ")
-  return user.name?.trim() || fullName || user.email?.trim() || null
+  return user.title?.trim() || user.name?.trim() || fullName || user.email?.trim() || null
+}
+
+function psUserSipUsername(user: UtelPsUserResource): string | null {
+  const value = user.username ?? user.number ?? user.extension ?? user.id
+  const text = String(value).trim()
+  return text.length > 0 ? text : null
+}
+
+function psUserSipPassword(user: UtelPsUserResource): string | null {
+  const text = user.password?.trim()
+  return text && text.length > 0 ? text : null
+}
+
+function psUserState(user: UtelPsUserResource): string | null {
+  const text = user.state?.trim()
+  return text && text.length > 0 ? text : null
 }
 
 async function readUtelAccount(workspaceId: string) {
@@ -511,6 +527,7 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
   for (const user of users) {
     const extension = extensionFromPsUser(user)
     if (!extension) continue
+    const sipPassword = psUserSipPassword(user)
     await prisma.utelExtensionMapping.upsert({
       where: {
         workspaceId_utelAccountId_extension: {
@@ -525,11 +542,18 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
         extension,
         title: psUserTitle(user),
         reachable: user.reachable ?? user.active ?? null,
+        sipUsername: psUserSipUsername(user),
+        sipPasswordEncrypted: sipPassword ? encryptSecret(sipPassword) : null,
+        sipState: psUserState(user),
+        softphoneEnabled: false,
         syncedAt: new Date(),
       },
       update: {
         title: psUserTitle(user),
         reachable: user.reachable ?? user.active ?? null,
+        sipUsername: psUserSipUsername(user),
+        ...(sipPassword ? { sipPasswordEncrypted: encryptSecret(sipPassword) } : {}),
+        sipState: psUserState(user),
         syncedAt: new Date(),
       },
     })
@@ -562,7 +586,18 @@ export async function listUtelExtensions(input: { workspaceId: string }) {
 
   return {
     utelAccountId: utelAccount?.id ?? null,
-    mappings: utelAccount?.extensionMappings ?? [],
+    mappings: (utelAccount?.extensionMappings ?? []).map((mapping) => ({
+      id: mapping.id,
+      extension: mapping.extension,
+      title: mapping.title,
+      reachable: mapping.reachable,
+      sipUsername: mapping.sipUsername,
+      sipState: mapping.sipState,
+      softphoneEnabled: mapping.softphoneEnabled,
+      hasSipPassword: Boolean(mapping.sipPasswordEncrypted),
+      userId: mapping.userId,
+      user: mapping.user,
+    })),
     users: members.map((member) => member.user),
   }
 }
@@ -570,7 +605,8 @@ export async function listUtelExtensions(input: { workspaceId: string }) {
 export async function updateUtelExtensionMapping(input: {
   workspaceId: string
   mappingId: string
-  userId: string | null
+  userId?: string | null
+  softphoneEnabled?: boolean
 }) {
   if (input.userId) {
     const member = await prisma.workspaceMember.findUnique({
@@ -589,15 +625,53 @@ export async function updateUtelExtensionMapping(input: {
 
   const mapping = await prisma.utelExtensionMapping.findFirst({
     where: { id: input.mappingId, workspaceId: input.workspaceId },
-    select: { id: true },
+    select: {
+      id: true,
+      utelAccountId: true,
+      userId: true,
+      sipUsername: true,
+      sipPasswordEncrypted: true,
+    },
   })
   if (!mapping) {
     return { success: false, error: "Extension mapping topilmadi" }
   }
 
-  await prisma.utelExtensionMapping.update({
-    where: { id: input.mappingId },
-    data: { userId: input.userId },
+  const nextUserId = Object.prototype.hasOwnProperty.call(input, "userId") ? input.userId ?? null : mapping.userId
+  if (input.softphoneEnabled === true && !nextUserId) {
+    return { success: false, error: "Softphone yoqish uchun extensionni hodimga biriktiring" }
+  }
+  if (input.softphoneEnabled === true && (!mapping.sipUsername || !mapping.sipPasswordEncrypted)) {
+    return { success: false, error: "Bu extension uchun SIP login yoki parol topilmadi. Extensionlarni qayta sync qiling." }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (nextUserId) {
+      await tx.utelExtensionMapping.updateMany({
+        where: {
+          workspaceId: input.workspaceId,
+          utelAccountId: mapping.utelAccountId,
+          userId: nextUserId,
+          id: { not: input.mappingId },
+        },
+        data: {
+          userId: null,
+          softphoneEnabled: false,
+        },
+      })
+    }
+
+    await tx.utelExtensionMapping.update({
+      where: { id: input.mappingId },
+      data: {
+        ...(Object.prototype.hasOwnProperty.call(input, "userId") ? { userId: nextUserId } : {}),
+        ...(Object.prototype.hasOwnProperty.call(input, "userId") && !nextUserId
+          ? { softphoneEnabled: false }
+          : typeof input.softphoneEnabled === "boolean"
+            ? { softphoneEnabled: input.softphoneEnabled }
+            : {}),
+      },
+    })
   })
   return { success: true }
 }
@@ -709,7 +783,18 @@ export async function getUtelAccountStatus(input: { workspaceId: string }) {
     tokenObtainedAt: utel.tokenObtainedAt,
     createdAt: utel.createdAt,
     channel: utel.channelAccount,
-    extensionMappings: utel.extensionMappings,
+    extensionMappings: utel.extensionMappings.map((mapping) => ({
+      id: mapping.id,
+      extension: mapping.extension,
+      title: mapping.title,
+      reachable: mapping.reachable,
+      sipUsername: mapping.sipUsername,
+      sipState: mapping.sipState,
+      softphoneEnabled: mapping.softphoneEnabled,
+      hasSipPassword: Boolean(mapping.sipPasswordEncrypted),
+      userId: mapping.userId,
+      user: mapping.user,
+    })),
     availableEvents: UTEL_WEBHOOK_CONFIG_EVENTS,
   }
 }

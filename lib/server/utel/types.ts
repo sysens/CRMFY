@@ -243,6 +243,10 @@ export interface UtelPsUserResource {
   id: number | string
   number?: string | number | null
   extension?: string | number | null
+  username?: string | number | null
+  password?: string | null
+  title?: string | null
+  state?: string | null
   name?: string | null
   first_name?: string | null
   last_name?: string | null

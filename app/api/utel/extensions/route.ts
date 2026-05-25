@@ -10,7 +10,8 @@ import {
 
 const mappingSchema = z.object({
   mappingId: z.string().min(1),
-  userId: z.string().min(1).nullable(),
+  userId: z.string().min(1).nullable().optional(),
+  softphoneEnabled: z.boolean().optional(),
 })
 
 export const GET = createHandler<object>(async (req: NextRequest, { auth }) => {
@@ -44,6 +45,7 @@ export const POST = createHandler<object>(async (req: NextRequest, { auth }) => 
     workspaceId: auth.workspace!.id,
     mappingId: parsed.data.mappingId,
     userId: parsed.data.userId,
+    softphoneEnabled: parsed.data.softphoneEnabled,
   })
 
   if (!result.success) {
