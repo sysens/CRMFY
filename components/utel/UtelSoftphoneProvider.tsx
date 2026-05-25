@@ -38,8 +38,8 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const simpleUserRef = useRef<SipSimpleUser | null>(null)
   const configRef = useRef<UtelSoftphoneConfig | null>(null)
-  const heartbeatRef = useRef<ReturnType<typeof window.setInterval> | null>(null)
-  const readyResetRef = useRef<ReturnType<typeof window.setTimeout> | null>(null)
+  const heartbeatRef = useRef<number | null>(null)
+  const readyResetRef = useRef<number | null>(null)
 
   const [status, setStatus] = useState<UtelSoftphoneStatus>("offline")
   const [config, setConfig] = useState<UtelSoftphoneConfig | null>(null)
