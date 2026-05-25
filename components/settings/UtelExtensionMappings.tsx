@@ -98,6 +98,9 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
       })
       const body = await readJsonSafe(res)
       if (!res.ok) {
+        if (res.status === 524) {
+          throw new Error("Server javobi kechikdi. Bir necha soniyadan keyin qayta urinib ko'ring.")
+        }
         throw new Error(body.error || "Mapping saqlanmadi")
       }
       setMappings((current) =>
@@ -214,7 +217,12 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
                   <Switch
                     checked={mapping.softphoneEnabled}
                     disabled={savingId === mapping.id || !mapping.userId || !mapping.sipUsername || !mapping.hasSipPassword}
-                    onCheckedChange={(checked) => void updateMapping(mapping.id, { softphoneEnabled: checked })}
+                    onCheckedChange={(checked) =>
+                      void updateMapping(mapping.id, {
+                        userId: mapping.userId,
+                        softphoneEnabled: checked,
+                      })
+                    }
                   />
                 </span>
               </label>

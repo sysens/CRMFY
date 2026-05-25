@@ -648,7 +648,8 @@ export async function updateUtelExtensionMapping(input: {
     return { success: false, error: "Extension mapping topilmadi" }
   }
 
-  const nextUserId = Object.prototype.hasOwnProperty.call(input, "userId") ? input.userId ?? null : mapping.userId
+  const hasUserIdPatch = input.userId !== undefined
+  const nextUserId = hasUserIdPatch ? input.userId ?? null : mapping.userId
   if (input.softphoneEnabled === true && !nextUserId) {
     return { success: false, error: "Softphone yoqish uchun extensionni hodimga biriktiring" }
   }
@@ -656,33 +657,31 @@ export async function updateUtelExtensionMapping(input: {
     return { success: false, error: "Bu extension uchun SIP login yoki parol topilmadi. Extensionlarni qayta sync qiling." }
   }
 
-  await prisma.$transaction(async (tx) => {
-    if (nextUserId) {
-      await tx.utelExtensionMapping.updateMany({
-        where: {
-          workspaceId: input.workspaceId,
-          utelAccountId: mapping.utelAccountId,
-          userId: nextUserId,
-          id: { not: input.mappingId },
-        },
-        data: {
-          userId: null,
-          softphoneEnabled: false,
-        },
-      })
-    }
-
-    await tx.utelExtensionMapping.update({
-      where: { id: input.mappingId },
+  if (hasUserIdPatch && nextUserId) {
+    await prisma.utelExtensionMapping.updateMany({
+      where: {
+        workspaceId: input.workspaceId,
+        utelAccountId: mapping.utelAccountId,
+        userId: nextUserId,
+        id: { not: input.mappingId },
+      },
       data: {
-        ...(Object.prototype.hasOwnProperty.call(input, "userId") ? { userId: nextUserId } : {}),
-        ...(Object.prototype.hasOwnProperty.call(input, "userId") && !nextUserId
-          ? { softphoneEnabled: false }
-          : typeof input.softphoneEnabled === "boolean"
-            ? { softphoneEnabled: input.softphoneEnabled }
-            : {}),
+        userId: null,
+        softphoneEnabled: false,
       },
     })
+  }
+
+  await prisma.utelExtensionMapping.update({
+    where: { id: input.mappingId },
+    data: {
+      ...(hasUserIdPatch ? { userId: nextUserId } : {}),
+      ...(hasUserIdPatch && !nextUserId
+        ? { softphoneEnabled: false }
+        : typeof input.softphoneEnabled === "boolean"
+          ? { softphoneEnabled: input.softphoneEnabled }
+          : {}),
+    },
   })
   return { success: true }
 }

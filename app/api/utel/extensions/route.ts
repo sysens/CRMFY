@@ -44,8 +44,8 @@ export const POST = createHandler<object>(async (req: NextRequest, { auth }) => 
   const result = await updateUtelExtensionMapping({
     workspaceId: auth.workspace!.id,
     mappingId: parsed.data.mappingId,
-    userId: parsed.data.userId,
-    softphoneEnabled: parsed.data.softphoneEnabled,
+    ...(parsed.data.userId !== undefined ? { userId: parsed.data.userId } : {}),
+    ...(parsed.data.softphoneEnabled !== undefined ? { softphoneEnabled: parsed.data.softphoneEnabled } : {}),
   })
 
   if (!result.success) {
