@@ -33,6 +33,7 @@ model Workspace {
   automationRules        AutomationRule[]
   channelAccounts        ChannelAccount[]
   channelAccountMembers  ChannelAccountMember[]
+  utelExtensionMappings  UtelExtensionMapping[]
   contacts               Contact[]
   contactIdentities      ContactIdentity[]
   conversations          Conversation[]
@@ -103,6 +104,9 @@ model Workspace {
   crmPayments            CrmPayment[]
   crmPaymentResources    CrmPaymentResource[]
   customerPortalAccessGrants CustomerPortalAccessGrant[]
+  contactRandevuInfos    ContactRandevuInfo[]
+  utelAccounts           UtelAccount[]
+  calls                  Call[]
 
   @@index([id])
 }
@@ -125,6 +129,8 @@ model User {
   assignedConvos      Conversation[]       @relation("ConversationAssignee")
   ownedDeals          Deal[]               @relation("DealOwner")
   ownedLeads          Lead[]               @relation("LeadOwner")
+  ownedCalls          Call[]               @relation("CallOwner")
+  utelExtensionMappings UtelExtensionMapping[] @relation("UtelExtensionUser")
   authoredNotes       Note[]               @relation("NoteAuthor")
   passwordResetTokens PasswordResetToken[]
   sessions            Session[]

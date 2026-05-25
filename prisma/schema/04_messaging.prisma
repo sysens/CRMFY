@@ -58,6 +58,7 @@ model Conversation {
   orgUnit          OrgUnit?       @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
   workspace        Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   messages         Message[]
+  calls            Call[]
 
   @@unique([workspaceId, channelAccountId, externalChatId])
   @@unique([workspaceId, id])
@@ -88,6 +89,8 @@ model ChannelAccount {
   members              ChannelAccountMember[]
   telegramSession      TelegramSession?
   whatsappSession      WhatsAppSession?
+  utelAccount          UtelAccount?
+  calls                Call[]
 
   @@index([workspaceId])
   @@index([workspaceId, userId])
@@ -171,4 +174,133 @@ model InboxTemplate {
 
   @@unique([workspaceId, shortcut])
   @@index([workspaceId])
+}
+
+// ============================================
+// UTEL IP TELEPHONY INTEGRATION
+// https://udocs.utel.uz/
+// ============================================
+
+// Per-workspace Utel account credentials and configuration
+// TelegramSession/WhatsAppSession bilan bir xil pattern
+model UtelAccount {
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  channelAccountId      String   @unique
+
+  // Utel server identification
+  subdomain             String   // "cc999", "utc1234" — har mijozning o'z domeni
+  domain                String   // "utc1234.utel.uz" — webhook domain verify uchun
+  apiBaseUrl            String   // "https://api.utc1234.utel.uz/api/v1"
+
+  // Authentication (encrypted with TELEGRAM_ENCRYPTION_KEY pattern)
+  email                 String
+  passwordEncrypted     String
+  accessTokenEncrypted  String?
+  tokenObtainedAt       DateTime?
+
+  // Webhook configuration
+  webhookSecret         String   // URL token for incoming webhook auth
+  webhookUrlConfigured  Boolean  @default(false)
+  configuredEvents      String[] @default([])  // ["call_started", "call_ended", "call_saved"]
+
+  // Default operator mapping (qaysi user default qabul qiladi)
+  defaultExtension      String?
+  defaultOwnerUserId    String?
+
+  // Status tracking
+  status                String   @default("disconnected")  // connected, disconnected, error
+  lastSyncAt            DateTime?
+  callHistorySyncedAt   DateTime?
+  lastError             String?
+
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  workspace             Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channelAccount        ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
+  extensionMappings     UtelExtensionMapping[]
+
+  @@index([workspaceId])
+  @@index([domain])
+  @@unique([workspaceId, channelAccountId])
+}
+
+model UtelExtensionMapping {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  utelAccountId String
+  extension     String
+  title         String?
+  reachable     Boolean?
+  userId        String?
+  syncedAt      DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  workspace   Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  utelAccount UtelAccount @relation(fields: [utelAccountId], references: [id], onDelete: Cascade)
+  user        User?       @relation("UtelExtensionUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, utelAccountId, extension])
+  @@index([workspaceId, userId])
+}
+
+// Call records — har bir qo'ng'iroq (incoming/outgoing/internal)
+model Call {
+  id                    String        @id @default(cuid())
+  workspaceId           String
+  channelAccountId      String
+  conversationId        String?       // shu kallerga conversation bo'lsa link
+  contactId             String?       // resolved Contact
+  utelCallId            String        // UUID from Utel (call_id)
+
+  direction             CallDirection
+  status                CallStatus    @default(ringing)
+
+  // Numbers
+  callerNumber          String        // src (kim qo'ng'iroq qildi)
+  calledNumber          String        // dst (kimga qo'ng'iroq qilindi)
+  externalNumber        String?       // trunk (tashqi raqam)
+  extension             String?       // qabul qilgan operator extension
+  ownerUserId           String?       // qaysi user qabul qildi
+
+  // Timing
+  startedAt             DateTime
+  answeredAt            DateTime?
+  endedAt               DateTime?
+  durationSeconds       Int           @default(0)  // jami davomiyligi
+  conversationSeconds   Int           @default(0)  // gaplashish vaqti
+
+  // Recording (R2'da saqlanadi)
+  recordingUrl          String?       // R2 URL
+  recordingUtelUrl      String?       // original Utel URL (audit/fallback)
+  recordingDuration     Int?
+  recordingDownloadedAt DateTime?
+  recordingRetryCount   Int           @default(0)
+  recordingLastError    String?
+  recordingNextRetryAt  DateTime?
+
+  // Transfer info
+  transferredFrom       String?       // boshqa extension'dan kelganmi
+  transferredTo         String?       // boshqasiga uzatilganmi
+  transferType          String?       // "blind", "attended"
+
+  // Debug/audit
+  raw                   Json?         // full webhook payload
+
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  workspace             Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channelAccount        ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
+  conversation          Conversation?  @relation(fields: [workspaceId, conversationId], references: [workspaceId, id], onDelete: SetNull)
+  contact               Contact?       @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: SetNull)
+  owner                 User?          @relation("CallOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, utelCallId])
+  @@index([workspaceId, startedAt(sort: Desc)])
+  @@index([workspaceId, contactId, startedAt(sort: Desc)])
+  @@index([workspaceId, status])
+  @@index([workspaceId, channelAccountId, startedAt(sort: Desc)])
 }

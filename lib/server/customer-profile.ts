@@ -14,13 +14,14 @@ import type {
   CustomerProfile,
   CustomerProfileApplication,
   CustomerProfileCustomField,
+  CustomerProfileCall,
   CustomerProfileDeal,
   CustomerProfileDocument,
   CustomerProfileFile,
   CustomerProfileLead,
 } from "@/lib/types/customer-profile"
 
-type JsonRecord = Record<string, Prisma.JsonValue | undefined>
+type JsonRecord = Record<string, Prisma.JsonValue>
 
 function toIso(value: Date | null | undefined): string | null {
   return value ? value.toISOString() : null
@@ -35,7 +36,7 @@ function jsonRecord(value: Prisma.JsonValue | null): JsonRecord | null {
     return null
   }
 
-  return value
+  return value as JsonRecord
 }
 
 function jsonString(value: Prisma.JsonValue | undefined): string | null {
@@ -187,6 +188,29 @@ function applicationDto(application: CustomerProfileRecord["applications"][numbe
   }
 }
 
+function callDto(call: CustomerProfileRecord["calls"][number]): CustomerProfileCall {
+  return {
+    id: call.id,
+    direction: call.direction,
+    status: call.status,
+    callerNumber: call.callerNumber,
+    calledNumber: call.calledNumber,
+    externalNumber: call.externalNumber,
+    extension: call.extension,
+    owner: call.owner,
+    startedAt: toIsoRequired(call.startedAt),
+    answeredAt: toIso(call.answeredAt),
+    endedAt: toIso(call.endedAt),
+    durationSeconds: call.durationSeconds,
+    conversationSeconds: call.conversationSeconds,
+    recordingUrl: call.recordingUrl,
+    recordingUtelUrl: call.recordingUtelUrl,
+    transferredFrom: call.transferredFrom,
+    transferredTo: call.transferredTo,
+    transferType: call.transferType,
+  }
+}
+
 function resolvePrimaryStage(contact: CustomerProfileRecord): string {
   const activeDeal = contact.deals.find((deal) => deal.status === "open")
   if (activeDeal) return activeDeal.stage.name
@@ -245,6 +269,7 @@ export async function getCustomerProfileForContact(workspaceId: string, contactI
     customFields,
     files,
     documents: contact.crmDocuments.map(documentDto),
+    calls: contact.calls.map(callDto),
     leads: contact.leads.map(leadDto),
     deals: contact.deals.map(dealDto),
     applications: contact.applications.map(applicationDto),
@@ -254,6 +279,7 @@ export async function getCustomerProfileForContact(workspaceId: string, contactI
       applications: contact.applications.length,
       documents: contact.crmDocuments.length,
       files: files.length,
+      calls: contact.calls.length,
     },
   }
 }

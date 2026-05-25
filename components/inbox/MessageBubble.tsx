@@ -710,13 +710,18 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         {locationAddress ? (
           <ViewOnMap address={locationAddress} isOutgoing={isOutgoing} />
         ) : isCallMessage ? (
-          <CallMessageBubble
-            text={message.text}
-            time={time}
-            callType={message.callType!}
-            durationSeconds={message.callDurationSeconds}
-            isOutgoing={isOutgoing}
-          />
+          <div className="space-y-2">
+            <CallMessageBubble
+              text={message.text}
+              time={time}
+              callType={message.callType!}
+              durationSeconds={message.callDurationSeconds}
+              isOutgoing={isOutgoing}
+            />
+            {message.mediaUrl ? (
+              <AudioMessagePlayer msg={message} isOutgoing={isOutgoing} />
+            ) : null}
+          </div>
         ) : hasItems ? (
           showsImageGroupLayout ? (
             <div className={getGroupedImageGridClass(visibleGroupedImageItems.length)}>

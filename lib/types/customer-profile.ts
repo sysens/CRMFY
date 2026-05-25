@@ -109,6 +109,27 @@ export interface CustomerProfileApplication {
   deadlineCount: number
 }
 
+export interface CustomerProfileCall {
+  id: string
+  direction: string
+  status: string
+  callerNumber: string
+  calledNumber: string
+  externalNumber: string | null
+  extension: string | null
+  owner: CustomerProfileOwnerRef | null
+  startedAt: string
+  answeredAt: string | null
+  endedAt: string | null
+  durationSeconds: number
+  conversationSeconds: number
+  recordingUrl: string | null
+  recordingUtelUrl: string | null
+  transferredFrom: string | null
+  transferredTo: string | null
+  transferType: string | null
+}
+
 export interface CustomerProfile {
   id: string
   crmfyId: string
@@ -129,6 +150,7 @@ export interface CustomerProfile {
   customFields: CustomerProfileCustomField[]
   files: CustomerProfileFile[]
   documents: CustomerProfileDocument[]
+  calls: CustomerProfileCall[]
   leads: CustomerProfileLead[]
   deals: CustomerProfileDeal[]
   applications: CustomerProfileApplication[]
@@ -138,5 +160,6 @@ export interface CustomerProfile {
     applications: number
     documents: number
     files: number
+    calls: number
   }
 }

@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { FileText, UserRound } from "lucide-react"
+import { FileText, Phone, UserRound } from "lucide-react"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { CustomerDocumentsTab } from "@/components/customers/CustomerDocumentsTab"
+import { CustomerCallsTab } from "@/components/customers/CustomerCallsTab"
 import { CustomerMainTab } from "@/components/customers/CustomerMainTab"
 import { CustomerProfileHeader } from "@/components/customers/CustomerProfileHeader"
 import type { CustomerProfile } from "@/lib/types/customer-profile"
@@ -97,12 +98,19 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
             <FileText className="h-4 w-4" />
             Hujjatlar
           </TabsTrigger>
+          <TabsTrigger value="calls" className="min-w-32">
+            <Phone className="h-4 w-4" />
+            Qo'ng'iroqlar
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="main">
           <CustomerMainTab profile={profile} />
         </TabsContent>
         <TabsContent value="documents">
           <CustomerDocumentsTab profile={profile} />
+        </TabsContent>
+        <TabsContent value="calls">
+          <CustomerCallsTab profile={profile} />
         </TabsContent>
       </Tabs>
 

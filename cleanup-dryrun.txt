@@ -1,0 +1,126 @@
+BEGIN
+SELECT 17657
+SELECT 20569
+SELECT 20624
+SELECT 0
+=== K6 IDENTIFICATION COUNTS ===
+      entity      | count 
+------------------+-------
+ k6_contacts      | 17657
+ k6_leads         | 20569
+ k6_deals         | 20624
+ k6_conversations |     0
+(4 rows)
+
+
+=== DELETING DEPENDENT RECORDS ===
+      tbl       | deleted 
+----------------+---------
+ _DealObservers |       0
+(1 row)
+
+      tbl       | deleted 
+----------------+---------
+ _TaskAssignees |       0
+(1 row)
+
+ tbl  | deleted 
+------+---------
+ Task |       2
+(1 row)
+
+ tbl  | deleted 
+------+---------
+ Note |       0
+(1 row)
+
+     tbl     | deleted 
+-------------+---------
+ Application |       0
+(1 row)
+
+     tbl     | deleted 
+-------------+---------
+ CrmDocument |       0
+(1 row)
+
+      tbl       | deleted 
+----------------+---------
+ CrmPaymentLink |       0
+(1 row)
+
+    tbl     | deleted 
+------------+---------
+ CrmPayment |       0
+(1 row)
+
+        tbl         | deleted 
+--------------------+---------
+ CrmPaymentResource |       0
+(1 row)
+
+            tbl            | deleted 
+---------------------------+---------
+ CustomerPortalAccessGrant |       0
+(1 row)
+
+     tbl      | deleted 
+--------------+---------
+ InternalChat |       0
+(1 row)
+
+       tbl        | deleted 
+------------------+---------
+ InternalFeedPost |       0
+(1 row)
+
+       tbl       | deleted 
+-----------------+---------
+ InternalMessage |       0
+(1 row)
+
+   tbl   | deleted 
+---------+---------
+ Message |       0
+(1 row)
+
+     tbl      | deleted 
+--------------+---------
+ Conversation |       0
+(1 row)
+
+       tbl       | deleted 
+-----------------+---------
+ ContactIdentity |       0
+(1 row)
+
+
+=== DELETING MAIN ENTITIES ===
+ tbl  | deleted 
+------+---------
+ Deal |   20624
+(1 row)
+
+ tbl  | deleted 
+------+---------
+ Lead |   20569
+(1 row)
+
+   tbl   | deleted 
+---------+---------
+ Contact |   17657
+(1 row)
+
+
+=== DELETING BULK TABLES (by date range) ===
+psql:C:/Users/Zx/Desktop/EduCRM/scripts/cleanup-k6-data.sql:236: ERROR:  canceling statement due to user request
+psql:C:/Users/Zx/Desktop/EduCRM/scripts/cleanup-k6-data.sql:248: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:C:/Users/Zx/Desktop/EduCRM/scripts/cleanup-k6-data.sql:258: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+psql:C:/Users/Zx/Desktop/EduCRM/scripts/cleanup-k6-data.sql:268: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+
+=== AFTER STATE — MY WORKSPACE NIMA QOLDI ===
+psql:C:/Users/Zx/Desktop/EduCRM/scripts/cleanup-k6-data.sql:290: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+
+=== DB JAMI HAJMI ===
+psql:C:/Users/Zx/Desktop/EduCRM/scripts/cleanup-k6-data.sql:294: ERROR:  current transaction is aborted, commands ignored until end of transaction block
+ROLLBACK

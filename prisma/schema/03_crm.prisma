@@ -27,6 +27,8 @@ model Contact {
   utmContent    String?
   
   // Randevu (Turkey e-ikamet) fields
+  // DEPRECATED: ContactRandevuInfo ga ko'chirildi (Faza 1). Faza 3 da o'chiriladi.
+  // Yangi kod uchun contact.randevuInfo?.* dan foydalaning.
   randevuRegistrationNumber String?  // 2026-11-0040386
   randevuDocumentNumber     String?  // FA9081227
   randevuPhone              String?  // 5010088801
@@ -36,6 +38,9 @@ model Contact {
   randevuPermitType         String?  // "Öğrenci", "Kısa Dönem" etc.
   randevuDates              String?  // "15.01.2026 - 1.07.2026"
   randevuPttBarcode         String?  // "2652174804380"
+
+  // Yangi 1:1 relation - randevu info'ni alohida jadvalda saqlash
+  randevuInfo   ContactRandevuInfo?
 
   leadSource    LeadSource?       @relation("ContactLeadSource", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?             @relation("ContactOwner", fields: [ownerId], references: [id])
@@ -47,6 +52,7 @@ model Contact {
   branch        Branch?           @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
   identities    ContactIdentity[]
   conversations Conversation[]
+  calls         Call[]
   deals         Deal[]
   leads         Lead[]
   notes         Note[]
@@ -478,4 +484,36 @@ model MarketingSpend {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, utmSource])
+}
+
+// Türkiye e-ikamet randevu ma'lumotlari (Contact'dan ajratilgan)
+// Contact uchun 1:1 — har contact'da bir randevu info
+// Eslatma: hozircha Contact'dagi randevu* ustunlar bilan parallel ishlaydi (Faza 1)
+// Faza 3 (kod yangilangach) — Contact'dagi eski ustunlar drop qilinadi
+model ContactRandevuInfo {
+  id                  String    @id @default(cuid())
+  workspaceId         String
+  contactId           String
+
+  registrationNumber  String?   // was randevuRegistrationNumber, masalan: 2026-11-0040386
+  documentNumber      String?   // was randevuDocumentNumber, masalan: FA9081227
+  phone               String?   // was randevuPhone, masalan: 5010088801
+  email               String?   // was randevuEmail
+  lastCheck           DateTime? // was randevuLastCheck
+  status              String?   // was randevuStatus: "Onaylandi", "Beklemede"
+  permitType          String?   // was randevuPermitType: "Öğrenci", "Kısa Dönem"
+  dates               String?   // was randevuDates: "15.01.2026 - 1.07.2026"
+  pttBarcode          String?   // was randevuPttBarcode
+
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact             Contact   @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Cascade)
+
+  @@unique([workspaceId, contactId])
+  @@index([workspaceId])
+  @@index([workspaceId, documentNumber])
+  @@index([workspaceId, registrationNumber])
+  @@map("contact_randevu_info")
 }

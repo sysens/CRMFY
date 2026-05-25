@@ -54,6 +54,22 @@ enum Provider {
   email
   webhook
   sip
+  utel
+}
+
+enum CallDirection {
+  incoming
+  outgoing
+  internal
+}
+
+enum CallStatus {
+  ringing
+  answered
+  missed
+  busy
+  ended
+  failed
 }
 
 enum CustomFieldEntityType {

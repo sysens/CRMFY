@@ -28,6 +28,7 @@ type RoiProvider =
   | "email"
   | "webhook"
   | "sip"
+  | "utel"
 
 interface SourceMeta {
   id: string
@@ -82,6 +83,7 @@ const PROVIDER_LABELS: Record<RoiProvider, string> = {
   email: "Email",
   webhook: "Webhook",
   sip: "SIP telefoniya",
+  utel: "Utel",
 }
 
 function createTimeZoneFormatter(timeZone: string): Intl.DateTimeFormat {

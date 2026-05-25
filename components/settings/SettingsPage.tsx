@@ -35,6 +35,7 @@ import { TikTokSettings } from './TikTokSettings'
 import { HttpsmsSettings } from './HttpsmsSettings'
 import { EmailSmtpSettings } from './EmailSmtpSettings'
 import { SipTelephonySettings } from './SipTelephonySettings'
+import { UtelSettings } from './UtelSettings'
 import WebformsSettings from './WebformsSettings'
 import WebhookSubscriptionsSettings from './WebhookSubscriptionsSettings'
 import BranchesSettings from './BranchesSettings'
@@ -100,6 +101,7 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
           <HttpsmsSettings />
           <EmailSmtpSettings />
           <SipTelephonySettings />
+          <UtelSettings />
         </div>
       </section>
     </div>

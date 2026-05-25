@@ -10,9 +10,29 @@ export const Provider = {
   email: "email",
   webhook: "webhook",
   sip: "sip",
+  utel: "utel",
 } as const
 
 export type Provider = (typeof Provider)[keyof typeof Provider]
+
+export const CallDirection = {
+  incoming: "incoming",
+  outgoing: "outgoing",
+  internal: "internal",
+} as const
+
+export type CallDirection = (typeof CallDirection)[keyof typeof CallDirection]
+
+export const CallStatus = {
+  ringing: "ringing",
+  answered: "answered",
+  missed: "missed",
+  busy: "busy",
+  ended: "ended",
+  failed: "failed",
+} as const
+
+export type CallStatus = (typeof CallStatus)[keyof typeof CallStatus]
 
 export const Direction = {
   in: "in",
