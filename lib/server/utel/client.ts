@@ -257,7 +257,8 @@ export async function utelListPsUsers(input: {
     token: input.token,
   })
 
-  return Array.isArray(response) ? response : response.data
+  if (Array.isArray(response)) return response
+  return response.result ?? response.data ?? []
 }
 
 // ============================================

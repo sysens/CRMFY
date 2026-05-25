@@ -99,6 +99,10 @@ function psUserSipPassword(user: UtelPsUserResource): string | null {
 }
 
 function psUserState(user: UtelPsUserResource): string | null {
+  if (Array.isArray(user.state)) {
+    const text = user.state.map((item) => item.trim()).filter(Boolean).join(", ")
+    return text.length > 0 ? text : null
+  }
   const text = user.state?.trim()
   return text && text.length > 0 ? text : null
 }
@@ -517,11 +521,18 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
     return { success: false, error: "Utel akkaunt ulanmagan" }
   }
 
-  const token = decryptAccessToken(utelAccount.accessTokenEncrypted)
-  const users = await utelListPsUsers({
-    apiBaseUrl: utelAccount.apiBaseUrl,
-    token,
-  })
+  let users: UtelPsUserResource[]
+  try {
+    const token = decryptAccessToken(utelAccount.accessTokenEncrypted)
+    users = await utelListPsUsers({
+      apiBaseUrl: utelAccount.apiBaseUrl,
+      token,
+    })
+  } catch (error) {
+    const message = errorMessage(error)
+    logger.error({ err: error, workspaceId: input.workspaceId }, "[utel] failed to sync extensions")
+    return { success: false, error: message }
+  }
 
   let synced = 0
   for (const user of users) {

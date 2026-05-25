@@ -246,7 +246,7 @@ export interface UtelPsUserResource {
   username?: string | number | null
   password?: string | null
   title?: string | null
-  state?: string | null
+  state?: string | string[] | null
   name?: string | null
   first_name?: string | null
   last_name?: string | null
@@ -257,7 +257,10 @@ export interface UtelPsUserResource {
 
 export type UtelPsUserListResponse =
   | UtelPsUserResource[]
-  | { data: UtelPsUserResource[] }
+  | {
+      data?: UtelPsUserResource[]
+      result?: UtelPsUserResource[]
+    }
 
 export class UtelApiError extends Error {
   constructor(
