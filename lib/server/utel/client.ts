@@ -132,7 +132,7 @@ export async function utelLogin(input: {
 
   const token = response?.result?.access_token
   if (!token) {
-    throw new UtelApiError(0, "Utel login returned no access_token", response)
+    throw new UtelApiError(0, "Utel login returned no access_token", JSON.stringify(response))
   }
   return { accessToken: token }
 }

@@ -13,7 +13,7 @@ const mappingSchema = z.object({
   userId: z.string().min(1).nullable(),
 })
 
-export const GET = createHandler(async (req: NextRequest, { auth }) => {
+export const GET = createHandler<object>(async (req: NextRequest, { auth }) => {
   if (auth.membership?.role !== "admin") {
     return NextResponse.json({ error: "Faqat admin ko'ra oladi" }, { status: 403 })
   }
@@ -22,7 +22,7 @@ export const GET = createHandler(async (req: NextRequest, { auth }) => {
   if (refresh) {
     const result = await syncUtelExtensions({ workspaceId: auth.workspace!.id })
     if (!result.success) {
-      return NextResponse.json({ error: result.error }, { status: 400 })
+      return NextResponse.json({ error: result.error ?? "Utel extension sync xatoligi" }, { status: 400 })
     }
   }
 
@@ -30,7 +30,7 @@ export const GET = createHandler(async (req: NextRequest, { auth }) => {
   return NextResponse.json({ data })
 })
 
-export const POST = createHandler(async (req: NextRequest, { auth }) => {
+export const POST = createHandler<object>(async (req: NextRequest, { auth }) => {
   if (auth.membership?.role !== "admin") {
     return NextResponse.json({ error: "Faqat admin o'zgartira oladi" }, { status: 403 })
   }
@@ -47,7 +47,7 @@ export const POST = createHandler(async (req: NextRequest, { auth }) => {
   })
 
   if (!result.success) {
-    return NextResponse.json({ error: result.error }, { status: 400 })
+    return NextResponse.json({ error: result.error ?? "Utel extension mapping saqlash xatoligi" }, { status: 400 })
   }
 
   return NextResponse.json({ data: { updated: true } })

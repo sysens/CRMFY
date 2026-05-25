@@ -10,7 +10,7 @@ const syncSchema = z.object({
   pagesLimit: z.number().int().min(1).max(100).optional(),
 })
 
-export const POST = createHandler(async (req: NextRequest, { auth }) => {
+export const POST = createHandler<object>(async (req: NextRequest, { auth }) => {
   if (auth.membership?.role !== "admin") {
     return NextResponse.json({ error: "Faqat admin sync qila oladi" }, { status: 403 })
   }
@@ -28,7 +28,7 @@ export const POST = createHandler(async (req: NextRequest, { auth }) => {
   })
 
   if (!result.success) {
-    return NextResponse.json({ error: result.error }, { status: 400 })
+    return NextResponse.json({ error: result.error ?? "Utel call history sync xatoligi" }, { status: 400 })
   }
 
   return NextResponse.json({ data: result })

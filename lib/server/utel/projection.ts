@@ -5,7 +5,7 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { broadcastConversationUpdated, broadcastNewMessage } from "@/lib/server/realtime"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
-import { CallDirection, Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { CallDirection, CallStatus, Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 import { phoneSearchCandidates, type NormalizedUtelCall } from "./payload"
 
@@ -130,7 +130,7 @@ async function resolveOrCreateContact(input: {
       leadSourceId: leadSource.id,
       identities: {
         create: {
-          workspaceId: input.workspaceId,
+          workspace: { connect: { id: input.workspaceId } },
           provider: Provider.utel,
           externalId: candidates[0],
           phone: candidates[0],

@@ -20,7 +20,7 @@ import {
 // GET — current status
 // ============================================
 
-export const GET = createHandler(async (_req: NextRequest, { auth }) => {
+export const GET = createHandler<object>(async (_req: NextRequest, { auth }) => {
   const status = await getUtelAccountStatus({ workspaceId: auth.workspace!.id })
   return NextResponse.json({ data: status })
 })
@@ -55,7 +55,7 @@ const connectSchema = z.object({
     .optional(),
 })
 
-export const POST = createHandler(async (req: NextRequest, { auth }) => {
+export const POST = createHandler<object>(async (req: NextRequest, { auth }) => {
   const body = await req.json().catch(() => null)
   const parsed = connectSchema.safeParse(body)
   if (!parsed.success) {
@@ -82,15 +82,15 @@ export const POST = createHandler(async (req: NextRequest, { auth }) => {
   })
 
   if (!result.success) {
-    return NextResponse.json({ error: result.error }, { status: 400 })
+    return NextResponse.json({ error: result.error ?? "Utel ulanishida xatolik yuz berdi" }, { status: 400 })
   }
 
   return NextResponse.json({
     data: {
-      utelAccountId: result.utelAccountId,
-      channelAccountId: result.channelAccountId,
-      webhookUrl: result.webhookUrl,
-      warning: result.error, // non-fatal warning (e.g. webhook config failed)
+      utelAccountId: result.utelAccountId ?? null,
+      channelAccountId: result.channelAccountId ?? null,
+      webhookUrl: result.webhookUrl ?? null,
+      warning: result.error ?? null, // non-fatal warning (e.g. webhook config failed)
     },
   })
 })
@@ -99,7 +99,7 @@ export const POST = createHandler(async (req: NextRequest, { auth }) => {
 // DELETE — disconnect
 // ============================================
 
-export const DELETE = createHandler(async (req: NextRequest, { auth }) => {
+export const DELETE = createHandler<object>(async (req: NextRequest, { auth }) => {
   if (auth.membership?.role !== "admin") {
     return NextResponse.json({ error: "Faqat admin uza olishi mumkin" }, { status: 403 })
   }
@@ -115,7 +115,7 @@ export const DELETE = createHandler(async (req: NextRequest, { auth }) => {
   })
 
   if (!result.success) {
-    return NextResponse.json({ error: result.error }, { status: 400 })
+    return NextResponse.json({ error: result.error ?? "Utel uzishda xatolik yuz berdi" }, { status: 400 })
   }
 
   return NextResponse.json({ data: { disconnected: true } })

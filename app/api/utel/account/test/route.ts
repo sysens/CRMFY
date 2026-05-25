@@ -15,7 +15,7 @@ const schema = z.object({
   password: z.string().min(4),
 })
 
-export const POST = createHandler(async (req: NextRequest, { auth }) => {
+export const POST = createHandler<object>(async (req: NextRequest, { auth }) => {
   if (auth.membership?.role !== "admin") {
     return NextResponse.json({ error: "Faqat admin tekshira oladi" }, { status: 403 })
   }
