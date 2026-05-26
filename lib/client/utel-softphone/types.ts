@@ -40,9 +40,12 @@ export interface UtelSoftphoneContextValue {
   config: UtelSoftphoneConfig | null
   error: string | null
   activeNumber: string | null
+  muted: boolean
   start: () => Promise<boolean>
   stop: () => Promise<void>
   call: (phoneNumber: string) => Promise<void>
+  sendDtmf: (tone: string) => Promise<void>
+  toggleMute: () => void
   answer: () => Promise<void>
   reject: () => Promise<void>
   hangup: () => Promise<void>

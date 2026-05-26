@@ -71,6 +71,101 @@ async function resolveOwnerUserId(input: {
   return mapping?.userId ?? input.fallbackUserId
 }
 
+async function findUtelContact(input: {
+  workspaceId: string
+  candidates: string[]
+}): Promise<string | null> {
+  const contact = await prisma.contact.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      deletedAt: null,
+      OR: [
+        { phone: { in: input.candidates } },
+        {
+          identities: {
+            some: {
+              provider: Provider.utel,
+              OR: [{ externalId: { in: input.candidates } }, { phone: { in: input.candidates } }],
+            },
+          },
+        },
+      ],
+    },
+    select: { id: true },
+  })
+  return contact?.id ?? null
+}
+
+async function attachUtelIdentity(input: {
+  workspaceId: string
+  contactId: string
+  externalId: string
+}): Promise<void> {
+  try {
+    await prisma.contactIdentity.upsert({
+      where: {
+        workspaceId_provider_externalId: {
+          workspaceId: input.workspaceId,
+          provider: Provider.utel,
+          externalId: input.externalId,
+        },
+      },
+      create: {
+        workspaceId: input.workspaceId,
+        contactId: input.contactId,
+        provider: Provider.utel,
+        externalId: input.externalId,
+        phone: input.externalId,
+      },
+      update: {
+        contactId: input.contactId,
+        phone: input.externalId,
+      },
+    })
+    return
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error
+    await prisma.contactIdentity.updateMany({
+      where: {
+        workspaceId: input.workspaceId,
+        provider: Provider.utel,
+        OR: [{ externalId: input.externalId }, { phone: input.externalId }],
+      },
+      data: {
+        contactId: input.contactId,
+        phone: input.externalId,
+      },
+    })
+  }
+}
+
+async function createUtelContact(input: {
+  workspaceId: string
+  phone: string
+  ownerUserId: string | null
+}): Promise<string> {
+  const leadSource = await ensureLeadSource(input.workspaceId, "utel", "Utel")
+  const created = await prisma.contact.create({
+    data: {
+      workspaceId: input.workspaceId,
+      name: input.phone,
+      phone: input.phone,
+      ownerId: input.ownerUserId,
+      leadSourceId: leadSource.id,
+      identities: {
+        create: {
+          workspace: { connect: { id: input.workspaceId } },
+          provider: Provider.utel,
+          externalId: input.phone,
+          phone: input.phone,
+        },
+      },
+    },
+    select: { id: true },
+  })
+  return created.id
+}
+
 async function resolveOrCreateContact(input: {
   workspaceId: string
   customerNumber: string | null
@@ -79,68 +174,33 @@ async function resolveOrCreateContact(input: {
   const candidates = phoneSearchCandidates(input.customerNumber)
   if (candidates.length === 0) return null
 
-  const contact = await prisma.contact.findFirst({
-    where: {
+  const existingContactId = await findUtelContact({ workspaceId: input.workspaceId, candidates })
+  if (existingContactId) {
+    await attachUtelIdentity({
       workspaceId: input.workspaceId,
-      deletedAt: null,
-      OR: [
-        { phone: { in: candidates } },
-        {
-          identities: {
-            some: {
-              provider: Provider.utel,
-              OR: [{ externalId: { in: candidates } }, { phone: { in: candidates } }],
-            },
-          },
-        },
-      ],
-    },
-    select: { id: true },
-  })
-  if (contact) {
-    await prisma.contactIdentity.upsert({
-      where: {
-        workspaceId_provider_externalId: {
-          workspaceId: input.workspaceId,
-          provider: Provider.utel,
-          externalId: candidates[0],
-        },
-      },
-      create: {
-        workspaceId: input.workspaceId,
-        contactId: contact.id,
-        provider: Provider.utel,
-        externalId: candidates[0],
-        phone: candidates[0],
-      },
-      update: {
-        contactId: contact.id,
-        phone: candidates[0],
-      },
+      contactId: existingContactId,
+      externalId: candidates[0],
     })
-    return contact.id
+    return existingContactId
   }
 
-  const leadSource = await ensureLeadSource(input.workspaceId, "utel", "Utel")
-  const created = await prisma.contact.create({
-    data: {
+  try {
+    return await createUtelContact({
       workspaceId: input.workspaceId,
-      name: candidates[0],
       phone: candidates[0],
-      ownerId: input.ownerUserId,
-      leadSourceId: leadSource.id,
-      identities: {
-        create: {
-          workspace: { connect: { id: input.workspaceId } },
-          provider: Provider.utel,
-          externalId: candidates[0],
-          phone: candidates[0],
-        },
-      },
-    },
-    select: { id: true },
-  })
-  return created.id
+      ownerUserId: input.ownerUserId,
+    })
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error
+    const racedContactId = await findUtelContact({ workspaceId: input.workspaceId, candidates })
+    if (!racedContactId) throw error
+    await attachUtelIdentity({
+      workspaceId: input.workspaceId,
+      contactId: racedContactId,
+      externalId: candidates[0],
+    })
+    return racedContactId
+  }
 }
 
 async function upsertConversation(input: {

@@ -46,6 +46,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
   const [config, setConfig] = useState<UtelSoftphoneConfig | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [activeNumber, setActiveNumber] = useState<string | null>(null)
+  const [muted, setMuted] = useState(false)
 
   const clearReadyReset = useCallback(() => {
     if (readyResetRef.current) {
@@ -139,6 +140,9 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
           authorizationUsername: currentConfig.sipUsername,
           authorizationPassword: currentConfig.sipPassword,
           displayName: currentConfig.displayName,
+          logBuiltinEnabled: false,
+          logConfiguration: false,
+          logLevel: "error",
         },
         delegate: {
           onCallCreated: () => {
@@ -162,6 +166,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
           onCallHangup: () => {
             setStatus("ended")
             setActiveNumber(null)
+            setMuted(false)
             readyResetRef.current = window.setTimeout(() => {
               if (simpleUserRef.current) setStatus("ready")
             }, 1600)
@@ -227,6 +232,29 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
     }
   }, [clearReadyReset, start])
 
+  const sendDtmf = useCallback(async (tone: string) => {
+    if (!/^[0-9*#]$/.test(tone)) return
+    const user = simpleUserRef.current
+    if (!user || status !== "in-call") return
+    try {
+      await user.sendDTMF(tone)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "DTMF yuborilmadi")
+    }
+  }, [status])
+
+  const toggleMute = useCallback(() => {
+    const user = simpleUserRef.current
+    if (!user || status !== "in-call") return
+    if (muted) {
+      user.unmute()
+      setMuted(false)
+      return
+    }
+    user.mute()
+    setMuted(true)
+  }, [muted, status])
+
   const answer = useCallback(async () => {
     clearReadyReset()
     await simpleUserRef.current?.answer()
@@ -236,6 +264,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
     clearReadyReset()
     await simpleUserRef.current?.decline()
     setActiveNumber(null)
+    setMuted(false)
     setStatus(simpleUserRef.current ? "ready" : "offline")
   }, [clearReadyReset])
 
@@ -243,6 +272,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
     clearReadyReset()
     await simpleUserRef.current?.hangup()
     setActiveNumber(null)
+    setMuted(false)
     setStatus(simpleUserRef.current ? "ready" : "offline")
   }, [clearReadyReset])
 
@@ -258,15 +288,33 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
       config,
       error,
       activeNumber,
+      muted,
       start,
       stop,
       call,
+      sendDtmf,
+      toggleMute,
       answer,
       reject,
       hangup,
       dismiss,
     }),
-    [activeNumber, answer, call, config, dismiss, error, hangup, reject, start, status, stop],
+    [
+      activeNumber,
+      answer,
+      call,
+      config,
+      dismiss,
+      error,
+      hangup,
+      muted,
+      reject,
+      sendDtmf,
+      start,
+      status,
+      stop,
+      toggleMute,
+    ],
   )
 
   return (

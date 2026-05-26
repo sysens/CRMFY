@@ -5,6 +5,7 @@ import { Loader2, Phone, PhoneOff, Power, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
+import { UtelDialpad } from "./UtelDialpad"
 import { useUtelSoftphone } from "./UtelSoftphoneProvider"
 
 const statusLabel = {
@@ -41,6 +42,7 @@ export function UtelSoftphonePanel() {
   }
 
   const busy = softphone.status === "connecting" || softphone.status === "calling"
+  const showDialpad = softphone.status !== "connecting" && softphone.status !== "ringing"
 
   return (
     <div className="fixed bottom-5 right-5 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-border bg-neutral-50/95 p-3 shadow-2xl backdrop-blur dark:bg-neutral-950/95">
@@ -87,6 +89,8 @@ export function UtelSoftphonePanel() {
         </Button>
       </div>
 
+      {showDialpad ? <UtelDialpad /> : null}
+
       <div className="mt-3 flex items-center justify-end gap-2">
         {softphone.status === "ringing" ? (
           <>
@@ -99,13 +103,6 @@ export function UtelSoftphonePanel() {
               Javob berish
             </Button>
           </>
-        ) : null}
-
-        {softphone.status === "in-call" || softphone.status === "calling" ? (
-          <Button type="button" size="sm" variant="destructive" onClick={() => void softphone.hangup()}>
-            <PhoneOff className="mr-2 h-4 w-4" />
-            Tugatish
-          </Button>
         ) : null}
 
         {softphone.status === "failed" || softphone.status === "ended" ? (

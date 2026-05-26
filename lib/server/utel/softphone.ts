@@ -77,7 +77,7 @@ export async function getUtelSoftphoneConfig(input: {
 
   return {
     enabled: true,
-    wsUri: `wss://${mapping.utelAccount.domain}:8089`,
+    wsUri: `wss://${mapping.utelAccount.domain}:8089/ws`,
     domain: mapping.utelAccount.domain,
     extension: mapping.extension,
     sipUsername: mapping.sipUsername,
