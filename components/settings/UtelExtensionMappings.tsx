@@ -196,7 +196,7 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
                   disabled={savingId === mapping.id}
                   className="h-9 w-full rounded-md border border-neutral-300 bg-white px-2 text-xs outline-none transition-colors focus:border-orange-500 dark:border-neutral-700 dark:bg-neutral-950"
                 >
-                  <option value="">Biriktirilmagan</option>
+                  <option value="">Operator biriktirilmagan</option>
                   {users.map((user) => (
                     <option key={user.id} value={user.id}>
                       {user.name ?? user.email}

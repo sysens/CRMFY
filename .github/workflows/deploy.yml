@@ -84,20 +84,22 @@ jobs:
             ${{ steps.meta.outputs.image_sha }}
 
       - name: Sync Dokploy compose and deploy
+        id: dokploy-api-sync
         if: ${{ env.DOKPLOY_API_URL != '' && env.DOKPLOY_API_KEY != '' && env.DOKPLOY_COMPOSE_ID != '' }}
+        continue-on-error: ${{ env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
         env:
           TARGET_APP_IMAGE: ${{ steps.meta.outputs.image_sha }}
         run: node scripts/sync-dokploy-compose.mjs
 
       - name: Trigger Dokploy webhook fallback (optional)
-        if: ${{ (env.DOKPLOY_API_URL == '' || env.DOKPLOY_API_KEY == '' || env.DOKPLOY_COMPOSE_ID == '') && env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
+        if: ${{ !cancelled() && env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' && (steps.dokploy-api-sync.outcome == 'failure' || env.DOKPLOY_API_URL == '' || env.DOKPLOY_API_KEY == '' || env.DOKPLOY_COMPOSE_ID == '') }}
         run: curl -fsS -X POST "$DOKPLOY_DEPLOY_WEBHOOK_URL"
 
       - name: Show image refs
         run: |
           echo "IMAGE_SHA=${{ steps.meta.outputs.image_sha }}"
           echo "APP_IMAGE=${{ steps.meta.outputs.image_sha }}" >> $GITHUB_STEP_SUMMARY
-          if [ -n "${DOKPLOY_API_URL}" ] && [ -n "${DOKPLOY_API_KEY}" ] && [ -n "${DOKPLOY_COMPOSE_ID}" ]; then
+          if [ "${{ steps.dokploy-api-sync.outcome }}" = "success" ]; then
             echo "DOKPLOY_DEPLOY_MODE=api-sync" >> $GITHUB_STEP_SUMMARY
             echo "DOKPLOY_COMPOSE_ID=${DOKPLOY_COMPOSE_ID}" >> $GITHUB_STEP_SUMMARY
           elif [ -n "${DOKPLOY_DEPLOY_WEBHOOK_URL}" ]; then

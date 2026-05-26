@@ -105,7 +105,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
 
     let currentConfig: UtelSoftphoneConfig
     try {
-      currentConfig = configRef.current ?? (await readUtelSoftphoneConfig())
+      currentConfig = await readUtelSoftphoneConfig()
     } catch (err) {
       setError(err instanceof Error ? err.message : "UTEL softphone sozlamasi olinmadi")
       setStatus("failed")
@@ -185,9 +185,18 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
 
   const stop = useCallback(async () => {
     await disconnectCurrent()
+    setError(null)
     setActiveNumber(null)
     setStatus("offline")
   }, [disconnectCurrent])
+
+  const dismiss = useCallback(() => {
+    setError(null)
+    setActiveNumber(null)
+    if (status === "failed" || status === "ended") {
+      setStatus("offline")
+    }
+  }, [status])
 
   const call = useCallback(async (phoneNumber: string) => {
     const ready = await start()
@@ -249,8 +258,9 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
       answer,
       reject,
       hangup,
+      dismiss,
     }),
-    [activeNumber, answer, call, config, error, hangup, reject, start, status, stop],
+    [activeNumber, answer, call, config, dismiss, error, hangup, reject, start, status, stop],
   )
 
   return (

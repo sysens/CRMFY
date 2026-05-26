@@ -63,7 +63,7 @@ export function UtelSoftphonePanel() {
             {softphone.activeNumber ?? (softphone.config?.enabled ? `Extension ${softphone.config.extension}` : "UTEL WebRTC")}
           </p>
           {softphone.error ? (
-            <p className="mt-2 rounded-md bg-red-500/10 px-2 py-1 text-xs text-red-600 dark:text-red-300">
+            <p className="mt-2 rounded-md bg-red-500/10 px-2 py-1 text-xs leading-5 text-red-600 dark:text-red-300">
               {softphone.error}
             </p>
           ) : null}
@@ -72,10 +72,16 @@ export function UtelSoftphonePanel() {
           type="button"
           size="icon"
           variant="ghost"
-          className="h-8 w-8 rounded-md"
-          onClick={() => void softphone.stop()}
-          title="Telefonni o'chirish"
-          aria-label="Telefonni o'chirish"
+          className="h-8 w-8 rounded-md text-neutral-500 hover:bg-neutral-200 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
+          onClick={() => {
+            if (softphone.status === "failed" || softphone.status === "ended") {
+              softphone.dismiss()
+              return
+            }
+            void softphone.stop()
+          }}
+          title={softphone.status === "failed" || softphone.status === "ended" ? "Yopish" : "Telefonni o'chirish"}
+          aria-label={softphone.status === "failed" || softphone.status === "ended" ? "Yopish" : "Telefonni o'chirish"}
         >
           <X className="h-4 w-4" />
         </Button>

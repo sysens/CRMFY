@@ -30,8 +30,12 @@ function exhaustiveReason(reason: never): string {
 export function softphoneDisabledMessage(config: UtelSoftphoneConfig): string {
   if (config.enabled) return ""
   switch (config.reason) {
+    case "not_operator":
+      return "CRM softphone call center operator rolidagi hodimlar uchun yoqiladi."
     case "mapping_not_found":
       return "Sizga CRM softphone yoqilgan UTEL extension biriktirilmagan."
+    case "admin_mapping_not_found":
+      return "Admin UTEL'ni workspace uchun ulaydi. Qo'ng'iroq qilish uchun operator userga extension biriktiring va o'sha user orqali kiring."
     case "account_not_connected":
       return "UTEL akkaunt ulanmagan."
     case "sip_credentials_missing":

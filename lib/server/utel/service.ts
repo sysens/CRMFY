@@ -28,6 +28,7 @@ import {
 } from "./types"
 import { normalizeUtelCallHistoryRecord } from "./payload"
 import { persistUtelCallProjection, toInputJson } from "./projection"
+import { isUtelOperatorMember } from "./extension-access"
 
 /** Events we want to subscribe to by default */
 const DEFAULT_WEBHOOK_EVENTS: UtelWebhookConfigEvent[] = [
@@ -580,20 +581,30 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
 }
 
 export async function listUtelExtensions(input: { workspaceId: string }) {
-  const utelAccount = await prisma.utelAccount.findFirst({
-    where: { workspaceId: input.workspaceId },
-    include: {
-      extensionMappings: {
-        orderBy: { extension: "asc" },
-        include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+  const [workspace, utelAccount, members] = await Promise.all([
+    prisma.workspace.findUnique({
+      where: { id: input.workspaceId },
+      select: { leadDistributionRoleName: true },
+    }),
+    prisma.utelAccount.findFirst({
+      where: { workspaceId: input.workspaceId },
+      include: {
+        extensionMappings: {
+          orderBy: { extension: "asc" },
+          include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
+        },
       },
-    },
-  })
-  const members = await prisma.workspaceMember.findMany({
-    where: { workspaceId: input.workspaceId },
-    include: { user: { select: { id: true, name: true, email: true, avatarUrl: true } } },
-    orderBy: { createdAt: "asc" },
-  })
+    }),
+    prisma.workspaceMember.findMany({
+      where: { workspaceId: input.workspaceId },
+      include: {
+        customRole: { select: { name: true } },
+        user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+      },
+      orderBy: { createdAt: "asc" },
+    }),
+  ])
+  const operatorMembers = members.filter((member) => isUtelOperatorMember(member, workspace))
 
   return {
     utelAccountId: utelAccount?.id ?? null,
@@ -609,7 +620,7 @@ export async function listUtelExtensions(input: { workspaceId: string }) {
       userId: mapping.userId,
       user: mapping.user,
     })),
-    users: members.map((member) => member.user),
+    users: operatorMembers.map((member) => member.user),
   }
 }
 
@@ -619,21 +630,6 @@ export async function updateUtelExtensionMapping(input: {
   userId?: string | null
   softphoneEnabled?: boolean
 }) {
-  if (input.userId) {
-    const member = await prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId: input.workspaceId,
-          userId: input.userId,
-        },
-      },
-      select: { id: true },
-    })
-    if (!member) {
-      return { success: false, error: "Tanlangan hodim workspace a'zosi emas" }
-    }
-  }
-
   const mapping = await prisma.utelExtensionMapping.findFirst({
     where: { id: input.mappingId, workspaceId: input.workspaceId },
     select: {
@@ -650,6 +646,35 @@ export async function updateUtelExtensionMapping(input: {
 
   const hasUserIdPatch = input.userId !== undefined
   const nextUserId = hasUserIdPatch ? input.userId ?? null : mapping.userId
+
+  if ((hasUserIdPatch || input.softphoneEnabled === true) && nextUserId) {
+    const [workspace, member] = await Promise.all([
+      prisma.workspace.findUnique({
+        where: { id: input.workspaceId },
+        select: { leadDistributionRoleName: true },
+      }),
+      prisma.workspaceMember.findUnique({
+        where: {
+          workspaceId_userId: {
+            workspaceId: input.workspaceId,
+            userId: nextUserId,
+          },
+        },
+        select: {
+          id: true,
+          role: true,
+          customRole: { select: { name: true } },
+        },
+      }),
+    ])
+    if (!member) {
+      return { success: false, error: "Tanlangan hodim workspace a'zosi emas" }
+    }
+    if (!isUtelOperatorMember(member, workspace)) {
+      return { success: false, error: "Extension faqat call center operator rolidagi hodimga biriktiriladi" }
+    }
+  }
+
   if (input.softphoneEnabled === true && !nextUserId) {
     return { success: false, error: "Softphone yoqish uchun extensionni hodimga biriktiring" }
   }

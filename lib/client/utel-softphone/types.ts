@@ -10,7 +10,12 @@ export type UtelSoftphoneStatus =
 
 export interface UtelSoftphoneDisabledConfig {
   enabled: false
-  reason: "mapping_not_found" | "account_not_connected" | "sip_credentials_missing"
+  reason:
+    | "not_operator"
+    | "mapping_not_found"
+    | "admin_mapping_not_found"
+    | "account_not_connected"
+    | "sip_credentials_missing"
 }
 
 export interface UtelSoftphoneEnabledConfig {
@@ -41,4 +46,5 @@ export interface UtelSoftphoneContextValue {
   answer: () => Promise<void>
   reject: () => Promise<void>
   hangup: () => Promise<void>
+  dismiss: () => void
 }
