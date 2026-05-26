@@ -74,7 +74,7 @@ export async function countConversationTotals(where: Prisma.ConversationWhereInp
 
 export async function findConversationDetail(workspaceId: string, id: string) {
   return prisma.conversation.findFirst({
-    where: { id, workspaceId },
+    where: { id, workspaceId, deletedAt: null },
     select: {
       id: true,
       externalChatId: true,
@@ -113,7 +113,7 @@ export async function findConversationDetail(workspaceId: string, id: string) {
 
 export async function findConversationPermissionRecord(workspaceId: string, id: string) {
   return prisma.conversation.findFirst({
-    where: { id, workspaceId },
+    where: { id, workspaceId, deletedAt: null },
     select: {
       id: true,
       externalChatId: true,
@@ -163,9 +163,16 @@ export async function updateConversationStateRecord(
 }
 
 export async function deleteConversationCascade(workspaceId: string, id: string) {
+  const deletedAt = new Date()
   await prisma.$transaction([
-    prisma.message.deleteMany({ where: { conversationId: id, workspaceId } }),
-    prisma.conversation.delete({ where: { id } }),
+    prisma.message.updateMany({
+      where: { conversationId: id, workspaceId, deletedAt: null },
+      data: { deletedAt },
+    }),
+    prisma.conversation.updateMany({
+      where: { id, workspaceId, deletedAt: null },
+      data: { deletedAt },
+    }),
   ])
 }
 
