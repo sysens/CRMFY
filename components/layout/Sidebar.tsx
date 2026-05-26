@@ -140,6 +140,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   const workspaceId = meData?.workspace?.id ?? null
   const inboxUnread = unreadData?.totalUnread ?? 0
   const permissions = permissionsData?.permissions ?? EMPTY_PERMISSION_MATRIX
+  const canSubscribeWorkspaceInbox = isWorkspaceAdmin || Boolean(permissions.inbox?.view_all)
 
   const can = useCallback(
     (resource: string, action = 'view') =>
@@ -173,6 +174,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
     onMessage: handleMessageReceived,
     onConversationUpdate: handleConversationUpdate,
     enabled: !!workspaceId,
+    workspaceScopesEnabled: canSubscribeWorkspaceInbox,
   })
 
   const menuItems = useMemo<MenuItem[]>(() => {

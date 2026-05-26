@@ -42,6 +42,8 @@ interface UseRealtimeEventsOptions {
   onConversationUpdated?: (event: ConversationUpdatedEvent) => void
   onUserStatus?: (data: UserStatusEvent) => void
   workspaceId: string | null
+  userId?: string | null
+  workspaceScopesEnabled?: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -54,6 +56,8 @@ export function useRealtimeEvents({
   onConversationUpdated,
   onUserStatus,
   workspaceId,
+  userId = null,
+  workspaceScopesEnabled = true,
 }: UseRealtimeEventsOptions) {
   const handleMessage = (data: RealtimeEventData) => {
     const type = data?.type
@@ -106,9 +110,11 @@ export function useRealtimeEvents({
 
   usePusher({
     workspaceId,
+    userId,
     onMessage: handleMessage,
     onConversationUpdate: handleConversationUpdate,
     onUserStatus,
     enabled: !!workspaceId,
+    workspaceScopesEnabled,
   })
 }

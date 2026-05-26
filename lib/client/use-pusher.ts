@@ -32,6 +32,7 @@ interface UsePusherOptions {
   onUserStatus?: (data: UserStatusEvent) => void
   enabled?: boolean
   scopes?: WorkspaceRealtimeScope[]
+  workspaceScopesEnabled?: boolean
 }
 
 interface ConnectionState {
@@ -241,6 +242,7 @@ export function usePusher({
   onUserStatus,
   enabled = true,
   scopes,
+  workspaceScopesEnabled = true,
 }: UsePusherOptions) {
   const pusherRef = useRef<PusherClient | null>(null)
   const subscribedChannelsRef = useRef<Set<string>>(new Set())
@@ -459,23 +461,26 @@ export function usePusher({
   const subscribe = useCallback(() => {
     if (!enabled || !workspaceId) return
 
-    const desiredScopes = new Set<WorkspaceRealtimeScope>(scopes ?? [])
-    if (onMessage || onConversationUpdate || onUserStatus) {
-      desiredScopes.add("inbox")
-    }
-    if (onDealUpdate) {
-      desiredScopes.add("deals")
-    }
-    if (onLeadUpdate) {
-      desiredScopes.add("leads")
-    }
-    if (onNotification && !userId) {
-      desiredScopes.add("notifications")
-    }
+    const desiredChannels: string[] = []
+    if (workspaceScopesEnabled) {
+      const desiredScopes = new Set<WorkspaceRealtimeScope>(scopes ?? [])
+      if (onMessage || onConversationUpdate || onUserStatus) {
+        desiredScopes.add("inbox")
+      }
+      if (onDealUpdate) {
+        desiredScopes.add("deals")
+      }
+      if (onLeadUpdate) {
+        desiredScopes.add("leads")
+      }
+      if (onNotification && !userId) {
+        desiredScopes.add("notifications")
+      }
 
-    const desiredChannels = Array.from(desiredScopes).map((scope) =>
-      getPrivateWorkspaceChannel(workspaceId, scope)
-    )
+      desiredChannels.push(
+        ...Array.from(desiredScopes).map((scope) => getPrivateWorkspaceChannel(workspaceId, scope))
+      )
+    }
     if (userId) {
       desiredChannels.push(getPrivateUserChannel(userId))
     }
@@ -504,6 +509,7 @@ export function usePusher({
     unsubscribeFromChannel,
     userId,
     workspaceId,
+    workspaceScopesEnabled,
   ])
 
   const unsubscribe = useCallback(() => {

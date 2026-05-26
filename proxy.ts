@@ -68,6 +68,9 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
     'https://*.pusher.com',
     'wss://*.pusher.com',
     'https://*.sentry.io',
+    'https://*.utel.uz',
+    'wss://*.utel.uz',
+    'wss://*.utel.uz:8089',
   ])
 
   if (pusherCluster) {
@@ -121,7 +124,7 @@ function applySecurityHeaders(
   response.headers.set('X-XSS-Protection', '1; mode=block')
   response.headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+    'camera=(), microphone=(self), geolocation=(), payment=(), usb=()'
   )
   response.headers.set('Content-Security-Policy', buildCsp(nonce, isProduction, pusherCluster))
   response.headers.set('x-nonce', nonce)

@@ -3,7 +3,8 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
-import { broadcastConversationUpdated, broadcastNewMessage } from "@/lib/server/realtime"
+import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
+import { broadcastToUser } from "@/lib/server/pusher"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { CallDirection, CallStatus, Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -249,22 +250,43 @@ function emitProjectionEvents(input: {
   callId: string
   conversationId: string | null
   contactId: string | null
+  ownerUserId: string | null
   messageId: string | null
   messageAlreadyExists: boolean
 }) {
   if (input.conversationId && input.messageId) {
     if (input.messageAlreadyExists) {
-      void broadcastConversationUpdated(input.account.workspaceId, input.conversationId, {
+      const conversationPayload = {
+        conversationId: input.conversationId,
         lastMessageId: input.messageId,
         callId: input.callId,
-      })
+      }
+      void broadcastConversationUpdated(input.account.workspaceId, input.conversationId, conversationPayload)
+      if (input.ownerUserId) {
+        void broadcastToUser(input.ownerUserId, "conversation_updated", conversationPayload)
+      }
     } else {
-      void broadcastNewMessage(
-        input.account.workspaceId,
-        input.conversationId,
-        input.messageId,
-        input.normalized.messageText,
-      )
+      const messagePayload = {
+        conversationId: input.conversationId,
+        messageId: input.messageId,
+        message: {
+          id: input.messageId,
+          text: input.normalized.messageText,
+          direction: messageDirection(input.normalized.direction),
+          callType: input.normalized.messageCallType,
+          callDurationSeconds:
+            input.normalized.conversationSeconds || input.normalized.durationSeconds || null,
+          createdAt: input.normalized.startedAt.toISOString(),
+        },
+        sourceTs: input.normalized.startedAt.getTime(),
+      }
+      void broadcastRealtime(input.account.workspaceId, {
+        type: "message.received",
+        payload: messagePayload,
+      })
+      if (input.ownerUserId) {
+        void broadcastToUser(input.ownerUserId, "message.received", messagePayload)
+      }
     }
     void invalidateConversationsCache(input.account.workspaceId)
     void emitEvent({
@@ -411,6 +433,7 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
     callId: call.id,
     conversationId,
     contactId,
+    ownerUserId,
     messageId,
     messageAlreadyExists: Boolean(existingMessage),
   })

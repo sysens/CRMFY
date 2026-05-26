@@ -25,6 +25,7 @@ import {
   readUtelSoftphoneConfig,
   softphoneDisabledMessage,
 } from "@/lib/client/utel-softphone/client"
+import { playNotificationSound, showBrowserNotification } from "@/lib/client/sound-manager"
 
 import { UtelSoftphonePanel } from "./UtelSoftphonePanel"
 
@@ -148,6 +149,11 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
             clearReadyReset()
             setActiveNumber("Kiruvchi qo'ng'iroq")
             setStatus("ringing")
+            playNotificationSound()
+            showBrowserNotification(
+              "Kiruvchi qo'ng'iroq",
+              `UTEL extension ${currentConfig.extension}`,
+            )
           },
           onCallAnswered: () => {
             clearReadyReset()

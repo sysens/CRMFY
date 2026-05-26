@@ -29,6 +29,7 @@ interface MeResponse {
     id?: string
   }
   user?: {
+    id?: string
     isAdmin?: boolean
   }
   membership?: {
@@ -512,6 +513,8 @@ export function InboxPage() {
     onConversationUpdated: handleConversationUpdated,
     onUserStatus: handleUserStatus,
     workspaceId,
+    userId: meData?.user?.id ?? null,
+    workspaceScopesEnabled: isAdmin,
   })
 
   useEffect(() => {
