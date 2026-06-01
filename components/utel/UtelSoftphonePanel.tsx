@@ -42,7 +42,7 @@ export function UtelSoftphonePanel() {
   }
 
   const busy = softphone.status === "connecting" || softphone.status === "calling"
-  const showDialpad = softphone.status !== "connecting" && softphone.status !== "ringing"
+  const showDialpad = softphone.status !== "connecting"
 
   if (softphone.status === "ringing") {
     return (
@@ -119,7 +119,7 @@ export function UtelSoftphonePanel() {
                 "h-2.5 w-2.5 rounded-full",
                 softphone.status === "ready" && "bg-emerald-500",
                 (softphone.status === "connecting" || softphone.status === "calling") && "bg-amber-500",
-                (softphone.status === "ringing" || softphone.status === "in-call") && "bg-orange-500",
+                softphone.status === "in-call" && "bg-orange-500",
                 softphone.status === "failed" && "bg-red-500",
                 softphone.status === "ended" && "bg-neutral-400",
               )}
@@ -157,19 +157,6 @@ export function UtelSoftphonePanel() {
       {showDialpad ? <UtelDialpad /> : null}
 
       <div className="mt-3 flex items-center justify-end gap-2">
-        {softphone.status === "ringing" ? (
-          <>
-            <Button type="button" size="sm" variant="outline" onClick={() => void softphone.reject()}>
-              <PhoneOff className="mr-2 h-4 w-4" />
-              Rad etish
-            </Button>
-            <Button type="button" size="sm" onClick={() => void softphone.answer()}>
-              <Phone className="mr-2 h-4 w-4" />
-              Javob berish
-            </Button>
-          </>
-        ) : null}
-
         {softphone.status === "failed" || softphone.status === "ended" ? (
           <Button type="button" size="sm" variant="outline" onClick={() => void softphone.start()}>
             <Power className="mr-2 h-4 w-4" />
