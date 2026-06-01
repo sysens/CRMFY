@@ -20,6 +20,11 @@ import type {
   UtelSoftphoneStatus,
 } from "@/lib/client/utel-softphone/types"
 import {
+  primeUtelCallAudio,
+  startUtelCallTone,
+  stopUtelCallTone,
+} from "@/lib/client/utel-softphone/call-tones"
+import {
   createUtelSoftphoneTabId,
   normalizeUtelDialTarget,
   readUtelSoftphoneConfig,
@@ -39,6 +44,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const simpleUserRef = useRef<SipSimpleUser | null>(null)
   const configRef = useRef<UtelSoftphoneConfig | null>(null)
+  const pendingOutgoingCallRef = useRef(false)
   const heartbeatRef = useRef<number | null>(null)
   const readyResetRef = useRef<number | null>(null)
 
@@ -79,6 +85,8 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
   const disconnectCurrent = useCallback(async () => {
     clearReadyReset()
     stopHeartbeat()
+    stopUtelCallTone()
+    pendingOutgoingCallRef.current = false
     const user = simpleUserRef.current
     simpleUserRef.current = null
     if (user) {
@@ -104,6 +112,7 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
 
     setStatus("connecting")
     setError(null)
+    primeUtelCallAudio()
 
     let currentConfig: UtelSoftphoneConfig
     try {
@@ -147,12 +156,16 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
         delegate: {
           onCallCreated: () => {
             clearReadyReset()
-            setStatus("calling")
+            if (pendingOutgoingCallRef.current) {
+              setStatus("calling")
+            }
           },
           onCallReceived: () => {
             clearReadyReset()
+            pendingOutgoingCallRef.current = false
             setActiveNumber("Kiruvchi qo'ng'iroq")
             setStatus("ringing")
+            startUtelCallTone("ringtone")
             playNotificationSound()
             showBrowserNotification(
               "Kiruvchi qo'ng'iroq",
@@ -161,9 +174,13 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
           },
           onCallAnswered: () => {
             clearReadyReset()
+            stopUtelCallTone()
+            pendingOutgoingCallRef.current = false
             setStatus("in-call")
           },
           onCallHangup: () => {
+            stopUtelCallTone()
+            pendingOutgoingCallRef.current = false
             setStatus("ended")
             setActiveNumber(null)
             setMuted(false)
@@ -172,8 +189,14 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
             }, 1600)
           },
           onRegistered: () => setStatus("ready"),
-          onUnregistered: () => setStatus("offline"),
+          onUnregistered: () => {
+            stopUtelCallTone()
+            pendingOutgoingCallRef.current = false
+            setStatus("offline")
+          },
           onServerDisconnect: (err) => {
+            stopUtelCallTone()
+            pendingOutgoingCallRef.current = false
             if (err) setError(err.message)
             setStatus("failed")
           },
@@ -198,10 +221,12 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
     await disconnectCurrent()
     setError(null)
     setActiveNumber(null)
+    setMuted(false)
     setStatus("offline")
   }, [disconnectCurrent])
 
   const dismiss = useCallback(() => {
+    stopUtelCallTone()
     setError(null)
     setActiveNumber(null)
     if (status === "failed" || status === "ended") {
@@ -222,11 +247,15 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
     }
 
     clearReadyReset()
+    pendingOutgoingCallRef.current = true
     setActiveNumber(target)
     setStatus("calling")
+    startUtelCallTone("ringback")
     try {
       await user.call(`sip:${target}@${enabledConfig.domain}`)
     } catch (err) {
+      stopUtelCallTone()
+      pendingOutgoingCallRef.current = false
       setError(err instanceof Error ? err.message : "Qo'ng'iroq boshlanmadi")
       setStatus("failed")
     }
@@ -257,11 +286,14 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
 
   const answer = useCallback(async () => {
     clearReadyReset()
+    stopUtelCallTone()
     await simpleUserRef.current?.answer()
   }, [clearReadyReset])
 
   const reject = useCallback(async () => {
     clearReadyReset()
+    stopUtelCallTone()
+    pendingOutgoingCallRef.current = false
     await simpleUserRef.current?.decline()
     setActiveNumber(null)
     setMuted(false)
@@ -270,6 +302,8 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
 
   const hangup = useCallback(async () => {
     clearReadyReset()
+    stopUtelCallTone()
+    pendingOutgoingCallRef.current = false
     await simpleUserRef.current?.hangup()
     setActiveNumber(null)
     setMuted(false)

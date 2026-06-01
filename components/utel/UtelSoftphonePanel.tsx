@@ -1,6 +1,6 @@
 "use client"
 
-import { Loader2, Phone, PhoneOff, Power, X } from "lucide-react"
+import { Loader2, Phone, PhoneIncoming, PhoneOff, Power, X } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -43,6 +43,71 @@ export function UtelSoftphonePanel() {
 
   const busy = softphone.status === "connecting" || softphone.status === "calling"
   const showDialpad = softphone.status !== "connecting" && softphone.status !== "ringing"
+
+  if (softphone.status === "ringing") {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="utel-incoming-call-title"
+          className="w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-orange-500/30 bg-neutral-50 p-5 shadow-2xl dark:bg-neutral-950"
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-orange-500/15 text-orange-500">
+                <PhoneIncoming className="h-6 w-6 animate-pulse" />
+              </div>
+              <div className="min-w-0">
+                <p id="utel-incoming-call-title" className="text-base font-semibold">
+                  Kiruvchi qo'ng'iroq
+                </p>
+                <p className="mt-1 truncate text-sm text-neutral-500">
+                  {softphone.activeNumber ?? "Noma'lum raqam"}
+                </p>
+                <p className="mt-1 text-xs text-neutral-500">
+                  {softphone.config?.enabled ? `Extension ${softphone.config.extension}` : "UTEL WebRTC"}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-9 w-9 rounded-full text-neutral-500 hover:bg-neutral-200 hover:text-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-800 dark:hover:text-white"
+              onClick={() => void softphone.reject()}
+              title="Rad etish"
+              aria-label="Rad etish"
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
+
+          <div className="mt-6 grid grid-cols-2 gap-3">
+            <Button
+              type="button"
+              size="lg"
+              variant="outline"
+              className="h-12 rounded-xl border-red-500/40 text-red-600 hover:bg-red-500/10 hover:text-red-700 dark:text-red-300"
+              onClick={() => void softphone.reject()}
+            >
+              <PhoneOff className="mr-2 h-4 w-4" />
+              Rad etish
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              className="h-12 rounded-xl bg-emerald-500 text-white hover:bg-emerald-600"
+              onClick={() => void softphone.answer()}
+            >
+              <Phone className="mr-2 h-4 w-4" />
+              Javob berish
+            </Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="fixed bottom-5 right-5 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-border bg-neutral-50/95 p-3 shadow-2xl backdrop-blur dark:bg-neutral-950/95">
