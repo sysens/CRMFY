@@ -2,7 +2,7 @@
 
 import { isGloballyMuted } from "@/lib/client/sound-manager"
 
-export type UtelCallToneKind = "ringback" | "ringtone"
+export type UtelCallToneKind = "ringtone"
 
 interface ActiveToneLoop {
   kind: UtelCallToneKind
@@ -18,12 +18,6 @@ interface ToneSpec {
 }
 
 const toneSpecs = {
-  ringback: {
-    frequencies: [425],
-    burstMs: 1000,
-    intervalMs: 4000,
-    volume: 0.1,
-  },
   ringtone: {
     frequencies: [440, 480],
     burstMs: 1200,

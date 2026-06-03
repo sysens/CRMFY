@@ -250,7 +250,6 @@ export function UtelSoftphoneProvider({ children }: { children: React.ReactNode 
     pendingOutgoingCallRef.current = true
     setActiveNumber(target)
     setStatus("calling")
-    startUtelCallTone("ringback")
     try {
       await user.call(`sip:${target}@${enabledConfig.domain}`)
     } catch (err) {

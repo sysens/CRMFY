@@ -46,9 +46,9 @@ export function softphoneDisabledMessage(config: UtelSoftphoneConfig): string {
 }
 
 export function normalizeUtelDialTarget(phoneNumber: string): string {
-  const compact = phoneNumber.replace(/\s+/g, "").replace(/[()\-]/g, "")
-  if (compact.startsWith("+")) {
-    return `+${compact.slice(1).replace(/[^\d*#]/g, "")}`
+  const target = phoneNumber.replace(/[^\d*#]/g, "")
+  if (/^998\d{9}$/.test(target)) {
+    return target.slice(3)
   }
-  return compact.replace(/[^\d*#]/g, "")
+  return target
 }
