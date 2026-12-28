@@ -1,14 +1,8 @@
 import { loadEnvConfig } from '@next/env';
 import { defineConfig, devices } from '@playwright/test';
+import { buildE2EDatabaseUrl } from './scripts/lib/e2e-database-url.mjs';
 
 loadEnvConfig(process.cwd());
-
-function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public'
-  const resolved = new URL(baseUrl || fallbackUrl)
-  resolved.searchParams.set('schema', 'e2e')
-  return resolved.toString()
-}
 
 /**
  * CRMFY E2E Test Configuration

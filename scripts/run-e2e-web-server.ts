@@ -2,6 +2,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { resolve } from "node:path"
 
+import { buildE2EDatabaseUrl } from "./lib/e2e-database-url.mjs"
+
 function getDefinedEnv(): Record<string, string> {
   return Object.fromEntries(
     Object.entries(process.env).filter(
@@ -15,13 +17,6 @@ const distDir =
   env.NEXT_DIST_DIR && env.NEXT_DIST_DIR.trim().length > 0
     ? env.NEXT_DIST_DIR
     : `.next-e2e-local-${process.pid}`
-
-function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public"
-  const resolved = new URL(baseUrl || fallbackUrl)
-  resolved.searchParams.set("schema", "e2e")
-  return resolved.toString()
-}
 
 env.E2E_DATABASE_URL = env.E2E_DATABASE_URL || buildE2EDatabaseUrl(env.DATABASE_URL)
 env.E2E_DIRECT_URL =

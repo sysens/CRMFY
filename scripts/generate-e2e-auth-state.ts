@@ -5,14 +5,9 @@ import { pathToFileURL } from "node:url"
 import { loadEnvConfig } from "@next/env"
 import { PrismaClient } from "@prisma/client"
 
-loadEnvConfig(process.cwd())
+import { buildE2EDatabaseUrl } from "./lib/e2e-database-url.mjs"
 
-function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public"
-  const resolved = new URL(baseUrl || fallbackUrl)
-  resolved.searchParams.set("schema", "e2e")
-  return resolved.toString()
-}
+loadEnvConfig(process.cwd())
 
 const DEFAULT_OUTPUT_PATH = process.env.E2E_AUTH_STATE_PATH?.trim() || "e2e/.auth/user.json"
 const DEFAULT_APP_URL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000"
