@@ -6,32 +6,24 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { isSupportedWebhookEventPattern, validateWebhookTargetUrl } from "@/lib/server/webhooks"
 
-const ALLOWED_EVENTS = [
-  "*",
-  "deal.*",
-  "deal.created",
-  "deal.updated",
-  "deal.stage_changed",
-  "deal.deleted",
-  "contact.*",
-  "contact.created",
-  "contact.updated",
-  "contact.deleted",
-  "task.*",
-  "task.created",
-  "task.completed",
-  "task.deleted",
-  "message.*",
-  "message.received",
-  "message.sent",
-]
+function toEventList(eventsJson: unknown): string[] {
+  return Array.isArray(eventsJson)
+    ? eventsJson.filter((value): value is string => typeof value === "string")
+    : []
+}
 
 const updateSchema = z.object({
-  url: z.string().url().optional(),
-  events: z.array(z.string()).min(1).refine(
-    (events) => events.every((e) => ALLOWED_EVENTS.includes(e)),
-    { message: `Events must be one of: ${ALLOWED_EVENTS.join(", ")}` }
+  url: z.string().trim().url().max(2048).superRefine((url, ctx) => {
+    const validation = validateWebhookTargetUrl(url)
+    if (!validation.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validation.error })
+    }
+  }).optional(),
+  events: z.array(z.string().trim().min(1).max(100)).min(1).max(100).refine(
+    (events) => events.every((event) => isSupportedWebhookEventPattern(event)),
+    { message: "Unsupported event. Use GET /api/webhook-subscriptions → availableEvents" }
   ).optional(),
   enabled: z.boolean().optional(),
   regenerateSecret: z.boolean().optional(),
@@ -62,7 +54,7 @@ export async function GET(
       id: subscription.id,
       url: subscription.url,
       secret: subscription.secret,
-      events: subscription.eventsJson as string[],
+      events: toEventList(subscription.eventsJson),
       enabled: subscription.enabled,
       createdAt: subscription.createdAt,
     },
@@ -84,9 +76,10 @@ export async function PUT(
   }
 
   const { id } = await params
+  const workspaceId = auth.workspace.id
 
   const existing = await prisma.webhookSubscription.findFirst({
-    where: { id, workspaceId: auth.workspace.id },
+    where: { id, workspaceId },
   })
   if (!existing) {
     return NextResponse.json({ error: "Webhook subscription not found" }, { status: 404 })
@@ -107,12 +100,12 @@ export async function PUT(
   } = {}
 
   if (url !== undefined) updateData.url = url
-  if (events !== undefined) updateData.eventsJson = events
+  if (events !== undefined) updateData.eventsJson = Array.from(new Set(events))
   if (enabled !== undefined) updateData.enabled = enabled
   if (regenerateSecret) updateData.secret = crypto.randomBytes(32).toString("hex")
 
   const subscription = await prisma.webhookSubscription.update({
-    where: { id },
+    where: { id, workspaceId },
     data: updateData,
   })
 
@@ -121,7 +114,7 @@ export async function PUT(
       id: subscription.id,
       url: subscription.url,
       secret: subscription.secret,
-      events: subscription.eventsJson as string[],
+      events: toEventList(subscription.eventsJson),
       enabled: subscription.enabled,
       createdAt: subscription.createdAt,
     },
@@ -151,7 +144,7 @@ export async function DELETE(
     return NextResponse.json({ error: "Webhook subscription not found" }, { status: 404 })
   }
 
-  await prisma.webhookSubscription.delete({ where: { id } })
+  await prisma.webhookSubscription.deleteMany({ where: { id, workspaceId: auth.workspace.id } })
 
   return NextResponse.json({ success: true })
 }

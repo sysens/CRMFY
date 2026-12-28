@@ -34,6 +34,8 @@ import {
   deleteRefreshToken,
   deleteRefreshTokenByRawToken,
   deleteAllUserRefreshTokens,
+  deleteOtherUserSessions,
+  deleteOtherUserRefreshTokens,
   updateSessionWorkspace,
   needsSessionRotation,
   rotateSession,
@@ -666,7 +668,9 @@ export async function getAuthBySessionId(
         "get_auth_by_session_id_redis"
       )
       if (cached) {
-        const syncedCached = await syncCachedMembership(sessionId, cached)
+        // Rotate qilingan eski ID (grace alias) bo'lsa, cached yangi sessiyani ko'rsatadi.
+        const liveSessionId = cached.session.id || sessionId
+        const syncedCached = await syncCachedMembership(liveSessionId, cached)
         if (!syncedCached) return null
         if (
           requestContext &&
@@ -679,7 +683,8 @@ export async function getAuthBySessionId(
           )
         ) {
           logger.warn({ sessionId }, "[Session Security] Cached session invalidated after context mismatch")
-          await deleteSession(sessionId)
+          await deleteSession(liveSessionId)
+          if (liveSessionId !== sessionId) await deleteSession(sessionId)
           return null
         }
         const authContext = cachedToAuthContext(syncedCached)
@@ -829,6 +834,52 @@ export async function invalidateAllUserSessions(userId: string) {
   ])
 }
 
+/**
+ * Joriy sessiyadan tashqari barcha sessiyalarni (Redis + DB) va refresh tokenlarni bekor qiladi.
+ * `keepRefreshToken` — joriy qurilmaning (cookie'dagi) refresh tokeni, u saqlab qolinadi.
+ */
+export async function invalidateOtherUserSessions(
+  userId: string,
+  currentSessionId: string,
+  options: { keepRefreshToken?: string | null } = {}
+): Promise<void> {
+  const results = await Promise.allSettled([
+    deleteOtherUserSessions(userId, currentSessionId),
+    deleteOtherUserRefreshTokens(userId, options.keepRefreshToken ?? null),
+    prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } }),
+  ])
+
+  for (const result of results) {
+    if (result.status === "rejected") {
+      logger.warn({ err: result.reason, userId }, "[Session] Failed to invalidate other user sessions")
+    }
+  }
+
+  for (const key of dbAuthFallbackCache.keys()) {
+    if (!key.startsWith(currentSessionId)) {
+      const entry = dbAuthFallbackCache.get(key)
+      if (entry?.value?.user.id === userId) {
+        dbAuthFallbackCache.delete(key)
+      }
+    }
+  }
+}
+
+function setSessionCookieFromServerContext(
+  cookieStore: Awaited<ReturnType<typeof cookies>>,
+  req: NextRequest,
+  sessionId: string,
+  expiresAt: string | Date
+): void {
+  cookieStore.set(SESSION_COOKIE_NAME, sessionId, {
+    httpOnly: true,
+    secure: shouldUseSecureCookies(req),
+    sameSite: "strict",
+    path: "/",
+    expires: new Date(expiresAt),
+  })
+}
+
 function validateSessionContext(cached: CachedSession, req: NextRequest): { valid: boolean; reason?: string } {
   const currentContext = extractRequestContext(req)
 
@@ -867,7 +918,12 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
           "get_auth_redis_session"
         )
         if (cached) {
-          const syncedCached = await syncCachedMembership(sessionId, cached)
+          // Agar cookie'dagi ID yaqinda rotate qilingan bo'lsa (grace alias), getRedisSession
+          // yangi sessiyani qaytaradi — barcha keyingi amallar jonli ID bilan bajariladi.
+          const liveSessionId = cached.session.id || sessionId
+          const isRotatedAlias = liveSessionId !== sessionId
+
+          const syncedCached = await syncCachedMembership(liveSessionId, cached)
           if (!syncedCached) {
             return null
           }
@@ -875,22 +931,25 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
           const contextCheck = validateSessionContext(syncedCached, req)
           if (!contextCheck.valid) {
             logger.warn({ sessionId, reason: contextCheck.reason }, "[Session Security] Session invalidated")
-            await deleteSession(sessionId)
+            await deleteSession(liveSessionId)
+            if (isRotatedAlias) await deleteSession(sessionId)
             return null
           }
 
-          if (needsSessionRotation(syncedCached)) {
+          if (isRotatedAlias) {
+            // Parallel so'rov yangi cookie'ni olmagan bo'lishi mumkin — uni qayta yuboramiz.
+            try {
+              const cookieStore = await cookies()
+              setSessionCookieFromServerContext(cookieStore, req, liveSessionId, syncedCached.session.expiresAt)
+            } catch (error) {
+              logger.warn({ err: error, userId: syncedCached.session.userId }, "Failed to refresh rotated session cookie")
+            }
+          } else if (needsSessionRotation(syncedCached)) {
             const rotated = await rotateSession(sessionId)
             if (rotated) {
               try {
                 const cookieStore = await cookies()
-                cookieStore.set(SESSION_COOKIE_NAME, rotated.newSessionId, {
-                  httpOnly: true,
-                  secure: shouldUseSecureCookies(req),
-                  sameSite: "strict",
-                  path: "/",
-                  expires: new Date(rotated.session.session.expiresAt),
-                })
+                setSessionCookieFromServerContext(cookieStore, req, rotated.newSessionId, rotated.session.session.expiresAt)
               } catch (error) {
                 logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
               }

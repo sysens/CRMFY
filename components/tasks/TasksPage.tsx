@@ -9,8 +9,10 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import useSWR from 'swr'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { ME_SWR_KEY } from '@/lib/client/hooks/use-workspace-settings'
 
 // Hooks
 import { useTaskColumns } from './hooks/useTaskColumns'
@@ -32,6 +34,17 @@ import { TaskDoneList } from './components/TaskDoneList'
 import { TaskErrorBoundary } from './components/TaskErrorBoundary'
 import { TaskColumnsSkeletonLoader } from './components/TaskColumnSkeleton'
 import { ConfirmDialog } from './components/ConfirmDialog'
+
+const meFetcher = (url: string) =>
+  fetch(url, { credentials: 'include' }).then((res) =>
+    res.ok ? res.json() : Promise.reject(new Error('Not ok'))
+  )
+
+/** Joriy foydalanuvchi id'si (`/api/me` SWR kaliti boshqa hook'lar bilan bo'lishiladi) */
+function useCurrentUserId(): string | null {
+  const { data } = useSWR<{ user?: { id?: string } }>(ME_SWR_KEY, meFetcher, { revalidateOnFocus: false })
+  return data?.user?.id ?? null
+}
 
 const TasksPageInner = () => {
   const searchParams = useSearchParams()
@@ -55,14 +68,19 @@ const TasksPageInner = () => {
     findColumnId,
   } = useTaskColumns({ view, tzOffsetMinutes, customStages })
 
-  const { doneTasks, loadingDone, loadDoneTasks } = useDoneTasks(tzOffsetMinutes)
+  const { doneTasks, loadingDone, hasMoreDone, loadDoneTasks, loadMoreDoneTasks } = useDoneTasks(tzOffsetMinutes)
 
   const { form, setForm, saving, handleCreate, resetForm } = useTaskForm()
 
-  const { filterText, setFilterText, filteredColumns, filteredDoneTasks } = useTaskFilters(
-    columns,
-    doneTasks
-  )
+  const currentUserId = useCurrentUserId()
+  const {
+    filterText,
+    setFilterText,
+    ownershipFilter,
+    setOwnershipFilter,
+    filteredColumns,
+    filteredDoneTasks,
+  } = useTaskFilters(columns, doneTasks, currentUserId)
   const { handleCompleteToggle, handleDelete, handleUpdate } = useTaskActions({
     loadColumns,
     loadDoneTasks,
@@ -170,6 +188,8 @@ const TasksPageInner = () => {
         customStages={customStages}
         onAddCustomStage={addCustomStage}
         onRemoveCustomStage={removeCustomStage}
+        ownershipFilter={ownershipFilter}
+        onOwnershipFilterChange={setOwnershipFilter}
       />
 
       {error && (
@@ -221,6 +241,8 @@ const TasksPageInner = () => {
         <TaskDoneList
           tasks={filteredDoneTasks}
           loading={loadingDone}
+          hasMore={hasMoreDone}
+          onLoadMore={() => void loadMoreDoneTasks()}
           onCompleteToggle={handleCompleteToggle}
           onDelete={handleDelete}
         />

@@ -14,16 +14,29 @@ import {
   type UniversityDetails,
 } from '@/lib/client/entity-preferences'
 import { deriveProgramDegreeOptions } from '@/lib/program-degrees'
+import { currencyToSelectValue, DEFAULT_CURRENCY_CODE, isSupportedCurrencyInput } from '@/lib/currency'
 
 import type { CustomFieldDefinition, EditableCustomFieldValue } from '../types'
 
 const FETCH_TIMEOUT_MS = 15000
 
-export function useCreateDealForm() {
+interface UseCreateDealFormOptions {
+  /** Ta'lim moduli yoqilmagan bo'lsa universitet/fakultet/dastur tanlovi umuman ishlatilmaydi */
+  educationEnabled?: boolean
+  /** Workspace asosiy valyutasi (forma uchun boshlang'ich qiymat) */
+  defaultCurrency?: string | null
+}
+
+export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
+  const { educationEnabled = false, defaultCurrency } = options
+  const initialCurrency = currencyToSelectValue(
+    isSupportedCurrencyInput(defaultCurrency) ? defaultCurrency : DEFAULT_CURRENCY_CODE,
+    DEFAULT_CURRENCY_CODE
+  )
   const [title, setTitle] = useState('')
   const [contactName, setContactName] = useState('')
   const [value, setValue] = useState('')
-  const [currency, setCurrency] = useState('USD')
+  const [currency, setCurrency] = useState(initialCurrency)
   const [stageId, setStageId] = useState('')
   const [ownerId, setOwnerId] = useState('')
   const [loading, setLoading] = useState(false)
@@ -45,7 +58,7 @@ export function useCreateDealForm() {
     [serviceTypeId, serviceTypes]
   )
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
-  const isUniversityServiceType = selectedServiceTypeKey === 'university'
+  const isUniversityServiceType = educationEnabled && selectedServiceTypeKey === 'university'
   const faculties = useMemo(
     () => selectedUniversityDetails?.faculties ?? [],
     [selectedUniversityDetails?.faculties]
@@ -186,7 +199,7 @@ export function useCreateDealForm() {
     setTitle('')
     setContactName('')
     setValue('')
-    setCurrency('USD')
+    setCurrency(initialCurrency)
     setStageId('')
     setOwnerId('')
     setCustomFieldValues({})
@@ -194,7 +207,7 @@ export function useCreateDealForm() {
     setFacultyId('')
     setProgramDegree('')
     setProgramId('')
-  }, [])
+  }, [initialCurrency])
 
   return {
     title,

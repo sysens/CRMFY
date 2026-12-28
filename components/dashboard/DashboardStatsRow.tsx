@@ -5,6 +5,7 @@ import { DashboardStatsResponse, PERIOD_LABEL_MAP } from './types'
 import { DashboardMetricCarousel, type DashboardMetricCard } from './DashboardMetricCarousel'
 import { DashboardSalaryCard } from './DashboardSalaryCard'
 import { DashboardWorkloadCard } from './DashboardWorkloadCard'
+import { formatMoneyFromCents, formatOtherCurrencyNote, useDashboardCurrency } from './dashboard-currency'
 
 interface DashboardStatsRowProps {
   stats: DashboardStatsResponse | null
@@ -20,33 +21,36 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
   const wonDealsValue = stats?.wonValueCents ?? 0
   const periodLabel = PERIOD_LABEL_MAP[period] ?? ''
   const avgDealDurationDays = stats?.avgDealDurationDays ?? 0
+  const currency = useDashboardCurrency(stats?.currency)
+  const otherCurrencyNote = formatOtherCurrencyNote(stats?.otherCurrencyDealCount)
 
+  // Kartalar id'lari o'zgarmaydi (foydalanuvchi sozlamalarida saqlanishi mumkin)
   const cards: DashboardMetricCard[] = [
     {
       id: 'successful_applications',
-      title: 'Muvaffaqiyatli arizalar',
+      title: 'Yutilgan bitimlar',
       value: wonDealsCount.toLocaleString(),
-      subtitle: formatCurrencyFromCents(wonDealsValue),
-      detail: formatTrendDetail(stats?.wonCountTrend, periodLabel),
+      subtitle: formatMoneyFromCents(wonDealsValue, currency),
+      detail: withNote(formatTrendDetail(stats?.wonCountTrend, periodLabel), otherCurrencyNote),
       colorClassName: 'bg-[#10B981]',
       icon: CheckCircle2,
       onOpen: () => navigateToDeals({ showClosed: 'true', status: 'won', dateField: 'closedAt' }),
     },
     {
       id: 'new_applications',
-      title: 'Yangi arizalar',
+      title: 'Yangi bitimlar',
       value: totalDealsCount.toLocaleString(),
-      subtitle: formatCurrencyFromCents(totalDealsValue),
-      detail: formatTrendDetail(stats?.totalOpenCountTrend, periodLabel),
+      subtitle: formatMoneyFromCents(totalDealsValue, currency),
+      detail: withNote(formatTrendDetail(stats?.totalOpenCountTrend, periodLabel), otherCurrencyNote),
       colorClassName: 'bg-[#2B7FFF]',
       icon: FilePlus2,
       onOpen: () => navigateToDeals({ showClosed: 'false', dateField: 'createdAt' }),
     },
     {
       id: 'acceptance_rate',
-      title: 'Qabul darajasi',
+      title: 'Konversiya',
       value: `${Math.round(stats?.winRate ?? 0)}%`,
-      detail: 'Muvaffaqiyatli yopilgan arizalarning umumiy arizalarga nisbati.',
+      detail: 'Yutilgan bitimlarning yopilgan (yutilgan va yutqazilgan) bitimlarga nisbati.',
       colorClassName: 'bg-[#00B8DB]',
       icon: Target,
     },
@@ -72,8 +76,8 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
   )
 }
 
-function formatCurrencyFromCents(cents: number) {
-  return `$${(cents / 100).toLocaleString()}`
+function withNote(detail: string, note: string | null) {
+  return note ? `${detail} · ${note}` : detail
 }
 
 function formatTrendDetail(trend: number | undefined, periodLabel: string) {

@@ -5,20 +5,16 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { SIP_TRUNK_COUNTRIES, type SipTrunkCountry } from "@/lib/server/telephony/sip.types"
+import { assertSafeOutboundUrl, checkOutboundUrlFormat } from "@/lib/server/telephony/ssrf-guard"
 import { isWorkspaceRootAdmin } from "@/lib/server/workspace-root-admin"
 import { Provider } from "@/lib/shared/prisma-enums"
 
+/** Format-level check (http/https, no credentials, no internal hostname / private IP literal). */
 function isValidPbxUrl(value: string): boolean {
-  try {
-    const url = new URL(value)
-    if (url.protocol !== "https:" && url.protocol !== "http:") return false
-    const hostname = url.hostname.toLowerCase()
-    return hostname !== "169.254.169.254" && !hostname.endsWith(".metadata.google.internal")
-  } catch {
-    return false
-  }
+  return checkOutboundUrlFormat(value).ok
 }
 
 const asteriskSchema = z.object({
@@ -61,7 +57,8 @@ const resolveConnectError = (error: Error) => {
   if (error.message.includes("invalid input value for enum") && error.message.includes("Provider")) {
     return "sip provider hali DBga qo'shilmagan. Migratsiyani ishga tushiring."
   }
-  return error.message
+  // Ichki xato matni (DB / tarmoq) mijozga qaytarilmaydi — server logida.
+  return "Ulanishda xatolik"
 }
 
 export async function POST(req: NextRequest) {
@@ -99,6 +96,19 @@ export async function POST(req: NextRequest) {
       )
     }
 
+    if (data.pbxType === "asterisk_ari") {
+      // SSRF: hostname DNS orqali resolve qilinadi — private/loopback/link-local/ULA/CGNAT/multicast
+      // (IPv4 va IPv6, IPv4-mapped ham) manzillar bloklanadi. Har bir originate'da ham qayta tekshiriladi.
+      try {
+        await assertSafeOutboundUrl(data.ariBaseUrl)
+      } catch {
+        return NextResponse.json(
+          { error: "ARI base URL ichki yoki ruxsat etilmagan manzilga ishora qiladi" },
+          { status: 400 }
+        )
+      }
+    }
+
     const workspaceId = auth.workspace.id
     const { accessTokenEncrypted, credentials, defaultName } = buildAccountPayload(data)
 
@@ -117,6 +127,8 @@ export async function POST(req: NextRequest) {
             name: data.name ?? existing.name ?? defaultName,
             accessTokenEncrypted,
             status: "active",
+            // Reconnecting reuses a soft-disconnected row (call history is kept).
+            disconnectedAt: null,
             credentials,
           },
         })
@@ -143,6 +155,7 @@ export async function POST(req: NextRequest) {
       },
     })
   } catch (error) {
+    logger.error({ err: error, workspaceId: auth.workspace.id }, "[sip] connect failed")
     return NextResponse.json(
       { error: resolveConnectError(error instanceof Error ? error : new Error("Ulanishda xatolik")) },
       { status: 500 }

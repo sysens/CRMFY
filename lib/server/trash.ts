@@ -1,18 +1,179 @@
+import { AuditAction, recordAuditLog } from "./audit-logger"
 import { prisma } from "./db"
-import { PrismaClient } from "@prisma/client"
+import type { TransactionClient } from "./db/transaction-client"
 import { logger } from "./logger"
 
-type TrashableModel = 'contact' | 'deal' | 'task' | 'pipeline' | 'stage' | 'webform' | 'note' | 'lead'
+export type TrashableModel = 'contact' | 'deal' | 'task' | 'pipeline' | 'stage' | 'webform' | 'note' | 'lead'
 
 const TRASHABLE_MODELS: TrashableModel[] = [
   'contact', 'deal', 'task', 'pipeline', 'stage', 'webform', 'note', 'lead'
 ]
 
+/**
+ * Avtomatik tozalash tartibi: avval bog'liq (child) yozuvlar, keyin ular murojaat
+ * qiladigan (parent) yozuvlar. Masalan Deal → Contact/Lead (Restrict), Deal/Webform →
+ * Stage/Pipeline. Shunda eski bitimlar o'chgach, ularning kontakt/bosqichlari ham
+ * tozalanishi mumkin bo'ladi.
+ */
+const PURGE_ORDER: TrashableModel[] = [
+  'note', 'task', 'deal', 'webform', 'lead', 'contact', 'stage', 'pipeline'
+]
+
+const TRASH_RETENTION_DAYS = 30
+const PURGE_BATCH_SIZE = 200
+const PURGE_MAX_BATCHES_PER_MODEL = 50
+
 export function isValidTrashType(type: string): type is TrashableModel {
   return TRASHABLE_MODELS.includes(type as TrashableModel)
 }
 
-type TransactionClient = Omit<PrismaClient, '$connect' | '$disconnect' | '$on' | '$transaction' | '$use' | '$extends'>
+type TrashWhere = Record<string, unknown>
+
+/**
+ * Barcha trash modellarida umumiy maydonlar bor: id, workspaceId, deletedAt.
+ * Delegate'larni bitta minimal interfeysga keltiramiz (har bir model uchun switch
+ * takrorlanmasligi uchun).
+ */
+interface TrashDelegate {
+  findMany(args: {
+    where: TrashWhere
+    select: { id: true; workspaceId: true }
+    orderBy: { id: "asc" }
+    take: number
+  }): Promise<Array<{ id: string; workspaceId: string }>>
+  updateMany(args: { where: TrashWhere; data: { deletedAt: null } }): Promise<{ count: number }>
+  deleteMany(args: { where: TrashWhere }): Promise<{ count: number }>
+}
+
+function trashDelegate(db: TransactionClient | typeof prisma, model: TrashableModel): TrashDelegate {
+  switch (model) {
+    case 'contact':
+      return db.contact as unknown as TrashDelegate
+    case 'deal':
+      return db.deal as unknown as TrashDelegate
+    case 'task':
+      return db.task as unknown as TrashDelegate
+    case 'pipeline':
+      return db.pipeline as unknown as TrashDelegate
+    case 'stage':
+      return db.stage as unknown as TrashDelegate
+    case 'webform':
+      return db.webform as unknown as TrashDelegate
+    case 'note':
+      return db.note as unknown as TrashDelegate
+    case 'lead':
+      return db.lead as unknown as TrashDelegate
+    default:
+      throw new Error(`Invalid trash type: ${model as string}`)
+  }
+}
+
+export interface TrashSkippedItem {
+  id: string
+  /** Nima sababdan o'chirilmadi: hali ham shu yozuvga murojaat qilayotgan bog'liqliklar */
+  referencedBy: Array<'deal' | 'webform' | 'automation_rule' | 'lead'>
+}
+
+export interface TrashPurgeResult {
+  count: number
+  skipped: TrashSkippedItem[]
+}
+
+/** Tiklash bloklandi: ota yozuv (voronka/bosqich) o'chirilgan yoki mavjud emas. */
+export class TrashRestoreBlockedError extends Error {
+  readonly blockedIds: string[]
+
+  constructor(message: string, blockedIds: string[]) {
+    super(message)
+    this.name = "TrashRestoreBlockedError"
+    this.blockedIds = blockedIds
+  }
+}
+
+async function findLiveParentIds(
+  tx: TransactionClient,
+  workspaceId: string,
+  pipelineIds: string[],
+  stageIds: string[]
+): Promise<{ livePipelineIds: Set<string>; liveStageIds: Set<string> }> {
+  const [pipelines, stages] = await Promise.all([
+    pipelineIds.length > 0
+      ? tx.pipeline.findMany({
+          where: { workspaceId, id: { in: pipelineIds }, deletedAt: null },
+          select: { id: true },
+        })
+      : Promise.resolve([] as Array<{ id: string }>),
+    stageIds.length > 0
+      ? tx.stage.findMany({
+          where: { workspaceId, id: { in: stageIds }, deletedAt: null },
+          select: { id: true },
+        })
+      : Promise.resolve([] as Array<{ id: string }>),
+  ])
+
+  return {
+    livePipelineIds: new Set(pipelines.map((pipeline: { id: string }) => pipeline.id)),
+    liveStageIds: new Set(stages.map((stage: { id: string }) => stage.id)),
+  }
+}
+
+/**
+ * Bitim / bosqich / veb-formani tiklashdan oldin uning voronkasi va bosqichi hali
+ * mavjud (o'chirilmagan) ekanini tekshiradi. Aks holda tiklangan yozuv ko'rinmas
+ * (o'chirilgan voronkada) qolib ketardi.
+ */
+async function assertRestorableParents(
+  tx: TransactionClient,
+  type: TrashableModel,
+  itemIds: string[],
+  workspaceId: string
+): Promise<void> {
+  if (type !== 'deal' && type !== 'stage' && type !== 'webform') return
+
+  let rows: Array<{ id: string; pipelineId: string; stageId?: string }>
+  if (type === 'deal') {
+    rows = await tx.deal.findMany({
+      where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
+      select: { id: true, pipelineId: true, stageId: true },
+    })
+  } else if (type === 'webform') {
+    rows = await tx.webform.findMany({
+      where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
+      select: { id: true, pipelineId: true, stageId: true },
+    })
+  } else {
+    rows = await tx.stage.findMany({
+      where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
+      select: { id: true, pipelineId: true },
+    })
+  }
+
+  if (rows.length === 0) return
+
+  const pipelineIds = Array.from(new Set(rows.map((row) => row.pipelineId)))
+  const stageIds = Array.from(
+    new Set(rows.map((row) => row.stageId).filter((id): id is string => typeof id === "string"))
+  )
+  const { livePipelineIds, liveStageIds } = await findLiveParentIds(tx, workspaceId, pipelineIds, stageIds)
+
+  const blockedIds = rows
+    .filter((row) =>
+      !livePipelineIds.has(row.pipelineId) ||
+      (typeof row.stageId === "string" && !liveStageIds.has(row.stageId))
+    )
+    .map((row) => row.id)
+
+  if (blockedIds.length === 0) return
+
+  const message =
+    type === 'stage'
+      ? "Bosqichni tiklab bo'lmaydi: uning voronkasi o'chirilgan. Avval voronkani tiklang."
+      : type === 'deal'
+        ? "Bitimni tiklab bo'lmaydi: uning voronkasi yoki bosqichi o'chirilgan. Avval voronka va bosqichni tiklang."
+        : "Veb-formani tiklab bo'lmaydi: uning voronkasi yoki bosqichi o'chirilgan. Avval voronka va bosqichni tiklang."
+
+  throw new TrashRestoreBlockedError(message, blockedIds)
+}
 
 export async function restoreTrashItems(
   tx: TransactionClient,
@@ -20,134 +181,301 @@ export async function restoreTrashItems(
   itemIds: string[],
   workspaceId: string
 ): Promise<{ count: number }> {
-  switch (type) {
-    case 'contact':
-      return tx.contact.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'deal':
-      return tx.deal.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'task':
-      return tx.task.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'pipeline':
-      return tx.pipeline.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'stage':
-      return tx.stage.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'webform':
-      return tx.webform.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'note':
-      return tx.note.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    case 'lead':
-      return tx.lead.updateMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-        data: { deletedAt: null }
-      })
-    default:
-      throw new Error(`Invalid trash type: ${type}`)
+  if (!isValidTrashType(type)) {
+    throw new Error(`Invalid trash type: ${type as string}`)
+  }
+
+  await assertRestorableParents(tx, type, itemIds, workspaceId)
+
+  return trashDelegate(tx, type).updateMany({
+    where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
+    data: { deletedAt: null },
+  })
+}
+
+function addReference(
+  map: Map<string, Set<TrashSkippedItem['referencedBy'][number]>>,
+  id: string,
+  kind: TrashSkippedItem['referencedBy'][number]
+) {
+  const existing = map.get(id)
+  if (existing) {
+    existing.add(kind)
+  } else {
+    map.set(id, new Set([kind]))
   }
 }
 
+/**
+ * Bosqichlarga hali murojaat qilayotgan yozuvlar: bitimlar (o'chirilganlari ham — ular
+ * cascade bilan yo'qolib ketmasligi kerak), veb-formalar, avtomatlashtirish qoidalari
+ * (SET NULL qoidani barcha bosqichlarga tarqatib yuborardi) va lid statuslari.
+ */
+async function findStageReferences(
+  tx: TransactionClient,
+  workspaceId: string,
+  stageIds: string[]
+): Promise<Map<string, Set<TrashSkippedItem['referencedBy'][number]>>> {
+  const references = new Map<string, Set<TrashSkippedItem['referencedBy'][number]>>()
+  if (stageIds.length === 0) return references
+
+  const [deals, webforms, rules, leads] = await Promise.all([
+    tx.deal.findMany({
+      where: { workspaceId, stageId: { in: stageIds } },
+      select: { stageId: true },
+      distinct: ["stageId"],
+    }),
+    tx.webform.findMany({
+      where: { workspaceId, stageId: { in: stageIds } },
+      select: { stageId: true },
+      distinct: ["stageId"],
+    }),
+    tx.automationRule.findMany({
+      where: { workspaceId, stageId: { in: stageIds } },
+      select: { stageId: true },
+      distinct: ["stageId"],
+    }),
+    tx.lead.findMany({
+      where: { workspaceId, status: { in: stageIds } },
+      select: { status: true },
+      distinct: ["status"],
+    }),
+  ])
+
+  for (const row of deals as Array<{ stageId: string }>) addReference(references, row.stageId, 'deal')
+  for (const row of webforms as Array<{ stageId: string }>) addReference(references, row.stageId, 'webform')
+  for (const row of rules as Array<{ stageId: string | null }>) {
+    if (row.stageId) addReference(references, row.stageId, 'automation_rule')
+  }
+  for (const row of leads as Array<{ status: string }>) addReference(references, row.status, 'lead')
+
+  return references
+}
+
+async function findPipelineReferences(
+  tx: TransactionClient,
+  workspaceId: string,
+  pipelineIds: string[]
+): Promise<Map<string, Set<TrashSkippedItem['referencedBy'][number]>>> {
+  const references = new Map<string, Set<TrashSkippedItem['referencedBy'][number]>>()
+  if (pipelineIds.length === 0) return references
+
+  const [deals, webforms, rules, stages] = await Promise.all([
+    tx.deal.findMany({
+      where: { workspaceId, pipelineId: { in: pipelineIds } },
+      select: { pipelineId: true },
+      distinct: ["pipelineId"],
+    }),
+    tx.webform.findMany({
+      where: { workspaceId, pipelineId: { in: pipelineIds } },
+      select: { pipelineId: true },
+      distinct: ["pipelineId"],
+    }),
+    tx.automationRule.findMany({
+      where: { workspaceId, pipelineId: { in: pipelineIds } },
+      select: { pipelineId: true },
+      distinct: ["pipelineId"],
+    }),
+    // Voronka o'chsa uning BARCHA bosqichlari cascade bilan o'chadi — ularga
+    // bog'liq yozuvlar ham voronkani bloklaydi.
+    tx.stage.findMany({
+      where: { workspaceId, pipelineId: { in: pipelineIds } },
+      select: { id: true, pipelineId: true },
+    }),
+  ])
+
+  for (const row of deals as Array<{ pipelineId: string }>) addReference(references, row.pipelineId, 'deal')
+  for (const row of webforms as Array<{ pipelineId: string }>) addReference(references, row.pipelineId, 'webform')
+  for (const row of rules as Array<{ pipelineId: string | null }>) {
+    if (row.pipelineId) addReference(references, row.pipelineId, 'automation_rule')
+  }
+
+  const stageRows = stages as Array<{ id: string; pipelineId: string }>
+  const stageReferences = await findStageReferences(
+    tx,
+    workspaceId,
+    stageRows.map((stage) => stage.id)
+  )
+  for (const stage of stageRows) {
+    const kinds = stageReferences.get(stage.id)
+    if (!kinds) continue
+    for (const kind of kinds) addReference(references, stage.pipelineId, kind)
+  }
+
+  return references
+}
+
+/**
+ * Trash'dagi yozuvlarni butunlay o'chiradi. Voronka/bosqichlar hali biror bitim
+ * (o'chirilgan bitimlar ham), veb-forma, avtomatlashtirish qoidasi yoki lid tomonidan
+ * ishlatilayotgan bo'lsa O'CHIRILMAYDI (cascade orqali jonli bitimlar yo'qolmasligi
+ * uchun) — ular `skipped` ro'yxatida qaytariladi.
+ */
 export async function permanentlyDeleteTrashItems(
   tx: TransactionClient,
   type: TrashableModel,
   itemIds: string[],
-  workspaceId: string
-): Promise<{ count: number }> {
-  switch (type) {
-    case 'contact':
-      return tx.contact.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'deal':
-      return tx.deal.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'task':
-      return tx.task.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'pipeline':
-      return tx.pipeline.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'stage':
-      return tx.stage.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'webform':
-      return tx.webform.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'note':
-      return tx.note.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    case 'lead':
-      return tx.lead.deleteMany({
-        where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
-      })
-    default:
-      throw new Error(`Invalid trash type: ${type}`)
+  workspaceId: string,
+  options: { deletedBefore?: Date } = {}
+): Promise<TrashPurgeResult> {
+  if (!isValidTrashType(type)) {
+    throw new Error(`Invalid trash type: ${type as string}`)
   }
+
+  const deletedAtFilter = options.deletedBefore ? { lt: options.deletedBefore } : { not: null }
+  let candidateIds = Array.from(new Set(itemIds))
+  const skipped: TrashSkippedItem[] = []
+
+  if (type === 'pipeline' || type === 'stage') {
+    const trashed = await trashDelegate(tx, type).findMany({
+      where: { id: { in: candidateIds }, workspaceId, deletedAt: deletedAtFilter },
+      select: { id: true, workspaceId: true },
+      orderBy: { id: "asc" },
+      take: candidateIds.length,
+    })
+    const trashedIds = trashed.map((row) => row.id)
+    const references =
+      type === 'pipeline'
+        ? await findPipelineReferences(tx, workspaceId, trashedIds)
+        : await findStageReferences(tx, workspaceId, trashedIds)
+
+    candidateIds = []
+    for (const id of trashedIds) {
+      const kinds = references.get(id)
+      if (kinds && kinds.size > 0) {
+        skipped.push({ id, referencedBy: Array.from(kinds) })
+      } else {
+        candidateIds.push(id)
+      }
+    }
+
+    if (skipped.length > 0) {
+      logger.warn(
+        { workspaceId, type, skipped },
+        "[trash] purge skipped items that are still referenced"
+      )
+    }
+
+    if (candidateIds.length === 0) {
+      return { count: 0, skipped }
+    }
+  }
+
+  const result = await trashDelegate(tx, type).deleteMany({
+    where: { id: { in: candidateIds }, workspaceId, deletedAt: deletedAtFilter },
+  })
+
+  return { count: result.count, skipped }
 }
 
-export async function purgeOldTrash() {
-  const thirtyDaysAgo = new Date()
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30)
+/** Avtomatik tozalash: o'chirish va PURGE audit yozuvi bitta tranzaksiyada. */
+async function purgeInTransaction(
+  model: TrashableModel,
+  workspaceId: string,
+  ids: string[],
+  deletedBefore: Date
+): Promise<number> {
+  const result = await prisma.$transaction(async (tx: TransactionClient) => {
+    const purgeResult = await permanentlyDeleteTrashItems(tx, model, ids, workspaceId, { deletedBefore })
+
+    // Faqat haqiqatan o'chirilganda audit yoziladi (bloklangan elementlar har kuni
+    // qayta tekshiriladi — ular logger orqali qayd etiladi, audit'ni to'ldirmaydi).
+    if (purgeResult.count > 0) {
+      await recordAuditLog({
+        workspaceId,
+        action: AuditAction.PURGE,
+        entityType: model,
+        entityId: "auto-purge",
+        ipAddress: "system",
+        userAgent: "trash-retention-worker",
+        payload: {
+          reason: `trash_retention_${TRASH_RETENTION_DAYS}d`,
+          candidateIds: ids,
+          count: purgeResult.count,
+          skipped: purgeResult.skipped,
+        },
+      }, { db: tx, strict: true })
+    }
+
+    return purgeResult
+  })
+  return result.count
+}
+
+async function purgeBatchForWorkspace(
+  model: TrashableModel,
+  workspaceId: string,
+  ids: string[],
+  deletedBefore: Date
+): Promise<number> {
+  try {
+    return await purgeInTransaction(model, workspaceId, ids, deletedBefore)
+  } catch (err) {
+    // Odatda Restrict FK (masalan, kontaktga hali jonli bitim bog'langan). Bitta yozuv
+    // butun partiyani to'xtatib qo'ymasligi uchun bittalab urinib ko'ramiz.
+    logger.warn(
+      { err, model, workspaceId, batchSize: ids.length },
+      "[trash] batch purge failed, retrying item by item"
+    )
+  }
+
+  let count = 0
+  const failedIds: string[] = []
+  for (const id of ids) {
+    try {
+      count += await purgeInTransaction(model, workspaceId, [id], deletedBefore)
+    } catch {
+      failedIds.push(id)
+    }
+  }
+
+  if (failedIds.length > 0) {
+    logger.warn(
+      { model, workspaceId, failedIds },
+      "[trash] some items could not be purged (still referenced)"
+    )
+  }
+
+  return count
+}
+
+export async function purgeOldTrash(now: Date = new Date()): Promise<number> {
+  const cutoff = new Date(now)
+  cutoff.setDate(cutoff.getDate() - TRASH_RETENTION_DAYS)
 
   let totalCount = 0
 
-  for (const modelName of TRASHABLE_MODELS) {
+  for (const modelName of PURGE_ORDER) {
     try {
-      let result: { count: number }
-      switch (modelName) {
-        case 'contact':
-          result = await prisma.contact.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'deal':
-          result = await prisma.deal.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'task':
-          result = await prisma.task.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'pipeline':
-          result = await prisma.pipeline.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'stage':
-          result = await prisma.stage.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'webform':
-          result = await prisma.webform.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'note':
-          result = await prisma.note.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        case 'lead':
-          result = await prisma.lead.deleteMany({ where: { deletedAt: { lt: thirtyDaysAgo } } })
-          break
-        default:
-          continue
+      let cursor: string | undefined
+
+      for (let batch = 0; batch < PURGE_MAX_BATCHES_PER_MODEL; batch += 1) {
+        const rows = await trashDelegate(prisma, modelName).findMany({
+          where: {
+            deletedAt: { lt: cutoff },
+            ...(cursor ? { id: { gt: cursor } } : {}),
+          },
+          select: { id: true, workspaceId: true },
+          orderBy: { id: "asc" },
+          take: PURGE_BATCH_SIZE,
+        })
+
+        if (rows.length === 0) break
+        cursor = rows[rows.length - 1].id
+
+        const idsByWorkspace = new Map<string, string[]>()
+        for (const row of rows) {
+          const list = idsByWorkspace.get(row.workspaceId)
+          if (list) list.push(row.id)
+          else idsByWorkspace.set(row.workspaceId, [row.id])
+        }
+
+        for (const [workspaceId, ids] of idsByWorkspace) {
+          totalCount += await purgeBatchForWorkspace(modelName, workspaceId, ids, cutoff)
+        }
+
+        if (rows.length < PURGE_BATCH_SIZE) break
       }
-      totalCount += result.count
     } catch (err) {
       logger.error({ err, model: modelName }, `Failed to purge trash for ${modelName}`)
     }

@@ -17,7 +17,7 @@ import { SidebarTrigger } from '@/components/animate-ui/components/radix/sidebar
 import { motion, AnimatePresence } from 'framer-motion';
 import { useHotkeys } from 'react-hotkeys-hook';
 import { cn } from '@/lib/utils';
-import { useRealtime } from '@/components/realtime-provider';
+import { getSafeNotificationLink, useRealtime } from '@/components/realtime-provider';
 import { clearCsrfToken } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { toast } from 'sonner';
@@ -68,7 +68,7 @@ interface HeaderProps {
 
 export const Header = ({ title, userName }: HeaderProps) => {
   const router = useRouter();
-  const { notifications, unreadCount, markAllAsRead } = useRealtime();
+  const { notifications, unreadCount, markAllAsRead, markAsRead } = useRealtime();
   const [searchQuery, setSearchQuery] = useState('');
   const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
@@ -205,8 +205,13 @@ export const Header = ({ title, userName }: HeaderProps) => {
       unreadCount={unreadCount}
       onMarkAllAsRead={markAllAsRead}
       onNotificationClick={(notification) => {
-        if (notification.taskId) {
-          router.push(`/tasks?id=${notification.taskId}`)
+        markAsRead(notification)
+        // Bildirishnomaning o'z havolasi (faqat ilova ichidagi yo'llar), aks holda vazifalar sahifasi
+        const link = getSafeNotificationLink(notification.link)
+        if (link) {
+          router.push(link)
+        } else if (notification.taskId) {
+          router.push(`/tasks?id=${encodeURIComponent(notification.taskId)}`)
         } else {
           router.push('/tasks')
         }

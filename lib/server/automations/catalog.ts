@@ -1,5 +1,6 @@
 import type { ActionType, AutomationCatalogGroupKey, AutomationRuleKind, TriggerType } from "@/lib/types/automation"
 import type { JsonObject } from "@/lib/shared/json"
+import { isModuleEnabled, type WorkspaceModuleKey } from "@/lib/shared/workspace-modules"
 
 export interface AutomationCatalogItem {
   id: string
@@ -12,7 +13,17 @@ export interface AutomationCatalogItem {
   defaultTriggerConfig: JsonObject
   defaultActionConfig?: JsonObject
   badge?: string
+  /** Sohaga xos element: faqat shu workspace moduli yoqilgan bo'lsa ko'rsatiladi */
+  module?: WorkspaceModuleKey
 }
+
+/** Faqat ta'lim moduli yoqilganda ishlaydigan amallar (runtime'da ham rad etiladi). */
+export const EDUCATION_ONLY_ACTION_TYPES: ReadonlySet<ActionType> = new Set<ActionType>([
+  "validate_application_documents",
+])
+
+/** Umumiy amallarning ta'limga xos opsiyalari — modul o'chiq bo'lsa default `false`. */
+const EDUCATION_ACTION_OPTION_KEYS = ["copyEducationFields", "includeEducationContext"] as const
 
 export interface AutomationCatalogGroup {
   key: AutomationCatalogGroupKey
@@ -1421,6 +1432,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
 
   {
     id: "lead_sla_2h_breach",
+    module: "education",
     kind: "rule",
     groupKey: "employee_alerts",
     title: '"Yangi lid" 2 soat SLA — kechikkanda ROP va Operator ogohlantirish',
@@ -1438,6 +1450,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "lead_sla_2h_breach_rop",
+    module: "education",
     kind: "rule",
     groupKey: "employee_alerts",
     title: '"Yangi lid" 2 soat — Workspace adminga (ROP) signal',
@@ -1455,6 +1468,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "auto_close_after_168h",
+    module: "education",
     kind: "rule",
     groupKey: "workflow_items",
     title: '"Bog\'lanib bo\'lmadi" — 168 soatdan oshganda Yopildi\'ga ko\'chir',
@@ -1468,6 +1482,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "auto_close_after_480h",
+    module: "education",
     kind: "rule",
     groupKey: "workflow_items",
     title: '"O\'ylab/maslahat" — 480 soatdan oshganda Yopildi\'ga ko\'chir',
@@ -1481,6 +1496,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "meeting_scheduled_sms_to_contact",
+    module: "education",
     kind: "rule",
     groupKey: "customer_communication",
     title: '"Uchrashuv belgilandi" — Mijozga SMS (vaqt + manzil)',
@@ -1497,6 +1513,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "meeting_24h_reminder_to_contact",
+    module: "education",
     kind: "rule",
     groupKey: "customer_communication",
     title: '"Uchrashuv belgilandi" — 24 soat oldin mijozga eslatma SMS',
@@ -1513,6 +1530,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "meeting_12h_reminder_to_salesperson",
+    module: "education",
     kind: "rule",
     groupKey: "employee_alerts",
     title: '"Uchrashuv belgilandi" — 12 soat oldin sotuvchiga eslatma',
@@ -1530,6 +1548,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "meeting_no_show_auto_move",
+    module: "education",
     kind: "rule",
     groupKey: "workflow_items",
     title: '"Uchrashuv belgilandi" — Mijoz kelmasa "Tashrif buyurmadi"\'ga',
@@ -1543,6 +1562,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "visitor_arrived_notify_original_operator",
+    module: "education",
     kind: "rule",
     groupKey: "employee_alerts",
     title: '"Tashrif buyurdi" — Original operator\'ga "mijozing keldi" xabari',
@@ -1560,6 +1580,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "payment_pending_2_days_reminder",
+    module: "education",
     kind: "rule",
     groupKey: "payments",
     title: '"To\'lov kutilyabdi" — To\'lov kunidan 2 kun oldin sotuvchiga eslatma',
@@ -1577,6 +1598,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "no_show_notify_call_center",
+    module: "education",
     kind: "rule",
     groupKey: "employee_alerts",
     title: '"Tashrif buyurmadi" — Original operator\'ga "mijoz kelmadi" xabari',
@@ -1594,6 +1616,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "no_show_auto_move_after_24h",
+    module: "education",
     kind: "rule",
     groupKey: "workflow_items",
     title: '"Tashrif buyurmadi" — 24 soat o\'tsa Call Center stage\'iga',
@@ -1607,6 +1630,7 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
   },
   {
     id: "contract_validate_and_move_to_documents",
+    module: "education",
     kind: "rule",
     groupKey: "documents",
     title: '"Shartnoma qilindi" — Hujjatlarni tekshir va Hujjatlar bo\'limiga ko\'chir',
@@ -1645,3 +1669,34 @@ export const automationCatalogItems: AutomationCatalogItem[] = [
     badge: "works",
   },
 ]
+
+function stripEducationOptions(config: JsonObject | undefined): JsonObject | undefined {
+  if (!config) return config
+  let changed = false
+  const next: JsonObject = { ...config }
+  for (const key of EDUCATION_ACTION_OPTION_KEYS) {
+    if (key in next) {
+      next[key] = false
+      changed = true
+    }
+  }
+  return changed ? next : config
+}
+
+/**
+ * Workspace modullariga mos katalog: o'chiq modulga tegishli elementlar yashiriladi,
+ * umumiy elementlardagi ta'limga xos opsiyalar o'chiriladi (U3).
+ */
+export function getAutomationCatalogForModules(enabledModules: readonly string[] | null | undefined): {
+  groups: AutomationCatalogGroup[]
+  items: AutomationCatalogItem[]
+} {
+  const educationEnabled = isModuleEnabled(enabledModules, "education")
+  const items = automationCatalogItems
+    .filter((item) => !item.module || isModuleEnabled(enabledModules, item.module))
+    .filter((item) => educationEnabled || !item.actionType || !EDUCATION_ONLY_ACTION_TYPES.has(item.actionType))
+    .map((item) =>
+      educationEnabled ? item : { ...item, defaultActionConfig: stripEducationOptions(item.defaultActionConfig) }
+    )
+  return { groups: automationCatalogGroups, items }
+}

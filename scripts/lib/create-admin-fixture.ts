@@ -8,17 +8,23 @@ import bcrypt from "bcryptjs"
 
 import { ensureWorkspaceAdminRole } from "../../lib/server/custom-roles-core"
 import { Role } from "../../lib/shared/workspace-role"
+import {
+  type AdminCredentialOptions,
+  type ResolvedAdminCredentials,
+  resolveAdminCredentials,
+} from "./admin-credentials"
 
 export interface AdminFixtureResult {
   userId: string
   email: string
-  password: string
+  /** Parol shu ishga tushirishda yozildimi (yangi user yoki ADMIN_RESET_PASSWORD=true). */
+  passwordUpdated: boolean
   workspaceId: string
   workspaceName: string
 }
 
-const ADMIN_EMAIL = "anonymed@duck.com"
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "Anonymed1@"
+export type AdminFixtureOptions = AdminCredentialOptions
+
 const DEFAULT_ADMIN_NAME = "Admin User"
 const FIXTURE_RETRY_DELAYS_MS = [250, 750, 1500] as const
 
@@ -73,23 +79,34 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function ensureAdminFixtureOnce(prisma: PrismaClient): Promise<AdminFixtureResult> {
+async function ensureAdminFixtureOnce(
+  prisma: PrismaClient,
+  credentials: ResolvedAdminCredentials
+): Promise<AdminFixtureResult> {
   const name = process.env.ADMIN_NAME || DEFAULT_ADMIN_NAME
-  const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, 10)
+  const passwordHash = await bcrypt.hash(credentials.password, 10)
+  const existingUser = await prisma.user.findUnique({
+    where: { email: credentials.email },
+    select: { id: true },
+  })
 
+  // Mavjud foydalanuvchining paroli har ishga tushirishda qayta yozilmaydi —
+  // faqat ADMIN_RESET_PASSWORD=true bo'lsa (aks holda rotatsiya qilingan parol
+  // deploy/seed paytida jim ravishda eski qiymatga qaytib qolardi).
   const user = await prisma.user.upsert({
-    where: { email: ADMIN_EMAIL },
+    where: { email: credentials.email },
     update: {
-      passwordHash,
       isAdmin: true,
+      ...(credentials.resetPassword ? { passwordHash } : {}),
     },
     create: {
-      email: ADMIN_EMAIL,
+      email: credentials.email,
       passwordHash,
       name,
       isAdmin: true,
     },
   })
+  const passwordUpdated = !existingUser || credentials.resetPassword
 
   let workspace = await prisma.workspace.findFirst({
     where: { members: { some: { userId: user.id } } },
@@ -164,14 +181,16 @@ async function ensureAdminFixtureOnce(prisma: PrismaClient): Promise<AdminFixtur
 
   return {
     userId: user.id,
-    email: ADMIN_EMAIL,
-    password: ADMIN_PASSWORD,
+    email: credentials.email,
+    passwordUpdated,
     workspaceId: workspace.id,
     workspaceName: workspace.name,
   }
 }
 
-export async function ensureAdminFixture(): Promise<AdminFixtureResult> {
+export async function ensureAdminFixture(options: AdminFixtureOptions = {}): Promise<AdminFixtureResult> {
+  // Credential'lar DB'ga ulanishdan oldin tekshiriladi (fail fast).
+  const credentials = resolveAdminCredentials(process.env, options)
   const datasourceUrls = getBootstrapDatabaseUrls()
   let lastError: Error | null = null
 
@@ -181,7 +200,7 @@ export async function ensureAdminFixture(): Promise<AdminFixtureResult> {
     try {
       for (let attempt = 0; attempt < FIXTURE_RETRY_DELAYS_MS.length + 1; attempt++) {
         try {
-          return await ensureAdminFixtureOnce(prisma)
+          return await ensureAdminFixtureOnce(prisma, credentials)
         } catch (error) {
           if (isSchemaReadinessError(error)) {
             throw new Error(

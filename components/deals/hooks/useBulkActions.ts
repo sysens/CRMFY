@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
@@ -23,30 +23,45 @@ interface UseBulkActionsReturn {
   isBulkDeleting: boolean
 }
 
+interface DealIdLookup {
+  has: (id: string) => boolean
+}
+
 export function useBulkActions(
   onSuccess: () => Promise<void>,
-  canSelectDeals: boolean
+  canSelectDeals: boolean,
+  /** Boardda hozir mavjud bitimlar. Berilsa, boarddan yo'qolgan bitimlar tanlovdan chiqariladi. */
+  availableDealIds?: DealIdLookup
 ): UseBulkActionsReturn {
-  const [selectedDeals, setSelectedDeals] = useState<Set<string>>(new Set())
+  const [rawSelectedDeals, setSelectedDeals] = useState<Set<string>>(new Set())
   const [isBulkMoving, setIsBulkMoving] = useState(false)
   const [isBulkDeleting, setIsBulkDeleting] = useState(false)
 
+  // Refetch/ustunlar o'zgargandan keyin boardda yo'q bitimlar tanlovda qolmasligi kerak.
+  const selectedDeals = useMemo(() => {
+    if (!availableDealIds || rawSelectedDeals.size === 0) return rawSelectedDeals
+    const pruned = Array.from(rawSelectedDeals).filter((id) => availableDealIds.has(id))
+    return pruned.length === rawSelectedDeals.size ? rawSelectedDeals : new Set(pruned)
+  }, [availableDealIds, rawSelectedDeals])
+
   useEffect(() => {
-    if (!canSelectDeals && selectedDeals.size > 0) {
+    if (!canSelectDeals && rawSelectedDeals.size > 0) {
       setSelectedDeals(new Set())
     }
-  }, [canSelectDeals, selectedDeals.size])
+  }, [canSelectDeals, rawSelectedDeals.size])
 
   const toggleDealSelection = useCallback((id: string, selected: boolean) => {
     if (!canSelectDeals) return
 
     setSelectedDeals(prev => {
-      const next = new Set(prev)
+      const next = new Set(
+        availableDealIds ? Array.from(prev).filter((existingId) => availableDealIds.has(existingId)) : prev
+      )
       if (selected) next.add(id)
       else next.delete(id)
       return next
     })
-  }, [canSelectDeals])
+  }, [availableDealIds, canSelectDeals])
 
   const clearSelection = useCallback(() => {
     setSelectedDeals(new Set())

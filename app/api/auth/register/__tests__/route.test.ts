@@ -27,8 +27,14 @@ vi.mock('@/lib/server/auth', () => ({
   revokeRefreshTokenValue: vi.fn(),
 }))
 
+vi.mock('@/lib/server/workspace-provisioning', () => ({
+  buildWorkspaceSettingsData: vi.fn(() => ({})),
+  ensureIndustryDefaultPipeline: vi.fn(async () => null),
+}))
+
 vi.mock('@/lib/email-validation', () => ({
   isAllowedEmailDomain: vi.fn(),
+  EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE: "Bu email domeni qabul qilinmaydi.",
 }))
 
 vi.mock('@/lib/server/password-policy', () => ({
@@ -263,7 +269,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toContain('gmail.com, mail.ru va duck.com emaillari qabul qilinadi')
+      expect(data.error).toContain('email domeni qabul qilinmaydi')
     })
 
     it('should allow gmail.com domain', async () => {
@@ -407,7 +413,9 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toBe('User already exists')
+      expect(data.error).not.toMatch(/already exists/i)
+      expect(data.error).not.toContain('existing@example.com')
+      expect(data.error).toContain("Ro'yxatdan o'tib bo'lmadi")
     })
 
     it('should successfully register new user and create workspace', async () => {

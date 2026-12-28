@@ -156,3 +156,45 @@ export async function deleteAutomationRule(workspaceId: string, id: string): Pro
 
   return deleted.count > 0
 }
+
+// ============ Validatsiya uchun o'qish so'rovlari (S25/S29) ============
+
+export async function countAutomationRules(workspaceId: string): Promise<number> {
+  return prisma.automationRule.count({ where: { workspaceId } })
+}
+
+export async function findWorkspaceMemberUserIds(workspaceId: string, userIds: string[]): Promise<string[]> {
+  if (userIds.length === 0) return []
+  const members = await prisma.workspaceMember.findMany({
+    where: { workspaceId, userId: { in: userIds } },
+    select: { userId: true },
+  })
+  return members.map((member) => member.userId)
+}
+
+export async function findWorkspaceStageIds(workspaceId: string, stageIds: string[]): Promise<string[]> {
+  if (stageIds.length === 0) return []
+  const stages = await prisma.stage.findMany({
+    where: { workspaceId, id: { in: stageIds }, deletedAt: null },
+    select: { id: true },
+  })
+  return stages.map((stage) => stage.id)
+}
+
+export async function findWorkspacePipelineIds(workspaceId: string, pipelineIds: string[]): Promise<string[]> {
+  if (pipelineIds.length === 0) return []
+  const pipelines = await prisma.pipeline.findMany({
+    where: { workspaceId, id: { in: pipelineIds }, deletedAt: null },
+    select: { id: true },
+  })
+  return pipelines.map((pipeline) => pipeline.id)
+}
+
+export async function findWorkspaceOrgUnitIds(workspaceId: string, orgUnitIds: string[]): Promise<string[]> {
+  if (orgUnitIds.length === 0) return []
+  const orgUnits = await prisma.orgUnit.findMany({
+    where: { workspaceId, id: { in: orgUnitIds } },
+    select: { id: true },
+  })
+  return orgUnits.map((orgUnit) => orgUnit.id)
+}

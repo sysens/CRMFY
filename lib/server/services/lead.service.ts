@@ -8,6 +8,7 @@
  */
 
 import { logger } from "../logger"
+import { bumpDashboardCacheVersion } from "../cache"
 import { listLeadStages, normalizeLeadStageId } from "../lead-stages"
 import type { TransactionClient } from "../db/transaction-client"
 import * as repository from "./lead.repository"
@@ -43,6 +44,46 @@ function mapLeadStatus<T extends { status: string }>(lead: T): T {
 
 function normalizeStageName(value: string): string {
   return value.trim().toLocaleLowerCase("uz-UZ")
+}
+
+const KANBAN_DEFAULT_LIMIT = 50
+const KANBAN_MAX_LIMIT = 100
+
+function clampKanbanLimit(limit: number | undefined): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) return KANBAN_DEFAULT_LIMIT
+  return Math.min(Math.trunc(limit), KANBAN_MAX_LIMIT)
+}
+
+function isConvertedStageId(stageId: string): boolean {
+  return normalizeLeadStageId(stageId) === "CONVERTED"
+}
+
+function isUnassignedStageId(stageId: string): boolean {
+  return normalizeLeadStageId(stageId) === "UNASSIGNED"
+}
+
+type KanbanLeadRow = Awaited<ReturnType<typeof repository.findKanbanColumnLeads>>[number]
+
+export interface LeadKanbanStatusDto {
+  id: string
+  name: string
+  color: string
+  isCustom: boolean
+  order: number
+  total: number
+  hasMore: boolean
+  nextCursor: string | null
+  isConversion: boolean
+}
+
+export interface LeadKanbanOptions {
+  /** Har bir ustun uchun kartalar soni (default 50, max 100) */
+  limit?: number
+  /** Faqat shu ustun (keyingi sahifa uchun) */
+  status?: string
+  cursor?: string | null
+  /** Bitta kartani qaytarish (realtime) */
+  leadId?: string
 }
 
 export interface LeadFilters {
@@ -193,6 +234,9 @@ export class LeadService {
 
   async delete(id: string, workspaceId: string) {
     await repository.softDeleteLeadRecord(id, workspaceId)
+    await bumpDashboardCacheVersion(workspaceId).catch((error: unknown) => {
+      logger.warn({ err: error, workspaceId }, "[leads] dashboard cache version bump failed")
+    })
 
     logger.info({
       type: "business_event",
@@ -222,15 +266,24 @@ export class LeadService {
     return mapLeadStatus(lead)
   }
 
-  async getKanbanData(workspaceId: string, ownerId?: string, pipelineId?: string | null) {
-    const [leadStages, leads] = await Promise.all([
+  /**
+   * Lid kanbani: har bir ustun (bosqich) alohida sahifalanadi (`limit` — ustun boshiga),
+   * ustun sanog'i (`total`) server tomonida. Kartalar vazifa/xabar massivlarisiz — faqat sanoqlar.
+   *  - `options.status` + `options.cursor` — faqat shu ustunning keyingi sahifasi;
+   *  - `options.leadId` — bitta karta (realtime yangilash), `statuses: []`.
+   */
+  async getKanbanData(
+    workspaceId: string,
+    ownerId?: string,
+    pipelineId?: string | null,
+    options: LeadKanbanOptions = {}
+  ) {
+    const limit = clampKanbanLimit(options.limit)
+    const [leadStages, useDealMapping] = await Promise.all([
       listLeadStages(workspaceId, pipelineId),
-      repository.findKanbanLeads(workspaceId, ownerId, pipelineId),
+      pipelineId ? repository.pipelineHasActiveDeals(workspaceId, pipelineId) : Promise.resolve(false),
     ])
 
-    // Stage ID → normalized ID mapping (masalan "NEW" → "NEW", cuid → cuid)
-    // Lead status "NEW" ni stage ID "NEW" bilan moslashtirish uchun
-    // Shuningdek stage ID cuid bo'lsa, lead status ham cuid bo'lishi kerak
     // Ikki tomonlama map: normalized lead status → stage id
     const stageIdByNormalized = new Map<string, string>()
     for (const stage of leadStages) {
@@ -260,71 +313,147 @@ export class LeadService {
       }
     }
 
-    const now = Date.now()
-    const mappedLeads = leads.map((lead: (typeof leads)[number]) => {
-      const completedTaskCount = lead.tasks.filter((task) => task.isDone).length
-      const overdueTaskCount = lead.tasks.filter(
-        (task) => !task.isDone && task.dueAt.getTime() < now
-      ).length
-      const mentionCount = lead.internalMessages.reduce(
-        (sum, message) => sum + message.mentions.length,
-        0
-      )
-      const ownerMembership = lead.owner?.memberships[0] ?? null
-      const normalizedLead = mapLeadStatus(lead)
-
-      // Lead status ni board stage ID'siga moslashtir
-      const normalizedStatus = normalizeLeadStageId(normalizedLead.status) ?? normalizedLead.status
-      const selectedPipelineDealStageId = pipelineId ? lead.deals[0]?.stageId ?? null : null
+    const resolveColumnId = (lead: { status: string; deals?: Array<{ stageId: string }> }) => {
+      const normalizedStatus = normalizeLeadStageId(lead.status) ?? lead.status
+      const selectedPipelineDealStageId = pipelineId ? lead.deals?.[0]?.stageId ?? null : null
       const selectedPipelineDealStageKey =
         normalizeLeadStageId(selectedPipelineDealStageId) ?? selectedPipelineDealStageId
       const selectedPipelineMappedStatus = selectedPipelineDealStageKey
         ? stageIdByNormalized.get(selectedPipelineDealStageKey)
           ?? (selectedPipelineDealStageId ? stageIdByNormalized.get(selectedPipelineDealStageId) : undefined)
         : undefined
-      const mappedStatus = selectedPipelineMappedStatus
+      return selectedPipelineMappedStatus
         ?? stageIdByNormalized.get(normalizedStatus)
-        ?? stageIdByNormalized.get(normalizedLead.status)
+        ?? stageIdByNormalized.get(lead.status)
         ?? legacyFallbackStageIds.get(normalizedStatus)
-        ?? normalizedLead.status
+        ?? lead.status
+    }
 
-      const {
-        tasks: _tasks,
-        internalMessages: _internalMessages,
-        _count: _counts,
-        owner: _owner,
-        deals: _deals,
-        ...leadPayload
-      } = normalizedLead
+    // Ustun → unga tushadigan status kalitlari (stage id + legacy fallback statuslar)
+    const statusKeysByColumn = new Map<string, string[]>()
+    for (const stage of leadStages) {
+      statusKeysByColumn.set(stage.id, [stage.id])
+    }
+    for (const [legacyStatus, stageId] of legacyFallbackStageIds.entries()) {
+      statusKeysByColumn.get(stageId)?.push(legacyStatus)
+    }
 
-      return {
-        ...leadPayload,
-        status: mappedStatus,
-        completedTaskCount,
-        totalTaskCount: lead.tasks.length,
-        overdueTaskCount,
-        crmDocumentsCount: lead._count.crmDocuments,
-        mentionCount,
-        owner: lead.owner
-          ? {
-              id: lead.owner.id,
-              name: lead.owner.name,
-              email: lead.owner.email,
-              avatarUrl: lead.owner.avatarUrl,
-              roleLabel: ownerMembership?.customRole?.name || (ownerMembership?.role === "admin" ? "Admin" : "Xodim"),
-            }
-          : null,
+    const scope = { workspaceId, ownerId, pipelineId, useDealMapping }
+    const now = new Date()
+
+    const toCards = async (leads: KanbanLeadRow[]) => {
+      const taskStats = await repository.findLeadTaskStats(
+        workspaceId,
+        leads.map((lead) => lead.id),
+        now
+      )
+      return leads.map((lead) => {
+        const stats = taskStats.get(lead.id) ?? { total: 0, completed: 0, overdue: 0 }
+        const ownerMembership = lead.owner?.memberships[0] ?? null
+        const normalizedLead = mapLeadStatus(lead)
+        const {
+          _count: counts,
+          owner: _owner,
+          deals: _deals,
+          ...leadPayload
+        } = normalizedLead
+
+        return {
+          ...leadPayload,
+          status: resolveColumnId(lead),
+          completedTaskCount: stats.completed,
+          totalTaskCount: stats.total,
+          overdueTaskCount: stats.overdue,
+          crmDocumentsCount: counts.crmDocuments,
+          mentionCount: counts.internalMessages,
+          owner: lead.owner
+            ? {
+                id: lead.owner.id,
+                name: lead.owner.name,
+                email: lead.owner.email,
+                avatarUrl: lead.owner.avatarUrl,
+                roleLabel: ownerMembership?.customRole?.name || (ownerMembership?.role === "admin" ? "Admin" : "Xodim"),
+              }
+            : null,
+        }
+      })
+    }
+
+    type KanbanLeadCard = Awaited<ReturnType<typeof toCards>>[number]
+
+    if (options.leadId) {
+      const lead = await repository.findKanbanLeadCard(scope, options.leadId)
+      if (!lead) {
+        return { statuses: [] as LeadKanbanStatusDto[], leads: [] as KanbanLeadCard[] }
       }
-    })
+      const columnId = resolveColumnId(lead)
+      const isVisibleColumn = leadStages.some((stage) => stage.id === columnId)
+      if (!isVisibleColumn || isConvertedStageId(columnId) || (Boolean(ownerId) && isUnassignedStageId(columnId))) {
+        return { statuses: [] as LeadKanbanStatusDto[], leads: [] as KanbanLeadCard[] }
+      }
+      return { statuses: [] as LeadKanbanStatusDto[], leads: await toCards([lead]) }
+    }
+
+    const targetStages = options.status
+      ? leadStages.filter((stage) => stage.id === options.status)
+      : leadStages
+
+    const columns = await Promise.all(
+      targetStages.map(async (stage) => {
+        const statusKeys = statusKeysByColumn.get(stage.id) ?? [stage.id]
+        const hiddenForScope =
+          isConvertedStageId(stage.id) || (Boolean(ownerId) && isUnassignedStageId(stage.id))
+        if (hiddenForScope) {
+          return { stage, rows: [] as KanbanLeadRow[], total: 0, hasMore: false, nextCursor: null as string | null }
+        }
+
+        const query = {
+          ...scope,
+          columnId: stage.id,
+          statusKeys,
+          limit,
+          cursor: options.status ? options.cursor ?? null : null,
+        }
+        const [fetched, total] = await Promise.all([
+          repository.findKanbanColumnLeads(query),
+          repository.countKanbanColumnLeads(query),
+        ])
+        const hasMore = fetched.length > limit
+        const page = hasMore ? fetched.slice(0, limit) : fetched
+        return {
+          stage,
+          // DB filtri taxminiy (legacy/bitim mapping) — yakuniy ustun mapping bilan tekshiriladi
+          rows: page.filter((lead) => resolveColumnId(lead) === stage.id),
+          total,
+          hasMore,
+          nextCursor: hasMore ? page[page.length - 1]?.id ?? null : null,
+        }
+      })
+    )
+
+    const seen = new Set<string>()
+    const uniqueRows: KanbanLeadRow[] = []
+    for (const column of columns) {
+      for (const lead of column.rows) {
+        if (seen.has(lead.id)) continue
+        seen.add(lead.id)
+        uniqueRows.push(lead)
+      }
+    }
 
     return {
-      statuses: leadStages.map((stage: (typeof leadStages)[number]) => ({
+      statuses: columns.map(({ stage, total, hasMore, nextCursor }): LeadKanbanStatusDto => ({
         id: stage.id,
         name: stage.name,
         color: stage.color,
         isCustom: stage.isCustom,
+        order: stage.order,
+        total,
+        hasMore,
+        nextCursor,
+        isConversion: isConvertedStageId(stage.id),
       })),
-      leads: mappedLeads,
+      leads: await toCards(uniqueRows),
     }
   }
 

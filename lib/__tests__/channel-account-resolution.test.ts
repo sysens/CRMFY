@@ -23,6 +23,7 @@ function buildChannelAccount(overrides: Partial<ChannelAccount>): ChannelAccount
     status: "connected",
     credentials: null,
     createdAt: new Date("2026-03-09T10:00:00.000Z"),
+    disconnectedAt: null,
     ...overrides,
   }
 }

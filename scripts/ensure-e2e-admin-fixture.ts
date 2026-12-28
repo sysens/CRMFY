@@ -20,7 +20,9 @@ async function main(): Promise<void> {
     import("./lib/create-admin-fixture"),
   ])
 
-  await ensureAdminFixture()
+  // E2E schema vaqtinchalik: ADMIN_EMAIL/ADMIN_PASSWORD berilmasa test-only
+  // email va random parol ishlatiladi (E2E sessiya cookie orqali kiradi).
+  await ensureAdminFixture({ allowEphemeralDefaults: true })
 }
 
 if (import.meta.main) {

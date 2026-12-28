@@ -24,6 +24,8 @@ import { RecordProfileModalShell } from '@/components/shared/record-profile-moda
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
+import { LEAD_CONVERSION_STAGE_ID } from '@/components/leads/lead-board-state'
 import type { CustomFieldDefinition } from '@/lib/types/inbox'
 import type { CustomFieldFormValue, FrontendCustomFieldEntry } from '@/lib/client/custom-fields'
 import {
@@ -189,8 +191,18 @@ function buildTaskTitle(value: string): string {
   return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed
 }
 
+/** api.request 401/403 da o'zi ogohlantiradi — takroriy toast chiqarmaymiz; aks holda server xabarini ko'rsatamiz */
+function resolveErrorToastMessage(error: unknown, fallback: string): string | null {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return null
+  return error instanceof Error && error.message ? error.message : fallback
+}
+
 export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: LeadDetailModalProps) => {
+  const { isEnabled } = useWorkspaceSettings()
+  const isEducationEnabled = isEnabled('education')
   const [lead, setLead] = useState<Lead | null>(null)
+  /** Serverdagi joriy status — faqat o'zgargan bo'lsa PATCH'da yuboriladi */
+  const [persistedStatus, setPersistedStatus] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isConverting, setIsConverting] = useState(false)
@@ -221,7 +233,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
   const activeTab: LeadDetailTab = 'info'
   const selectedServiceType = serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
-  const isUniversityServiceType = selectedServiceTypeKey === 'university'
+  // Universitet/fakultet/dastur tanlovi faqat "education" moduli yoqilgan workspace'larda.
+  const isUniversityServiceType = isEducationEnabled && selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
   const programs = React.useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails])
   const programDegreeOptions = React.useMemo(() => deriveProgramDegreeOptions(programs), [programs])
@@ -274,6 +287,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
     }
 
     setLead(leadData)
+    setPersistedStatus(leadData.status)
     setCustomFieldValues(parseCustomFieldFormValues(leadData.customFields))
     setServiceTypeId(leadData.serviceTypeId || '')
     setUniversityId(leadData.universityId || '')
@@ -448,12 +462,18 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
           name: [lead.firstName?.trim(), lead.lastName?.trim()].filter(Boolean).join(' ') || lead.name || '',
           phone: lead.phone || '',
           email: lead.email || null,
-          status: lead.status,
+          // Status faqat o'zgargan bo'lsa yuboriladi (server CONVERTED'ga PATCH'ni rad etadi).
+          ...(lead.status !== persistedStatus ? { status: lead.status } : {}),
           pipelineId: pipelineId || null,
           serviceTypeId: serviceTypeId || null,
-          universityId: isUniversityServiceType ? universityId || null : null,
-          facultyId: isUniversityServiceType ? facultyId || null : null,
-          programId: isUniversityServiceType ? programId || null : null,
+          // "education" moduli o'chiq bo'lsa ta'lim maydonlarini yubormaymiz (mavjud qiymatlar o'chmaydi).
+          ...(isEducationEnabled
+            ? {
+                universityId: isUniversityServiceType ? universityId || null : null,
+                facultyId: isUniversityServiceType ? facultyId || null : null,
+                programId: isUniversityServiceType ? programId || null : null,
+              }
+            : {}),
           customFields: buildCustomFieldPayload(customFieldValues),
         }),
       })
@@ -463,8 +483,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
         toast.success("Ma'lumotlar saqlandi")
       }
       return updated
-    } catch {
-      toast.error('Xatolik yuz berdi')
+    } catch (error) {
+      const message = resolveErrorToastMessage(error, 'Xatolik yuz berdi')
+      if (message) toast.error(message)
       return null
     } finally {
       setIsSaving(false)
@@ -490,8 +511,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
       toast.success('Lid muvaffaqiyatli bitimga aylantirildi')
       onUpdated()
       onClose()
-    } catch {
-      toast.error('Konvertatsiya qilishda xatolik')
+    } catch (error) {
+      const message = resolveErrorToastMessage(error, 'Konvertatsiya qilishda xatolik')
+      if (message) toast.error(message)
     } finally {
       setIsConverting(false)
     }
@@ -636,8 +658,11 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
     leadStageName,
     lead?.leadSource?.name,
     lead?.serviceType?.name || selectedServiceType?.name,
-    lead?.university?.name,
+    isEducationEnabled ? lead?.university?.name : null,
   ].filter((value): value is string => Boolean(value))
+  const directionLabel = isEducationEnabled
+    ? lead?.university?.name || lead?.faculty?.name || "Yo'nalish belgilanmagan"
+    : lead?.serviceType?.name || selectedServiceType?.name || "Yo'nalish belgilanmagan"
 
   return (
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
@@ -669,7 +694,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
             },
             {
               icon: <MapPin aria-hidden="true" />,
-              label: lead?.university?.name || lead?.faculty?.name || "Yo'nalish belgilanmagan",
+              label: directionLabel,
             },
             {
               icon: <BriefcaseBusiness aria-hidden="true" />,
@@ -811,11 +836,14 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {leadStages.map((stage) => (
-                          <SelectItem key={stage.id} value={stage.id}>
-                            {stage.name}
-                          </SelectItem>
-                        ))}
+                        {leadStages
+                          // "Bitimga o'tdi" ga faqat "Bitimga o'tkazish" amali orqali o'tiladi.
+                          .filter((stage) => stage.id !== LEAD_CONVERSION_STAGE_ID || stage.id === persistedStatus)
+                          .map((stage) => (
+                            <SelectItem key={stage.id} value={stage.id}>
+                              {stage.name}
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1046,7 +1074,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId }: Lead
                   value={selectedDealOwnerId ? { id: selectedDealOwnerId, name: null } : null}
                   onChange={(member) => setSelectedDealOwnerId(member?.id || '')}
                   placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
-                  roleNames={['Sotuvchi']}
+                  purpose="mentions"
                 />
               </div>
               <div className="space-y-1">

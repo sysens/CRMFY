@@ -124,6 +124,7 @@ export interface TopDeal {
   id: string
   name: string
   valueCents: number
+  currency?: string
   contactName: string
   stageName: string
   leadSourceSlug?: string | null
@@ -140,31 +141,37 @@ export interface RecentActivity {
   user: { name: string }
 }
 
+/**
+ * /api/dashboard/stats javobi. Vazifalar kalendari va xodimlar heatmap'i
+ * alohida endpointlardan yuklanadi (useDashboardWidgetData).
+ */
 export interface DashboardStatsResponse {
   pipelines: PipelineStats[]
   allPipelines: { id: string; name: string }[]
   allBranches: { id: string; name: string }[]
   tasks: TaskStats
-  taskCalendar: TaskCalendarStats
   managers: ManagerStats[]
   leadSources: SourceStats[]
   forecast: ForecastPoint[]
   branches: BranchStats[]
   priorityStats: PriorityStats[]
-  errorStats: ErrorStats
   wonCount: number
   wonCountTrend: number
+  /** Faqat `currency` valyutasidagi bitimlar summasi */
   wonValueCents: number
   wonValueTrend: number
+  /** Faqat `currency` valyutasidagi ochiq bitimlar summasi */
   totalOpenValueCents: number
   totalOpenCount: number
   totalOpenCountTrend: number
   winRate: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
-  employeePresenceHeatmap: EmployeePresenceHeatmapStats
   topDeals: TopDeal[]
-  recentActivities: RecentActivity[]
+  /** Workspace asosiy valyutasi (pul summalari shu valyutada) */
+  currency?: string
+  /** Summaga qo'shilmagan, boshqa valyutadagi bitimlar soni */
+  otherCurrencyDealCount?: number
 }
 
 export interface DashboardWidgetConfig {

@@ -1,11 +1,17 @@
 import type { AuthenticatedContext } from "@/lib/server/api-handler"
 import {
+  getCachedConversationListMeta,
   getCachedConversations,
   getCachedUnreadConversationCount,
   invalidateConversationsCache,
 } from "@/lib/server/cache/workspace-cache"
 import { canAccessEntity, hasPermissionForAuth } from "@/lib/server/permissions"
 import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
+import {
+  assertConversationAccess,
+  type ConversationScopePermission,
+} from "@/lib/server/services/conversation-access"
+import { buildConversationScopeWhere } from "@/lib/server/services/conversation-access-scope"
 import * as repository from "@/lib/server/services/conversation.repository"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
@@ -28,8 +34,6 @@ interface ConversationWhereOptions {
   userId?: string
   inboxRoutingMode?: InboxRoutingMode
 }
-
-type ConversationAssignmentScope = Prisma.ConversationWhereInput
 
 async function loadWorkspaceInboxMode(workspaceId: string): Promise<InboxRoutingMode> {
   return repository.findWorkspaceInboxRoutingMode(workspaceId)
@@ -119,44 +123,23 @@ function buildConversationWhere({
     return baseWhere
   }
 
-  // Centralized rejimda: operator faqat o'ziga biriktirilgan suhbatlarni
-  // ko'radi. Akkaunt egasi orqali ko'rinish (channelAccount.userId) ishlatilmaydi,
-  // chunki centralized rejimda akkaunt egasi admin bo'ladi.
-  const scopes: ConversationAssignmentScope[] =
-    inboxRoutingMode === "centralized"
-      ? [
-          { assignedUserId: userId },
-          { lead: { ownerId: userId } },
-          { contact: { ownerId: userId } },
-        ]
-      : [
-          { assignedUserId: userId },
-          {
-            AND: [
-              { assignedUserId: null },
-              {
-                channelAccount: {
-                  OR: [
-                    { userId },
-                    {
-                      members: {
-                        some: {
-                          workspaceId,
-                          userId,
-                        },
-                      },
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        ]
-
+  // Yagona kirish qoidasi (conversation-access-scope): detail/send/typing/qidiruv
+  // tekshiruvlari bilan aynan bir xil.
   return {
     ...baseWhere,
-    OR: scopes,
+    ...buildConversationScopeWhere({
+      workspaceId,
+      userId,
+      inboxRoutingMode: inboxRoutingMode ?? "per_user",
+    }),
   }
+}
+
+function toIsoStringOrNull(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  if (value instanceof Date) return value.toISOString()
+  // Redis keshidan kelgan qatorlarda sanalar JSON string ko'rinishida bo'ladi.
+  return value
 }
 
 async function fetchAvailableProviders(where: ReturnType<typeof buildConversationWhere>): Promise<string[]> {
@@ -178,37 +161,9 @@ async function ensureConversationPermission(
     lead?: { ownerId: string | null } | null
     contact?: { ownerId: string | null } | null
   },
-  permission: "inbox:view_all" | "inbox:edit_all" | "inbox:delete_all" | "inbox:create_all",
+  permission: ConversationScopePermission,
 ): Promise<void> {
-  const hasAllPermission = await hasPermissionForAuth(auth, permission)
-  if (hasAllPermission) {
-    return
-  }
-
-  const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
-  if (isAssignedToCurrentUser) return
-
-  const inboxRoutingMode = await loadWorkspaceInboxMode(auth.workspace.id)
-
-  if (inboxRoutingMode === "centralized") {
-    // Centralized rejimda: operator faqat o'ziga biriktirilgan suhbatlarni
-    // ko'radi. Channel account egasi orqali kirishi mumkin emas.
-    const isLeadOwner = conversation.lead?.ownerId === auth.user.id
-    const isContactOwner = conversation.contact?.ownerId === auth.user.id
-    if (!isLeadOwner && !isContactOwner) {
-      throw new Error("Forbidden")
-    }
-    return
-  }
-
-  // Per-user rejimda (default): channel account egasi unassigned chatlarni ko'radi.
-  const isChannelMember =
-    conversation.channelAccount?.members?.some((member) => member.userId === auth.user.id) ?? false
-  const isOwnUnassigned =
-    !conversation.assignedUserId && (conversation.channelAccount?.userId === auth.user.id || isChannelMember)
-  if (!isOwnUnassigned) {
-    throw new Error("Forbidden")
-  }
+  await assertConversationAccess(auth, conversation, permission)
 }
 
 export class ConversationService {
@@ -251,6 +206,16 @@ export class ConversationService {
       inboxRoutingMode,
     })
 
+    // Meta kesh kaliti foydalanuvchi scope'ini to'liq o'z ichiga oladi.
+    const metaScope = {
+      restricted: restrictToCurrentUser,
+      userId: restrictToCurrentUser ? auth.user.id : null,
+      inboxRoutingMode: inboxRoutingMode ?? null,
+      contactId: input.contactId ?? null,
+      dealId: input.dealId ?? null,
+      includeArchived: input.includeArchived,
+    }
+
     const [{ conversations, nextCursor }, availableProviders, counts] = await Promise.all([
       getCachedConversations(
         auth.workspace.id,
@@ -267,8 +232,16 @@ export class ConversationService {
         input.cursor,
         input.limit
       ),
-      fetchAvailableProviders(providerOptionsWhere),
-      fetchConversationCounts(countWhere),
+      getCachedConversationListMeta(
+        auth.workspace.id,
+        { kind: "providers", ...metaScope },
+        () => fetchAvailableProviders(providerOptionsWhere)
+      ),
+      getCachedConversationListMeta(
+        auth.workspace.id,
+        { kind: "counts", ...metaScope, provider: input.provider ?? null },
+        () => fetchConversationCounts(countWhere)
+      ),
     ])
 
     const mappedConversations = await Promise.all(
@@ -297,7 +270,7 @@ export class ConversationService {
           externalChatId: conversation.externalChatId,
           unreadCount: conversation.unreadCount,
           lastMessageAt: conversation.lastMessageAt,
-          archivedAt: conversation.archivedAt?.toISOString() ?? null,
+          archivedAt: toIsoStringOrNull(conversation.archivedAt),
           contact: conversation.contact
             ? {
                 ...conversation.contact,
@@ -463,19 +436,21 @@ export class ConversationService {
 
     const requestedCutoff = lastMessageAt ? new Date(lastMessageAt) : conversation.lastMessageAt
 
-    const updated = await repository.updateConversationUnreadState(conversation.id, requestedCutoff)
-
-    const latestConversation = await repository.findConversationUnreadSnapshot(conversation.id)
+    const updated = await repository.updateConversationUnreadState(
+      conversation.id,
+      auth.workspace.id,
+      requestedCutoff
+    )
 
     if (updated.count > 0) {
       await Promise.all([
         broadcastConversationUpdated(auth.workspace.id, conversation.id, {
-          unreadCount: 0,
+          unreadCount: updated.unreadCount,
         }),
         invalidateConversationsCache(auth.workspace.id),
       ])
 
-      if (conversation.channelAccount?.provider === "telegram") {
+      if (updated.unreadCount === 0 && conversation.channelAccount?.provider === "telegram") {
         await markTelegramChatRead(
           conversation.channelAccount.id,
           conversation.externalChatId,
@@ -487,7 +462,7 @@ export class ConversationService {
     return {
       provider: conversation.channelAccount?.provider ?? null,
       readApplied: updated.count > 0,
-      unreadCount: latestConversation?.unreadCount ?? 0,
+      unreadCount: updated.unreadCount,
     }
   }
 

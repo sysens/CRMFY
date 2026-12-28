@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server"
 import { withAuth } from "@/lib/server/api-handler"
-import { notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
+import { badRequest, notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
-import { leadManagementService } from "@/lib/server/services/lead-management.service"
+import {
+  LEAD_CONVERSION_REQUIRED_ERROR,
+  leadManagementService,
+} from "@/lib/server/services/lead-management.service"
+import { canAccessLead } from "@/lib/server/services/lead-access"
 import { isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { z } from "zod"
 import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
@@ -51,7 +55,8 @@ export const GET = withAuth<RouteParams>(async (req, auth, params) => {
   const lead = await leadService.findById(id, auth.workspace.id)
   if (!lead) return notFound("Lead not found")
 
-  if (!(await canAccessEntity(auth, lead, "leads:view_all"))) {
+  // Board bilan bir xil qoida: egasiz (UNASSIGNED bo'lmagan) lidlar ham ko'rinadi
+  if (!(await canAccessLead(auth, lead, "leads:view_all"))) {
     return forbidden("No access to this lead")
   }
 
@@ -85,7 +90,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     const existingLead = await leadService.findById(id, auth.workspace.id)
     if (!existingLead) return notFound("Lead not found")
 
-    if (!(await canAccessEntity(auth, existingLead, "leads:edit_all"))) {
+    if (!(await canAccessLead(auth, existingLead, "leads:edit_all"))) {
       return forbidden("No permission to edit this lead")
     }
 
@@ -96,7 +101,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       : undefined
 
     if (normalizedStatus && !(await isValidLeadStage(auth.workspace.id, normalizedStatus, { pipelineId: stagePipelineId }))) {
-      return forbidden("Lead bosqichi topilmadi")
+      return badRequest("Lead bosqichi topilmadi")
     }
 
     const lead = await leadManagementService.updateLead(auth, id, {
@@ -115,12 +120,22 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     return jsonSuccess(serializedLead ?? lead)
   } catch (error) {
     if (error instanceof Error) {
-      if (
-        error.message === "Siz lidni boshqa xodimga o'tkaza olmaysiz" ||
-        error.message === "Owner not in workspace" ||
-        error.message === "Lead source not found"
-      ) {
+      if (error.message === "Siz lidni boshqa xodimga o'tkaza olmaysiz") {
         return NextResponse.json({ error: error.message }, { status: 403 })
+      }
+      if (
+        error.message === "Owner not in workspace" ||
+        error.message === "Lead bosqichi topilmadi" ||
+        error.message === LEAD_CONVERSION_REQUIRED_ERROR ||
+        error.name === "OwnerNotEligibleError"
+      ) {
+        return NextResponse.json({ error: error.message }, { status: 400 })
+      }
+      if (error.message === "Lead source not found") {
+        return NextResponse.json({ error: error.message }, { status: 404 })
+      }
+      if (error.message === "Lead not found") {
+        return NextResponse.json({ error: error.message }, { status: 404 })
       }
       const preferenceError = getEntityPreferenceErrorMessage(error)
       if (preferenceError !== "Invalid entity preference input") {

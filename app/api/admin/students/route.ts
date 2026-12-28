@@ -172,7 +172,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   } catch (err) {
     return handleApiError(err, "admin.students.list")
   }
-})
+}, { requiredModule: "education" })
 
 async function computeOverviewStats(workspaceId: string) {
   const [total, accepted, processing, rejected, visaIssued] = await Promise.all([

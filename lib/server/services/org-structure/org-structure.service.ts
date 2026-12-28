@@ -1,3 +1,4 @@
+import { OrgStructureValidationError } from "./org-structure.errors"
 import * as repository from "./org-structure.repository"
 import type {
   OrgStructureMemberRecord,
@@ -71,7 +72,7 @@ function ensureMemberExists(members: OrgStructureMemberRecord[], userId: string 
     return
   }
   if (!members.some((member) => member.userId === userId)) {
-    throw new Error("Manager workspace a'zosi emas")
+    throw new OrgStructureValidationError("Manager workspace a'zosi emas")
   }
 }
 
@@ -82,7 +83,7 @@ function validateCreateInput(
 ): OrgUnitCreateInput {
   ensureMemberExists(members, input.managerUserId)
   if (input.type === "ROOT") {
-    throw new Error("Workspace asosiy tuzilmasi tizim tomonidan boshqariladi")
+    throw new OrgStructureValidationError("Workspace asosiy tuzilmasi tizim tomonidan boshqariladi")
   }
 
   const rootUnit = units.find((unit) => unit.type === "ROOT") ?? null
@@ -95,7 +96,7 @@ function validateCreateInput(
     if (input.branchId) {
       const parent = units.find((unit) => unit.compatibility.branchId === input.branchId)
       if (!parent || parent.type !== "BRANCH") {
-        throw new Error("Bo'lim uchun mos filial topilmadi")
+        throw new OrgStructureValidationError("Bo'lim uchun mos filial topilmadi")
       }
 
       return {
@@ -106,7 +107,7 @@ function validateCreateInput(
 
     const parent = input.parentId ? units.find((unit) => unit.id === input.parentId) ?? null : rootUnit
     if (parent && parent.type !== "ROOT" && parent.type !== "BRANCH") {
-      throw new Error("Bo'lim faqat asosiy tuzilma yoki filial ichida bo'lishi mumkin")
+      throw new OrgStructureValidationError("Bo'lim faqat asosiy tuzilma yoki filial ichida bo'lishi mumkin")
     }
 
     return {
@@ -116,7 +117,7 @@ function validateCreateInput(
   }
 
   if (input.parentId && !units.some((unit) => unit.id === input.parentId)) {
-    throw new Error("Tanlangan joylashuv topilmadi")
+    throw new OrgStructureValidationError("Tanlangan joylashuv topilmadi")
   }
 
   return {
@@ -136,7 +137,7 @@ function validateUpdateInput(
 
   if (existing.type === "ROOT") {
     if (input.parentId !== undefined && input.parentId !== null) {
-      throw new Error("Workspace asosiy tuzilmasi boshqa tuzilma ichiga ko'chirilmaydi")
+      throw new OrgStructureValidationError("Workspace asosiy tuzilmasi boshqa tuzilma ichiga ko'chirilmaydi")
     }
     return {
       ...input,
@@ -153,7 +154,7 @@ function validateUpdateInput(
       }
     }
     if (isDescendant(units, existing.id, input.parentId)) {
-      throw new Error("Tuzilma o'z ichiga ko'chirilishi mumkin emas")
+      throw new OrgStructureValidationError("Tuzilma o'z ichiga ko'chirilishi mumkin emas")
     }
   }
 
@@ -167,7 +168,7 @@ function validateUpdateInput(
 
     const branchNode = units.find((unit) => unit.compatibility.branchId === input.branchId)
     if (!branchNode || branchNode.type !== "BRANCH") {
-      throw new Error("Bo'lim uchun mos filial topilmadi")
+      throw new OrgStructureValidationError("Bo'lim uchun mos filial topilmadi")
     }
     return {
       ...input,

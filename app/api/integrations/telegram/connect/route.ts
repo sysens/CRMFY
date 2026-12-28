@@ -37,7 +37,8 @@ export async function POST(req: NextRequest) {
   if (!auth || !auth.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
-  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
+  // Telegram user accounts are personal (each operator connects their own session).
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit", { personalAccount: true }))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)

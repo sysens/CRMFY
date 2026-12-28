@@ -47,7 +47,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
 
   if (!application) return notFound("Application not found")
   return jsonSuccess({ application })
-})
+}, { requiredModule: "education" })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
@@ -109,7 +109,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   return jsonSuccess({ application })
-})
+}, { requiredModule: "education" })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "delete"))) {
@@ -126,7 +126,7 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
 
   await auth.db.application.delete({ where: { id: applicationId } })
   return jsonSuccess({ success: true })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
@@ -170,4 +170,4 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   return badRequest("Invalid action")
-})
+}, { requiredModule: "education" })

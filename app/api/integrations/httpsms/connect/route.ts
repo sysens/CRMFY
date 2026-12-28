@@ -68,6 +68,8 @@ export async function POST(req: NextRequest) {
             name: name ?? existing.name ?? `SMS ${phoneNumber}`,
             accessTokenEncrypted,
             status: "active",
+            // Reconnecting reuses a soft-disconnected row (SMS history is kept).
+            disconnectedAt: null,
             credentials,
           },
         })

@@ -1,7 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Clock } from 'lucide-react'
+import useSWR from 'swr'
+import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Clock, RefreshCcw } from 'lucide-react'
+
+import { Button } from '@/components/ui/button'
+import { AnalyticsFetchError, fetchAnalyticsJson } from '@/components/analytics/analytics-client'
 
 interface CallSummary {
   total: number
@@ -36,22 +39,21 @@ function formatDuration(seconds: number): string {
   return `${h}s ${m % 60}d`
 }
 
+const fetchCalls = (url: string) => fetchAnalyticsJson<CallData>(url)
+
 export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
-  const [data, setData] = useState<CallData | null>(null)
-  const [loading, setLoading] = useState(true)
+  const params = new URLSearchParams()
+  if (from) params.set('from', from)
+  if (to) params.set('to', to)
+  const query = params.toString()
 
-  useEffect(() => {
-    const params = new URLSearchParams()
-    if (from) params.set('from', from)
-    if (to) params.set('to', to)
+  const { data, error, isLoading, isValidating, mutate } = useSWR<CallData, AnalyticsFetchError>(
+    `/api/analytics/calls${query ? `?${query}` : ''}`,
+    fetchCalls,
+    { revalidateOnFocus: false }
+  )
 
-    fetch(`/api/analytics/calls?${params}`)
-      .then(r => r.json())
-      .then(d => { setData(d); setLoading(false) })
-      .catch(() => setLoading(false))
-  }, [from, to])
-
-  if (loading) {
+  if (isLoading && !data) {
     return (
       <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
         <div className="h-6 w-36 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800 mb-4" />
@@ -62,9 +64,28 @@ export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
     )
   }
 
-  if (!data) return null
+  if (!data) {
+    const isForbidden = error?.status === 401 || error?.status === 403
+    return (
+      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
+        <h3 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h3>
+        <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+          {isForbidden
+            ? "Qo'ng'iroqlar statistikasini ko'rish huquqi yo'q."
+            : error?.message || "Qo'ng'iroqlar statistikasi yuklanmadi."}
+        </p>
+        {!isForbidden ? (
+          <Button variant="outline" size="sm" className="mt-3 h-7 px-2 text-xs" onClick={() => void mutate()} disabled={isValidating}>
+            <RefreshCcw className={`mr-1.5 h-3.5 w-3.5 ${isValidating ? 'animate-spin' : ''}`} />
+            Qayta urinish
+          </Button>
+        ) : null}
+      </div>
+    )
+  }
 
-  const { summary, employees } = data
+  const summary = data.summary
+  const employees = data.employees ?? []
   const stats = [
     { label: "Jami", value: summary.total, icon: Phone, color: "text-orange-500 bg-orange-500/10" },
     { label: "Kiruvchi", value: summary.incoming, icon: PhoneIncoming, color: "text-emerald-500 bg-emerald-500/10" },

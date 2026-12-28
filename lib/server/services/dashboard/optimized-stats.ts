@@ -1,32 +1,39 @@
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
-import { type RedactableJsonValue } from "@/lib/shared/redaction"
 import {
   DashboardFilters,
   DashboardStatsResponse,
   type DealWhereClause,
   type TaskWhereClause,
-  getPeriodBoundaries,
+  getZonedPeriodBoundaries,
   buildBaseWhere,
   calcTrend,
   PipelineStats,
   StageStats,
-  TaskCalendarStats,
   TaskStats,
   ForecastPoint,
 } from "./types"
 import {
-  HOURS_24_IN_MS,
   MS_PER_DAY,
-  MS_PER_MINUTE,
   DEFAULT_TOP_DEALS_LIMIT,
-  DEFAULT_RECENT_ERRORS_LIMIT,
-  DEFAULT_RECENT_ACTIVITIES_LIMIT,
   DEFAULT_FORECAST_DAYS,
 } from "./constants"
-import { buildClosedStageWhere, buildLostStageWhere, buildWonStageWhere } from "../deal/stage-status"
+import {
+  buildCurrencyWhere,
+  buildLostDealWhere,
+  buildOpenDealWhere,
+  buildWonDealWhere,
+  isSameCurrency,
+} from "@/lib/server/services/analytics/deal-outcome"
+import {
+  addZonedDays,
+  formatUzDayMonthLabel,
+  normalizeTimeZone,
+  startOfZonedDay,
+  zonedDayKey,
+} from "@/lib/server/services/analytics/time-zone"
+import { DEFAULT_WORKSPACE_LOCALIZATION } from "@/lib/shared/workspace-modules"
 import { fetchTargetStats } from "./target-stats"
-import { fetchEmployeePresenceHeatmap } from "./presence-heatmap"
 import {
   buildDashboardSpanAttributes,
   recordDashboardLatencyMeasurements,
@@ -52,12 +59,21 @@ interface DateFilters {
   end: Date
 }
 
-function buildDateFilters(filters: DashboardFilters): DateFilters {
-  const { start, end, prevStart, prevEnd } = getPeriodBoundaries(
+function resolveTimeZone(filters: DashboardFilters): string {
+  return normalizeTimeZone(filters.timeZone ?? DEFAULT_WORKSPACE_LOCALIZATION.timezone)
+}
+
+function resolveCurrency(filters: DashboardFilters): string {
+  return (filters.currency || DEFAULT_WORKSPACE_LOCALIZATION.defaultCurrency).toUpperCase()
+}
+
+function buildDateFilters(filters: DashboardFilters, timeZone: string, now: Date): DateFilters {
+  const { start, end, prevStart, prevEnd } = getZonedPeriodBoundaries(
     filters.period,
-    filters.tzOffsetMinutes,
+    timeZone,
     filters.customStartDate,
-    filters.customEndDate
+    filters.customEndDate,
+    now
   )
 
   return {
@@ -70,15 +86,10 @@ function buildDateFilters(filters: DashboardFilters): DateFilters {
   }
 }
 
-async function fetchTaskStats(filters: DashboardFilters): Promise<TaskStats> {
-  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
-  const now = new Date()
-  const startOfToday = new Date(now.getTime() - safeTzOffsetMinutes * MS_PER_MINUTE)
-  startOfToday.setUTCHours(0, 0, 0, 0)
-  startOfToday.setTime(startOfToday.getTime() + safeTzOffsetMinutes * MS_PER_MINUTE)
-
-  const startOfTomorrow = new Date(startOfToday.getTime() + MS_PER_DAY)
-  const startOfDayAfterTomorrow = new Date(startOfTomorrow.getTime() + MS_PER_DAY)
+async function fetchTaskStats(filters: DashboardFilters, timeZone: string, now: Date): Promise<TaskStats> {
+  const startOfToday = startOfZonedDay(now, timeZone)
+  const startOfTomorrow = addZonedDays(now, 1, timeZone)
+  const startOfDayAfterTomorrow = addZonedDays(now, 2, timeZone)
 
   const taskBaseWhere = buildTaskBaseWhere(filters, { onlyOpen: true })
 
@@ -103,8 +114,8 @@ async function fetchTaskStats(filters: DashboardFilters): Promise<TaskStats> {
   }
 }
 
-function buildTaskBaseWhere(
-  filters: DashboardFilters,
+export function buildTaskBaseWhere(
+  filters: Pick<DashboardFilters, "workspaceId" | "userId" | "branchIdFilter" | "canViewAllTasks">,
   options: { onlyOpen: boolean }
 ): TaskWhereClause {
   const taskBaseWhere: TaskWhereClause = {
@@ -126,7 +137,8 @@ function buildTaskBaseWhere(
     })
   }
 
-  if (!filters.canViewAllDeals) {
+  // Vazifalar ko'rinishi tasks:view_all huquqiga bog'liq (deals:view_all emas)
+  if (!filters.canViewAllTasks) {
     andFilters.push({
       OR: [
         { ownerId: filters.userId },
@@ -142,47 +154,6 @@ function buildTaskBaseWhere(
   return taskBaseWhere
 }
 
-async function fetchTaskCalendarStats(
-  filters: DashboardFilters,
-  now: Date
-): Promise<TaskCalendarStats> {
-  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
-  const localNow = new Date(now.getTime() - safeTzOffsetMinutes * MS_PER_MINUTE)
-  const year = localNow.getUTCFullYear()
-  const monthIndex = localNow.getUTCMonth()
-  const yearStart = new Date(Date.UTC(year, 0, 1) + safeTzOffsetMinutes * MS_PER_MINUTE)
-  const nextYearStart = new Date(Date.UTC(year + 1, 0, 1) + safeTzOffsetMinutes * MS_PER_MINUTE)
-  const taskBaseWhere = buildTaskBaseWhere(filters, { onlyOpen: false })
-
-  const tasks = await prisma.task.findMany({
-    orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }],
-    select: {
-      createdAt: true,
-      dueAt: true,
-      id: true,
-      isDone: true,
-      title: true,
-    },
-    take: 500,
-    where: {
-      ...taskBaseWhere,
-      dueAt: { gte: yearStart, lt: nextYearStart },
-    },
-  })
-
-  return {
-    year,
-    monthIndex,
-    tasks: tasks.map((task) => ({
-      createdAt: task.createdAt.toISOString(),
-      dueAt: task.dueAt.toISOString(),
-      id: task.id,
-      isDone: task.isDone,
-      title: task.title?.trim() || "Nomsiz vazifa",
-    })),
-  }
-}
-
 interface DealAggregates {
   wonCount: number
   wonValueCents: bigint
@@ -190,6 +161,8 @@ interface DealAggregates {
   openCount: number
   openValueCents: bigint
   wonByBranch: Map<string | null, bigint>
+  /** Asosiy valyutadan boshqa valyutadagi ochiq + yutilgan bitimlar soni */
+  otherCurrencyDealCount: number
 }
 
 interface DealGroupStats extends DealAggregates {
@@ -236,29 +209,11 @@ interface DashboardPipelineListRow {
   name: string
 }
 
-interface DashboardWebhookErrorRow {
-  id: string
-  message: string | null
-  provider: string
-  createdAt: Date
-}
-
-interface DashboardActivityRow {
-  id: string
-  action: string
-  entityType: string | null
-  entityId: string | null
-  payload: RedactableJsonValue | null
-  createdAt: Date
-  user: {
-    name: string | null
-  } | null
-}
-
 interface DashboardTopDealRow {
   id: string
   title: string
   valueCents: number
+  currency: string
   contact: {
     name: string | null
   } | null
@@ -276,10 +231,27 @@ interface DashboardClosedDealDurationRow {
   closedAt: Date | null
 }
 
+type GroupKey = string | null
+
+/** groupBy natijasini kalit bo'yicha jamlaydi: son — barcha valyutalar, summa — faqat asosiy valyuta */
+function accumulateGroup(
+  target: Map<GroupKey, { count: number; valueCents: bigint }>,
+  key: GroupKey,
+  count: number,
+  valueCents: number | null,
+  includeValue: boolean
+) {
+  const current = target.get(key) ?? { count: 0, valueCents: BigInt(0) }
+  current.count += count
+  if (includeValue) current.valueCents += BigInt(Math.round(Number(valueCents || 0)))
+  target.set(key, current)
+}
+
 async function fetchDealGroupStats(
   baseWhere: DealWhereClause,
   createdAtFilter: DealWhereClause,
-  closedAtFilter: DealWhereClause
+  closedAtFilter: DealWhereClause,
+  currency: string
 ): Promise<DealGroupStats> {
   const managers = new Map<string | null, { count: number; valueCents: bigint }>()
   const leadSources = new Map<string | null, { count: number; valueCents: bigint }>()
@@ -291,29 +263,18 @@ async function fetchDealGroupStats(
   const openDealsWhere: DealWhereClause = {
     ...baseWhere,
     ...createdAtFilter,
-    NOT: {
-      OR: [
-        { status: { in: ["won", "lost"] } },
-        { stage: buildClosedStageWhere() },
-      ],
-    },
+    AND: [buildOpenDealWhere()],
   }
   const allDealsWhere: DealWhereClause = { ...baseWhere, ...createdAtFilter }
   const wonDealsWhere: DealWhereClause = {
     ...baseWhere,
     ...closedAtFilter,
-    OR: [
-      { status: "won" },
-      { stage: buildWonStageWhere() },
-    ],
+    AND: [buildWonDealWhere()],
   }
   const lostDealsWhere: DealWhereClause = {
     ...baseWhere,
     ...closedAtFilter,
-    OR: [
-      { status: "lost" },
-      { stage: buildLostStageWhere() },
-    ],
+    AND: [buildLostDealWhere()],
   }
 
   const [
@@ -326,19 +287,19 @@ async function fetchDealGroupStats(
     lostCount,
   ] = await Promise.all([
     prisma.deal.groupBy({
-      by: ["ownerId"],
+      by: ["ownerId", "currency"],
       where: openDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.groupBy({
-      by: ["leadSourceId"],
+      by: ["leadSourceId", "currency"],
       where: openDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.groupBy({
-      by: ["branchId"],
+      by: ["branchId", "currency"],
       where: openDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
@@ -349,13 +310,13 @@ async function fetchDealGroupStats(
       _count: { _all: true },
     }),
     prisma.deal.groupBy({
-      by: ["stageId", "pipelineId"],
+      by: ["stageId", "pipelineId", "currency"],
       where: allDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.groupBy({
-      by: ["branchId"],
+      by: ["branchId", "currency"],
       where: wonDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
@@ -365,29 +326,25 @@ async function fetchDealGroupStats(
 
   let openCount = 0
   let openValueCents = BigInt(0)
+  let otherCurrencyDealCount = 0
 
   for (const row of managerRows) {
-    const valueCents = BigInt(row._sum.valueCents || 0)
+    const matches = isSameCurrency(row.currency, currency)
     openCount += row._count._all
-    openValueCents += valueCents
-    managers.set(row.ownerId, {
-      count: row._count._all,
-      valueCents,
-    })
+    if (matches) {
+      openValueCents += BigInt(Math.round(Number(row._sum.valueCents || 0)))
+    } else {
+      otherCurrencyDealCount += row._count._all
+    }
+    accumulateGroup(managers, row.ownerId, row._count._all, row._sum.valueCents, matches)
   }
 
   for (const row of sourceRows) {
-    leadSources.set(row.leadSourceId, {
-      count: row._count._all,
-      valueCents: BigInt(row._sum.valueCents || 0),
-    })
+    accumulateGroup(leadSources, row.leadSourceId, row._count._all, row._sum.valueCents, isSameCurrency(row.currency, currency))
   }
 
   for (const row of branchRows) {
-    branches.set(row.branchId, {
-      count: row._count._all,
-      valueCents: BigInt(row._sum.valueCents || 0),
-    })
+    accumulateGroup(branches, row.branchId, row._count._all, row._sum.valueCents, isSameCurrency(row.currency, currency))
   }
 
   for (const row of priorityRows) {
@@ -396,20 +353,25 @@ async function fetchDealGroupStats(
   }
 
   for (const row of stageRows) {
-    stages.set(row.stageId, {
-      count: row._count._all,
-      valueCents: BigInt(row._sum.valueCents || 0),
-      pipelineId: row.pipelineId,
-    })
+    const current = stages.get(row.stageId) ?? { count: 0, valueCents: BigInt(0), pipelineId: row.pipelineId }
+    current.count += row._count._all
+    if (isSameCurrency(row.currency, currency)) {
+      current.valueCents += BigInt(Math.round(Number(row._sum.valueCents || 0)))
+    }
+    stages.set(row.stageId, current)
   }
 
   let wonCount = 0
   let wonValueCents = BigInt(0)
   for (const row of wonByBranchRows) {
-    const valueCents = BigInt(row._sum.valueCents || 0)
     wonCount += row._count._all
+    if (!isSameCurrency(row.currency, currency)) {
+      otherCurrencyDealCount += row._count._all
+      continue
+    }
+    const valueCents = BigInt(Math.round(Number(row._sum.valueCents || 0)))
     wonValueCents += valueCents
-    wonByBranch.set(row.branchId, valueCents)
+    wonByBranch.set(row.branchId, (wonByBranch.get(row.branchId) ?? BigInt(0)) + valueCents)
   }
 
   return {
@@ -424,6 +386,7 @@ async function fetchDealGroupStats(
     openCount,
     openValueCents,
     wonByBranch,
+    otherCurrencyDealCount,
   }
 }
 
@@ -476,7 +439,7 @@ async function fetchManagerStatsFromGrouped(
       const stats = groupedStats.managers.get(member.userId)
       return {
         id: member.user.id,
-        name: member.user.name || "Unknown",
+        name: member.user.name || "Noma'lum",
         dealCount: stats?.count || 0,
         totalValueCents: Number(stats?.valueCents || 0),
       }
@@ -641,12 +604,8 @@ async function fetchWonAvgDealDurationDays(
       filters.userId,
       filters.pipelineIdFilter
     ),
-    closedAt: { not: null },
-    ...(filters.period !== "all" ? { closedAt: { gte: start, lte: end } } : {}),
-    OR: [
-      { status: "won" },
-      { stage: buildWonStageWhere() },
-    ],
+    closedAt: filters.period !== "all" ? { gte: start, lte: end } : { not: null },
+    AND: [buildWonDealWhere()],
   }
 
   const closedWonDeals = (await prisma.deal.findMany({
@@ -675,119 +634,64 @@ async function fetchWonAvgDealDurationDays(
 async function fetchPrevPeriodStats(
   baseWhere: DealWhereClause,
   prevClosedAtFilter: DealWhereClause,
-  prevCreatedAtFilter: DealWhereClause
+  prevCreatedAtFilter: DealWhereClause,
+  currency: string
 ) {
-  const [prevWonAgg, prevOpenCount] = await Promise.all([
-    prisma.deal.aggregate({
+  const [prevWonRows, prevOpenCount] = await Promise.all([
+    prisma.deal.groupBy({
+      by: ["currency"],
       where: {
         ...baseWhere,
         ...prevClosedAtFilter,
-        OR: [
-          { status: "won" },
-          { stage: buildWonStageWhere() },
-        ],
+        AND: [buildWonDealWhere()],
       },
-      _count: { id: true },
+      _count: { _all: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.count({
       where: {
         ...baseWhere,
         ...prevCreatedAtFilter,
-        NOT: {
-          OR: [
-            { status: { in: ["won", "lost"] } },
-            { stage: buildClosedStageWhere() },
-          ],
-        },
+        AND: [buildOpenDealWhere()],
       },
     }),
   ])
 
+  let prevWonCount = 0
+  let prevWonValueCents = 0
+  for (const row of prevWonRows) {
+    prevWonCount += row._count._all
+    if (isSameCurrency(row.currency, currency)) {
+      prevWonValueCents += Number(row._sum.valueCents || 0)
+    }
+  }
+
   return {
-    prevWonCount:
-      typeof prevWonAgg._count === "object" && prevWonAgg._count !== null
-        ? prevWonAgg._count.id ?? 0
-        : 0,
-    prevWonValueCents:
-      typeof prevWonAgg._sum === "object" && prevWonAgg._sum !== null
-        ? Number(prevWonAgg._sum.valueCents || 0)
-        : 0,
+    prevWonCount,
+    prevWonValueCents,
     prevOpenCount,
   }
 }
 
-async function fetchErrorStats(
-  workspaceId: string,
-  twentyFourHoursAgo: Date,
-  canViewAllDeals: boolean
-) {
-  if (!canViewAllDeals) {
-    return { count: 0, recentErrors: [] as { id: string; message: string; provider: string; createdAt: Date }[] }
-  }
-
-  const [errorCount, recentErrors] = (await Promise.all([
-    prisma.webhookLog.count({
-      where: { workspaceId, status: "error", createdAt: { gte: twentyFourHoursAgo } },
-    }),
-    prisma.webhookLog.findMany({
-      where: { workspaceId, status: "error" },
-      orderBy: { createdAt: "desc" },
-      take: DEFAULT_RECENT_ERRORS_LIMIT,
-      select: { id: true, message: true, provider: true, createdAt: true },
-    }),
-  ])) as [number, DashboardWebhookErrorRow[]]
-
-  return {
-    count: errorCount,
-    recentErrors: recentErrors.map((error: DashboardWebhookErrorRow) => ({
-      id: error.id,
-    message: error.message || "Noma'lum xatolik",
-      provider: error.provider,
-      createdAt: error.createdAt,
-    })),
-  }
-}
-
-async function fetchRecentActivities(
-  workspaceId: string,
-  period: string,
-  start: Date,
-  end: Date,
-  canViewAllDeals: boolean,
-  userId: string
-) {
-  const activities = (await prisma.auditLog.findMany({
-    where: {
-      workspaceId,
-      ...(period !== "all" ? { createdAt: { gte: start, lte: end } } : {}),
-      ...(!canViewAllDeals ? { userId } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-    take: DEFAULT_RECENT_ACTIVITIES_LIMIT,
-    include: { user: { select: { name: true } } },
-  })) as DashboardActivityRow[]
-
-  return activities.map((activity: DashboardActivityRow) => ({
-    id: activity.id,
-    action: activity.action,
-    entityType: activity.entityType || "unknown",
-    entityId: activity.entityId || "unknown",
-    details: activity.payload,
-    createdAt: activity.createdAt,
-    user: { name: activity.user?.name || "Tizim" },
-  }))
-}
-
 async function fetchTopDeals(
   baseWhere: DealWhereClause,
-  createdAtFilter: DealWhereClause
+  createdAtFilter: DealWhereClause,
+  currency: string
 ) {
+  // Qiymat bo'yicha saralash faqat bitta valyutada ma'noli — asosiy valyutadagi ochiq bitimlar
   const topDeals = (await prisma.deal.findMany({
-    where: { ...baseWhere, ...createdAtFilter, status: "open" },
+    where: {
+      ...baseWhere,
+      ...createdAtFilter,
+      AND: [buildOpenDealWhere(), buildCurrencyWhere(currency)],
+    },
     orderBy: { valueCents: "desc" },
     take: DEFAULT_TOP_DEALS_LIMIT,
-    include: {
+    select: {
+      id: true,
+      title: true,
+      valueCents: true,
+      currency: true,
       contact: { select: { name: true } },
       stage: { select: { name: true } },
       leadSourceRef: { select: { slug: true, name: true } },
@@ -798,6 +702,7 @@ async function fetchTopDeals(
     id: deal.id,
     name: deal.title,
     valueCents: deal.valueCents,
+    currency: deal.currency,
     contactName: deal.contact?.name || "Mijoz biriktirilmagan",
     stageName: deal.stage?.name || "Bosqich yo'q",
     leadSourceSlug: deal.leadSourceRef?.slug ?? null,
@@ -805,65 +710,45 @@ async function fetchTopDeals(
   }))
 }
 
-function generateForecast(period: string, startOfToday: Date, end: Date): ForecastPoint[] {
-  const forecast: ForecastPoint[] = []
-  const forecastBase = period === "all" || period === "thisYear" ? new Date(startOfToday) : new Date(end)
-  
+/**
+ * Prognoz grafigi: `anchor` tushgan mahalliy kun bilan tugaydigan oxirgi N kun
+ * (workspace timezone'ida, o'zbekcha oy yorliqlari bilan).
+ */
+function buildForecastDays(anchor: Date, timeZone: string): { dayStart: Date; key: string; label: string }[] {
+  const days: { dayStart: Date; key: string; label: string }[] = []
   for (let i = DEFAULT_FORECAST_DAYS - 1; i >= 0; i--) {
-    const d = new Date(forecastBase)
-    d.setDate(d.getDate() - i)
-    const date = d.toISOString().slice(0, 10)
-    forecast.push({
-      date,
-      name: d.toLocaleDateString("en-US", { month: "short", day: "numeric" }),
-      value: 0,
-      won: 0,
+    const dayStart = addZonedDays(anchor, -i, timeZone)
+    days.push({
+      dayStart,
+      key: zonedDayKey(dayStart, timeZone),
+      label: formatUzDayMonthLabel(dayStart, timeZone),
     })
   }
-  
-  return forecast
+  return days
 }
 
-async function fillForecastValues(
-  forecast: ForecastPoint[],
-  filters: DashboardFilters,
+async function fetchForecast(
   baseWhere: DealWhereClause,
-  forecastBase: Date
+  anchor: Date,
+  timeZone: string
 ): Promise<ForecastPoint[]> {
-  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
-
-  const startOfLocalDay = (date: Date) => {
-    const d = new Date(date.getTime())
-    d.setTime(d.getTime() - safeTzOffsetMinutes * 60_000)
-    d.setUTCHours(0, 0, 0, 0)
-    d.setTime(d.getTime() + safeTzOffsetMinutes * 60_000)
-    return d
-  }
-
-  const localDayKey = (dt: Date) => {
-    const shifted = new Date(dt.getTime() - safeTzOffsetMinutes * 60_000)
-    const y = shifted.getUTCFullYear()
-    const m = String(shifted.getUTCMonth() + 1).padStart(2, "0")
-    const d = String(shifted.getUTCDate()).padStart(2, "0")
-    return `${y}-${m}-${d}`
-  }
-
-  const windowStart = startOfLocalDay(new Date(forecastBase.getTime() - (DEFAULT_FORECAST_DAYS - 1) * MS_PER_DAY))
-  const windowEnd = new Date(windowStart.getTime() + DEFAULT_FORECAST_DAYS * MS_PER_DAY - 1)
+  const days = buildForecastDays(anchor, timeZone)
+  const windowStart = days[0]?.dayStart ?? startOfZonedDay(anchor, timeZone)
+  const windowEnd = addZonedDays(anchor, 1, timeZone)
 
   const [createdDeals, wonDeals] = await Promise.all([
     prisma.deal.findMany({
       where: {
         ...baseWhere,
-        createdAt: { gte: windowStart, lte: windowEnd },
+        createdAt: { gte: windowStart, lt: windowEnd },
       },
       select: { createdAt: true },
     }),
     prisma.deal.findMany({
       where: {
         ...baseWhere,
-        status: "won",
-        closedAt: { gte: windowStart, lte: windowEnd },
+        closedAt: { gte: windowStart, lt: windowEnd },
+        AND: [buildWonDealWhere()],
       },
       select: { closedAt: true },
     }),
@@ -871,7 +756,7 @@ async function fillForecastValues(
 
   const countsByDay = new Map<string, number>()
   for (const deal of createdDeals) {
-    const key = localDayKey(deal.createdAt)
+    const key = zonedDayKey(deal.createdAt, timeZone)
     countsByDay.set(key, (countsByDay.get(key) || 0) + 1)
   }
 
@@ -881,28 +766,25 @@ async function fillForecastValues(
       continue
     }
 
-    const key = localDayKey(deal.closedAt)
+    const key = zonedDayKey(deal.closedAt, timeZone)
     wonCountsByDay.set(key, (wonCountsByDay.get(key) || 0) + 1)
   }
 
-  const result: ForecastPoint[] = [...forecast]
-  for (let i = 0; i < result.length; i++) {
-    const dayStart = new Date(windowStart.getTime() + i * MS_PER_DAY)
-    const key = localDayKey(dayStart)
-    result[i] = {
-      ...result[i],
-      value: countsByDay.get(key) || 0,
-      won: wonCountsByDay.get(key) || 0,
-    }
-  }
-
-  return result
+  return days.map((day) => ({
+    date: day.key,
+    name: day.label,
+    value: countsByDay.get(day.key) || 0,
+    won: wonCountsByDay.get(day.key) || 0,
+  }))
 }
 
 export async function fetchDashboardStatsOptimized(filters: DashboardFilters): Promise<DashboardStatsResponse> {
   const startedAt = Date.now()
+  const now = new Date()
+  const timeZone = resolveTimeZone(filters)
+  const currency = resolveCurrency(filters)
   const sentryAttributes = buildDashboardSpanAttributes(filters)
-  const dateFilters = buildDateFilters(filters)
+  const dateFilters = buildDateFilters(filters, timeZone, now)
   const { createdAtFilter, closedAtFilter, prevClosedAtFilter, prevCreatedAtFilter, start, end } = dateFilters
 
   const baseWhere = buildBaseWhere(
@@ -913,40 +795,19 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     filters.pipelineIdFilter
   )
 
-  const now = new Date()
-  const twentyFourHoursAgo = new Date(Date.now() - HOURS_24_IN_MS)
-  const safeTzOffsetMinutes = Number.isFinite(filters.tzOffsetMinutes) ? filters.tzOffsetMinutes : 0
-  const startOfToday = new Date(now.getTime())
-  startOfToday.setTime(startOfToday.getTime() - safeTzOffsetMinutes * MS_PER_MINUTE)
-  startOfToday.setUTCHours(0, 0, 0, 0)
-  startOfToday.setTime(startOfToday.getTime() + safeTzOffsetMinutes * MS_PER_MINUTE)
-
   const [
     groupedStats,
     avgDealDurationDays,
     prevPeriodStats,
     tasks,
-    taskCalendar,
-    errorStats,
-    recentActivities,
     topDeals,
   ] = await runDashboardSpan("dashboard.stats.primary_queries", sentryAttributes, () =>
     Promise.all([
-      fetchDealGroupStats(baseWhere, createdAtFilter, closedAtFilter),
+      fetchDealGroupStats(baseWhere, createdAtFilter, closedAtFilter, currency),
       fetchWonAvgDealDurationDays(filters, start, end),
-      fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter),
-      fetchTaskStats(filters),
-      fetchTaskCalendarStats(filters, now),
-      fetchErrorStats(filters.workspaceId, twentyFourHoursAgo, filters.canViewAllDeals),
-      fetchRecentActivities(
-        filters.workspaceId,
-        filters.period,
-        start,
-        end,
-        filters.canViewAllDeals,
-        filters.userId
-      ),
-      fetchTopDeals(baseWhere, createdAtFilter),
+      fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter, currency),
+      fetchTaskStats(filters, timeZone, now),
+      fetchTopDeals(baseWhere, createdAtFilter, currency),
     ])
   )
   const dealAggregates: DealAggregates = groupedStats
@@ -983,35 +844,34 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
 
   const wonValueCents = Number(dealAggregates.wonValueCents)
   const wonCountTrend = calcTrend(dealAggregates.wonCount, prevPeriodStats.prevWonCount)
-  const winRate = dealAggregates.wonCount + dealAggregates.lostCount > 0 
-    ? (dealAggregates.wonCount / (dealAggregates.wonCount + dealAggregates.lostCount)) * 100 
+  const winRate = dealAggregates.wonCount + dealAggregates.lostCount > 0
+    ? (dealAggregates.wonCount / (dealAggregates.wonCount + dealAggregates.lostCount)) * 100
     : 0
   const wonValueTrend = calcTrend(wonValueCents, prevPeriodStats.prevWonValueCents)
   const totalOpenCountTrend = calcTrend(dealAggregates.openCount, prevPeriodStats.prevOpenCount)
 
-  const forecastBase = filters.period === "all" || filters.period === "thisYear" ? new Date(startOfToday) : new Date(end)
-  const [forecast, targetStats, employeePresenceHeatmap] = await Promise.all([
+  // Davr tugash nuqtasi eksklyuziv bo'lishi mumkin (kecha, o'tgan oy) — oxirgi kun ichidagi lahza
+  const forecastAnchor =
+    filters.period === "all" || filters.period === "thisYear"
+      ? now
+      : new Date(Math.min(now.getTime(), end.getTime() - 1))
+  const [forecast, targetStats] = await Promise.all([
     runDashboardSpan("dashboard.stats.forecast", sentryAttributes, () =>
-      fillForecastValues(
-        generateForecast(filters.period, startOfToday, end),
-        filters,
-        baseWhere,
-        forecastBase
-      )
+      fetchForecast(baseWhere, forecastAnchor, timeZone)
     ),
     runDashboardSpan("dashboard.stats.target", sentryAttributes, () =>
-      fetchTargetStats(
-        filters.workspaceId,
-        filters.period,
+      fetchTargetStats({
+        workspaceId: filters.workspaceId,
+        period: filters.period,
         start,
         end,
         now,
-        wonValueCents,
-        baseWhere
-      )
-    ),
-    runDashboardSpan("dashboard.stats.presence_heatmap", sentryAttributes, () =>
-      fetchEmployeePresenceHeatmap(filters, now)
+        periodWonValueCents: wonValueCents,
+        baseWhere,
+        currency,
+        userId: filters.userId,
+        canViewAllDeals: filters.canViewAllDeals,
+      })
     ),
   ])
   const afterForecastAndTargetAt = Date.now()
@@ -1026,13 +886,11 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     allPipelines,
     allBranches: branchData.allBranches,
     tasks,
-    taskCalendar,
     managers,
     leadSources,
     forecast,
     branches: branchData.branches,
     priorityStats,
-    errorStats,
     wonCount: dealAggregates.wonCount,
     wonCountTrend,
     wonValueCents,
@@ -1043,9 +901,9 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     winRate,
     avgDealDurationDays,
     targetStats,
-    employeePresenceHeatmap,
     topDeals,
-    recentActivities,
+    currency,
+    otherCurrencyDealCount: dealAggregates.otherCurrencyDealCount,
   }
 
   const totalMs = Date.now() - startedAt

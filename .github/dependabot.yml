@@ -1,0 +1,60 @@
+version: 2
+
+updates:
+  # GitHub Actions commit SHA bilan pin qilingan; Dependabot SHA + versiya izohini yangilaydi.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns: ["*"]
+
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    groups:
+      prisma:
+        patterns: ["prisma", "@prisma/*"]
+      next:
+        patterns: ["next", "eslint-config-next", "@next/*"]
+      sentry:
+        patterns: ["@sentry/*"]
+      radix:
+        patterns: ["@radix-ui/*", "radix-ui"]
+      dev-tooling:
+        dependency-type: "development"
+        update-types: ["minor", "patch"]
+    ignore:
+      # Prisma major (7.x) migratsiyasi alohida reja bilan qilinadi.
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "bun"
+    directory: "/telegram-service"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    groups:
+      telegram-service:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "prisma"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@prisma/*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3

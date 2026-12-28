@@ -261,6 +261,7 @@ export async function POST(req: NextRequest) {
           name: `Instagram @${selectedAccount.username}`,
           accessTokenEncrypted: encryptSecret(selectedAccount.pageAccessToken),
           status: "connected",
+          disconnectedAt: null,
           credentials: {
             igUserId: instagramAccountId,
             instagramAccountId,

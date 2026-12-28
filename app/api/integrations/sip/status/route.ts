@@ -6,6 +6,7 @@ import { prisma } from "@/lib/server/db"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { isWorkspaceRootAdmin } from "@/lib/server/workspace-root-admin"
 import { Provider } from "@/lib/shared/prisma-enums"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 type SipCredentials = {
   pbxType?: string
@@ -99,14 +100,18 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "id talab qilinadi" }, { status: 400 })
   }
 
-  await prisma.channelAccount.updateMany({
+  const account = await prisma.channelAccount.findFirst({
     where: {
       id,
       workspaceId: auth.workspace.id,
       provider: Provider.sip,
     },
-    data: { status: "disconnected" },
+    select: { id: true },
   })
+  if (account) {
+    // Soft disconnect: call history is kept, PBX credentials / webhook secret are wiped.
+    await softDisconnectChannelAccount({ workspaceId: auth.workspace.id, channelAccountId: account.id })
+  }
 
   return NextResponse.json({ success: true })
 }

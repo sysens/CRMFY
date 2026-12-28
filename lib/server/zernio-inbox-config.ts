@@ -83,8 +83,17 @@ export function getZernioChannelConfig(
 
   if (!accountId) return null
 
+  let apiKey: string
+  try {
+    apiKey = decryptSecret(account.accessTokenEncrypted)
+  } catch {
+    // Kalit almashgan yoki ma'lumot buzilgan — akkauntni "sozlanmagan" deb hisoblaymiz,
+    // sinxron chaqiruvchilar (isZernioInboxAccount) yiqilmasligi kerak.
+    return null
+  }
+
   return {
-    apiKey: decryptSecret(account.accessTokenEncrypted),
+    apiKey,
     platform,
     accountId,
     profileId: credentials.zernioProfileId,

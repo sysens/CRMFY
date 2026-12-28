@@ -4,11 +4,12 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { isAllowedLoadTestWorkspace, isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
 import { logger } from "@/lib/server/logger"
-import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
 import {
-  resolveZernioMessageWebhookChannelAccount,
+  resolveZernioMessageWebhookChannelAccounts,
   verifyZernioWebhookSignature,
   ZERNIO_WEBHOOK_MESSAGE_EVENTS,
+  type ZernioWebhookChannelAccountMatch,
 } from "@/lib/server/zernio-webhook"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 
@@ -29,9 +30,13 @@ export async function POST(request: NextRequest) {
     maxRequests: 300,
     windowSeconds: 60,
   })
+  // Akkaunt identifikatori faqat imzo tekshirilgan body ichida — shuning uchun
+  // rate-limit bu yerda IP bo'yicha qoladi.
   if (gated) return gated
 
-  const rawBody = await request.text()
+  const bodyResult = await readWebhookBodyWithLimit(request, MAX_BODY_BYTES)
+  if (!bodyResult.ok) return bodyResult.response
+  const rawBody = bodyResult.text
 
   const secretEnv = process.env.ZERNIO_WEBHOOK_SECRET
   if (!secretEnv) {
@@ -76,47 +81,80 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ ok: true, skipped: event || true })
   }
 
-  const matched = await resolveZernioMessageWebhookChannelAccount(parsed)
-  if (!matched) {
+  const resolved = await resolveZernioMessageWebhookChannelAccounts(parsed)
+  if (resolved.length === 0) {
     logger.warn({ event }, "[zernio] webhook: channel account not resolved")
     return NextResponse.json({ ok: true, ignored: true })
   }
 
-  if (isAuthorizedLoadTestRequest(request.headers) && !isAllowedLoadTestWorkspace(matched.workspaceId, request.headers)) {
+  const isLoadTest = isAuthorizedLoadTestRequest(request.headers)
+  const matchedAccounts = isLoadTest
+    ? resolved.filter((match) => isAllowedLoadTestWorkspace(match.workspaceId, request.headers))
+    : resolved
+  if (matchedAccounts.length === 0) {
     logger.warn(
-      { event, workspaceId: matched.workspaceId },
+      { event, workspaceIds: resolved.map((match) => match.workspaceId) },
       "[zernio] webhook: load-test workspace is not allowed"
     )
     return NextResponse.json({ ok: true, ignored: true })
   }
 
-  if (eventId) {
-    try {
-      await prisma.webhookLog.create({
-        data: {
-          workspaceId: matched.workspaceId,
-          provider: matched.provider,
-          externalEventId:
-            eventId.length > 2048 ? `${eventId.slice(0, 2045)}…` : eventId,
-          status: "received",
-          metadata: {
-            provider: "zernio_inbox_webhook",
-            event,
-            ...(runId ? { runId } : {}),
-          },
-        },
-      })
-    } catch (error) {
-      if (
-        error instanceof PrismaClientKnownRequestError &&
-        error.code === "P2002"
-      ) {
-        return NextResponse.json({ ok: true, deduped: true })
-      }
-      throw error
+  // Bir xil Zernio akkaunt bir nechta workspace'da ulangan bo'lishi mumkin —
+  // har biriga alohida (o'z API kaliti bilan) sync yetkaziladi.
+  let triggered = 0
+  for (const matched of matchedAccounts) {
+    if (eventId && (await isDuplicateZernioWebhookEvent(matched, eventId, event, runId))) {
+      continue
     }
+    triggerZernioInboxSync(matched, event)
+    triggered += 1
   }
 
+  if (triggered === 0) {
+    return NextResponse.json({ ok: true, deduped: true })
+  }
+
+  return NextResponse.json({ ok: true })
+}
+
+async function isDuplicateZernioWebhookEvent(
+  matched: ZernioWebhookChannelAccountMatch,
+  eventId: string,
+  event: string,
+  runId: string | null,
+): Promise<boolean> {
+  try {
+    await prisma.webhookLog.create({
+      data: {
+        workspaceId: matched.workspaceId,
+        provider: matched.provider,
+        externalEventId:
+          eventId.length > 2048 ? `${eventId.slice(0, 2045)}…` : eventId,
+        status: "received",
+        metadata: {
+          provider: "zernio_inbox_webhook",
+          event,
+          channelAccountId: matched.id,
+          ...(runId ? { runId } : {}),
+        },
+      },
+    })
+    return false
+  } catch (error) {
+    if (
+      error instanceof PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      return true
+    }
+    throw error
+  }
+}
+
+function triggerZernioInboxSync(matched: ZernioWebhookChannelAccountMatch, event: string): void {
+  // Sync per-account lock bilan himoyalangan: shu akkaunt uchun boshqa sync
+  // ketayotgan bo'lsa, bu chaqiruv "dirty" belgisini qo'yib chiqadi va lock
+  // egasi sync'ni yana bir marta takrorlaydi.
   void syncConnectedZernioInboxes({
     channelAccountId: matched.id,
     workspaceId: matched.workspaceId,
@@ -129,6 +167,4 @@ export async function POST(request: NextRequest) {
       "[zernio] webhook: inbox sync failed",
     )
   })
-
-  return NextResponse.json({ ok: true })
 }

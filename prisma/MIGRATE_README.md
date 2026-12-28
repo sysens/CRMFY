@@ -36,11 +36,14 @@ Kundalik ishda Prisma faqat `prisma/schema/migrations` daraxtidan foydalanadi.
 bun run migrate:deploy
 ```
 
-2. Kerak bo'lsa admin yarating:
+2. Kerak bo'lsa admin yarating (default admin yo'q — credential'lar env orqali):
 
 ```bash
-bun run create-admin
+ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='<strong-password>' bun run create-admin
 ```
+
+Production'da (`NODE_ENV=production`) zaif parol rad etiladi. Mavjud admin paroli
+faqat `ADMIN_RESET_PASSWORD=true` bo'lsa qayta yoziladi.
 
 ### E2E yoki disposable test DB
 
@@ -72,9 +75,17 @@ Bu intentional. Bootstrap migration tizimini chetlab o'tmasligi kerak.
 Quyidagi scriptlar oddiy bootstrap oqimining qismi emas:
 
 - `bun run apply-message-status-read`
-- `bun run fix-prisma-migration-checksums`
 
-Ular incident/recovery uchun. Oddiy development yoki production deploy oqimida ishlatilmaydi.
+Ular incident/recovery uchun. (Eski `fix-prisma-migration-checksums` scripti olib tashlandi:
+migration checksum'larini qo'lda o'zgartirish o'rniga yangi tuzatuvchi migration yozing.) Oddiy development yoki production deploy oqimida ishlatilmaydi.
+
+## CI tekshiruvlari
+
+- `migrations` job: barcha migratsiyalar **bo'sh** Postgres'ga `bun run migrate:deploy` bilan
+  qo'llanadi — bu blocking gate (yangi install va DR restore toza ishlashi shart).
+- Drift report (`prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema`) faqat
+  informational: hand-written partial/expression unique indexlar va maxsus FK'lar Prisma schema'da
+  ifodalanmaydi, shuning uchun diff hech qachon bo'sh bo'lmaydi.
 
 ## Drift haqida
 
@@ -99,5 +110,5 @@ bun run migrate:deploy
 ```bash
 bun run prisma:generate
 bun run migrate:deploy
-bun run create-admin
+ADMIN_EMAIL=... ADMIN_PASSWORD=... bun run create-admin
 ```

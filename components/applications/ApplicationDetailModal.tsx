@@ -13,6 +13,7 @@ import { RandevuPdfUpload, type ExtractedData } from '@/components/shared/Randev
 import { SaveToggle } from '@/components/ui/save-toggle'
 import { StackingTabs } from '@/components/ui/stacking-tabs'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import type { ApplicationStatus } from '@/lib/shared/prisma-enums'
 import type { ApplicationBoardItem } from './application-board-types'
 
@@ -46,6 +47,8 @@ export function ApplicationDetailModal({
   const [notes, setNotes] = useState(application.notes ?? '')
   const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null)
   const [activeTab, setActiveTab] = useState<'info' | 'notes' | 'documents'>('info')
+  const { isEnabled } = useWorkspaceSettings()
+  const randevuEnabled = isEnabled('tr_residence')
   const [isSaving, setIsSaving] = useState(false)
   const selectedStatus = statusOptions.find((option) => option.status === status)
 
@@ -225,7 +228,13 @@ export function ApplicationDetailModal({
               <p className="mb-4 mt-1 text-xs text-neutral-500 dark:text-neutral-400">
                 Randevu PDF fayli shu ariza kontaktiga biriktiriladi.
               </p>
-              <RandevuPdfUpload variant="full" onDataExtracted={handleRandevuDataExtracted} />
+              {randevuEnabled ? (
+                <RandevuPdfUpload variant="full" onDataExtracted={handleRandevuDataExtracted} />
+              ) : (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  &quot;Turkiya yashash ruxsatnomasi&quot; moduli yoqilmagan. Uni Sozlamalar → Modullar bo&apos;limidan yoqish mumkin.
+                </p>
+              )}
             </div>
           ) : null}
         </div>

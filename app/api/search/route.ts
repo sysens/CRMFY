@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { withAuth } from '@/lib/server/api-handler';
 import { logger } from '@/lib/server/logger';
-import { globalSearch } from '@/lib/server/services/search.service';
+import { buildGlobalSearchOwnerScope, globalSearch } from '@/lib/server/services/search.service';
 import { canViewAnalyticsForAuth, hasResourceActionForAuth } from '@/lib/server/permissions';
 import type { NavigationItemId } from '@/lib/server/services/search.service';
 
@@ -9,7 +9,8 @@ export const GET = withAuth(async (req, auth) => {
   try {
     const { searchParams } = new URL(req.url);
     const query = searchParams.get('q') || '';
-    const limit = Math.min(parseInt(searchParams.get('limit') || '10'), 50);
+    const parsedLimit = Number.parseInt(searchParams.get('limit') || '10', 10);
+    const limit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 50) : 10;
 
     const [
       canViewContacts,
@@ -44,6 +45,8 @@ export const GET = withAuth(async (req, auth) => {
       tasks: canViewTasks,
       leads: canViewLeads,
       navigationIds,
+      // `*:view_all` bo'lmagan foydalanuvchilar faqat o'z yozuvlarini topadi
+      ownerIds: await buildGlobalSearchOwnerScope(auth),
     });
 
     return NextResponse.json({ results });

@@ -30,6 +30,7 @@ import type {
   CustomFieldValue,
 } from '@/lib/types/inbox';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
 import { api } from '@/lib/client/api';
 import {
   fetchServiceTypes,
@@ -153,7 +154,10 @@ export function CreateLeadModal({
   const [programId, setProgramId] = useState('');
   const selectedServiceType = serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null;
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general';
-  const isUniversityServiceType = selectedServiceTypeKey === 'university';
+  // Universitet/fakultet/dastur maydonlari faqat "education" moduli yoqilgan workspace'larda.
+  const { isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings();
+  const educationModuleEnabled = isWorkspaceModuleEnabled('education');
+  const isUniversityServiceType = educationModuleEnabled && selectedServiceTypeKey === 'university';
 
   useEffect(() => {
     if (open) {

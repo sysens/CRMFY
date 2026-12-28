@@ -2,44 +2,56 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { recordAuditLog } from "@/lib/server/audit-logger"
+import { prisma } from "@/lib/server/db"
+import {
+  getWebformSettingsPermissions,
+  successRedirectUrlSchema,
+  toWebformResponse,
+  webformFieldSchema,
+} from "@/lib/server/webforms/admin"
+import {
+  encryptWebformWebhookSecret,
+  generateWebformWebhookSecret,
+} from "@/lib/server/webforms/webhook-auth"
 
 const createSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().trim().min(1).max(200),
   pipelineId: z.string().min(1),
   stageId: z.string().min(1),
-  fieldsJson: z.array(z.object({
-    key: z.string(),
-    label: z.string(),
-    type: z.enum(["text", "email", "phone", "textarea"]),
-    required: z.boolean().optional(),
-  })).default([
+  fieldsJson: z.array(webformFieldSchema).max(50).default([
     { key: "name", label: "Name", type: "text", required: true },
     { key: "email", label: "Email", type: "email", required: true },
     { key: "phone", label: "Phone", type: "phone", required: false },
     { key: "message", label: "Message", type: "textarea", required: false },
   ]),
   enabled: z.boolean().optional().default(true),
+  webhookEnabled: z.boolean().optional().default(false),
+  successRedirectUrl: successRedirectUrlSchema.optional(),
 })
 
-export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
+  const permissions = await getWebformSettingsPermissions(auth)
+  if (!permissions.canView) {
+    return NextResponse.json({ error: "Missing permission: settings:view" }, { status: 403 })
   }
 
-  const webforms = await auth.db.webform.findMany({
+  const webforms = await prisma.webform.findMany({
     where: { workspaceId: auth.workspace.id, deletedAt: null },
     include: { pipeline: true, stage: true, _count: { select: { submissions: true } } },
     orderBy: { createdAt: "desc" },
   })
 
-  return NextResponse.json({ webforms })
+  return NextResponse.json({
+    webforms: webforms.map((webform) => toWebformResponse(webform)),
+    permissions: { canEdit: permissions.canEdit },
+  })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  const permissions = await getWebformSettingsPermissions(auth)
+  if (!permissions.canEdit) {
+    return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
   }
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
@@ -47,23 +59,26 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { pipelineId, stageId, name, fieldsJson, enabled } = parsed.data
+  const { pipelineId, stageId, name, fieldsJson, enabled, webhookEnabled, successRedirectUrl } = parsed.data
 
-  const pipeline = await auth.db.pipeline.findFirst({
+  const pipeline = await prisma.pipeline.findFirst({
     where: { id: pipelineId, workspaceId: auth.workspace.id },
   })
   if (!pipeline) {
     return NextResponse.json({ error: "Pipeline not found" }, { status: 404 })
   }
 
-  const stage = await auth.db.stage.findFirst({
+  const stage = await prisma.stage.findFirst({
     where: { id: stageId, pipelineId, workspaceId: auth.workspace.id },
   })
   if (!stage) {
     return NextResponse.json({ error: "Stage not found" }, { status: 404 })
   }
 
-  const webform = await auth.db.webform.create({
+  // Webhook yoqilgan holda yaratilsa darhol secret beriladi (legacy/unsigned rejim faqat eski formalar uchun)
+  const webhookSecret = webhookEnabled ? generateWebformWebhookSecret() : null
+
+  const webform = await prisma.webform.create({
     data: {
       workspaceId: auth.workspace.id,
       pipelineId,
@@ -71,6 +86,9 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       name,
       fieldsJson,
       enabled,
+      webhookEnabled,
+      webhookSecret: webhookSecret ? encryptWebformWebhookSecret(webhookSecret) : null,
+      successRedirectUrl: successRedirectUrl ?? null,
     },
     include: { pipeline: true, stage: true },
   })
@@ -81,9 +99,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     action: "webform.create",
     entityType: "webform",
     entityId: webform.id,
-    payload: { name, pipelineId, stageId },
+    payload: { name, pipelineId, stageId, webhookEnabled, hasWebhookSecret: Boolean(webhookSecret) },
     req,
   })
 
-  return NextResponse.json({ webform }, { status: 201 })
+  return NextResponse.json(
+    {
+      webform: toWebformResponse(webform),
+      // Ochiq secret faqat settings:edit huquqli foydalanuvchiga va faqat shu javobda qaytariladi
+      ...(webhookSecret ? { webhookSecret } : {}),
+    },
+    { status: 201 }
+  )
 })

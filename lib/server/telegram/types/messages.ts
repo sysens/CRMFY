@@ -28,6 +28,8 @@ export interface IncomingTelegramMessage {
     mimeType?: string
     fileName?: string
     isVideoNote?: boolean
+    /** Provider file size in bytes (telegram-service), if known */
+    fileSize?: number
   }
   /** Media album (guruhli rasm/video) uchun identifikator */
   groupedId?: string

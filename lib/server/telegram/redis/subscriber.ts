@@ -116,8 +116,9 @@ export async function ensureSubscriber(): Promise<Redis | null> {
   }
 
   subscriberInitializing = (async () => {
+    let newSubscriber: Redis | null = null
     try {
-      const newSubscriber = createRedisConnection(url, {
+      newSubscriber = createRedisConnection(url, {
         lazyConnect: true,
         retryStrategy: true,
         connectionName: "telegram-subscriber",
@@ -130,6 +131,9 @@ export async function ensureSubscriber(): Promise<Redis | null> {
       return subscriber
     } catch (error) {
       logger.warn({ err: error }, "Failed to connect Redis subscriber for Telegram")
+      // Don't leave the failed connection reconnecting in the background; callers retry
+      // with a fresh connection (the bridge has its own backoff).
+      newSubscriber?.disconnect()
       subscriber = null
       return null
     } finally {

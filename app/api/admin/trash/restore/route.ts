@@ -6,7 +6,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { forbidden, badRequest } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { restoreTrashItems, isValidTrashType } from "@/lib/server/trash"
+import { restoreTrashItems, isValidTrashType, TrashRestoreBlockedError } from "@/lib/server/trash"
 import { Role } from "@/lib/shared/workspace-role"
 
 const restoreSchema = z.object({
@@ -36,20 +36,30 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const workspaceId = auth.workspace.id
 
-  const result = await prisma.$transaction(async (tx: TransactionClient) => {
-    const updateResult = await restoreTrashItems(tx, type, itemIds, workspaceId)
+  try {
+    const result = await prisma.$transaction(async (tx: TransactionClient) => {
+      const updateResult = await restoreTrashItems(tx, type, itemIds, workspaceId)
 
-    await createAuditLog({
-      action: AuditAction.RESTORE,
-      entityType: type,
-      entityId: "bulk-restore",
-      userId: auth.user.id,
-      workspaceId,
-      payload: { restoredIds: itemIds, type }
-    }, { db: tx, strict: true })
+      await createAuditLog({
+        action: AuditAction.RESTORE,
+        entityType: type,
+        entityId: "bulk-restore",
+        userId: auth.user.id,
+        workspaceId,
+        payload: { restoredIds: itemIds, type }
+      }, { db: tx, strict: true })
 
-    return updateResult
-  })
+      return updateResult
+    })
 
-  return NextResponse.json({ success: true, count: result.count })
+    return NextResponse.json({ success: true, count: result.count })
+  } catch (error) {
+    if (error instanceof TrashRestoreBlockedError) {
+      return NextResponse.json(
+        { error: error.message, code: "CONFLICT", blockedIds: error.blockedIds },
+        { status: 409 }
+      )
+    }
+    throw error
+  }
 })

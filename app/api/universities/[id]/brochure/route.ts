@@ -69,4 +69,4 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
       "X-Content-Type-Options": "nosniff",
     },
   })
-})
+}, { requiredModule: "education" })

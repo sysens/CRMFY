@@ -1,9 +1,11 @@
 import * as http from 'http'
+import { createHash, timingSafeEqual } from 'crypto'
 import type { Redis } from 'ioredis'
 import { logger } from './utils/logger'
 import { activeClients, tempClients } from './state'
 import { performAuthAction } from './handlers/auth'
 import { toSafeError } from './utils/error-handler'
+import { getMetrics } from './utils/metrics'
 
 interface HttpServerContext {
   subscriber: Redis | null
@@ -38,6 +40,13 @@ function buildHealthPayload(subscriber: Redis | null, publisher: Redis | null) {
   }
 }
 
+/** Constant-time comparison (sha256 digests are equal-length, so length is not leaked either). */
+function secureCompare(provided: string, expected: string): boolean {
+  const providedDigest = createHash('sha256').update(provided, 'utf8').digest()
+  const expectedDigest = createHash('sha256').update(expected, 'utf8').digest()
+  return timingSafeEqual(providedDigest, expectedDigest)
+}
+
 function isAuthorized(req: http.IncomingMessage): boolean {
   const apiKey = req.headers['x-telegram-service-key']
   const expected = process.env.TELEGRAM_SERVICE_API_KEY
@@ -45,7 +54,7 @@ function isAuthorized(req: http.IncomingMessage): boolean {
     logger.error('TELEGRAM_SERVICE_API_KEY not configured')
     return false
   }
-  return typeof apiKey === 'string' && apiKey === expected
+  return typeof apiKey === 'string' && apiKey.length > 0 && secureCompare(apiKey, expected)
 }
 
 function getClientIp(req: http.IncomingMessage): string {
@@ -179,6 +188,7 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
           activeClients: activeClients.size,
           tempClients: tempClients.size,
           clients: Array.from(activeClients.keys()),
+          metrics: getMetrics(),
         })
       )
     } else {
@@ -187,11 +197,19 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
     }
   })
 
-  const PORT = process.env.PORT || 3002
-  server.listen(PORT, () => {
-    logger.info(`HTTP server on port ${PORT}`)
-    logger.info(`Health check: http://localhost:${PORT}/health`)
-  })
+  const PORT = Number(process.env.PORT) || 3002
+  // Default: all interfaces (docker-compose reaches the service as http://crmfy-telegram:3002).
+  // Set TELEGRAM_SERVICE_HOST=127.0.0.1 for single-host (PM2) deployments to keep it private.
+  const HOST = process.env.TELEGRAM_SERVICE_HOST?.trim()
+  const onListening = () => {
+    logger.info(`HTTP server on ${HOST ?? '*'}:${PORT}`)
+    logger.info(`Health check: http://${HOST && HOST !== '0.0.0.0' && HOST !== '::' ? HOST : 'localhost'}:${PORT}/health`)
+  }
+  if (HOST) {
+    server.listen(PORT, HOST, onListening)
+  } else {
+    server.listen(PORT, onListening)
+  }
 
   return server
 }

@@ -49,11 +49,13 @@ export class DealExportService {
         try {
           controller.enqueue(encoder.encode(headers.join(",") + "\n"))
 
-          let skip = 0
+          // Keyset (cursor) sahifalash: eksport davomida yangi bitim qo'shilsa ham
+          // qatorlar takrorlanmaydi yoki tushib qolmaydi (offset'dan farqli).
+          let cursor: string | null = null
           const take = 1000
 
           while (true) {
-            const deals = (await repository.findDealExportChunk(input.where, skip, take)) as ExportDealRow[]
+            const deals = (await repository.findDealExportChunkAfter(input.where, cursor, take)) as ExportDealRow[]
 
             if (deals.length === 0) {
               break
@@ -79,7 +81,7 @@ export class DealExportService {
               .join("\n") + "\n"
 
             controller.enqueue(encoder.encode(chunk))
-            skip += take
+            cursor = deals[deals.length - 1].id
             exportedCount += deals.length
           }
 

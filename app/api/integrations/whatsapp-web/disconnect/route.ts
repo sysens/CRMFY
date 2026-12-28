@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
+import { encryptSecret } from "@/lib/server/crypto"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
@@ -10,11 +11,13 @@ import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { Role } from "@/lib/shared/workspace-role"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
+  // Personal integration: the caller only manages their own WhatsApp Web session.
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit", { personalAccount: true }))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
@@ -33,19 +36,33 @@ export async function POST(req: NextRequest) {
   }
 
     try {
-      if (isWhatsAppServiceConfigured()) {
-        await disconnectWhatsApp(account.id)
-      } else {
-        await disconnectClient(account.id)
+      try {
+        if (isWhatsAppServiceConfigured()) {
+          await disconnectWhatsApp(account.id)
+        } else {
+          await disconnectClient(account.id)
+        }
+      } catch (socketError) {
+        // The DB state below is authoritative: a disconnected account is never restored
+        // and its inbound/outbound traffic is ignored, so continue with the soft disconnect.
+        logger.warn({ err: socketError, channelAccountId: account.id }, "WhatsApp socket disconnect failed")
       }
 
-      await prisma.whatsAppSession.delete({
-        where: { channelAccountId: account.id },
-      }).catch(() => {})
+      // Soft disconnect: keep the WhatsAppSession row (it marks the account as WhatsApp Web,
+      // not Cloud API) and the ChannelAccount (chat history); wipe the auth state.
+      await prisma.whatsAppSession.updateMany({
+        where: { channelAccountId: account.id, workspaceId },
+        data: {
+          status: "disconnected",
+          authState: encryptSecret("{}"),
+          qrCode: null,
+          connectedJid: null,
+          connectedName: null,
+          phoneNumber: null,
+        },
+      })
 
-      await prisma.channelAccount.delete({
-        where: { id: account.id },
-      }).catch(() => {})
+      await softDisconnectChannelAccount({ workspaceId, channelAccountId: account.id })
 
       void notifyIntegrationActivity({
         event: "disconnected",
@@ -61,7 +78,7 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({
         success: true,
-        message: "WhatsApp uzildi va sessiya o'chirildi",
+        message: "WhatsApp uzildi va sessiya o'chirildi (yozishmalar tarixi saqlandi)",
       })
     } catch (error) {
       logger.error({ err: error }, "WhatsApp disconnect error")

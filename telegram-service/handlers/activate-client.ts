@@ -10,7 +10,7 @@ import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { handleSessionTerminated } from '../utils/session-handler'
 import { activeClients, healthCheckIntervals } from '../state'
-import { extractMediaInfo, extractSenderId, isAuthError } from '../utils/utils'
+import { extractMediaInfo, extractSenderId, isAuthError, toTelegramTimestampMs } from '../utils/utils'
 import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import { getTelegramClientOptions } from '../utils/client-options'
 import { logTelegramClientUpdateError } from '../utils/log-throttle'
@@ -19,6 +19,7 @@ import {
   TELEGRAM_AVATAR_CACHE_TTL_SECONDS,
 } from '../utils/avatar-cache'
 import { scheduleProfilePhotoCacheFill } from '../utils/profile-photo-cache'
+import { attachTelegramUpdatesCatchUp } from '../utils/updates-catch-up'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -194,6 +195,14 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
       activeClients.set(channelAccountId, connectedClient)
 
+      // GramJS has no catch-up of its own: recover updates missed while disconnected / inactive.
+      const catchUp = attachTelegramUpdatesCatchUp({
+        client: connectedClient,
+        channelAccountId,
+        publisher,
+        isActive: () => activeClients.get(channelAccountId) === connectedClient,
+      })
+
       const terminateSession = (reason: string) => {
         handleSessionTerminated({
           channelAccountId,
@@ -220,6 +229,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
           if (!currentClient.connected) {
             logger.warn(`Client ${channelAccountId} disconnected, attempting reconnect...`)
+            if (currentClient === connectedClient) catchUp.markGap('healthcheck-reconnect')
             try {
               await currentClient.connect()
             } catch (error) {
@@ -238,6 +248,12 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             clearInterval(healthCheckInterval)
             healthCheckIntervals.delete(channelAccountId)
             await terminateSession('session_revoked')
+            return
+          }
+
+          // Retry a pending catch-up or advance the committed updates state.
+          if (currentClient === connectedClient) {
+            await catchUp.tick()
           }
         } catch (error) {
           logger.error(`Health check failed for ${channelAccountId}:`, error)
@@ -470,7 +486,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             status: statusSnapshot,
           })
         }
-        await safeRedisPublish(
+        const publishOutcome = await safeRedisPublish(
           publisher,
           telegramChannels.message,
           JSON.stringify({
@@ -488,10 +504,16 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
             media: mediaInfo ? true : false,
             mediaInfo,
             groupedId,
-            timestamp: Date.now(),
+            // Provider vaqti (message.date – unix soniya)
+            timestamp: toTelegramTimestampMs(message.date),
             isOutgoing: out,
           })
         )
+        if (publishOutcome !== 'delivered') {
+          // Bridge down / Redis xatosi – catch-up qayta yuboradi
+          catchUp.reportUndelivered(publishOutcome, message.id)
+          return
+        }
 
         logger.debug(
           `Message published to Redis: ${channelAccountId}, chatId: ${message.chatId}, text: ${text?.substring(0, 50)}`
@@ -573,7 +595,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               // ignore
             }
           }
-          await safeRedisPublish(
+          const callOutcome = await safeRedisPublish(
             publisher,
             telegramChannels.message,
             JSON.stringify({
@@ -587,12 +609,13 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
               lastName,
               username,
               phone,
-              timestamp: (message.date ?? Math.floor(Date.now() / 1000)) * 1000,
+              timestamp: toTelegramTimestampMs(message.date),
               callType,
               callDurationSeconds: durationSec > 0 ? durationSec : undefined,
               isOutgoing: out,
             })
           )
+          if (callOutcome !== 'delivered') catchUp.reportUndelivered(callOutcome, message.id)
           logger.debug(`Call message published (Raw): ${callType}, duration=${durationSec}s, chatId=${chatIdStr}`)
         } catch (err) {
           logger.error(`Failed to publish call message for ${channelAccountId}:`, err)
@@ -602,6 +625,9 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     )
 
     logger.info(`Client ${channelAccountId} activated successfully with message listener`)
+
+    // Handlerlar tayyor – faol bo'lmagan davrda o'tkazib yuborilgan xabarlarni tiklash (background).
+    void catchUp.run('activate')
 
     await safeRedisPublish(
       publisher,

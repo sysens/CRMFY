@@ -1,29 +1,49 @@
 import * as repo from "./pipeline.repository"
-import { PipelineFilters, PipelineCreateInput, PipelineUpdateInput, StageCreateInput } from "./pipeline.types"
+import {
+  PipelineFilters,
+  PipelineCreateInput,
+  PipelineUpdateInput,
+  StageCreateInput,
+  type PipelineEntityType,
+} from "./pipeline.types"
 import { withCache, invalidateCache, invalidateWorkspaceCache, CACHE_TTL } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import { type StageType } from "@/lib/shared/prisma-enums"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import { APPLICATION_WORKFLOW_STAGE_DEFINITIONS } from "@/lib/shared/application-workflow"
+import { getIndustryPreset, isModuleEnabled, type WorkspaceModuleKey } from "@/lib/shared/workspace-modules"
+import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
+import { buildIndustryStages } from "@/lib/server/workspace-provisioning"
 
-const DEFAULT_STAGES: ReadonlyArray<{
-  name: string
-  color: string
-  order: number
-  stageType: StageType
-}> = [
-  { name: "New", color: "#3b82f6", order: 1, stageType: "normal" },
-  { name: "Contacted", color: "#6366f1", order: 2, stageType: "normal" },
-  { name: "Qualified", color: "#a855f7", order: 3, stageType: "normal" },
-  { name: "Proposal", color: "#ec4899", order: 4, stageType: "normal" },
-  { name: "Negotiation", color: "#f43f5e", order: 5, stageType: "normal" },
-  { name: "Closed Won", color: "#10b981", order: 6, stageType: "won" },
-  { name: "Closed Lost", color: "#94a3b8", order: 7, stageType: "lost" },
-] 
+export class PipelineDeletionBlockedError extends Error {
+  readonly code = "PIPELINE_HAS_ACTIVE_DEALS"
+
+  constructor(readonly activeDealsCount: number) {
+    super(`Voronkada ${activeDealsCount} ta faol bitim bor. Avval ularni boshqa voronkaga o'tkazing yoki o'chiring.`)
+    this.name = "PipelineDeletionBlockedError"
+  }
+}
+
+/**
+ * Faqat yangi voronka yaratilganda entityType berilmagan bo'lsa ishlatiladi (eski UX: nomi
+ * "Lidlar"/"Call Center" bo'lsa lid voronkasi). Saqlangandan keyin nom bo'yicha taxmin QILINMAYDI.
+ * Migratsiyadagi backfill bilan bir xil qoidalar.
+ */
+export function inferPipelineEntityType(name: string): PipelineEntityType {
+  const scope = name.trim().toLocaleLowerCase("uz-UZ")
+  const hasDealKeyword = /(sotuv|sales|bitim|deal)/.test(scope)
+  if (/(hujjat|document)/.test(scope) && !hasDealKeyword) return "applications"
+  if (/call ?center/.test(scope) && !hasDealKeyword) return "leads"
+  if (/(lid|lead)/.test(scope) && !hasDealKeyword) return "leads"
+  return "deals"
+}
 
 const DEFAULT_DEPARTMENT_PIPELINES: ReadonlyArray<{
   departmentNames: readonly string[]
   pipelineName: string
+  entityType: PipelineEntityType
+  /** Faqat shu modul yoqilgan workspace'larda avtomatik yaratiladi */
+  requiredModule?: WorkspaceModuleKey
   stages: ReadonlyArray<{
     name: string
     color: string
@@ -34,6 +54,7 @@ const DEFAULT_DEPARTMENT_PIPELINES: ReadonlyArray<{
   {
     departmentNames: ["call center", "callcenter"],
     pipelineName: "Call Center voronkasi",
+    entityType: "leads",
     stages: [
       { name: "Yangi lid", color: "#0ea5e9", order: 1, stageType: "normal" },
       { name: "Aloqa qilindi", color: "#6366f1", order: 2, stageType: "normal" },
@@ -44,6 +65,7 @@ const DEFAULT_DEPARTMENT_PIPELINES: ReadonlyArray<{
   {
     departmentNames: ["sotuv", "sotuv bo'limi", "sales"],
     pipelineName: "Sotuv voronkasi",
+    entityType: "deals",
     stages: [
       { name: "Yangi bitim", color: "#0ea5e9", order: 1, stageType: "normal" },
       { name: "Aloqa", color: "#6366f1", order: 2, stageType: "normal" },
@@ -56,6 +78,8 @@ const DEFAULT_DEPARTMENT_PIPELINES: ReadonlyArray<{
   {
     departmentNames: ["hujjat", "hujjatlar", "documents", "document"],
     pipelineName: "Hujjatlar voronkasi",
+    entityType: "applications",
+    requiredModule: "education",
     stages: APPLICATION_WORKFLOW_STAGE_DEFINITIONS.map((stage, index) => ({
       name: stage.name,
       color: stage.color,
@@ -69,6 +93,7 @@ type PipelineUpdateMutationData = {
   name?: string
   departmentId?: string | null
   orgUnitId?: string | null
+  entityType?: PipelineEntityType
 }
 
 function normalizeName(value: string): string {
@@ -100,8 +125,16 @@ export class PipelineService {
     return withCache(cacheKey, CACHE_TTL.PIPELINES, async () => {
       let pipelines = await repo.findPipelines({ workspaceId })
       const snapshot = await orgStructureService.listSnapshot(workspaceId)
+      const settings = await getWorkspaceSettings(workspaceId).catch(() => null)
 
       for (const defaultPipeline of DEFAULT_DEPARTMENT_PIPELINES) {
+        if (
+          defaultPipeline.requiredModule &&
+          !isModuleEnabled(settings?.enabledModules, defaultPipeline.requiredModule)
+        ) {
+          continue
+        }
+
         const department = snapshot.flatUnits.find(
           (unit) =>
             unit.type === "DEPARTMENT" &&
@@ -131,6 +164,7 @@ export class PipelineService {
             departmentId: department.compatibility.departmentId,
             orgUnitId: department.id,
             name: defaultPipeline.pipelineName,
+            entityType: defaultPipeline.entityType,
           },
           defaultPipeline.stages.map((stage) => ({
             ...stage,
@@ -144,18 +178,20 @@ export class PipelineService {
         pipelines = [...pipelines, created]
       }
 
-      if (pipelines.length === 0) {
+      // Bitimlar voronkasi umuman bo'lmasa (faqat lid/hujjat voronkalari bo'lsa ham) — standartini yaratamiz
+      if (!pipelines.some((pipeline) => (pipeline.entityType ?? "deals") === "deals")) {
+        const preset = getIndustryPreset(settings?.industry)
         const defaultPipeline = await repo.createPipelineWithStages(
-          { workspaceId, departmentId: null, name: "Main Pipeline" },
-          DEFAULT_STAGES.map((stage) => ({
+          { workspaceId, departmentId: null, name: preset.pipelineName, entityType: "deals" },
+          buildIndustryStages(preset).map((stage) => ({
             ...stage,
             creatorId,
             creatorName,
             workspaceName,
-            pipelineName: "Main Pipeline",
+            pipelineName: preset.pipelineName,
           }))
         )
-        pipelines = [defaultPipeline]
+        pipelines = [...pipelines, defaultPipeline]
       }
 
       return pipelines
@@ -206,6 +242,7 @@ export class PipelineService {
     })
     const pipeline = await repo.createPipeline({
       ...data,
+      entityType: data.entityType ?? inferPipelineEntityType(data.name),
       departmentId: scope.departmentId,
       orgUnitId: scope.orgUnitId,
     })
@@ -226,6 +263,7 @@ export class PipelineService {
   async update(id: string, workspaceId: string, data: PipelineUpdateInput) {
     const updateData: PipelineUpdateMutationData = {}
     if (data.name !== undefined) updateData.name = data.name
+    if (data.entityType !== undefined) updateData.entityType = data.entityType
     if (data.departmentId !== undefined || data.orgUnitId !== undefined) {
       const scope = await this.normalizeScope(workspaceId, {
         departmentId: data.departmentId,
@@ -250,7 +288,18 @@ export class PipelineService {
     return pipeline
   }
 
+  async countActiveDeals(id: string, workspaceId: string) {
+    return repo.countActiveDealsInPipeline(id, workspaceId)
+  }
+
   async delete(id: string, workspaceId: string) {
+    // Faol bitimlari bor voronkani o'chirib bo'lmaydi (aks holda bitimlar yetim qoladi,
+    // trash purge'dan keyin esa FK sababli purge ham to'xtaydi)
+    const activeDealsCount = await repo.countActiveDealsInPipeline(id, workspaceId)
+    if (activeDealsCount > 0) {
+      throw new PipelineDeletionBlockedError(activeDealsCount)
+    }
+
     await repo.softDeletePipeline(id, workspaceId)
     
     await invalidateCache(this.getCacheKey(workspaceId))

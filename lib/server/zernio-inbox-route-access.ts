@@ -1,6 +1,6 @@
 import type { AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
+import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 
 export async function findConversationForZernioAction(
   auth: AuthenticatedContext,
@@ -21,8 +21,14 @@ export async function findConversationForZernioAction(
           externalId: true,
           accessTokenEncrypted: true,
           credentials: true,
+          members: {
+            where: { workspaceId: auth.workspace.id },
+            select: { userId: true },
+          },
         },
       },
+      lead: { select: { ownerId: true } },
+      contact: { select: { ownerId: true } },
     },
   })
 
@@ -30,14 +36,8 @@ export async function findConversationForZernioAction(
     throw new Error("Conversation not found")
   }
 
-  const hasAllPermission = await hasPermissionForAuth(auth, permission)
-  const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
-  const isOwnUnassigned =
-    !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
-
-  if (!hasAllPermission && !isAssignedToCurrentUser && !isOwnUnassigned) {
-    throw new Error("Forbidden")
-  }
+  // Ro'yxat/detail bilan bir xil yagona kirish qoidasi.
+  await assertConversationAccess(auth, conversation, permission)
 
   return conversation
 }

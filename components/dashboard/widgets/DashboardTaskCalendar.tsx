@@ -2,10 +2,11 @@
 
 import * as React from 'react'
 import { SubscriptionCalendar, type SubscriptionDay } from '@/components/ui/subscription-calendar'
-import type { TaskCalendarItem, TaskCalendarStats } from '../types'
+import { useTaskCalendarMonth } from '../hooks/useDashboardWidgetData'
+import type { TaskCalendarItem } from '../types'
 
 interface DashboardTaskCalendarProps {
-  calendar: TaskCalendarStats | null
+  branchId?: string
 }
 
 const MONTHS = [
@@ -27,18 +28,18 @@ const WEEK_START_MONDAY = 1
 const DAYS_IN_WEEK = 7
 const MIN_VISIBLE_WEEKS = 5
 
-export function DashboardTaskCalendar({ calendar }: DashboardTaskCalendarProps) {
-  const now = React.useMemo(() => new Date(), [])
-  const [monthIndex, setMonthIndex] = React.useState(calendar?.monthIndex ?? now.getMonth())
-  const year = calendar?.year ?? now.getFullYear()
-
-  React.useEffect(() => {
-    setMonthIndex(calendar?.monthIndex ?? now.getMonth())
-  }, [calendar?.monthIndex, now])
+export function DashboardTaskCalendar({ branchId }: DashboardTaskCalendarProps) {
+  const [cursor, setCursor] = React.useState(() => {
+    const now = new Date()
+    return { year: now.getFullYear(), monthIndex: now.getMonth() }
+  })
+  const { year, monthIndex } = cursor
+  // Faqat ko'rinayotgan oy serverdan so'raladi (butun yil emas)
+  const { data } = useTaskCalendarMonth(year, monthIndex, branchId)
 
   const visibleTasks = React.useMemo(
-    () => filterTasksByMonth(calendar?.tasks ?? [], year, monthIndex),
-    [calendar?.tasks, monthIndex, year]
+    () => filterTasksByMonth(data?.tasks ?? [], year, monthIndex),
+    [data?.tasks, monthIndex, year]
   )
   const days = React.useMemo(
     () => buildCalendarDays(year, monthIndex, visibleTasks),
@@ -55,8 +56,20 @@ export function DashboardTaskCalendar({ calendar }: DashboardTaskCalendarProps) 
       month={MONTHS[monthIndex]}
       monthlyTotal={visibleTasks.length}
       newCount={newTasksCount}
-      onNextMonth={() => setMonthIndex((previous) => (previous === 11 ? 0 : previous + 1))}
-      onPrevMonth={() => setMonthIndex((previous) => (previous === 0 ? 11 : previous - 1))}
+      onNextMonth={() =>
+        setCursor((previous) =>
+          previous.monthIndex === 11
+            ? { year: previous.year + 1, monthIndex: 0 }
+            : { year: previous.year, monthIndex: previous.monthIndex + 1 }
+        )
+      }
+      onPrevMonth={() =>
+        setCursor((previous) =>
+          previous.monthIndex === 0
+            ? { year: previous.year - 1, monthIndex: 11 }
+            : { year: previous.year, monthIndex: previous.monthIndex - 1 }
+        )
+      }
       showActions={false}
       subscriptionsCount={visibleTasks.length}
       year={year}

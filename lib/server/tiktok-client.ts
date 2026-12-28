@@ -479,7 +479,8 @@ async function getTikTokAccessToken(channelAccountId: string): Promise<string | 
   try {
     return decryptSecret(account.accessTokenEncrypted)
   } catch {
-    return account.accessTokenEncrypted
+    // Ochib bo'lmagan ciphertext'ni token sifatida qaytarmaymiz — kalitsiz deb hisoblaymiz
+    return null
   }
 }
 
@@ -621,111 +622,114 @@ export async function processTikTokWebhook(
     }
   }
 
-  if (messageId) {
-    const duplicate = await prisma.message.findFirst({
-      where: {
-        workspaceId,
-        externalMessageId: messageId,
-      },
-      select: {
-        id: true,
-      },
-    })
-    if (duplicate) {
-      logger.debug({ messageId }, "[tiktok webhook] duplicate message ignored")
-      return
-    }
-  }
-
   const contactProfileSource = direction === Direction.in ? senderObject : recipientObject
   const profileName = pickParticipantName(contactProfileSource)
   const profileImage =
     extractHttpUrl(pickString(contactProfileSource, "profile_image", "avatar_url", "picture"))
 
-  const existingIdentity = await prisma.contactIdentity.findUnique({
-    where: {
-      workspaceId_provider_externalId: {
-        workspaceId,
-        provider: Provider.tiktok,
-        externalId: peerOpenId,
-      },
-    },
-    include: {
-      contact: {
-        select: {
-          id: true,
-          name: true,
-          avatarUrl: true,
-        },
-      },
-    },
-  })
-
-  let contactId = existingIdentity?.contactId
-  if (!contactId) {
-    const leadSource = await ensureLeadSource(workspaceId, "tiktok", "TikTok")
-    const contact = await prisma.contact.create({
-      data: {
-        workspaceId,
-        name: profileName || `TikTok User ${peerOpenId.slice(-6)}`,
-        avatarUrl: profileImage,
-        leadSourceId: leadSource.id,
-      },
-    })
-    contactId = contact.id
-    await prisma.contactIdentity.create({
-      data: {
-        workspaceId,
-        contactId,
-        provider: Provider.tiktok,
-        externalId: peerOpenId,
-        username: pickString(contactProfileSource, "username"),
-        firstName: profileName,
-      },
-    })
-  } else if (
-    (profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)) ||
-    (profileImage && !existingIdentity?.contact?.avatarUrl)
-  ) {
-    await prisma.contact.update({
-      where: { id: contactId },
-      data: {
-        ...(profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)
-          ? { name: profileName }
-          : {}),
-        ...(profileImage && !existingIdentity?.contact?.avatarUrl ? { avatarUrl: profileImage } : {}),
-      },
-    })
-  }
-
   const unreadIncrement = direction === Direction.in ? 1 : 0
 
-  const conversation = await prisma.conversation.upsert({
-    where: {
-      workspaceId_channelAccountId_externalChatId: {
+  // find identity -> create contact -> create identity -> conversation -> message runs in
+  // one transaction under a per-peer advisory lock, so concurrent first messages can't create
+  // duplicate contacts/conversations and duplicates never bump the unread counter.
+  const persisted = await prisma.$transaction(async (tx) => {
+    const advisoryKey = `${workspaceId}|${Provider.tiktok}|${peerOpenId}`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${advisoryKey}))`
+
+    if (messageId) {
+      const duplicate = await tx.message.findFirst({
+        where: {
+          workspaceId,
+          externalMessageId: messageId,
+        },
+        select: {
+          id: true,
+        },
+      })
+      if (duplicate) {
+        return null
+      }
+    }
+
+    const existingIdentity = await tx.contactIdentity.findUnique({
+      where: {
+        workspaceId_provider_externalId: {
+          workspaceId,
+          provider: Provider.tiktok,
+          externalId: peerOpenId,
+        },
+      },
+      include: {
+        contact: {
+          select: {
+            id: true,
+            name: true,
+            avatarUrl: true,
+          },
+        },
+      },
+    })
+
+    let contactId = existingIdentity?.contactId
+    if (!contactId) {
+      const leadSource = await ensureLeadSource(workspaceId, "tiktok", "TikTok")
+      const contact = await tx.contact.create({
+        data: {
+          workspaceId,
+          name: profileName || `TikTok User ${peerOpenId.slice(-6)}`,
+          avatarUrl: profileImage,
+          leadSourceId: leadSource.id,
+        },
+      })
+      contactId = contact.id
+      await tx.contactIdentity.create({
+        data: {
+          workspaceId,
+          contactId,
+          provider: Provider.tiktok,
+          externalId: peerOpenId,
+          username: pickString(contactProfileSource, "username"),
+          firstName: profileName,
+        },
+      })
+    } else if (
+      (profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)) ||
+      (profileImage && !existingIdentity?.contact?.avatarUrl)
+    ) {
+      await tx.contact.update({
+        where: { id: contactId },
+        data: {
+          ...(profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)
+            ? { name: profileName }
+            : {}),
+          ...(profileImage && !existingIdentity?.contact?.avatarUrl ? { avatarUrl: profileImage } : {}),
+        },
+      })
+    }
+
+    const conversation = await tx.conversation.upsert({
+      where: {
+        workspaceId_channelAccountId_externalChatId: {
+          workspaceId,
+          channelAccountId,
+          externalChatId: conversationExternalId,
+        },
+      },
+      update: {
+        contactId,
+        channelAccountId,
+      },
+      create: {
         workspaceId,
         channelAccountId,
         externalChatId: conversationExternalId,
+        contactId,
+        lastMessageAt: messageAt,
+        unreadCount: 0,
       },
-    },
-    update: {
-      lastMessageAt: messageAt,
-      ...(unreadIncrement > 0 ? { unreadCount: { increment: unreadIncrement } } : {}),
-      contactId,
-      channelAccountId,
-    },
-    create: {
-      workspaceId,
-      channelAccountId,
-      externalChatId: conversationExternalId,
-      contactId,
-      lastMessageAt: messageAt,
-      unreadCount: unreadIncrement,
-    },
-  })
+    })
 
-  const savedMessage = await prisma.message.create({
-    data: {
+    const messageData = {
       workspaceId,
       conversationId: conversation.id,
       direction,
@@ -735,8 +739,50 @@ export async function processTikTokWebhook(
       mediaType: mediaType ?? undefined,
       status: MessageStatus.sent,
       createdAt: messageAt,
-    },
+    }
+
+    let savedMessage: Awaited<ReturnType<typeof tx.message.create>> | null = null
+    if (messageId) {
+      // ON CONFLICT DO NOTHING keeps the interactive transaction usable on duplicates.
+      const inserted = await tx.message.createMany({ data: [messageData], skipDuplicates: true })
+      if (inserted.count === 0) {
+        return null
+      }
+      savedMessage = await tx.message.findFirst({
+        where: { workspaceId, conversationId: conversation.id, externalMessageId: messageId },
+      })
+    } else {
+      savedMessage = await tx.message.create({ data: messageData })
+    }
+    if (!savedMessage) {
+      throw new Error("tiktok_message_not_persisted")
+    }
+
+    if (unreadIncrement > 0) {
+      await tx.conversation.update({
+        where: { id: conversation.id },
+        data: { unreadCount: { increment: unreadIncrement } },
+      })
+    }
+
+    // Only move lastMessageAt forward (late webhook deliveries must not rewind it).
+    await tx.conversation.updateMany({
+      where: {
+        id: conversation.id,
+        OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: messageAt } }],
+      },
+      data: { lastMessageAt: messageAt },
+    })
+
+    return { conversation, savedMessage }
   })
+
+  if (!persisted) {
+    logger.debug({ messageId }, "[tiktok webhook] duplicate message ignored")
+    return
+  }
+
+  const { conversation, savedMessage } = persisted
 
   await recordTimelineEvent({
     workspaceId,
@@ -769,7 +815,7 @@ export async function processTikTokWebhook(
     },
   })
 
-  broadcastRealtime(workspaceId, {
+  void broadcastRealtime(workspaceId, {
     type: direction === Direction.in ? "message.received" : "message.sent",
     payload: {
       conversationId: conversation.id,
@@ -785,5 +831,7 @@ export async function processTikTokWebhook(
         createdAt: savedMessage.createdAt,
       },
     },
+  }).catch((err: unknown) => {
+    logger.warn({ err, conversationId: conversation.id }, "[tiktok webhook] realtime broadcast failed")
   })
 }

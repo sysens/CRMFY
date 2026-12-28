@@ -1,12 +1,93 @@
-import type { Prisma } from "@prisma/client"
+import { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
 
-interface AnalyticsOrgScopeInput {
+import {
+  buildCurrencyWhere,
+  buildOpenDealWhere,
+  buildWonDealWhere,
+  currencyMatchValues,
+} from "./deal-outcome"
+
+export interface AnalyticsOrgScopeInput {
   orgUnitIds?: string[]
   departmentId?: string
   includeLegacyUnscoped?: boolean
 }
+
+// ---------------------------------------------------------------------------
+// Raw SQL yordamchilari
+//
+// `createdAt`/`closedAt`/`stageChangedAt` ustunlari `timestamp(3)` (timezone'siz)
+// bo'lib, UTC devor vaqtini saqlaydi. Shuning uchun JS lahzalarini ham aynan
+// shu ko'rinishga o'tkazib solishtiramiz (DB sessiya timezone'iga bog'liq emas).
+// Barcha qiymatlar Prisma.sql parametrlari orqali uzatiladi — string
+// konkatenatsiya yo'q.
+// ---------------------------------------------------------------------------
+
+function utcTimestampSql(date: Date): Prisma.Sql {
+  return Prisma.sql`(${date.toISOString()}::timestamptz AT TIME ZONE 'UTC')`
+}
+
+/** UTC saqlangan `timestamp` ustunini IANA timezone'dagi devor vaqtiga o'tkazadi. */
+function zonedColumnSql(column: Prisma.Sql, timeZone: string): Prisma.Sql {
+  return Prisma.sql`((${column} AT TIME ZONE 'UTC') AT TIME ZONE ${timeZone}::text)`
+}
+
+function stageAgeSecondsSql(): Prisma.Sql {
+  return Prisma.sql`EXTRACT(EPOCH FROM ((NOW() AT TIME ZONE 'UTC') - d."stageChangedAt"))`
+}
+
+function ownerConditionSql(ownerId: string | undefined): Prisma.Sql {
+  return ownerId ? Prisma.sql`AND d."ownerId" = ${ownerId}` : Prisma.empty
+}
+
+/**
+ * `buildConversationWhere` dagi org-scope shartlarining SQL ekvivalenti
+ * (`c` — Conversation aliasi). Ikkalasi bir xil qoidani ifodalashi shart.
+ */
+export function buildConversationScopeSql(
+  workspaceId: string,
+  scope?: AnalyticsOrgScopeInput
+): Prisma.Sql {
+  const orgUnitIds = scope?.orgUnitIds?.filter((orgUnitId) => orgUnitId.length > 0) ?? []
+  const clauses: Prisma.Sql[] = []
+
+  if (orgUnitIds.length > 0) {
+    clauses.push(Prisma.sql`c."orgUnitId" IN (${Prisma.join(orgUnitIds)})`)
+
+    if (scope?.includeLegacyUnscoped) {
+      clauses.push(Prisma.sql`(
+        c."orgUnitId" IS NULL
+        AND EXISTS (
+          SELECT 1 FROM "WorkspaceMember" wm
+          WHERE wm."userId" = c."assignedUserId"
+            AND wm."workspaceId" = ${workspaceId}
+            AND wm."orgUnitId" IN (${Prisma.join(orgUnitIds)})
+        )
+      )`)
+    }
+  }
+
+  if (scope?.departmentId) {
+    clauses.push(Prisma.sql`EXISTS (
+      SELECT 1 FROM "WorkspaceMember" wm
+      WHERE wm."userId" = c."assignedUserId"
+        AND wm."workspaceId" = ${workspaceId}
+        AND wm."departmentId" = ${scope.departmentId}
+    )`)
+  }
+
+  if (clauses.length === 0) {
+    return Prisma.empty
+  }
+
+  return Prisma.sql`AND (${Prisma.join(clauses, " OR ")})`
+}
+
+// ---------------------------------------------------------------------------
+// /api/analytics (AnalyticsService)
+// ---------------------------------------------------------------------------
 
 export function findFunnelPipelines(workspaceId: string, ownerWhere: { ownerId?: string }) {
   return prisma.pipeline.findMany({
@@ -25,37 +106,40 @@ export function findFunnelPipelines(workspaceId: string, ownerWhere: { ownerId?:
   })
 }
 
-export function findEfficiencyUser(workspaceId: string, userId: string) {
-  return prisma.user.findFirst({
-    where: {
-      id: userId,
-      memberships: { some: { workspaceId } },
-    },
-    include: {
-      ownedDeals: {
-        where: { workspaceId, deletedAt: null },
-      },
-    },
-  })
-}
-
-export function findEfficiencyManagers(workspaceId: string) {
+export function findEfficiencyUsers(workspaceId: string, userId?: string) {
   return prisma.user.findMany({
     where: {
+      ...(userId ? { id: userId } : {}),
       memberships: { some: { workspaceId } },
     },
-    include: {
-      ownedDeals: {
-        where: { workspaceId, deletedAt: null },
-      },
+    select: {
+      id: true,
+      name: true,
+      email: true,
     },
   })
 }
 
-export function findForecastDeals(workspaceId: string, ownerWhere: { ownerId?: string }) {
-  return prisma.deal.findMany({
-    where: { workspaceId, deletedAt: null, status: "open", ...ownerWhere },
-    include: { stage: true },
+export function groupDealCountsByOwner(where: Prisma.DealWhereInput) {
+  return prisma.deal.groupBy({
+    by: ["ownerId"],
+    where,
+    _count: { _all: true },
+  })
+}
+
+export function groupDealValueByOwner(where: Prisma.DealWhereInput) {
+  return prisma.deal.groupBy({
+    by: ["ownerId"],
+    where,
+    _sum: { valueCents: true },
+  })
+}
+
+export function findStageNames(workspaceId: string, stageIds: string[]) {
+  return prisma.stage.findMany({
+    where: { workspaceId, id: { in: stageIds } },
+    select: { id: true, name: true },
   })
 }
 
@@ -64,13 +148,14 @@ export function findWonDealsForVelocity(workspaceId: string, startDate: Date, ow
     where: {
       workspaceId,
       deletedAt: null,
-      status: "won",
       closedAt: { gte: startDate },
       ...ownerWhere,
+      AND: [buildWonDealWhere()],
     },
     select: {
       id: true,
       valueCents: true,
+      currency: true,
       createdAt: true,
       closedAt: true,
     },
@@ -106,35 +191,40 @@ export function findLeadSourcesWithWonDeals(workspaceId: string, start: Date, en
       deals: {
         where: {
           deletedAt: null,
-          status: "won",
           closedAt: { gte: start, lte: end },
           ...ownerWhere,
+          AND: [buildWonDealWhere()],
         },
-        select: { valueCents: true, utmSource: true },
+        select: { valueCents: true, currency: true, utmSource: true },
       },
     },
   })
 }
 
-export function findMarketingSpends(workspaceId: string, start: Date, end: Date) {
+export function findMarketingSpends(workspaceId: string, start: Date, end: Date, currency: string) {
   return prisma.marketingSpend.findMany({
     where: {
       workspaceId,
       periodStart: { gte: start },
       periodEnd: { lte: end },
+      currency: { in: currencyMatchValues(currency) },
     },
   })
 }
 
-export function buildMessageDateWhere(from?: string, to?: string): Prisma.MessageWhereInput {
+// ---------------------------------------------------------------------------
+// Qo'ng'iroqlar analitikasi
+// ---------------------------------------------------------------------------
+
+export function buildMessageDateWhere(from?: Date, to?: Date): Prisma.MessageWhereInput {
   if (!from && !to) {
     return {}
   }
 
   return {
     createdAt: {
-      ...(from ? { gte: new Date(from) } : {}),
-      ...(to ? { lte: new Date(to) } : {}),
+      ...(from ? { gte: from } : {}),
+      ...(to ? { lte: to } : {}),
     },
   }
 }
@@ -187,12 +277,14 @@ export function buildConversationWhere(
   }
 }
 
+/** Qo'ng'iroqlar umumiy ko'rsatkichlari: 5 ta alohida COUNT o'rniga 1 GROUP BY + 1 aggregate. */
 export async function getCallMetrics(where: Prisma.MessageWhereInput) {
-  const [total, incoming, outgoing, missed, duration] = await Promise.all([
-    prisma.message.count({ where }),
-    prisma.message.count({ where: { ...where, callType: "incoming" } }),
-    prisma.message.count({ where: { ...where, callType: "outgoing" } }),
-    prisma.message.count({ where: { ...where, callType: "missed" } }),
+  const [typeGroups, duration] = await Promise.all([
+    prisma.message.groupBy({
+      by: ["callType"],
+      where,
+      _count: { _all: true },
+    }),
     prisma.message.aggregate({
       where: {
         ...where,
@@ -202,6 +294,18 @@ export async function getCallMetrics(where: Prisma.MessageWhereInput) {
       _sum: { callDurationSeconds: true },
     }),
   ])
+
+  let total = 0
+  let incoming = 0
+  let outgoing = 0
+  let missed = 0
+  for (const group of typeGroups) {
+    const count = group._count._all
+    total += count
+    if (group.callType === "incoming") incoming += count
+    else if (group.callType === "outgoing") outgoing += count
+    else if (group.callType === "missed") missed += count
+  }
 
   return {
     total,
@@ -213,81 +317,144 @@ export async function getCallMetrics(where: Prisma.MessageWhereInput) {
   }
 }
 
-export function findHeatmapMessages(input: {
-  workspaceId: string
-  canViewAllDeals: boolean
+export interface CallAssigneeBucketRow {
   userId: string
-  rangeStart: Date
+  callType: string
+  count: number
+  durationSum: number
+  durationCount: number
+}
+
+/**
+ * Xodimlar kesimidagi qo'ng'iroqlar — bitta GROUP BY so'rovi (avvalgi
+ * har bir xodim uchun 5 ta COUNT, ya'ni N+1 o'rniga).
+ */
+export function groupCallMetricsByAssignee(input: {
+  workspaceId: string
+  from?: Date
+  to?: Date
+  userId?: string
+  scope?: AnalyticsOrgScopeInput
 }) {
-  return prisma.message.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      createdAt: { gte: input.rangeStart },
-      ...(input.canViewAllDeals
-        ? {}
-        : {
-            conversation: {
-              OR: [
-                { assignedUserId: input.userId },
-                {
-                  AND: [
-                    { assignedUserId: null },
-                    {
-                      channelAccount: {
-                        OR: [
-                          { userId: input.userId },
-                          {
-                            members: {
-                              some: {
-                                workspaceId: input.workspaceId,
-                                userId: input.userId,
-                              },
-                            },
-                          },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              ],
-            },
-          }),
-    },
+  return prisma.$queryRaw<CallAssigneeBucketRow[]>(Prisma.sql`
+    SELECT
+      c."assignedUserId" AS "userId",
+      m."callType" AS "callType",
+      COUNT(*)::int AS "count",
+      COALESCE(SUM(m."callDurationSeconds") FILTER (WHERE m."callDurationSeconds" > 0), 0)::float8 AS "durationSum",
+      (COUNT(*) FILTER (WHERE m."callDurationSeconds" > 0))::int AS "durationCount"
+    FROM "Message" m
+    JOIN "Conversation" c
+      ON c."workspaceId" = m."workspaceId"
+      AND c."id" = m."conversationId"
+    WHERE m."workspaceId" = ${input.workspaceId}
+      AND c."workspaceId" = ${input.workspaceId}
+      AND m."callType" IS NOT NULL
+      AND c."assignedUserId" IS NOT NULL
+      ${input.from ? Prisma.sql`AND m."createdAt" >= ${utcTimestampSql(input.from)}` : Prisma.empty}
+      ${input.to ? Prisma.sql`AND m."createdAt" <= ${utcTimestampSql(input.to)}` : Prisma.empty}
+      ${input.userId ? Prisma.sql`AND c."assignedUserId" = ${input.userId}` : Prisma.empty}
+      ${buildConversationScopeSql(input.workspaceId, input.scope)}
+    GROUP BY c."assignedUserId", m."callType"
+  `)
+}
+
+export function findUsersByIds(userIds: string[]) {
+  return prisma.user.findMany({
+    where: { id: { in: userIds } },
     select: {
-      createdAt: true,
+      id: true,
+      name: true,
+      email: true,
     },
   })
 }
 
-export function findHeatmapTimelineEvents(workspaceId: string, rangeStart: Date) {
-  return prisma.timelineEvent.findMany({
-    where: {
-      workspaceId,
-      createdAt: { gte: rangeStart },
-    },
-    select: { createdAt: true },
-  })
+// ---------------------------------------------------------------------------
+// Faollik xaritasi (SQL GROUP BY — xabarlar xotiraga yuklanmaydi)
+// ---------------------------------------------------------------------------
+
+export interface HeatmapBucketRow {
+  /** PostgreSQL DOW: 0 = Yakshanba ... 6 = Shanba */
+  dow: number
+  hour: number
+  count: number
 }
 
-export function findAssignedConversationUsers(where: Prisma.ConversationWhereInput) {
-  return prisma.conversation.findMany({
-    where: {
-      ...where,
-      assignedUserId: { not: null },
-    },
-    select: {
-      assignedUserId: true,
-      assignedUser: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-        },
-      },
-    },
-    distinct: ["assignedUserId"],
-  })
+export function groupHeatmapMessageBuckets(input: {
+  workspaceId: string
+  rangeStart: Date
+  timeZone: string
+  /** Berilsa — faqat shu foydalanuvchiga ko'rinadigan suhbatlar xabarlari. */
+  scopeUserId?: string
+}) {
+  const localCreatedAt = zonedColumnSql(Prisma.sql`m."createdAt"`, input.timeZone)
+  const scopeUserId = input.scopeUserId
+
+  const joinSql = scopeUserId
+    ? Prisma.sql`
+      JOIN "Conversation" c
+        ON c."workspaceId" = m."workspaceId"
+        AND c."id" = m."conversationId"
+      JOIN "ChannelAccount" ca
+        ON ca."workspaceId" = c."workspaceId"
+        AND ca."id" = c."channelAccountId"`
+    : Prisma.empty
+
+  const scopeSql = scopeUserId
+    ? Prisma.sql`AND (
+        c."assignedUserId" = ${scopeUserId}
+        OR (
+          c."assignedUserId" IS NULL
+          AND (
+            ca."userId" = ${scopeUserId}
+            OR EXISTS (
+              SELECT 1 FROM "ChannelAccountMember" cam
+              WHERE cam."workspaceId" = c."workspaceId"
+                AND cam."channelAccountId" = c."channelAccountId"
+                AND cam."userId" = ${scopeUserId}
+            )
+          )
+        )
+      )`
+    : Prisma.empty
+
+  return prisma.$queryRaw<HeatmapBucketRow[]>(Prisma.sql`
+    SELECT
+      EXTRACT(DOW FROM ${localCreatedAt})::int AS "dow",
+      EXTRACT(HOUR FROM ${localCreatedAt})::int AS "hour",
+      COUNT(*)::int AS "count"
+    FROM "Message" m
+    ${joinSql}
+    WHERE m."workspaceId" = ${input.workspaceId}
+      AND m."createdAt" >= ${utcTimestampSql(input.rangeStart)}
+      ${scopeSql}
+    GROUP BY 1, 2
+  `)
 }
+
+export function groupHeatmapTimelineBuckets(input: {
+  workspaceId: string
+  rangeStart: Date
+  timeZone: string
+}) {
+  const localCreatedAt = zonedColumnSql(Prisma.sql`t."createdAt"`, input.timeZone)
+
+  return prisma.$queryRaw<HeatmapBucketRow[]>(Prisma.sql`
+    SELECT
+      EXTRACT(DOW FROM ${localCreatedAt})::int AS "dow",
+      EXTRACT(HOUR FROM ${localCreatedAt})::int AS "hour",
+      COUNT(*)::int AS "count"
+    FROM "TimelineEvent" t
+    WHERE t."workspaceId" = ${input.workspaceId}
+      AND t."createdAt" >= ${utcTimestampSql(input.rangeStart)}
+    GROUP BY 1, 2
+  `)
+}
+
+// ---------------------------------------------------------------------------
+// Sotuv voronkasi
+// ---------------------------------------------------------------------------
 
 export function findFunnelPipelinesWithStages(input: {
   workspaceId: string
@@ -334,29 +501,42 @@ export function findFunnelPipelinesWithStages(input: {
   })
 }
 
-export function countDealsByStage(where: Prisma.DealWhereInput) {
-  return prisma.deal.count({ where })
+/** Bosqichlar bo'yicha bitimlar soni — har bir bosqich uchun alohida COUNT o'rniga bitta GROUP BY. */
+export function groupDealCountsByStage(where: Prisma.DealWhereInput) {
+  return prisma.deal.groupBy({
+    by: ["stageId"],
+    where,
+    _count: { _all: true },
+  })
 }
 
-export function aggregateDealValue(where: Prisma.DealWhereInput) {
-  return prisma.deal.aggregate({
+/** Bosqichlar bo'yicha summa (chaqiruvchi valyuta filtrini `where` ga qo'shadi). */
+export function groupDealValueByStage(where: Prisma.DealWhereInput) {
+  return prisma.deal.groupBy({
+    by: ["stageId"],
     where,
+    _count: { _all: true },
     _sum: { valueCents: true },
   })
 }
 
-export function findWonDealsOverview(workspaceId: string, periodStart: Date, ownerWhere: { ownerId?: string }) {
+// ---------------------------------------------------------------------------
+// Savdo ko'rinishi (sales overview)
+// ---------------------------------------------------------------------------
+
+export function findWonDealsOverview(workspaceId: string, periodStart: Date, ownerId?: string) {
   return prisma.deal.findMany({
     where: {
       workspaceId,
-      status: "won",
       closedAt: { gte: periodStart },
       deletedAt: null,
-      ...ownerWhere,
+      ...(ownerId ? { ownerId } : {}),
+      AND: [buildWonDealWhere()],
     },
     select: {
       id: true,
       valueCents: true,
+      currency: true,
       closedAt: true,
       ownerId: true,
       owner: {
@@ -376,92 +556,182 @@ export function findWonDealsOverview(workspaceId: string, periodStart: Date, own
   })
 }
 
-export function aggregatePreviousWonDeals(workspaceId: string, prevStart: Date, periodStart: Date, ownerWhere: { ownerId?: string }) {
+export function aggregatePreviousWonDeals(
+  workspaceId: string,
+  prevStart: Date,
+  periodStart: Date,
+  ownerId: string | undefined,
+  currency: string
+) {
   return prisma.deal.aggregate({
     where: {
       workspaceId,
-      status: "won",
       closedAt: { gte: prevStart, lt: periodStart },
       deletedAt: null,
-      ...ownerWhere,
+      ...(ownerId ? { ownerId } : {}),
+      AND: [buildWonDealWhere(), buildCurrencyWhere(currency)],
     },
     _sum: { valueCents: true },
-    _count: true,
   })
 }
 
-export function countOpenDeals(workspaceId: string, ownerWhere: { ownerId?: string }) {
+export function countOpenDeals(workspaceId: string, ownerId?: string) {
   return prisma.deal.count({
     where: {
       workspaceId,
-      status: "open",
       deletedAt: null,
-      ...ownerWhere,
+      ...(ownerId ? { ownerId } : {}),
+      AND: [buildOpenDealWhere()],
     },
   })
 }
 
-export function countNewLeads(workspaceId: string, periodStart: Date) {
+export function countNewLeads(workspaceId: string, periodStart: Date, ownerId?: string) {
   return prisma.lead.count({
     where: {
       workspaceId,
       createdAt: { gte: periodStart },
       deletedAt: null,
+      ...(ownerId ? { ownerId } : {}),
     },
   })
 }
 
-export function findVelocityWonDeals(workspaceId: string, ownerScope?: string) {
-  return prisma.deal.findMany({
-    where: {
-      workspaceId,
-      status: "won",
-      deletedAt: null,
-      ...(ownerScope ? { ownerId: ownerScope } : {}),
-    },
-    select: {
-      id: true,
-      createdAt: true,
-      closedAt: true,
-    },
-  })
-}
-
-export function findVelocityOpenDeals(workspaceId: string, ownerScope?: string) {
-  return prisma.deal.findMany({
-    where: {
-      workspaceId,
-      status: "open",
-      deletedAt: null,
-      ...(ownerScope ? { ownerId: ownerScope } : {}),
-    },
-    select: {
-      id: true,
-      title: true,
-      stageId: true,
-      stageChangedAt: true,
-    },
-  })
-}
+// ---------------------------------------------------------------------------
+// Savdo tezligi (velocity) — SQL agregatlar, bitimlar xotiraga yuklanmaydi
+// ---------------------------------------------------------------------------
 
 export function findVelocityStages(workspaceId: string) {
   return prisma.stage.findMany({
-    where: { workspaceId, deletedAt: null },
-    select: { id: true, name: true },
+    where: { workspaceId },
+    select: { id: true, name: true, stageType: true, deletedAt: true },
+    orderBy: [{ pipelineId: "asc" }, { order: "asc" }],
   })
 }
 
-export function findWonDealsWithAttribution(workspaceId: string, ownerScope?: string) {
+export interface VelocityWonCycleRow {
+  count: number
+  avgSeconds: number
+}
+
+/**
+ * Yutilgan bitimlarning o'rtacha yopilish vaqti.
+ * Yutilgan = status "won" YOKI bosqichi yutilgan turdagi (`wonStageIds`
+ * chaqiruvchida `getEffectiveStageType` bilan hisoblanadi — buildWonDealWhere bilan bir xil qoida).
+ */
+export function aggregateWonDealCycle(input: {
+  workspaceId: string
+  wonStageIds: string[]
+  ownerId?: string
+  closedFrom: Date
+  closedTo?: Date
+}) {
+  const wonCondition = input.wonStageIds.length > 0
+    ? Prisma.sql`(d."status" = 'won' OR d."stageId" IN (${Prisma.join(input.wonStageIds)}))`
+    : Prisma.sql`d."status" = 'won'`
+
+  return prisma.$queryRaw<VelocityWonCycleRow[]>(Prisma.sql`
+    SELECT
+      COUNT(*)::int AS "count",
+      COALESCE(AVG(EXTRACT(EPOCH FROM (d."closedAt" - d."createdAt"))), 0)::float8 AS "avgSeconds"
+    FROM "Deal" d
+    WHERE d."workspaceId" = ${input.workspaceId}
+      AND d."deletedAt" IS NULL
+      AND d."closedAt" IS NOT NULL
+      AND d."closedAt" >= ${utcTimestampSql(input.closedFrom)}
+      ${input.closedTo ? Prisma.sql`AND d."closedAt" <= ${utcTimestampSql(input.closedTo)}` : Prisma.empty}
+      AND ${wonCondition}
+      ${ownerConditionSql(input.ownerId)}
+  `)
+}
+
+export interface VelocityStageSummaryRow {
+  stageId: string
+  dealCount: number
+  avgSeconds: number
+}
+
+export interface VelocityStageDealRow {
+  id: string
+  title: string | null
+  stageId: string
+  ageSeconds: number
+}
+
+/**
+ * Ochiq bitimlar sharti: status won/lost emas va bosqich yopiq (won/lost
+ * turidagi) emas — `openStageIds` faqat ochiq bosqichlarni o'z ichiga oladi.
+ * Chaqiruvchi `openStageIds` bo'sh emasligini kafolatlashi kerak.
+ */
+function openDealsInStagesSql(input: { workspaceId: string; openStageIds: string[]; ownerId?: string }): Prisma.Sql {
+  return Prisma.sql`
+    d."workspaceId" = ${input.workspaceId}
+    AND d."deletedAt" IS NULL
+    AND d."status" NOT IN ('won', 'lost')
+    AND d."stageId" IN (${Prisma.join(input.openStageIds)})
+    ${ownerConditionSql(input.ownerId)}
+  `
+}
+
+export function aggregateOpenDealsByStage(input: { workspaceId: string; openStageIds: string[]; ownerId?: string }) {
+  return prisma.$queryRaw<VelocityStageSummaryRow[]>(Prisma.sql`
+    SELECT
+      d."stageId" AS "stageId",
+      COUNT(*)::int AS "dealCount",
+      COALESCE(AVG(${stageAgeSecondsSql()}), 0)::float8 AS "avgSeconds"
+    FROM "Deal" d
+    WHERE ${openDealsInStagesSql(input)}
+    GROUP BY d."stageId"
+  `)
+}
+
+/** Har bir bosqichda eng uzoq turgan `perStage` ta ochiq bitim (window function bilan). */
+export function findOldestOpenDealsByStage(input: {
+  workspaceId: string
+  openStageIds: string[]
+  ownerId?: string
+  perStage: number
+}) {
+  return prisma.$queryRaw<VelocityStageDealRow[]>(Prisma.sql`
+    SELECT ranked."id", ranked."title", ranked."stageId", ranked."ageSeconds"
+    FROM (
+      SELECT
+        d."id",
+        d."title",
+        d."stageId",
+        (${stageAgeSecondsSql()})::float8 AS "ageSeconds",
+        ROW_NUMBER() OVER (PARTITION BY d."stageId" ORDER BY d."stageChangedAt" ASC, d."id" ASC) AS "rowNumber"
+      FROM "Deal" d
+      WHERE ${openDealsInStagesSql(input)}
+    ) ranked
+    WHERE ranked."rowNumber" <= ${input.perStage}::int
+  `)
+}
+
+// ---------------------------------------------------------------------------
+// ROI
+// ---------------------------------------------------------------------------
+
+export function findWonDealsWithAttribution(
+  workspaceId: string,
+  input: { ownerId?: string; closedFrom: Date; closedTo?: Date }
+) {
   return prisma.deal.findMany({
     where: {
       workspaceId,
-      status: "won",
       deletedAt: null,
-      ...(ownerScope ? { ownerId: ownerScope } : {}),
+      closedAt: {
+        gte: input.closedFrom,
+        ...(input.closedTo ? { lte: input.closedTo } : {}),
+      },
+      ...(input.ownerId ? { ownerId: input.ownerId } : {}),
+      AND: [buildWonDealWhere()],
     },
     select: {
       id: true,
       valueCents: true,
+      currency: true,
+      ownerId: true,
       leadSourceId: true,
       utmSource: true,
       contact: {
@@ -482,20 +752,58 @@ export function findWonDealsWithAttribution(workspaceId: string, ownerScope?: st
   })
 }
 
-export function groupMarketingSpendByUtmSource(workspaceId: string) {
+/** Davr bilan kesishgan xarajat yozuvlari (yozuv davri tahlil oralig'i bilan ustma-ust tushsa). */
+function buildMarketingSpendPeriodWhere(
+  workspaceId: string,
+  from: Date,
+  to?: Date
+): Prisma.MarketingSpendWhereInput {
+  return {
+    workspaceId,
+    periodEnd: { gte: from },
+    ...(to ? { periodStart: { lte: to } } : {}),
+  }
+}
+
+export function groupMarketingSpendByUtmSource(
+  workspaceId: string,
+  input: { currency: string; from: Date; to?: Date }
+) {
   return prisma.marketingSpend.groupBy({
     by: ["utmSource"],
-    where: { workspaceId },
+    where: {
+      ...buildMarketingSpendPeriodWhere(workspaceId, input.from, input.to),
+      currency: { in: currencyMatchValues(input.currency) },
+    },
     _sum: { amountCents: true },
   })
 }
 
-export function findLeadsWithAttribution(workspaceId: string, ownerScope?: string) {
+export function countMarketingSpendOutsideCurrency(
+  workspaceId: string,
+  input: { currency: string; from: Date; to?: Date }
+) {
+  return prisma.marketingSpend.count({
+    where: {
+      ...buildMarketingSpendPeriodWhere(workspaceId, input.from, input.to),
+      currency: { notIn: currencyMatchValues(input.currency) },
+    },
+  })
+}
+
+export function findLeadsWithAttribution(
+  workspaceId: string,
+  input: { ownerId?: string; createdFrom: Date; createdTo?: Date }
+) {
   return prisma.lead.findMany({
     where: {
       workspaceId,
       deletedAt: null,
-      ...(ownerScope ? { ownerId: ownerScope } : {}),
+      createdAt: {
+        gte: input.createdFrom,
+        ...(input.createdTo ? { lte: input.createdTo } : {}),
+      },
+      ...(input.ownerId ? { ownerId: input.ownerId } : {}),
     },
     select: {
       id: true,

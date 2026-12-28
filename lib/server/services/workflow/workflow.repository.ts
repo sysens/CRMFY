@@ -84,6 +84,7 @@ type WorkflowApprovalRow = {
   status: string
   requestedAt: Date
   decidedAt: Date | null
+  decidedByUserId: string | null
   decisionNote: string | null
 }
 
@@ -102,6 +103,7 @@ type WorkflowFormRequestRow = {
   submissionJson: JsonValue | null
   requestedAt: Date
   submittedAt: Date | null
+  submittedByUserId: string | null
 }
 
 const workflowSelect = {
@@ -441,31 +443,39 @@ export async function createApproval(input: {
   return mapApproval(row)
 }
 
-export async function updateApproval(approvalId: string, data: {
-  status: string
+/**
+ * Approval'ni atomik ravishda hal qiladi: faqat hali `pending` bo'lsa yangilanadi.
+ * Parallel/takroriy so'rovlarda faqat bittasi `true` oladi (execution ikki marta davom etmasligi uchun).
+ */
+export async function decideApproval(workspaceId: string, approvalId: string, data: {
+  status: "approved" | "rejected"
   decisionNote: string | null
   decidedAt: Date
+  decidedByUserId: string
   decisionPayload: JsonValue | null
-}): Promise<void> {
-  await prisma.workflowApproval.update({
-    where: { id: approvalId },
+}): Promise<boolean> {
+  const result = await prisma.workflowApproval.updateMany({
+    where: { id: approvalId, workspaceId, status: "pending" },
     data: {
       status: data.status,
       decisionNote: data.decisionNote,
       decidedAt: data.decidedAt,
+      decidedByUserId: data.decidedByUserId,
       decisionPayload: data.decisionPayload as Prisma.InputJsonValue,
     },
   })
+  return result.count === 1
 }
 
-export async function findPendingApproval(workspaceId: string, workflowId: string, approvalId: string): Promise<WorkflowApprovalRecord | null> {
+/** Workspace + workflow doirasidagi approval (statusidan qat'i nazar). */
+export async function findApprovalForWorkflow(workspaceId: string, workflowId: string, approvalId: string): Promise<WorkflowApprovalRecord | null> {
   const row = (await prisma.workflowApproval.findFirst({
     where: {
       id: approvalId,
       workspaceId,
-      status: "pending",
       execution: {
         workflowId,
+        workspaceId,
       },
     },
   })) as WorkflowApprovalRow | null
@@ -494,22 +504,29 @@ export async function createFormRequest(input: {
   return mapFormRequest(row)
 }
 
-export async function updateFormRequest(formRequestId: string, data: {
-  status: string
+/**
+ * Form so'rovini atomik ravishda `pending` → `submitted` holatiga o'tkazadi.
+ * Faqat bitta (birinchi) so'rov `true` oladi.
+ */
+export async function submitFormRequest(workspaceId: string, formRequestId: string, data: {
   submissionJson: JsonValue
   submittedAt: Date
-}): Promise<void> {
-  await prisma.workflowFormRequest.update({
-    where: { id: formRequestId },
+  submittedByUserId: string
+}): Promise<boolean> {
+  const result = await prisma.workflowFormRequest.updateMany({
+    where: { id: formRequestId, workspaceId, status: "pending" },
     data: {
-      status: data.status,
+      status: "submitted",
       submissionJson: data.submissionJson as Prisma.InputJsonValue,
       submittedAt: data.submittedAt,
+      submittedByUserId: data.submittedByUserId,
     },
   })
+  return result.count === 1
 }
 
-export async function findPendingFormRequest(
+/** Workspace + workflow doirasidagi form so'rovi (statusidan qat'i nazar). */
+export async function findFormRequestForWorkflow(
   workspaceId: string,
   workflowId: string,
   formRequestId: string
@@ -518,14 +535,46 @@ export async function findPendingFormRequest(
     where: {
       id: formRequestId,
       workspaceId,
-      status: "pending",
       execution: {
         workflowId,
+        workspaceId,
       },
     },
   })) as WorkflowFormRequestRow | null
 
   return row ? mapFormRequest(row) : null
+}
+
+/** Berilgan userId'lardan qaysilari workspace a'zosi ekanini qaytaradi. */
+export async function findWorkspaceMemberUserIds(workspaceId: string, userIds: string[]): Promise<Set<string>> {
+  if (userIds.length === 0) {
+    return new Set()
+  }
+  const rows = await prisma.workspaceMember.findMany({
+    where: { workspaceId, userId: { in: userIds } },
+    select: { userId: true },
+  })
+  return new Set(rows.map((row) => row.userId))
+}
+
+export async function isWorkspaceMember(workspaceId: string, userId: string): Promise<boolean> {
+  const member = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId } },
+    select: { id: true },
+  })
+  return Boolean(member)
+}
+
+/** Berilgan org unit ID'laridan qaysilari shu workspace'ga tegishli ekanini qaytaradi. */
+export async function findWorkspaceOrgUnitIds(workspaceId: string, orgUnitIds: string[]): Promise<Set<string>> {
+  if (orgUnitIds.length === 0) {
+    return new Set()
+  }
+  const rows = await prisma.orgUnit.findMany({
+    where: { workspaceId, id: { in: orgUnitIds } },
+    select: { id: true },
+  })
+  return new Set(rows.map((row) => row.id))
 }
 
 export async function listExecutions(filters: WorkflowExecutionFilters): Promise<WorkflowExecutionRecord[]> {

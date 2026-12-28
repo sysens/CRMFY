@@ -14,16 +14,26 @@ export interface DealFilters {
   cursor?: string | null
 }
 
+export interface DealDateRangeFilter {
+  field: "createdAt" | "closedAt"
+  start: Date
+  end: Date
+}
+
 export interface DealKanbanFilters {
   workspaceId: string
   pipelineId?: string
   stageId?: string
   ownerId?: string
   branchId?: string
+  leadSourceId?: string
   status?: string
   search?: string
   showClosed?: boolean
+  dateRange?: DealDateRangeFilter | null
+  /** Faqat bitta ustun (stageId) uchun keyingi sahifa */
   cursor?: string | null
+  /** Har bir ustun uchun kartalar soni */
   limit?: number
 }
 

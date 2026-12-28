@@ -33,7 +33,7 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { useState } from 'react'
 import { Pencil } from 'lucide-react'
-import type { Task, TaskBucket, TaskColumn } from '../types'
+import type { Task, TaskBucket, TaskColumn, TaskUpdatePayload } from '../types'
 import { TaskCard } from '../TaskCard'
 import { bucketDueAt } from '../utils/dateUtils'
 import { logger } from '@/lib/utils/logger'
@@ -50,7 +50,7 @@ interface SortableTaskItemProps {
   task: Task
   onCompleteToggle: (task: Task, nextDone: boolean) => void
   onDelete: (task: Task) => void
-  onUpdate: (task: Task, payload: Partial<Pick<Task, 'type' | 'contact' | 'deal' | 'title' | 'description' | 'owner' | 'assignees' | 'reminderAt'>>) => Promise<void>
+  onUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   isSelected: boolean
   onSelectToggle: (id: string) => void
   isHighlighted?: boolean
@@ -114,7 +114,7 @@ interface ColumnProps {
   onCompleteToggle: (task: Task, nextDone: boolean) => void
   onDelete: (task: Task) => void
   onEditColumn: (column: TaskColumn) => void
-  onUpdate: (task: Task, payload: Partial<Pick<Task, 'type' | 'contact' | 'deal' | 'title' | 'description' | 'owner' | 'assignees' | 'reminderAt'>>) => Promise<void>
+  onUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   onToggleCollapsed: (id: string) => void
   selectedTaskIds: string[]
   onSelectToggle: (id: string) => void
@@ -134,7 +134,8 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
   onSelectToggle,
   highlightId,
 }: ColumnProps) {
-  const count = column.tasks.length
+  const count = column.totalCount ?? column.tasks.length
+  const hiddenCount = Math.max(0, count - column.tasks.length)
   return (
     <WorkflowKanbanColumnShell
       accentColor={column.accentColor.startsWith('#') ? column.accentColor : undefined}
@@ -170,6 +171,11 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
                 isHighlighted={task.id === highlightId}
               />
             ))}
+            {hiddenCount > 0 ? (
+              <p className="rounded-xl border border-dashed border-border/70 px-3 py-2 text-center text-[11px] text-neutral-500 dark:text-neutral-400">
+                Yana {hiddenCount} ta vazifa ko&apos;rsatilmagan. Qidiruv yoki filtrdan foydalaning.
+              </p>
+            ) : null}
           </div>
         </SortableContext>
       </DroppableColumnBody>
@@ -192,48 +198,56 @@ interface TaskColumnsProps {
   findColumnId: (id: string) => string | undefined
   onCompleteToggle: (task: Task, nextDone: boolean) => void
   onDelete: (task: Task) => void
-  onUpdate: (task: Task, payload: Partial<Pick<Task, 'type' | 'contact' | 'deal' | 'title' | 'description' | 'owner' | 'assignees' | 'reminderAt'>>) => Promise<void>
+  onUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   selectedTaskIds: string[]
   onSelectToggle: (id: string) => void
   highlightId: string | null
   onLoadColumns: () => Promise<void>
 }
 
-export interface TaskOrderUpdate {
-  id: string
-  dueAt: string
+/** Bulk reorder endpoint bir so'rovda qabul qiladigan maksimal vazifalar soni */
+const REORDER_CHUNK_SIZE = 100
+
+/**
+ * Ustunlar orasida ko'chirilganda faqat ko'chirilgan vazifaning SANASI o'zgaradi —
+ * vaqti (soat:daqiqa) saqlanadi. Boshqa vazifalarning muddatiga tegilmaydi.
+ */
+export function computeMovedTaskDueAt(targetColumnId: TaskBucket, task: Task): string | null {
+  const next = bucketDueAt(targetColumnId, task.dueAt)
+  if (Number.isNaN(next.getTime())) return null
+  return next.toISOString()
 }
 
-export function buildColumnOrderUpdates(columnId: TaskBucket, tasks: Task[]): TaskOrderUpdate[] {
-  if (tasks.length === 0) return []
+/** Ustun ichidagi yangi tartib — sortOrder sifatida saqlanadigan id'lar ketma-ketligi */
+export function buildColumnSortOrderIds(tasks: Task[]): string[] {
+  return tasks.map((task) => task.id)
+}
 
-  const baseDueAt = bucketDueAt(columnId, tasks[0].dueAt)
-  baseDueAt.setSeconds(0, 0)
-
-  return tasks.map((task, index) => {
-    const nextDueAt = new Date(baseDueAt)
-    nextDueAt.setMinutes(baseDueAt.getMinutes() + index)
-    return {
-      id: task.id,
-      dueAt: nextDueAt.toISOString(),
+async function persistColumnOrder(ids: string[]) {
+  for (let offset = 0; offset < ids.length; offset += REORDER_CHUNK_SIZE) {
+    const response = await fetchWithCsrf('/api/tasks/bulk', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ids: ids.slice(offset, offset + REORDER_CHUNK_SIZE),
+        reorder: true,
+        reorderOffset: offset,
+      }),
+    })
+    if (!response.ok) {
+      throw new Error(`Task reorder failed with status ${response.status}`)
     }
-  })
+  }
 }
 
-async function persistTaskOrderUpdates(updates: TaskOrderUpdate[]) {
-  const responses = await Promise.all(
-    updates.map((update) =>
-      fetchWithCsrf(`/api/tasks/${update.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dueAt: update.dueAt }),
-      })
-    )
-  )
-
-  const failedResponse = responses.find((response) => !response.ok)
-  if (failedResponse) {
-    throw new Error(`Task reorder failed with status ${failedResponse.status}`)
+async function persistMovedTaskDueAt(taskId: string, dueAt: string) {
+  const response = await fetchWithCsrf(`/api/tasks/${taskId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ dueAt }),
+  })
+  if (!response.ok) {
+    throw new Error(`Task move failed with status ${response.status}`)
   }
 }
 
@@ -324,8 +338,8 @@ export function TaskColumns({
         })
 
         try {
-          const updates = buildColumnOrderUpdates(activeColumnId as TaskBucket, reorderedTasks)
-          await persistTaskOrderUpdates(updates)
+          // Faqat tartib saqlanadi — vazifalarning muddati (dueAt) o'zgarmaydi
+          await persistColumnOrder(buildColumnSortOrderIds(reorderedTasks))
           await onLoadColumns()
         } catch (err) {
           logger.error('Vazifa tartibini saqlashda xatolik', err, { columnId: activeColumnId })
@@ -361,9 +375,12 @@ export function TaskColumns({
       )
 
       try {
-        const sourceUpdates = buildColumnOrderUpdates(activeColumnId as TaskBucket, sourceTasks)
-        const targetUpdates = buildColumnOrderUpdates(overColumnId as TaskBucket, targetTasks)
-        await persistTaskOrderUpdates([...sourceUpdates, ...targetUpdates])
+        const nextDueAt = computeMovedTaskDueAt(overColumnId as TaskBucket, movingTask)
+        if (nextDueAt && new Date(nextDueAt).getTime() !== new Date(movingTask.dueAt).getTime()) {
+          await persistMovedTaskDueAt(movingTask.id, nextDueAt)
+        }
+        // Manba ustunining tartibi o'zgarmaydi; faqat maqsad ustun tartibi saqlanadi
+        await persistColumnOrder(buildColumnSortOrderIds(targetTasks))
         await onLoadColumns()
       } catch (err) {
         logger.error('Vazifa ustunini o‘zgartirishda xatolik', err, {

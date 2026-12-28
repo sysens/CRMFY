@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { Copy, Loader2, RefreshCw, Eye } from "lucide-react"
+import { AlertTriangle, Copy, Eye, EyeOff, KeyRound, Loader2, RefreshCw, ShieldCheck } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -27,6 +27,8 @@ const FIELD_TYPES = [
   { value: "phone", label: "Telefon" },
   { value: "textarea", label: "Uzun matn" },
 ] as const
+
+const SECRET_MASK = "•".repeat(24)
 
 interface PipelineStage {
   id: string
@@ -55,6 +57,9 @@ interface WebformListItem {
   pipeline?: { id: string; name: string }
   stage?: { id: string; name: string }
   _count?: { submissions: number }
+  webhookEnabled?: boolean
+  hasWebhookSecret?: boolean
+  successRedirectUrl?: string | null
 }
 
 interface WebformDetail extends WebformListItem {
@@ -67,7 +72,18 @@ interface BuilderState {
   pipelineId: string
   stageId: string
   enabled: boolean
+  webhookEnabled: boolean
+  successRedirectUrl: string
   fields: WebformField[]
+}
+
+interface WebformMutationResponse {
+  webform?: { id: string }
+  webhookSecret?: string
+}
+
+interface WebhookSecretResponse {
+  webhookSecret?: string | null
 }
 
 const DEFAULT_FIELDS: WebformField[] = [
@@ -81,6 +97,8 @@ const defaultBuilder = (): BuilderState => ({
   pipelineId: "",
   stageId: "",
   enabled: true,
+  webhookEnabled: false,
+  successRedirectUrl: "",
   fields: [...DEFAULT_FIELDS],
 })
 
@@ -91,26 +109,34 @@ function getDefaultStageIdForPipeline(pipelines: Pipeline[], pipelineId: string)
 function getDefaultBuilderState(pipelines: Pipeline[]): BuilderState {
   const firstPipelineId = pipelines[0]?.id || ""
   return {
-    id: null,
-    name: "",
+    ...defaultBuilder(),
     pipelineId: firstPipelineId,
     stageId: getDefaultStageIdForPipeline(pipelines, firstPipelineId),
-    enabled: true,
-    fields: [...DEFAULT_FIELDS],
   }
+}
+
+function getPublicFormUrl(webhookUrl: string | undefined): string | null {
+  if (!webhookUrl) return null
+  const publicUrl = webhookUrl.replace(/\/api\/public\/webforms\/([^/]+)\/webhook$/, "/webforms/$1")
+  return publicUrl === webhookUrl ? null : publicUrl
 }
 
 const WebformsSettings = () => {
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [webforms, setWebforms] = useState<WebformListItem[]>([])
   const [details, setDetails] = useState<Record<string, WebformDetail & { webhookUrl?: string }>>({})
-
+  const [canEdit, setCanEdit] = useState(false)
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
+
+  // Ochiq secret'lar faqat xotirada (sahifa yangilansa yo'qoladi); hech qayerga saqlanmaydi
+  const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({})
+  const [visibleSecretId, setVisibleSecretId] = useState<string | null>(null)
+  const [secretBusyId, setSecretBusyId] = useState<string | null>(null)
 
   const [builder, setBuilder] = useState<BuilderState>(defaultBuilder())
   const [error, setError] = useState<string | null>(null)
@@ -140,6 +166,7 @@ const WebformsSettings = () => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Failed to load webforms")
       setWebforms(body.webforms || [])
+      setCanEdit(Boolean(body.permissions?.canEdit))
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load webforms")
     } finally {
@@ -191,6 +218,10 @@ const WebformsSettings = () => {
     }
   }
 
+  const rememberSecret = (id: string, secret: string) => {
+    setRevealedSecrets((prev) => ({ ...prev, [id]: secret }))
+  }
+
   const resetBuilder = () => {
     setBuilder(getDefaultBuilderState(pipelines))
   }
@@ -204,6 +235,7 @@ const WebformsSettings = () => {
   }
 
   const handleEdit = async (id: string) => {
+    if (!canEdit) return
     const cached = details[id]
     let detail = cached
     if (!detail) {
@@ -217,12 +249,15 @@ const WebformsSettings = () => {
       pipelineId: detail.pipeline?.id || detail.pipelineId || "",
       stageId: detail.stage?.id || detail.stageId || "",
       enabled: detail.enabled,
+      webhookEnabled: Boolean(detail.webhookEnabled),
+      successRedirectUrl: detail.successRedirectUrl || "",
       fields: detail.fieldsJson || DEFAULT_FIELDS,
     })
     setSelectedId(id)
   }
 
   const handleSave = async () => {
+    if (!canEdit) return
     if (!builder.name.trim()) {
       setError("Nom kiritilishi shart")
       return
@@ -235,6 +270,11 @@ const WebformsSettings = () => {
       setError("Tanlangan bosqich endi mavjud emas. Qaytadan tanlang.")
       return
     }
+    const successRedirectUrl = builder.successRedirectUrl.trim()
+    if (successRedirectUrl && !/^https?:\/\//i.test(successRedirectUrl)) {
+      setError("Muvaffaqiyat sahifasi to'liq URL bo'lishi kerak (https://...)")
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -243,14 +283,20 @@ const WebformsSettings = () => {
         pipelineId: builder.pipelineId,
         stageId: builder.stageId,
         enabled: builder.enabled,
+        webhookEnabled: builder.webhookEnabled,
+        successRedirectUrl: successRedirectUrl || null,
         fieldsJson: builder.fields.length > 0 ? builder.fields : DEFAULT_FIELDS,
       }
       const method = builder.id ? "PUT" : "POST"
       const url = builder.id ? `/api/webforms/${builder.id}` : "/api/webforms"
-      await api.request(url, {
+      const response = await api.request<WebformMutationResponse>(url, {
         method,
         body: JSON.stringify(payload),
       })
+      const savedId = response?.webform?.id ?? builder.id
+      if (savedId && response?.webhookSecret) {
+        rememberSecret(savedId, response.webhookSecret)
+      }
       resetBuilder()
       await loadWebforms()
       if (builder.id) await fetchDetail(builder.id)
@@ -262,12 +308,18 @@ const WebformsSettings = () => {
   }
 
   const handleDelete = async (id: string) => {
+    if (!canEdit) return
     setDeletingId(id)
     setError(null)
     try {
       await api.request(`/api/webforms/${id}`, { method: "DELETE" })
       await loadWebforms()
       setDetails((prev) => {
+        const next = { ...prev }
+        delete next[id]
+        return next
+      })
+      setRevealedSecrets((prev) => {
         const next = { ...prev }
         delete next[id]
         return next
@@ -283,12 +335,87 @@ const WebformsSettings = () => {
 
   const handleSelectPreview = async (id: string) => {
     setSelectedId(id)
+    setVisibleSecretId(null)
     if (!details[id]) {
       await fetchDetail(id)
     }
   }
 
+  const loadSecret = async (id: string): Promise<string | null> => {
+    const cached = revealedSecrets[id]
+    if (cached) return cached
+    const response = await api.request<WebhookSecretResponse>(`/api/webforms/${id}/webhook-secret`)
+    const secret = response?.webhookSecret ?? null
+    if (secret) rememberSecret(id, secret)
+    return secret
+  }
+
+  const handleToggleSecretVisibility = async (id: string) => {
+    if (!canEdit) return
+    if (visibleSecretId === id) {
+      setVisibleSecretId(null)
+      return
+    }
+    setSecretBusyId(id)
+    setError(null)
+    try {
+      const secret = await loadSecret(id)
+      if (secret) setVisibleSecretId(id)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kalitni yuklab bo'lmadi")
+    } finally {
+      setSecretBusyId(null)
+    }
+  }
+
+  const handleCopySecret = async (id: string) => {
+    if (!canEdit) return
+    setSecretBusyId(id)
+    setError(null)
+    try {
+      const secret = await loadSecret(id)
+      if (secret) await navigator.clipboard.writeText(secret)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kalitni nusxalab bo'lmadi")
+    } finally {
+      setSecretBusyId(null)
+    }
+  }
+
+  const handleRegenerateSecret = async (id: string, hadSecret: boolean) => {
+    if (!canEdit) return
+    if (
+      hadSecret &&
+      !window.confirm("Eski kalit darhol bekor bo'ladi va uni ishlatayotgan integratsiyalar to'xtaydi. Davom etasizmi?")
+    ) {
+      return
+    }
+    setSecretBusyId(id)
+    setError(null)
+    try {
+      const response = await api.request<WebhookSecretResponse>(`/api/webforms/${id}/webhook-secret`, {
+        method: "POST",
+      })
+      if (response?.webhookSecret) {
+        rememberSecret(id, response.webhookSecret)
+        setVisibleSecretId(id)
+      }
+      setDetails((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], hasWebhookSecret: true } } : prev))
+      await loadWebforms()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Kalitni yangilab bo'lmadi")
+    } finally {
+      setSecretBusyId(null)
+    }
+  }
+
   const selectedDetail = selectedId ? details[selectedId] : null
+  const selectedWebhookUrl = selectedDetail?.webhookUrl || "WEBHOOK_URL"
+  const selectedPublicFormUrl = getPublicFormUrl(selectedDetail?.webhookUrl)
+  const selectedSecret = selectedDetail ? revealedSecrets[selectedDetail.id] : undefined
+  const selectedSecretVisible = Boolean(selectedDetail && visibleSecretId === selectedDetail.id && selectedSecret)
+  const selectedHasSecret = Boolean(selectedDetail?.hasWebhookSecret || selectedSecret)
+  const selectedLegacyMode = Boolean(selectedDetail?.webhookEnabled && !selectedHasSecret)
 
   return (
     <Card className="border-neutral-200/70 bg-neutral-50/82 shadow-sm backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-900/62">
@@ -314,6 +441,7 @@ const WebformsSettings = () => {
             </div>
           ) : (
             <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
+              {canEdit ? (
               <Card className="border-border/70 bg-neutral-200/15 dark:bg-neutral-800/15 shadow-none">
                 <CardHeader className="pb-4">
                 <div className="flex items-center justify-between">
@@ -378,11 +506,38 @@ const WebformsSettings = () => {
                     </Label>
                   </div>
 
-                  <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-4 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300">
-                    <h4 className="font-semibold text-neutral-950 dark:text-neutral-50">Webhook URL orqali qabul qilish</h4>
-                    <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                      Kompaniya o'z saytida istalgan React yoki HTML formani yaratadi va submit paytida shu webform IDga bog'langan URLga JSON yoki form-data yuboradi.
-                    </p>
+                  <div className="space-y-4 rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-4 text-sm text-neutral-600 dark:border-neutral-800 dark:bg-neutral-900/70 dark:text-neutral-300">
+                    <div className="flex items-start gap-2">
+                      <Checkbox
+                        id="wf-webhook-enabled"
+                        className="mt-0.5"
+                        checked={builder.webhookEnabled}
+                        onCheckedChange={(checked) => setBuilder((prev) => ({ ...prev, webhookEnabled: Boolean(checked) }))}
+                      />
+                      <div>
+                        <Label htmlFor="wf-webhook-enabled" className="cursor-pointer font-semibold text-neutral-950 dark:text-neutral-50">
+                          Webhook URL orqali qabul qilish
+                        </Label>
+                        <p className="mt-1 text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                          Kompaniya o'z saytida istalgan React yoki HTML formani yaratadi va submit paytida shu webform IDga bog'langan URLga JSON yoki form-data yuboradi.
+                          Yoqilganda maxfiy kalit avtomatik yaratiladi va har bir so'rov shu kalit bilan imzolanishi shart. O'chiq bo'lsa webhook manzili so'rovlarni qabul qilmaydi.
+                        </p>
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="wf-success-url">Muvaffaqiyat sahifasi (ixtiyoriy)</Label>
+                      <Input
+                        id="wf-success-url"
+                        type="url"
+                        inputMode="url"
+                        value={builder.successRedirectUrl}
+                        onChange={(e) => setBuilder((prev) => ({ ...prev, successRedirectUrl: e.target.value }))}
+                        placeholder="https://sizningsayt.uz/rahmat"
+                      />
+                      <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                        <span className="font-semibold">_redirect</span> faqat shu manzil bilan bir xil domenga (origin) yo'naltiradi; boshqa manzillar e'tiborsiz qoldiriladi.
+                      </p>
+                    </div>
                   </div>
 
                   <div className="flex items-center gap-3">
@@ -399,6 +554,16 @@ const WebformsSettings = () => {
                   </div>
                 </CardContent>
               </Card>
+              ) : (
+              <Card className="border-border/70 bg-neutral-200/15 dark:bg-neutral-800/15 shadow-none">
+                <CardContent className="space-y-2 pt-6 text-sm text-neutral-600 dark:text-neutral-300">
+                  <p className="font-semibold text-neutral-950 dark:text-neutral-50">Ko'rish rejimi</p>
+                  <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
+                    Veb-formalarni ko'rishingiz mumkin. Yaratish, tahrirlash, o'chirish va webhook kalitlarini boshqarish uchun `settings:edit` huquqi kerak.
+                  </p>
+                </CardContent>
+              </Card>
+              )}
 
             <div className="space-y-4">
               <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none">
@@ -426,6 +591,11 @@ const WebformsSettings = () => {
                             <div className="flex items-center gap-2">
                               <span>{wf.name}</span>
                               {!wf.enabled && <span className="text-xs text-neutral-500 dark:text-neutral-400">(o'chirilgan)</span>}
+                              {wf.webhookEnabled && !wf.hasWebhookSecret && (
+                                <span title="Webhook kalitsiz (legacy) rejimda ishlayapti">
+                                  <AlertTriangle className="h-4 w-4 text-amber-500" aria-label="Webhook kalitsiz rejimda" />
+                                </span>
+                              )}
                             </div>
                           </TableCell>
                           <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
@@ -437,18 +607,22 @@ const WebformsSettings = () => {
                             <Button variant="ghost" size="sm" onClick={() => void handleSelectPreview(wf.id)}>
                               <Eye className="mr-1 h-4 w-4" /> Ko'rish
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => void handleEdit(wf.id)}>
-                              Tahrirlash
-                            </Button>
-                            <TimedUndoAction
-                              className="h-9"
-                              deleteLabel="O'chirish"
-                              disabled={deletingId === wf.id}
-                              initialSeconds={6}
-                              onConfirm={() => handleDelete(wf.id)}
-                              onImmediateDelete={() => handleDelete(wf.id)}
-                              undoLabel="Bekor"
-                            />
+                            {canEdit && (
+                              <>
+                                <Button variant="ghost" size="sm" onClick={() => void handleEdit(wf.id)}>
+                                  Tahrirlash
+                                </Button>
+                                <TimedUndoAction
+                                  className="h-9"
+                                  deleteLabel="O'chirish"
+                                  disabled={deletingId === wf.id}
+                                  initialSeconds={6}
+                                  onConfirm={() => handleDelete(wf.id)}
+                                  onImmediateDelete={() => handleDelete(wf.id)}
+                                  undoLabel="Bekor"
+                                />
+                              </>
+                            )}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -478,6 +652,85 @@ const WebformsSettings = () => {
                   </CardHeader>
                   <CardContent className="space-y-4">
 
+                    {!selectedDetail.webhookEnabled ? (
+                      <div className="rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
+                        Webhook o'chiq — bu manzil so'rovlarni qabul qilmaydi (404). Yoqish uchun formani tahrirlang.
+                      </div>
+                    ) : selectedLegacyMode ? (
+                      <div className="flex gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <div className="space-y-1">
+                          <p className="font-semibold">Diqqat: webhook maxfiy kalitsiz (legacy) rejimda ishlayapti.</p>
+                          <p>
+                            Istalgan kishi bu manzilga soxta lid yuborishi mumkin. Darhol kalit yarating va integratsiyani imzo bilan yuborishga o'tkazing —
+                            kalit yaratilgach imzosiz so'rovlar rad etiladi (401).
+                          </p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        Webhook yoqilgan — har bir so'rov maxfiy kalit bilan imzolanishi shart.
+                      </div>
+                    )}
+
+                    {selectedDetail.webhookEnabled && (
+                      <div className="space-y-2 rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
+                        <div className="flex items-center justify-between gap-3">
+                          <p className="flex items-center gap-2 text-sm font-semibold text-neutral-950 dark:text-neutral-50">
+                            <KeyRound className="h-4 w-4" /> Webhook maxfiy kaliti
+                          </p>
+                          {secretBusyId === selectedDetail.id && <Loader2 className="h-4 w-4 animate-spin text-neutral-500" />}
+                        </div>
+                        {canEdit ? (
+                          <>
+                            {selectedHasSecret && (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div className="min-w-0 flex-1 truncate rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
+                                  {selectedSecretVisible ? selectedSecret : SECRET_MASK}
+                                </div>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={secretBusyId === selectedDetail.id}
+                                  onClick={() => void handleToggleSecretVisibility(selectedDetail.id)}
+                                >
+                                  {selectedSecretVisible ? <EyeOff className="mr-2 h-4 w-4" /> : <Eye className="mr-2 h-4 w-4" />}
+                                  {selectedSecretVisible ? "Yashirish" : "Ko'rsatish"}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={secretBusyId === selectedDetail.id}
+                                  onClick={() => void handleCopySecret(selectedDetail.id)}
+                                >
+                                  <Copy className="mr-2 h-4 w-4" /> Nusxa olish
+                                </Button>
+                              </div>
+                            )}
+                            <Button
+                              variant={selectedHasSecret ? "outline" : "default"}
+                              size="sm"
+                              disabled={secretBusyId === selectedDetail.id}
+                              onClick={() => void handleRegenerateSecret(selectedDetail.id, selectedHasSecret)}
+                            >
+                              <RefreshCw className="mr-2 h-4 w-4" />
+                              {selectedHasSecret ? "Kalitni yangilash" : "Kalit yaratish"}
+                            </Button>
+                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                              Kalitni faqat o'z serveringizda saqlang — uni brauzer kodiga yoki HTML formaga qo'ymang.
+                            </p>
+                          </>
+                        ) : (
+                          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                            {selectedHasSecret
+                              ? "Kalit o'rnatilgan. Uni ko'rish yoki yangilash uchun settings:edit huquqi kerak."
+                              : "Kalit hali yaratilmagan. Yaratish uchun settings:edit huquqi kerak."}
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     <div className="space-y-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/70 p-4 dark:border-neutral-800 dark:bg-neutral-900/70">
                       <div className="flex items-center justify-between gap-3">
                         <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Webhook URL</p>
@@ -494,32 +747,76 @@ const WebformsSettings = () => {
                       <div className="rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
                         {selectedDetail.webhookUrl || "Webhook URL yuklanmadi"}
                       </div>
-                      <pre className="overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">{`await fetch("${selectedDetail.webhookUrl || "WEBHOOK_URL"}", {
+                      <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">Server tomonidan imzolab yuborish (Node.js)</p>
+                      <pre className="overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">{`import crypto from "node:crypto"
+
+// Kalit faqat serverda saqlanadi (masalan .env)
+const secret = process.env.CRMFY_WEBHOOK_SECRET
+const body = JSON.stringify({
+  name: "Ali Valiyev",
+  phone: "+998901234567",
+  email: "ali@example.com",
+  message: "Men bilan bog'laning"
+})
+
+// Imzo yuboriladigan RAW body baytlari ustida hisoblanadi
+const signature = "sha256=" +
+  crypto.createHmac("sha256", secret).update(body).digest("hex")
+
+await fetch("${selectedWebhookUrl}", {
   method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    name: "Ali Valiyev",
-    phone: "+998901234567",
-    email: "ali@example.com",
-    message: "Men bilan bog'laning"
-  })
+  headers: {
+    "Content-Type": "application/json",
+    "X-CRMFY-Signature": signature,
+    // Takroriy yetkazishda bir xil ID yuboring — lid ikki marta yaratilmaydi
+    "X-CRMFY-Webhook-Id": "order-12345"
+  },
+  body
 })`}</pre>
+                      <ul className="list-disc space-y-1 pl-4 text-[11px] text-neutral-500 dark:text-neutral-400">
+                        <li>
+                          <span className="font-semibold text-neutral-700 dark:text-neutral-300">X-CRMFY-Signature</span> — <code>sha256=</code> + HMAC-SHA256(kalit, raw body) hex ko'rinishida.
+                          Imzo o'rniga <code>Authorization: Bearer &lt;kalit&gt;</code> ham qabul qilinadi.
+                        </li>
+                        <li>
+                          <span className="font-semibold text-neutral-700 dark:text-neutral-300">X-CRMFY-Webhook-Id</span> (ixtiyoriy) — idempotentlik kaliti: 24 soat ichida bir xil ID bilan qayta yuborilgan so'rov
+                          yangi lid yaratmaydi va <code>{`{"success":true,"duplicate":true}`}</code> qaytaradi.
+                        </li>
+                        <li>Imzo noto'g'ri yoki yo'q bo'lsa 401, webhook o'chiq bo'lsa 404 qaytadi.</li>
+                      </ul>
 
                       <div className="mt-3 space-y-2">
                         <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">HTML forma (Tilda, Wix va boshqalar uchun)</p>
-                        <pre className="overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">{`<form action="${selectedDetail.webhookUrl || "WEBHOOK_URL"}" method="POST">
+                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Brauzerdagi HTML forma maxfiy kalitni xavfsiz saqlay olmaydi va so'rovni imzolay olmaydi. Shuning uchun quyidagi to'g'ridan-to'g'ri forma faqat
+                          kalitsiz (legacy) rejimda ishlaydi.
+                          {selectedPublicFormUrl ? (
+                            <> Tavsiya: tayyor ochiq forma sahifasidan foydalaning (<span className="font-mono">{selectedPublicFormUrl}</span>) yoki so'rovni o'z serveringiz orqali imzolab yuboring.</>
+                          ) : (
+                            <> Tavsiya: so'rovni o'z serveringiz orqali imzolab yuboring.</>
+                          )}
+                        </p>
+                        <pre className="overflow-x-auto rounded-xl border border-neutral-200 bg-neutral-100 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">{`<form action="${selectedWebhookUrl}" method="POST">
   <input name="name" placeholder="Ism" required />
   <input name="phone" placeholder="Telefon" required />
   <input name="email" placeholder="Email" />
-  <!-- Istalgan qo'shimcha fieldlar: -->
-  <input name="shahar" placeholder="Shahar" />
-  <input name="maktab" placeholder="Maktab" />
-  <!-- Muvaffaqiyatdan keyin qayerga yo'naltirish: -->
-  <input type="hidden" name="_redirect" value="https://sizningsayt.uz/rahmat" />
+  <!-- Muvaffaqiyatdan keyin qayerga yo'naltirish
+       (sozlangan "Muvaffaqiyat sahifasi" bilan bir xil domen bo'lishi shart): -->
+  <input type="hidden" name="_redirect" value="${selectedDetail.successRedirectUrl || "https://sizningsayt.uz/rahmat"}" />
   <button type="submit">Yuborish</button>
 </form>`}</pre>
                         <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                          <span className="font-semibold text-neutral-700 dark:text-neutral-300">_redirect</span> — forma yuborilgandan keyin foydalanuvchi shu sahifaga o'tkaziladi. Agar yo'q bo'lsa JSON javob qaytariladi.
+                          <span className="font-semibold text-neutral-700 dark:text-neutral-300">_redirect</span> — forma yuborilgandan keyin foydalanuvchi shu sahifaga o'tkaziladi, lekin faqat
+                          u formada sozlangan muvaffaqiyat sahifasi bilan bir xil domenda (origin) bo'lsa. Aks holda yoki <span className="font-semibold">_redirect</span> bo'lmasa JSON javob qaytariladi.
+                          {selectedDetail.successRedirectUrl ? (
+                            <> Sozlangan sahifa: <span className="font-mono">{selectedDetail.successRedirectUrl}</span></>
+                          ) : (
+                            <> Hozircha muvaffaqiyat sahifasi sozlanmagan — redirect ishlamaydi.</>
+                          )}
+                        </p>
+                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Qo'shimcha maydonlar (masalan <span className="font-mono">shahar</span>) imzolangan so'rovlarda lid custom field kaliti bo'yicha saqlanadi;
+                          kalitsiz rejimda faqat formada sozlangan maydonlar qabul qilinadi.
                         </p>
                       </div>
                     </div>

@@ -21,6 +21,10 @@ import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-aler
 import { createZernioConnectToken } from "@/lib/server/zernio-connect-token"
 import { readZernioCredentials } from "@/lib/server/zernio-inbox-config"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
+import {
+  finalizeZernioConnection,
+  findZernioSetupChannelAccount,
+} from "../../_lib/zernio-account"
 
 const saveApiKeySchema = z.object({
   step: z.literal("save_api_key"),
@@ -100,12 +104,8 @@ export async function POST(req: NextRequest) {
       const profile = await getOrCreateDefaultProfile(apiKey)
 
       // Store or update ChannelAccount with Zernio credentials
-      const existingAccount = await prisma.channelAccount.findFirst({
-        where: {
-          workspaceId,
-          provider: Provider[provider],
-        },
-      })
+      // Active row first, else the soft-disconnected row (reused so history is kept).
+      const existingAccount = await findZernioSetupChannelAccount(workspaceId, Provider[provider])
 
       const providerMap: Record<ZernioPlatform, Provider> = {
         instagram: Provider.instagram,
@@ -118,6 +118,7 @@ export async function POST(req: NextRequest) {
           where: { id: existingAccount.id },
           data: {
             accessTokenEncrypted: encryptSecret(apiKey),
+            ...(existingAccount.status === "disconnected" ? { status: "api_key_saved" } : {}),
             credentials: {
               ...(typeof existingAccount.credentials === "object" &&
               existingAccount.credentials !== null
@@ -188,14 +189,9 @@ export async function POST(req: NextRequest) {
         facebook: Provider.facebook,
         tiktok: Provider.tiktok,
       }
-      const channelAccount = await prisma.channelAccount.findFirst({
-        where: {
-          workspaceId,
-          provider: providerMap[provider],
-        },
-      })
+      const channelAccount = await findZernioSetupChannelAccount(workspaceId, providerMap[provider])
 
-      if (!channelAccount) {
+      if (!channelAccount || !channelAccount.accessTokenEncrypted) {
         return NextResponse.json(
           { error: `Avval Zernio API kalitini saqlang` },
           { status: 400 }
@@ -275,14 +271,9 @@ export async function POST(req: NextRequest) {
         facebook: Provider.facebook,
         tiktok: Provider.tiktok,
       }
-      const channelAccount = await prisma.channelAccount.findFirst({
-        where: {
-          workspaceId,
-          provider: providerMap[provider],
-        },
-      })
+      const channelAccount = await findZernioSetupChannelAccount(workspaceId, providerMap[provider])
 
-      if (!channelAccount) {
+      if (!channelAccount || !channelAccount.accessTokenEncrypted) {
         return NextResponse.json(
           { error: "Kanal topilmadi" },
           { status: 400 }
@@ -307,37 +298,30 @@ export async function POST(req: NextRequest) {
         )
       }
 
-      // Update ChannelAccount with connected account info
-      await prisma.channelAccount.update({
-        where: { id: channelAccount.id },
-        data: {
-          status: "connected",
-          externalId: connectedAccount.accountId || connectedAccount._id,
-          name: `${platform.charAt(0).toUpperCase() + platform.slice(1)}: ${connectedAccount.username || connectedAccount.displayName || "Connected"}`,
-          credentials: {
-            ...(typeof channelAccount.credentials === "object" &&
-            channelAccount.credentials !== null
-              ? channelAccount.credentials
-              : {}),
-            zernioAccountId: connectedAccount._id,
-            zernioSocialAccountId: connectedAccount.accountId ?? null,
-            zernioUsername: connectedAccount.username,
-            zernioDisplayName: connectedAccount.displayName,
-          },
-        },
+      // Persist the connection (reuses a soft-disconnected row of the same account).
+      const finalized = await finalizeZernioConnection({
+        workspaceId,
+        provider: providerMap[provider],
+        platform,
+        setupAccount: channelAccount,
+        connected: connectedAccount,
       })
+      if (!finalized.ok) {
+        return NextResponse.json({ error: finalized.error }, { status: finalized.status })
+      }
+      const connectedChannelAccount = finalized.account
 
       await prisma.channelAccountMember.upsert({
         where: {
           workspaceId_channelAccountId_userId: {
             workspaceId,
-            channelAccountId: channelAccount.id,
+            channelAccountId: connectedChannelAccount.id,
             userId,
           },
         },
         create: {
           workspaceId,
-          channelAccountId: channelAccount.id,
+          channelAccountId: connectedChannelAccount.id,
           userId,
           linkedByUserId: userId,
         },
@@ -349,14 +333,14 @@ export async function POST(req: NextRequest) {
       void notifyIntegrationActivity({
         event: "connected",
         provider: platform,
-        channelAccountId: channelAccount.id,
+        channelAccountId: connectedChannelAccount.id,
         workspaceId,
         actorUserId: userId,
         status: "connected",
         reason: `${platform}_zernio_connected`,
       }).catch((error) => {
         logger.warn(
-          { err: error, channelAccountId: channelAccount.id },
+          { err: error, channelAccountId: connectedChannelAccount.id },
           `[monitoring-bot] failed to report Zernio ${platform} connect`
         )
       })
@@ -368,7 +352,7 @@ export async function POST(req: NextRequest) {
         messageLimit: 100,
       }).catch((error) => {
         logger.warn(
-          { err: error, channelAccountId: channelAccount.id },
+          { err: error, channelAccountId: connectedChannelAccount.id },
           `[zernio] failed to run initial ${platform} inbox sync`
         )
       })
@@ -377,7 +361,7 @@ export async function POST(req: NextRequest) {
         success: true,
         step: "connected",
         account: {
-          id: channelAccount.id,
+          id: connectedChannelAccount.id,
           name: connectedAccount.username || connectedAccount.displayName,
           platform,
         },

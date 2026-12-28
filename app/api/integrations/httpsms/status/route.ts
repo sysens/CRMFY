@@ -6,6 +6,7 @@ import { prisma } from "@/lib/server/db"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { Provider } from "@/lib/shared/prisma-enums"
 import { Role } from "@/lib/shared/workspace-role"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 type HttpsmsCredentials = {
   encrypted?: boolean
@@ -34,7 +35,11 @@ export async function GET(req: NextRequest) {
 
   try {
     const accounts = await prisma.channelAccount.findMany({
-      where: { workspaceId: auth.workspace.id, provider: Provider.httpsms },
+      where: {
+        workspaceId: auth.workspace.id,
+        provider: Provider.httpsms,
+        status: { not: "disconnected" },
+      },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -84,14 +89,21 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "id yoki phoneNumber talab qilinadi" }, { status: 400 })
   }
 
-  await prisma.channelAccount.deleteMany({
+  const accounts = await prisma.channelAccount.findMany({
     where: {
       workspaceId: auth.workspace.id,
       provider: Provider.httpsms,
+      status: { not: "disconnected" },
       ...(id ? { id } : {}),
       ...(phoneNumber ? { externalId: phoneNumber } : {}),
     },
+    select: { id: true },
   })
+
+  // Soft disconnect: keep the rows so SMS history survives; API keys are wiped.
+  for (const account of accounts) {
+    await softDisconnectChannelAccount({ workspaceId: auth.workspace.id, channelAccountId: account.id })
+  }
 
   return NextResponse.json({ success: true })
 }

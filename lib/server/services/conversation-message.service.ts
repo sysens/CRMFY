@@ -6,8 +6,8 @@ import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache
 import { emitEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { enqueueOutboundMessage } from "@/lib/server/outbound"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 import * as repository from "@/lib/server/services/conversation.repository"
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -55,21 +55,14 @@ async function ensureConversationAccess(
   auth: AuthenticatedContext,
   conversation: {
     assignedUserId: string | null
-    channelAccount: { userId: string | null; provider: Provider } | null
+    channelAccount: { userId: string | null; members?: Array<{ userId: string }> } | null
+    lead?: { ownerId: string | null } | null
+    contact?: { ownerId: string | null } | null
   },
   permission: "inbox:view_all" | "inbox:create_all",
 ) {
-  const hasAllPermission = await hasPermissionForAuth(auth, permission)
-  if (hasAllPermission) {
-    return
-  }
-
-  const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
-  const isOwnUnassigned =
-    !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
-  if (!isAssignedToCurrentUser && !isOwnUnassigned) {
-    throw new Error("Forbidden")
-  }
+  // Ro'yxat bilan bir xil qoida (ChannelAccountMember va centralized rejim egalari ham).
+  await assertConversationAccess(auth, conversation, permission)
 }
 
 export class ConversationMessageService {

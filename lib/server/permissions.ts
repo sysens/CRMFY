@@ -4,6 +4,8 @@ import { getAuth, AuthContext } from "./auth"
 import { prisma } from "./db"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
+import { getDisabledPermissionResources, MODULE_PERMISSION_RESOURCES } from "@/lib/shared/workspace-modules"
+import { getWorkspaceSettings } from "./workspace-settings"
 
 export type Permission = 
   | "workspace:manage"
@@ -213,12 +215,27 @@ async function resolveResourceActionPermission(
   return false
 }
 
+/**
+ * Ixtiyoriy modulga tegishli resurs (masalan "applications") modul o'chiq bo'lsa
+ * hech kimga — hatto adminga ham — ruxsat berilmaydi.
+ */
+export async function isResourceDisabledByModule(workspaceId: string, resource: string): Promise<boolean> {
+  if (!MODULE_PERMISSION_RESOURCES.has(resource)) return false
+  try {
+    const settings = await getWorkspaceSettings(workspaceId)
+    return getDisabledPermissionResources(settings.enabledModules).has(resource)
+  } catch {
+    return false
+  }
+}
+
 export async function hasResourceActionForAuth(
   auth: AuthContext,
   resource: string,
   action: string
 ): Promise<boolean> {
   if (!auth.workspace || !auth.membership) return false
+  if (await isResourceDisabledByModule(auth.workspace.id, resource)) return false
 
   const effectiveMembership = await resolveEffectiveMembership(auth)
   if (!effectiveMembership) return false
@@ -240,9 +257,16 @@ export async function hasResourceActionForAuth(
 
 export async function hasAnyResourceActionForAuth(
   auth: AuthContext,
-  checks: ReadonlyArray<ResourceActionPermissionCheck>
+  requestedChecks: ReadonlyArray<ResourceActionPermissionCheck>
 ): Promise<boolean> {
-  if (!auth.workspace || !auth.membership || checks.length === 0) return false
+  if (!auth.workspace || !auth.membership || requestedChecks.length === 0) return false
+
+  const workspaceId = auth.workspace.id
+  const moduleDisabled = await Promise.all(
+    requestedChecks.map((check) => isResourceDisabledByModule(workspaceId, check.resource))
+  )
+  const checks = requestedChecks.filter((_, index) => !moduleDisabled[index])
+  if (checks.length === 0) return false
 
   const effectiveMembership = await resolveEffectiveMembership(auth)
   if (!effectiveMembership) return false
@@ -331,10 +355,24 @@ export async function canViewAnalyticsForAuth(auth: AuthContext): Promise<boolea
 
 export async function hasIntegrationSettingsAccessForAuth(
   auth: AuthContext,
-  action: "view" | "edit"
+  action: "view" | "edit",
+  options?: {
+    /**
+     * The route only manages the caller's OWN personal channel account (e.g. their
+     * WhatsApp Web / Telegram user session). Inbox users may manage those.
+     */
+    personalAccount?: boolean
+  }
 ): Promise<boolean> {
   if (await hasResourceActionForAuth(auth, "settings", action)) {
     return true
+  }
+
+  // Workspace-level integrations (shared channel accounts: connect / disconnect / tokens)
+  // require settings:edit (workspace admins have it by default via hasResourceActionForAuth);
+  // inbox:edit (operators) is not enough.
+  if (action === "edit" && !options?.personalAccount) {
+    return false
   }
 
   return hasResourceActionForAuth(auth, "inbox", action)

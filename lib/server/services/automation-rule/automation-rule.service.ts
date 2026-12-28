@@ -1,10 +1,16 @@
 import type { AuthContext } from "@/lib/server/auth"
+import type { JsonObject } from "@/lib/shared/json"
 import {
   ensureDefaultLeadStageForPipeline,
   isDefaultLeadStageId,
 } from "@/lib/server/lead-stages"
 import { ensurePipelineScope, ensureStageScope } from "@/lib/server/pipeline-scope"
 import * as repository from "./automation-rule.repository"
+import {
+  assertAutomationReferencesBelongToWorkspace,
+  assertAutomationRuleCapacity,
+  assertAutomationRuleShape,
+} from "./automation-rule.validation"
 import type {
   AutomationRuleCreateInput,
   AutomationRuleListFilters,
@@ -32,6 +38,20 @@ export class AutomationRuleService {
   }
 
   async create(auth: AuthContext, input: AutomationRuleCreateInput) {
+    await assertAutomationRuleCapacity(input.workspaceId)
+    await assertAutomationRuleShape({
+      workspaceId: input.workspaceId,
+      kind: input.kind ?? "rule",
+      stageId: input.stageId ?? null,
+      triggerType: input.triggerType,
+      triggerConfigJson: input.triggerConfigJson,
+      actions: input.actions,
+    })
+    await assertAutomationReferencesBelongToWorkspace({
+      workspaceId: input.workspaceId,
+      triggerConfigJson: input.triggerConfigJson,
+      actions: input.actions,
+    })
     const scope = await this.validateScope(auth, input.workspaceId, input.pipelineId ?? null, input.stageId ?? null)
     return repository.createAutomationRule({
       ...input,
@@ -44,6 +64,28 @@ export class AutomationRuleService {
     const existing = await repository.findAutomationRuleById(workspaceId, id)
     if (!existing) {
       return null
+    }
+
+    // Tuzilma tekshiruvi faqat trigger/amallar o'zgarganda (masalan, faqat yoqish/o'chirish
+    // eski qoidani bloklamasligi uchun). ID tekshiruvi — faqat yangi kelgan konfiguratsiya uchun.
+    if (input.triggerType !== undefined || input.triggerConfigJson !== undefined || input.actions !== undefined) {
+      const existingTriggerConfig =
+        existing.triggerConfigJson && typeof existing.triggerConfigJson === "object" && !Array.isArray(existing.triggerConfigJson)
+          ? (existing.triggerConfigJson as JsonObject)
+          : {}
+      await assertAutomationRuleShape({
+        workspaceId,
+        kind: input.kind ?? existing.kind,
+        stageId: input.stageId !== undefined ? input.stageId : existing.stageId,
+        triggerType: input.triggerType ?? existing.triggerType,
+        triggerConfigJson: input.triggerConfigJson ?? existingTriggerConfig,
+        actions: input.actions ?? existing.actions.map((action) => ({ type: action.type })),
+      })
+      await assertAutomationReferencesBelongToWorkspace({
+        workspaceId,
+        triggerConfigJson: input.triggerConfigJson ?? null,
+        actions: input.actions,
+      })
     }
 
     const scope = await this.validateScope(

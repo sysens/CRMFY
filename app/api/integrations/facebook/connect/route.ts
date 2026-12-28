@@ -234,6 +234,7 @@ export async function POST(req: NextRequest) {
           name: `Facebook: ${resolvedPageName}`,
           accessTokenEncrypted: encryptSecret(resolvedPageToken),
           status: "connected",
+          disconnectedAt: null,
           credentials: {
             pageId,
             pageName: resolvedPageName,

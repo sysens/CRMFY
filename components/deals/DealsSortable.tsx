@@ -11,9 +11,10 @@ interface SortableDealItemProps {
   deal: Deal
   isSelected: boolean
   onSelect?: (id: string, selected: boolean) => void
+  showEducationBadges?: boolean
 }
 
-export function SortableDealItem({ deal, isSelected, onSelect }: SortableDealItemProps) {
+export function SortableDealItem({ deal, isSelected, onSelect, showEducationBadges }: SortableDealItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: deal.id,
     data: { type: 'Deal', deal },
@@ -28,7 +29,12 @@ export function SortableDealItem({ deal, isSelected, onSelect }: SortableDealIte
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <DealCard deal={deal} isSelected={isSelected} onSelect={onSelect} />
+      <DealCard
+        deal={deal}
+        isSelected={isSelected}
+        onSelect={onSelect}
+        showEducationBadges={showEducationBadges}
+      />
     </div>
   )
 }

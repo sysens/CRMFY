@@ -2,14 +2,15 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canAccessLead } from "@/lib/server/services/lead-access"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { createMentionNotifications } from "@/lib/server/mention-notifications"
 import { leadService } from "@/lib/server/services/lead.service"
 import { noteService } from "@/lib/server/services/note"
 
 const createSchema = z.object({
-  body: z.string().trim().min(1),
+  body: z.string().trim().min(1).max(10000),
 })
 
 type RouteParams = { id: string }
@@ -22,7 +23,7 @@ export const GET = withAuth<RouteParams>(async (_req: NextRequest, auth: Authent
   const { id } = params!
   const lead = await leadService.findById(id, auth.workspace.id)
   if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (!(await canAccessEntity(auth, lead, "leads:view_all"))) {
+  if (!(await canAccessLead(auth, lead, "leads:view_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
@@ -49,7 +50,7 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
 
   const lead = await leadService.findById(id, auth.workspace.id)
   if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 })
-  if (!(await canAccessEntity(auth, lead, "leads:edit_all"))) {
+  if (!(await canAccessLead(auth, lead, "leads:edit_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

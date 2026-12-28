@@ -57,3 +57,27 @@ e2e/.auth
 /*.dump
 /backups/
 /dumps/
+
+# Runtime messenger sessions (contain private keys) — never commit
+.whatsapp-sessions/
+telegram-sessions/
+*.session
+
+# Claude Code local state (may contain credentials) — only shared settings are tracked
+.claude/*
+!.claude/settings.json
+!.claude/agents/
+!.claude/commands/
+
+# Load-test outputs and ad-hoc DB dumps
+k6-*.json
+/*.txt
+!/robots.txt
+
+# Personal documents (application forms, passports, IDs) must never be committed.
+# Test/seed fixtures go to docs/fixtures/ and must not contain personal data.
+/basvuru/
+/*.pdf
+
+# CI artefacts
+drift.sql

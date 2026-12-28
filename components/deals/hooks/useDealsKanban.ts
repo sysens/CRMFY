@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useCallback, useState } from 'react'
+import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { usePipelines, Pipeline } from './usePipelines'
 import { useKanbanData } from './useKanbanData'
 import { useBoardFilters } from './useBoardFilters'
@@ -21,25 +21,50 @@ interface UseDealsKanbanReturn {
   showClosedDeals: boolean
   setShowClosedDeals: (show: boolean) => void
   fetchBoard: () => Promise<void>
+  loadMoreColumn: (columnId: string) => Promise<void>
+  loadingMoreColumnIds: ReadonlySet<string>
   dealsById: Map<string, Deal>
   filteredColumns: DealColumn[]
   searchQuery: string
   setSearchQuery: (q: string) => void
   totalDealsCount: number
   overdueCount: number
-  totalValue: number
+  /** Valyuta bo'yicha jami qiymat (cents) */
+  totalsByCurrency: Record<string, number>
 }
 
 export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKanbanReturn {
+  const router = useRouter()
+  const pathname = usePathname()
   const searchParams = useSearchParams()
   const urlShowClosed = searchParams?.get('showClosed') === 'true'
-  const [showClosedDeals, setShowClosedDeals] = useState(urlShowClosed)
+  const [showClosedDeals, setShowClosedDealsState] = useState(urlShowClosed)
+  const [syncedUrlShowClosed, setSyncedUrlShowClosed] = useState(urlShowClosed)
 
-  const { 
-    pipelines, 
-    activePipelineId, 
-    setActivePipelineId, 
-    isLoading: pipelinesLoading 
+  // URL -> state: URL dagi `showClosed` o'zgarsa (orqaga/oldinga, havola), holatni moslaymiz.
+  if (syncedUrlShowClosed !== urlShowClosed) {
+    setSyncedUrlShowClosed(urlShowClosed)
+    setShowClosedDealsState(urlShowClosed)
+  }
+
+  // state -> URL: toggle o'zgarsa, boshqa query parametrlarini saqlagan holda URL ni yangilaymiz.
+  const setShowClosedDeals = useCallback(
+    (show: boolean) => {
+      setShowClosedDealsState(show)
+      const params = new URLSearchParams(searchParams?.toString() ?? '')
+      if (show) params.set('showClosed', 'true')
+      else params.delete('showClosed')
+      const query = params.toString()
+      router.replace(`${pathname || '/deals'}${query ? `?${query}` : ''}`, { scroll: false })
+    },
+    [pathname, router, searchParams]
+  )
+
+  const {
+    pipelines,
+    activePipelineId,
+    setActivePipelineId,
+    isLoading: pipelinesLoading
   } = usePipelines()
 
   const {
@@ -47,8 +72,11 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     setColumns,
     isLoading: boardLoading,
     fetchBoard,
+    loadMoreColumn,
+    loadingMoreColumnIds,
   } = useKanbanData({
     pipelineId: activePipelineId,
+    showClosed: showClosedDeals,
     onBoardUpdate: options.onBoardUpdate,
   })
 
@@ -59,7 +87,7 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     dealsById,
     totalDealsCount,
     overdueCount,
-    totalValue,
+    totalsByCurrency,
   } = useBoardFilters({ columns, showClosedDeals })
 
   return {
@@ -72,13 +100,15 @@ export function useDealsKanban(options: UseDealsKanbanOptions = {}): UseDealsKan
     showClosedDeals,
     setShowClosedDeals,
     fetchBoard,
+    loadMoreColumn,
+    loadingMoreColumnIds,
     dealsById,
     filteredColumns,
     searchQuery,
     setSearchQuery,
     totalDealsCount,
     overdueCount,
-    totalValue,
+    totalsByCurrency,
   }
 }
 

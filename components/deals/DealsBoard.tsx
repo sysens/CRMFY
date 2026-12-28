@@ -37,6 +37,7 @@ import { BoardLoadingSkeleton } from './components/BoardLoadingSkeleton'
 import { AddStageDialog, type StageType } from './components/AddStageDialog'
 import { DealsProvider, useDealsContext } from './context/DealsContext'
 import { api } from '@/lib/client/api'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import type { DealColumn } from './types'
 import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
 import {
@@ -56,6 +57,8 @@ function DealsBoardInner() {
     selectedDealId,
     setSelectedDealId,
   } = useDealsContext()
+  const { settings: workspaceSettings, isEnabled } = useWorkspaceSettings()
+  const showEducationBadges = isEnabled('education')
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [createInitialStageId, setCreateInitialStageId] = useState<string | null>(null)
@@ -222,7 +225,8 @@ function DealsBoardInner() {
         setShowClosedDeals={kanban.setShowClosedDeals}
         dealsCount={kanban.totalDealsCount}
         overdueCount={kanban.overdueCount}
-        totalValue={kanban.totalValue}
+        totalsByCurrency={kanban.totalsByCurrency}
+        defaultCurrency={workspaceSettings?.defaultCurrency}
         onCreateDeal={handleCreateDeal}
         onOpenAutomation={() => {
           setAutomationStageId(kanban.columns[0]?.id ?? null)
@@ -251,6 +255,9 @@ function DealsBoardInner() {
                       <KanbanColumn
                         column={col}
                         collapsed={collapsedStageIds.has(col.id)}
+                        showEducationBadges={showEducationBadges}
+                        isLoadingMore={kanban.loadingMoreColumnIds.has(col.id)}
+                        onLoadMore={kanban.loadMoreColumn}
                         selectedDeals={bulkActions.selectedDeals}
                         canSelectDeals={canSelectDeals}
                         onSelectDeal={bulkActions.toggleDealSelection}
@@ -301,7 +308,9 @@ function DealsBoardInner() {
         )}
 
         <DragOverlay dropAnimation={dropAnimation}>
-          {dragDrop.activeDeal ? <DealCard deal={dragDrop.activeDeal} /> : null}
+          {dragDrop.activeDeal ? (
+            <DealCard deal={dragDrop.activeDeal} showEducationBadges={showEducationBadges} />
+          ) : null}
         </DragOverlay>
       </DndContext>
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, UserPlus, Trash, Shield, ShieldAlert } from 'lucide-react'
+import { Loader2, MailCheck, UserPlus, Trash, Shield, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
-import { api } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import { Role, type WorkspaceRole } from '@/lib/shared/workspace-role'
 import {
   isCallCenterDepartmentName,
@@ -95,14 +95,17 @@ const MembersSettings = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<WorkspaceRole | null>(null)
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [membersPermissions, setMembersPermissions] = useState<Record<string, boolean>>({})
+  const [canManageRoles, setCanManageRoles] = useState(false)
 
   const [inviteEmail, setInviteEmail] = useState('')
-  const [inviteRoleSelection, setInviteRoleSelection] = useState<string>('admin')
+  // Taklif uchun default rol hech qachon admin emas — birinchi oddiy rol avtomatik tanlanadi.
+  const [inviteRoleSelection, setInviteRoleSelection] = useState<string>('')
   const [inviteNewRoleName, setInviteNewRoleName] = useState('')
   const [inviteOrgUnitId, setInviteOrgUnitId] = useState<string | 'none'>('none')
   const [inviting, setInviting] = useState(false)
-  const [lastInviteLink, setLastInviteLink] = useState<string | null>(null)
+  const [lastInvitedEmail, setLastInvitedEmail] = useState<string | null>(null)
   const [newRoleDialogMember, setNewRoleDialogMember] = useState<Member | null>(null)
   const [newRoleName, setNewRoleName] = useState('')
   const [creatingRoleForMember, setCreatingRoleForMember] = useState(false)
@@ -168,10 +171,34 @@ const MembersSettings = () => {
     toast.warning(message || "Sizda bu amalni bajarish huquqi yo'q")
   }, [])
 
-  const canViewMembers = !!membersPermissions.view || currentUserRole === Role.admin
-  const canCreateMembers = !!membersPermissions.create || currentUserRole === Role.admin
-  const canEditMembers = !!membersPermissions.edit || currentUserRole === Role.admin
-  const canDeleteMembers = !!membersPermissions.delete || currentUserRole === Role.admin
+  const isCurrentUserAdmin = currentUserRole === Role.admin
+  const canViewMembers = !!membersPermissions.view || isCurrentUserAdmin
+  const canCreateMembers = !!membersPermissions.create || isCurrentUserAdmin
+  const canEditMembers = !!membersPermissions.edit || isCurrentUserAdmin
+  const canDeleteMembers = !!membersPermissions.delete || isCurrentUserAdmin
+
+  // Server siyosati bilan mos: o'z rolini hech kim o'zgartira olmaydi,
+  // admin rolini faqat workspace admini bera oladi yoki olib qo'ya oladi.
+  const canChangeMemberRole = (member: Member) => {
+    if (!canEditMembers) return false
+    if (currentUserId && member.user.id === currentUserId) return false
+    if (member.role === Role.admin && !isCurrentUserAdmin) return false
+    return true
+  }
+
+  const canRemoveMember = (member: Member) => {
+    if (!canDeleteMembers) return false
+    if (member.role === Role.admin && !isCurrentUserAdmin) return false
+    return true
+  }
+
+  useEffect(() => {
+    if (inviteRoleSelection) return
+    const firstRole = selectableCustomRoles[0]
+    if (firstRole) {
+      setInviteRoleSelection(`role:${firstRole.id}`)
+    }
+  }, [inviteRoleSelection, selectableCustomRoles])
 
   const loadPermissions = useCallback(async () => {
     try {
@@ -182,11 +209,15 @@ const MembersSettings = () => {
           showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
         }
         setMembersPermissions({})
+        setCanManageRoles(false)
         return
       }
       setMembersPermissions(data.permissions?.members || {})
+      // Yangi rol yaratish (members sahifasidan ham) rollarni boshqarish huquqini talab qiladi
+      setCanManageRoles(Boolean(data.permissions?.settings?.edit))
     } catch {
       setMembersPermissions({})
+      setCanManageRoles(false)
     }
   }, [showForbiddenToast])
 
@@ -204,6 +235,7 @@ const MembersSettings = () => {
       if (data.membership?.role) {
         setCurrentUserRole(data.membership.role as WorkspaceRole)
       }
+      setCurrentUserId(typeof data.user?.id === 'string' ? data.user.id : null)
     } catch {
       setCurrentUserRole(null)
     }
@@ -320,33 +352,39 @@ const MembersSettings = () => {
   }
 
   const handleInvite = async () => {
-    if (!inviteEmail.trim()) return
+    const email = inviteEmail.trim()
+    if (!email) return
     setInviting(true)
     setError(null)
-    setLastInviteLink(null)
+    setLastInvitedEmail(null)
     try {
       const rolePayload = buildRolePayload(inviteRoleSelection, inviteNewRoleName)
-      const data = await api.request<{ setupLink?: string }>('/api/settings/workspace/members', {
+      // Setup havolasi API javobida qaytarilmaydi — u faqat taklif qilingan emailga yuboriladi.
+      await api.request<{ invitation?: { emailSent?: boolean; resent?: boolean } }>('/api/settings/workspace/members', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
-          email: inviteEmail.trim(),
+          email,
           role: rolePayload,
           orgUnitId: inviteOrgUnitId === 'none' ? null : inviteOrgUnitId,
         }),
       })
 
-      if (data.setupLink) {
-        setLastInviteLink(data.setupLink)
-      }
-
+      setLastInvitedEmail(email)
+      toast.success('Taklif emailga yuborildi')
       setInviteEmail('')
-      setInviteRoleSelection('admin')
+      setInviteRoleSelection('')
       setInviteNewRoleName('')
       await Promise.all([loadMembers(), loadCustomRoles()])
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to invite member')
+      // Email yuborilmasa (502 INVITE_EMAIL_FAILED) server hech narsa saqlamaydi — forma saqlanadi, qayta urinish mumkin.
+      // 403 xatolarida api.request ogohlantirish toast'ini o'zi ko'rsatadi.
+      const message = err instanceof Error ? err.message : 'Taklif yuborishda xatolik'
+      setError(message)
+      if (err instanceof ApiError && err.status === 502) {
+        toast.error(message)
+      }
     } finally {
       setInviting(false)
     }
@@ -385,6 +423,10 @@ const MembersSettings = () => {
     }
 
     if (value === 'admin') {
+      if (!isCurrentUserAdmin) {
+        showForbiddenToast('Admin rolini faqat workspace administratori bera oladi')
+        return
+      }
       await handleUpdateMember(member.id, { role: { type: 'admin' } })
       return
     }
@@ -514,16 +556,18 @@ const MembersSettings = () => {
                   <Label htmlFor="invite-role">Rol</Label>
                   <Select value={inviteRoleSelection} onValueChange={handleInviteRoleSelectionChange}>
                     <SelectTrigger id="invite-role">
-                      <SelectValue />
+                      <SelectValue placeholder="Rolni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="admin">Admin</SelectItem>
+                      {isCurrentUserAdmin && <SelectItem value="admin">Admin</SelectItem>}
                       {selectableCustomRoles.map((r) => (
                         <SelectItem key={r.id} value={`role:${r.id}`}>
                           {r.name}
                         </SelectItem>
                       ))}
-                      <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
+                      {(canManageRoles || isCurrentUserAdmin) && (
+                        <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
+                      )}
                     </SelectContent>
                   </Select>
                 </div>
@@ -558,33 +602,22 @@ const MembersSettings = () => {
                 </div>
 
                 <div className="flex items-end">
-                  <Button onClick={() => void handleInvite()} disabled={inviting || !inviteEmail.trim()} className="w-full gap-2 sm:w-auto">
+                  <Button onClick={() => void handleInvite()} disabled={inviting || !inviteEmail.trim() || !inviteRoleSelection} className="w-full gap-2 sm:w-auto">
                     {inviting ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}
                     Taklif qilish
                   </Button>
                 </div>
               </div>
 
-              {lastInviteLink && (
-                <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4">
-                <div className="flex flex-col gap-2">
-                  <p className="text-sm text-emerald-800 dark:text-emerald-400 font-medium">Foydalanuvchi muvaffaqiyatli taklif qilindi!</p>
-                  <p className="text-xs text-emerald-600 dark:text-emerald-500">Agar email bormasa, ushbu havolani foydalanuvchiga yuboring:</p>
-                  <div className="flex gap-2">
-                    <Input readOnly value={lastInviteLink} className="h-8 text-xs" />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-8"
-                      onClick={() => {
-                        navigator.clipboard.writeText(lastInviteLink)
-                        toast.success('Havola nusxalandi')
-                      }}
-                    >
-                      Nusxalash
-                    </Button>
+              {lastInvitedEmail && (
+                <div className="flex items-start gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/10 p-4">
+                  <MailCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
+                  <div className="flex flex-col gap-1">
+                    <p className="text-sm font-medium text-emerald-800 dark:text-emerald-400">Taklif emailga yuborildi</p>
+                    <p className="text-xs text-emerald-700 dark:text-emerald-500">
+                      {lastInvitedEmail} manziliga kirish havolasi yuborildi. Havola faqat shu email egasiga yuboriladi.
+                    </p>
                   </div>
-                </div>
                 </div>
               )}
             </CardContent>
@@ -655,20 +688,33 @@ const MembersSettings = () => {
                           <Select
                             value={getMemberRoleSelectValue(member)}
                             onValueChange={(v) => { void handleRoleChange(member, v) }}
-                            disabled={!canEditMembers}
+                            disabled={!canChangeMemberRole(member)}
                           >
-                            <SelectTrigger className="h-9 w-[220px]">
+                            <SelectTrigger
+                              className="h-9 w-[220px]"
+                              title={
+                                currentUserId && member.user.id === currentUserId
+                                  ? "O'zingizning rolingizni o'zgartira olmaysiz"
+                                  : member.role === Role.admin && !isCurrentUserAdmin
+                                    ? "Admin rolini faqat workspace administratori o'zgartira oladi"
+                                    : undefined
+                              }
+                            >
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="admin">Admin</SelectItem>
+                              {(isCurrentUserAdmin || member.role === Role.admin) && (
+                                <SelectItem value="admin">Admin</SelectItem>
+                              )}
                               <SelectItem value={UNASSIGNED_ROLE_VALUE}>Rol biriktirilmagan</SelectItem>
                               {selectableCustomRoles.map((r) => (
                                 <SelectItem key={r.id} value={`role:${r.id}`}>
                                   {r.name}
                                 </SelectItem>
                               ))}
-                              <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
+                              {(canManageRoles || isCurrentUserAdmin) && (
+                                <SelectItem value={NEW_ROLE_VALUE}>+ Yangi rol yaratish</SelectItem>
+                              )}
                             </SelectContent>
                           </Select>
 
@@ -688,7 +734,7 @@ const MembersSettings = () => {
                             </SelectContent>
                           </Select>
 
-                          {canDeleteMembers && (
+                          {canRemoveMember(member) && (
                             <Button variant="ghost" size="icon" className="h-9 w-9 text-neutral-500 dark:text-neutral-400 hover:text-red-600" onClick={() => void handleRemove(member.id)}>
                               <Trash className="h-4 w-4" />
                             </Button>

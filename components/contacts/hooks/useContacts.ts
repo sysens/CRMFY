@@ -25,10 +25,45 @@ interface ListWithMetadataResponse {
   metadata?: ContactsMetadata
 }
 
-const contactsFetcher = (url: string) =>
-  fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) =>
-    res.ok ? res.json() as Promise<ListWithMetadataResponse> : Promise.reject(new Error('Failed to fetch'))
-  )
+const CONTACTS_LOAD_ERROR_MESSAGE = 'Kontaktlarni yuklashda xatolik yuz berdi'
+const CONTACTS_FORBIDDEN_MESSAGE = "Kontaktlarni ko'rish uchun ruxsat yo'q"
+const CONTACTS_LOAD_ERROR_TOAST_ID = 'contacts-load-error'
+const CONTACTS_MAX_ERROR_RETRIES = 3
+const CONTACTS_ERROR_RETRY_INTERVAL_MS = 5000
+
+class ContactsFetchError extends Error {
+  constructor(message: string, public status: number) {
+    super(message)
+    this.name = 'ContactsFetchError'
+  }
+}
+
+async function contactsFetcher(url: string): Promise<ListWithMetadataResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (res.ok) {
+    return res.json() as Promise<ListWithMetadataResponse>
+  }
+
+  if (res.status === 403) {
+    throw new ContactsFetchError(CONTACTS_FORBIDDEN_MESSAGE, res.status)
+  }
+
+  const body = (await res.json().catch(() => null)) as { error?: unknown } | null
+  const rawError = body?.error
+  const serverMessage = typeof rawError === 'string' ? rawError.trim() : ''
+  throw new ContactsFetchError(serverMessage || CONTACTS_LOAD_ERROR_MESSAGE, res.status)
+}
+
+function getContactsErrorMessage(error: unknown): string {
+  // Tarmoq xatolari (TypeError: Failed to fetch) inglizcha bo'lgani uchun umumiy xabar ko'rsatiladi
+  return error instanceof ContactsFetchError ? error.message : CONTACTS_LOAD_ERROR_MESSAGE
+}
+
+export interface ContactsExportFilters {
+  q: string
+  leadSourceId: string
+  includeArchived: boolean
+}
 
 function buildContactsKey(
   page: number,
@@ -52,12 +87,15 @@ interface UseContactsReturn {
   page: number
   totalPages: number
   loading: boolean
+  error: string | null
   search: string
   includeArchived: boolean
   selectedLeadSource: string
   leadSources: { id: string; name: string }[]
   customFields: CustomFieldDefinition[]
   users: { user: { id: string; name: string | null; email: string } }[]
+  /** Ro'yxatda hozir qo'llanilayotgan filtrlar (eksport shu filtrlar bilan bajariladi) */
+  activeFilters: ContactsExportFilters
   setPage: (page: number) => void
   setSearch: (search: string) => void
   setIncludeArchived: (archived: boolean) => void
@@ -83,10 +121,43 @@ export function useContacts(): UseContactsReturn {
     [page, debouncedSearch, includeArchived, selectedLeadSource]
   )
 
-  const { data, isLoading, mutate } = useSWR<ListWithMetadataResponse>(key, contactsFetcher, {
+  const { data, error: swrError, isLoading, mutate } = useSWR<ListWithMetadataResponse>(key, contactsFetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 2000,
+    onSuccess: () => {
+      toast.dismiss(CONTACTS_LOAD_ERROR_TOAST_ID)
+    },
+    onError: (err) => {
+      // Bir xil id — qayta urinishlarda toast takrorlanmaydi, mavjudi yangilanadi
+      toast.error(getContactsErrorMessage(err), { id: CONTACTS_LOAD_ERROR_TOAST_ID })
+    },
+    onErrorRetry: (err, _key, _config, revalidate, revalidateOpts) => {
+      // 4xx (ruxsat yo'q, noto'g'ri so'rov) xatolarini avtomatik qayta urinish foydasiz
+      if (
+        err instanceof ContactsFetchError &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 408 &&
+        err.status !== 429
+      ) {
+        return
+      }
+      if (revalidateOpts.retryCount > CONTACTS_MAX_ERROR_RETRIES) return
+      setTimeout(() => {
+        void revalidate(revalidateOpts)
+      }, CONTACTS_ERROR_RETRY_INTERVAL_MS * revalidateOpts.retryCount)
+    },
   })
+
+  const error = swrError ? getContactsErrorMessage(swrError) : null
+  const activeFilters = useMemo<ContactsExportFilters>(
+    () => ({
+      q: debouncedSearch.trim(),
+      leadSourceId: selectedLeadSource !== 'all' ? selectedLeadSource : '',
+      includeArchived,
+    }),
+    [debouncedSearch, selectedLeadSource, includeArchived]
+  )
 
   const contacts = data?.contacts ?? []
   const total = data?.total ?? 0
@@ -132,12 +203,14 @@ export function useContacts(): UseContactsReturn {
     page,
     totalPages,
     loading: isLoading,
+    error,
     search,
     includeArchived,
     selectedLeadSource,
     leadSources,
     customFields,
     users,
+    activeFilters,
     setPage,
     setSearch: (nextSearch: string) => {
       setPage(1)
@@ -166,7 +239,7 @@ interface UseContactActionsReturn {
   handleDelete: (contact: Contact, onSuccess: () => void) => Promise<void>
   handleBulkDelete: (onSuccess: () => void) => Promise<void>
   handleBulkChangeOwner: (ownerId: string, onSuccess: () => void) => Promise<void>
-  handleExport: () => Promise<void>
+  handleExport: (filters?: ContactsExportFilters) => Promise<void>
 }
 
 export function useContactActions(): UseContactActionsReturn {
@@ -220,7 +293,7 @@ export function useContactActions(): UseContactActionsReturn {
     const name = contact.name || contact.email || contact.phone || 'Mijoz'
     const confirmed = await confirmAsync({
       title: "Mijozni o'chirish",
-      message: `${name}ni butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
+      message: `${name}ni savatchaga o'tkazishni xohlaysizmi? Administrator uni Savatcha bo'limidan tiklashi mumkin.`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
@@ -230,7 +303,7 @@ export function useContactActions(): UseContactActionsReturn {
     }
     try {
       await api.request(`/api/contacts/${contact.id}`, { method: 'DELETE' })
-      toast.success('Mijoz ro\'yxatdan va bazadan o\'chirildi')
+      toast.success('Mijoz savatchaga o\'tkazildi')
       onSuccess()
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Mijozni o\'chirishda xatolik')
@@ -240,7 +313,7 @@ export function useContactActions(): UseContactActionsReturn {
   const handleBulkDelete = useCallback(async (onSuccess: () => void) => {
     const confirmed = await confirmAsync({
       title: "Mijozlarni ommaviy o'chirish",
-      message: `${selectedIds.length} ta mijozni ro'yxatdan va bazadan butunlay o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`,
+      message: `${selectedIds.length} ta mijozni savatchaga o'tkazishni xohlaysizmi? Administrator ularni Savatcha bo'limidan tiklashi mumkin.`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
@@ -252,7 +325,7 @@ export function useContactActions(): UseContactActionsReturn {
         method: 'DELETE',
         body: JSON.stringify({ ids: selectedIds }),
       })
-      toast.success(`${selectedIds.length} ta mijoz o'chirildi`)
+      toast.success(`${selectedIds.length} ta mijoz savatchaga o'tkazildi`)
       setSelectedIds([])
       onSuccess()
     } catch (err) {
@@ -279,9 +352,17 @@ export function useContactActions(): UseContactActionsReturn {
     }
   }, [selectedIds])
 
-  const handleExport = useCallback(async () => {
+  const handleExport = useCallback(async (filters?: ContactsExportFilters) => {
     try {
-      const res = await fetch('/api/contacts/export', { credentials: 'include' })
+      // Eksport ro'yxatdagi joriy filtrlar bilan bajariladi (q, leadSourceId, includeArchived)
+      const params = new URLSearchParams()
+      if (filters) {
+        if (filters.q) params.set('q', filters.q)
+        if (filters.leadSourceId) params.set('leadSourceId', filters.leadSourceId)
+        params.set('includeArchived', filters.includeArchived ? 'true' : 'false')
+      }
+      const query = params.toString()
+      const res = await fetch(`/api/contacts/export${query ? `?${query}` : ''}`, { credentials: 'include' })
       if (res.ok) {
         const blob = await res.blob()
         const url = window.URL.createObjectURL(blob)

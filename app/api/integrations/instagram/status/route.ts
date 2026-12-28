@@ -6,6 +6,7 @@ import { Provider } from "@/lib/shared/prisma-enums"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 export async function GET(req: NextRequest) {
   try {
@@ -22,6 +23,7 @@ export async function GET(req: NextRequest) {
         workspaceId: auth.workspace.id,
         userId: auth.session.userId,
         provider: Provider.instagram,
+        status: { not: "disconnected" },
       },
       orderBy: { createdAt: "desc" },
     })
@@ -67,6 +69,7 @@ export async function DELETE(req: NextRequest) {
         workspaceId: auth.workspace.id,
         userId: auth.session.userId,
         provider: Provider.instagram,
+        status: { not: "disconnected" },
       },
     })
 
@@ -74,8 +77,10 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Instagram akkaunt topilmadi" }, { status: 404 })
     }
 
-    await prisma.channelAccount.delete({
-      where: { id: account.id },
+    // Soft disconnect: keep the row so conversations/messages survive; tokens are wiped.
+    await softDisconnectChannelAccount({
+      workspaceId: auth.workspace.id,
+      channelAccountId: account.id,
     })
 
     void notifyIntegrationActivity({

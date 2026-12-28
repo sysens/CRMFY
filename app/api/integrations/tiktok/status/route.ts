@@ -6,6 +6,7 @@ import { Provider } from "@/lib/shared/prisma-enums"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -21,6 +22,7 @@ export async function GET(req: NextRequest) {
       workspaceId: auth.workspace.id,
       provider: Provider.tiktok,
       userId: auth.session.userId,
+      status: { not: "disconnected" },
     },
     orderBy: {
       createdAt: "desc",
@@ -63,17 +65,23 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "ID topilmadi" }, { status: 400 })
   }
 
-  const deleted = await prisma.channelAccount.deleteMany({
+  const account = await prisma.channelAccount.findFirst({
     where: {
       id,
       workspaceId: auth.workspace.id,
       userId: auth.session.userId,
+      provider: Provider.tiktok,
+      status: { not: "disconnected" },
     },
+    select: { id: true },
   })
 
-  if (deleted.count === 0) {
+  if (!account) {
     return NextResponse.json({ error: "TikTok akkaunt topilmadi" }, { status: 404 })
   }
+
+  // Soft disconnect: keep the row so conversations/messages survive; tokens are wiped.
+  await softDisconnectChannelAccount({ workspaceId: auth.workspace.id, channelAccountId: account.id })
 
   void notifyIntegrationActivity({
     event: "disconnected",

@@ -9,6 +9,24 @@ export async function verifyPassword(password: string, passwordHash: string): Pr
   return bcrypt.compare(password, passwordHash)
 }
 
+let dummyPasswordHashPromise: Promise<string> | null = null
+
+/**
+ * Mavjud bo'lmagan foydalanuvchilar uchun timing-attack'ga qarshi haqiqiy (60 belgili,
+ * hashPassword bilan bir xil cost) bcrypt hash. bcryptjs noto'g'ri formatdagi hash uchun
+ * darhol false qaytaradi, shuning uchun soxta qisqa string email enumeration'ga olib keladi.
+ * Hash bir marta hisoblanadi va keshlanadi.
+ */
+export function getDummyPasswordHash(): Promise<string> {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = hashPassword(crypto.randomBytes(32).toString("hex")).catch((error: unknown) => {
+      dummyPasswordHashPromise = null
+      throw error
+    })
+  }
+  return dummyPasswordHashPromise
+}
+
 export function hashToken(token: string): string {
   const secret = process.env.SESSION_SECRET
   if (!secret) {

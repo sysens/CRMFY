@@ -6,7 +6,7 @@
 
 import { useCallback } from 'react'
 import { toast } from 'sonner'
-import type { Task } from '../types'
+import type { Task, TaskUpdatePayload } from '../types'
 import { logger } from '@/lib/utils/logger'
 import { fetchWithCsrfTimeout } from '@/lib/utils/fetchWithCsrfTimeout'
 import { NETWORK_TIMEOUT_MS } from '../constants'
@@ -20,7 +20,8 @@ interface UseTaskActionsProps {
 interface UseTaskActionsReturn {
   handleCompleteToggle: (task: Task, nextDone: boolean) => Promise<void>
   handleDelete: (task: Task) => Promise<void>
-  handleUpdate: (task: Task, payload: Partial<Pick<Task, 'type' | 'contact' | 'deal' | 'title' | 'description' | 'owner' | 'assignees' | 'reminderAt'>>) => Promise<void>
+  /** Faqat o'zgargan maydonlarni yuboradi; muvaffaqiyatli bo'lsa true qaytaradi */
+  handleUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
 }
 
 export function useTaskActions({
@@ -101,29 +102,19 @@ export function useTaskActions({
   )
 
   const handleUpdate = useCallback(
-    async (
-      task: Task,
-      payload: Partial<Pick<Task, 'type' | 'contact' | 'deal' | 'title' | 'description' | 'owner' | 'assignees' | 'reminderAt'>>
-    ) => {
-      const body: {
-        type?: Task['type']
-        title?: string | null
-        description?: string | null
-        contactId?: string | null
-        dealId?: string | null
-        ownerId?: string | null
-        assigneeIds?: string[]
-        reminderAt?: string | null
-      } = {}
+    async (task: Task, payload: TaskUpdatePayload): Promise<boolean> => {
+      // Faqat aniq berilgan (undefined bo'lmagan) maydonlar yuboriladi — server
+      // yuborilmagan maydonlarni (masalan, ijrochilar, eslatma) o'zgartirmaydi.
+      const body: TaskUpdatePayload = {}
+      for (const [key, value] of Object.entries(payload) as [keyof TaskUpdatePayload, TaskUpdatePayload[keyof TaskUpdatePayload]][]) {
+        if (value !== undefined) {
+          ;(body as Record<string, unknown>)[key] = value
+        }
+      }
 
-      if (payload.type) body.type = payload.type
-      if (payload.title !== undefined) body.title = payload.title
-      if (payload.description !== undefined) body.description = payload.description
-      if ('contact' in payload) body.contactId = payload.contact ? payload.contact.id : null
-      if ('deal' in payload) body.dealId = payload.deal ? payload.deal.id : null
-      if ('owner' in payload) body.ownerId = payload.owner ? payload.owner.id : null
-      if ('assignees' in payload) body.assigneeIds = payload.assignees ? payload.assignees.map(a => a.id) : []
-      if ('reminderAt' in payload) body.reminderAt = payload.reminderAt
+      if (Object.keys(body).length === 0) {
+        return true
+      }
 
       try {
         const res = await fetchWithCsrfTimeout(`/api/tasks/${task.id}`, {
@@ -143,20 +134,22 @@ export function useTaskActions({
             const msg = (error as { error?: string })?.error || 'Vazifani yangilashda xatolik yuz berdi.'
             toast.error(msg)
           }
-          return
+          return false
         }
         
         await loadColumns()
         if (showDone && loadDoneTasks) {
           await loadDoneTasks()
         }
+        return true
       } catch (err) {
-        logger.error('Vazifani yangilashda xatolik', err, { taskId: task.id, payload })
+        logger.error('Vazifani yangilashda xatolik', err, { taskId: task.id, fields: Object.keys(body) })
         if (err instanceof TypeError && err.message.includes('fetch')) {
-          toast.error('Internet aloqasi yo\'q. Iltimos qaytadan urinib ko\'ring.')
+          toast.error("Internet aloqasi yo'q. Iltimos qaytadan urinib ko'ring.")
         } else {
           toast.error('Vazifani yangilashda xatolik yuz berdi.')
         }
+        return false
       }
     },
     [loadColumns, loadDoneTasks, showDone],

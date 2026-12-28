@@ -1,11 +1,12 @@
 import { Provider } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
-import crypto from "crypto"
+import { createHash } from "node:crypto"
 
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import { captureError } from "@/lib/server/monitoring"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
-import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
 import {
   telegramUpdateSchema,
   isDuplicateError,
@@ -16,6 +17,7 @@ import {
 } from "@/lib/server/services/telegram.service"
 import { getTelegramAccountDefaultOwnerUserId } from "@/lib/server/telegram-accounts"
 import { resolveTelegramWebhookAccount } from "@/lib/server/telegram/webhook-resolution"
+import { secureCompareSecret } from "@/lib/server/telegram/secure-compare"
 
 type JsonPrimitive = string | number | boolean | null
 type JsonValue = JsonPrimitive | JsonObject | JsonValue[]
@@ -23,33 +25,63 @@ interface JsonObject {
   [key: string]: JsonValue
 }
 
-function secureCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
+const TELEGRAM_WEBHOOK_MAX_BODY_BYTES = 128 * 1024
+/** Telegram sends setWebhook's `secret_token` back in this header on every update. */
+const TELEGRAM_SECRET_TOKEN_HEADER = "x-telegram-bot-api-secret-token"
+
+let missingSecretTokenWarned = false
+
+function hashKeyPart(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 32)
+}
+
+function parseJsonObject(text: string): JsonObject | null {
+  if (!text) return null
   try {
-    return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+    const value = JSON.parse(text) as JsonValue
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : null
   } catch {
-    return false
+    return null
   }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ secret: string }> }) {
   const { secret } = await params
   const secretEnv = process.env.TELEGRAM_WEBHOOK_SECRET
-  if (!secretEnv || !secureCompare(secret, secretEnv)) {
+  if (!secretEnv || !secureCompareSecret(secret, secretEnv)) {
     return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
+  const expectedSecretToken = process.env.TELEGRAM_WEBHOOK_SECRET_TOKEN?.trim()
+  if (expectedSecretToken) {
+    if (!secureCompareSecret(req.headers.get(TELEGRAM_SECRET_TOKEN_HEADER), expectedSecretToken)) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
+  } else if (!missingSecretTokenWarned) {
+    missingSecretTokenWarned = true
+    logger.warn(
+      "TELEGRAM_WEBHOOK_SECRET_TOKEN is not configured; X-Telegram-Bot-Api-Secret-Token header is not verified"
+    )
   }
 
   const protectionResponse = await protectWebhookRequest(req, {
     provider: "telegram",
-    maxBodyBytes: 128 * 1024,
+    maxBodyBytes: TELEGRAM_WEBHOOK_MAX_BODY_BYTES,
     maxRequests: 120,
     windowSeconds: 60,
+    // Bucket per webhook URL instead of the shared Telegram egress IPs.
+    rateLimitKey: `telegram-webhook:${secret}`,
   })
   if (protectionResponse) {
     return protectionResponse
   }
 
-  const rawPayload = (await req.json().catch((): null => null)) as JsonObject | null
+  const body = await readWebhookBodyWithLimit(req, TELEGRAM_WEBHOOK_MAX_BODY_BYTES)
+  if (!body.ok) {
+    return body.response
+  }
+
+  const rawPayload = parseJsonObject(body.text)
   const parsed = telegramUpdateSchema.safeParse(rawPayload)
   if (!parsed.success || !parsed.data.message) {
     return NextResponse.json({ ok: true })
@@ -65,7 +97,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   const chatId = String(rawChatId)
   const ip = getIP(req)
   const rl = await rateLimit({
-    key: `tg_webhook:${secret}:${chatId}:${ip}`,
+    key: `tg_webhook:${hashKeyPart(secret)}:${chatId}:${ip}`,
     limit: 60,
     windowSeconds: 60,
     onError: "deny",
@@ -73,9 +105,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   if (!rl.isAllowed) {
     return NextResponse.json({ error: "Rate limit exceeded" }, { status: 429 })
   }
+  // Optional deployment-level binding of this webhook URL to one bot channel account.
+  const boundChannelAccountId = process.env.TELEGRAM_WEBHOOK_CHANNEL_ACCOUNT_ID?.trim() || null
   const accountResolution = await resolveTelegramWebhookAccount({
     chatId,
-    hintedChannelAccountId: null,
+    hintedChannelAccountId: boundChannelAccountId,
     hintedWorkspaceId: null,
   })
   const account = accountResolution.account
@@ -89,6 +123,16 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
         stage: "resolve_workspace",
       })
     }
+    // Never guess a tenant: unresolved updates are acknowledged (no Telegram retries) and dropped.
+    logger.warn(
+      {
+        chatId,
+        updateId: update.update_id,
+        resolution: accountResolution.resolution,
+        bound: Boolean(boundChannelAccountId),
+      },
+      "Telegram webhook update ignored: no matching bot channel account"
+    )
     return NextResponse.json({ ok: true })
   }
 
@@ -137,7 +181,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
       ownerUserId
     )
 
-    const { conversationId, messageId } = await saveIncomingMessage({
+    const { conversationId, messageId, duplicate } = await saveIncomingMessage({
         workspaceId,
         accountId: account.id,
         chatId,
@@ -150,8 +194,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
     await recordWebhookLog({
       workspaceId,
       externalEventId: String(update.update_id),
-      status: "processed",
-      message: "Inbound telegram message processed",
+      status: duplicate ? "deduped" : "processed",
+      deduped: duplicate === true,
+      message: duplicate ? "Duplicate telegram message ignored" : "Inbound telegram message processed",
       metadata: {
         conversationId,
         messageId,

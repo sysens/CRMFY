@@ -1,0 +1,381 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { NextRequest, NextResponse } from "next/server"
+
+const mockAuth = {
+  user: { id: "user-1", email: "owner@gmail.com", name: "Owner", isAdmin: false },
+  workspace: { id: "ws-1", name: "Acme", hasBranches: false, autoAssignLeads: false, structureMode: "FLAT" },
+  member: { role: "custom", workspaceId: "ws-1", userId: "user-1", branchId: null, departmentId: null, orgUnitId: null, customRoleId: "role-manager" },
+  membership: { role: "custom", workspaceId: "ws-1", userId: "user-1", branchId: null, departmentId: null, orgUnitId: null, customRoleId: "role-manager" },
+  session: { id: "sess-1", userId: "user-1", workspaceId: "ws-1", ipAddress: "127.0.0.1", userAgent: "vitest", expiresAt: new Date("2027-01-01") },
+  db: {},
+}
+
+const mocks = vi.hoisted(() => {
+  const prisma = {
+    workspaceMember: {
+      findUnique: vi.fn(),
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+      update: vi.fn(),
+      delete: vi.fn(),
+      deleteMany: vi.fn(),
+      count: vi.fn(),
+      findFirstOrThrow: vi.fn(),
+    },
+    customRole: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+    onboardingToken: { deleteMany: vi.fn(), create: vi.fn() },
+    session: { findMany: vi.fn() },
+    branch: { findFirst: vi.fn() },
+    department: { findFirst: vi.fn() },
+    $transaction: vi.fn(),
+  }
+  return {
+    prisma,
+    hasResourceActionForAuth: vi.fn(),
+    sendEmail: vi.fn(),
+    deleteSession: vi.fn(),
+    createResetToken: vi.fn(),
+    recordAuditLog: vi.fn(),
+    ensureWorkspaceAdminRole: vi.fn(),
+    ensureCustomRole: vi.fn(),
+    findCustomRoleByName: vi.fn(),
+    orgStructureService: {
+      getById: vi.fn(),
+      getWorkspaceRootOrgUnitId: vi.fn(),
+      resolveMembershipOrgUnitId: vi.fn(),
+    },
+  }
+})
+
+vi.mock("@/lib/server/api-handler", () => ({
+  withAuth: (handler: (req: NextRequest, auth: unknown, params: Record<string, never>) => Promise<NextResponse>) =>
+    (req: NextRequest) => handler(req, mockAuth, {}),
+}))
+
+vi.mock("@/lib/server/db", () => ({ prisma: mocks.prisma }))
+
+vi.mock("@/lib/server/auth", () => ({
+  hashPassword: vi.fn(async () => "hashed-placeholder"),
+  createResetToken: mocks.createResetToken,
+  deleteSession: mocks.deleteSession,
+}))
+
+vi.mock("@/lib/server/custom-roles", async () => {
+  const core = await vi.importActual<typeof import("@/lib/server/custom-roles-core")>("@/lib/server/custom-roles-core")
+  return {
+    evaluateMemberRemoval: core.evaluateMemberRemoval,
+    evaluateMemberRoleChange: core.evaluateMemberRoleChange,
+    isAdminRoleName: core.isAdminRoleName,
+    isLegacyReservedRoleName: core.isLegacyReservedRoleName,
+    ensureWorkspaceAdminRole: mocks.ensureWorkspaceAdminRole,
+    ensureCustomRole: mocks.ensureCustomRole,
+    findCustomRoleByName: mocks.findCustomRoleByName,
+  }
+})
+
+vi.mock("@/lib/server/audit-logger", () => ({
+  AuditAction: { CREATE: "CREATE", UPDATE: "UPDATE", DELETE: "DELETE" },
+  recordAuditLog: mocks.recordAuditLog,
+}))
+
+vi.mock("@/lib/server/email", () => ({
+  hasResendConfig: () => true,
+  sendEmail: mocks.sendEmail,
+}))
+
+vi.mock("@/lib/email-validation", () => ({
+  EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE: "Domain not allowed",
+  isAllowedEmailDomain: () => true,
+}))
+
+vi.mock("@/lib/server/permissions", () => ({
+  hasResourceActionForAuth: mocks.hasResourceActionForAuth,
+}))
+
+vi.mock("@/lib/server/services", () => ({
+  orgStructureService: mocks.orgStructureService,
+}))
+
+vi.mock("@/lib/server/app-url", () => ({
+  resolveAppUrl: () => "https://app.test",
+}))
+
+vi.mock("@/lib/server/logger", () => ({
+  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}))
+
+const { prisma } = mocks
+
+function jsonRequest(method: string, body?: unknown, url = "http://localhost:3000/api/settings/workspace/members") {
+  return new NextRequest(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  })
+}
+
+function setActorRole(role: "admin" | "custom") {
+  prisma.workspaceMember.findUnique.mockImplementation(
+    async ({ where }: { where: { workspaceId_userId: { userId: string } } }) => {
+      if (where.workspaceId_userId.userId === "user-1") {
+        return { id: "m-self", role }
+      }
+      return null
+    }
+  )
+}
+
+function memberRow(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "m-new",
+    workspaceId: "ws-1",
+    userId: "user-new",
+    role: "custom",
+    customRoleId: "role-op",
+    branchId: null,
+    departmentId: null,
+    orgUnitId: "org-root",
+    user: { id: "user-new", email: "new@gmail.com", name: "new" },
+    branch: null,
+    department: null,
+    orgUnit: null,
+    customRole: { id: "role-op", name: "Operator", description: null, isDefault: false },
+    ...overrides,
+  }
+}
+
+describe("workspace members route — access control", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    prisma.$transaction.mockImplementation(async (fn: (tx: typeof prisma) => unknown) => fn(prisma))
+    mocks.hasResourceActionForAuth.mockResolvedValue(true)
+    mocks.createResetToken.mockReturnValue({ token: "secret-token-123", tokenHash: "hash", expiresAt: new Date("2027-01-01") })
+    mocks.sendEmail.mockResolvedValue({ success: true })
+    mocks.ensureWorkspaceAdminRole.mockResolvedValue({ id: "role-admin", name: "Admin" })
+    mocks.findCustomRoleByName.mockResolvedValue(null)
+    mocks.orgStructureService.resolveMembershipOrgUnitId.mockResolvedValue("org-root")
+    prisma.customRole.findFirst.mockResolvedValue({ id: "role-op", name: "Operator" })
+    prisma.user.findUnique.mockResolvedValue(null)
+    prisma.user.create.mockResolvedValue({ id: "user-new" })
+    prisma.workspaceMember.create.mockResolvedValue(memberRow())
+    prisma.workspaceMember.deleteMany.mockResolvedValue({ count: 1 })
+    prisma.user.deleteMany.mockResolvedValue({ count: 1 })
+    prisma.onboardingToken.deleteMany.mockResolvedValue({ count: 0 })
+    prisma.onboardingToken.create.mockResolvedValue({ id: "ot-1" })
+    prisma.session.findMany.mockResolvedValue([])
+    setActorRole("custom")
+  })
+
+  it("does not let a non-admin (members:create) invite someone as admin", async () => {
+    const { POST } = await import("@/app/api/settings/workspace/members/route")
+    const response = await POST(jsonRequest("POST", { email: "victim@gmail.com", role: { type: "admin" } }))
+
+    expect(response.status).toBe(403)
+    expect(prisma.user.create).not.toHaveBeenCalled()
+    expect(prisma.workspaceMember.create).not.toHaveBeenCalled()
+    expect(mocks.sendEmail).not.toHaveBeenCalled()
+  })
+
+  it("never returns the setup token in the response — it is only emailed", async () => {
+    const { POST } = await import("@/app/api/settings/workspace/members/route")
+    const response = await POST(
+      jsonRequest("POST", { email: "new@gmail.com", role: { type: "custom", customRoleId: "role-op" } })
+    )
+    const text = await response.text()
+
+    expect(response.status).toBe(200)
+    expect(text).not.toContain("secret-token-123")
+    expect(text).not.toContain("setupLink")
+    expect(text).not.toContain("setup-password")
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1)
+    expect(mocks.sendEmail.mock.calls[0][0].to).toBe("new@gmail.com")
+    expect(mocks.sendEmail.mock.calls[0][0].html).toContain("https://app.test/setup-password?token=secret-token-123")
+  })
+
+  it("rolls back the membership and the new user when the invite email fails, so a retry works", async () => {
+    mocks.sendEmail.mockResolvedValue({ success: false, error: "provider down" })
+    const { POST } = await import("@/app/api/settings/workspace/members/route")
+    const response = await POST(
+      jsonRequest("POST", { email: "new@gmail.com", role: { type: "custom", customRoleId: "role-op" } })
+    )
+    const data = await response.json()
+
+    expect(response.status).toBe(502)
+    expect(data.code).toBe("INVITE_EMAIL_FAILED")
+    expect(JSON.stringify(data)).not.toContain("secret-token-123")
+    expect(prisma.workspaceMember.deleteMany).toHaveBeenCalledWith({ where: { id: "m-new" } })
+    expect(prisma.user.deleteMany).toHaveBeenCalledWith({ where: { id: "user-new", memberships: { none: {} } } })
+  })
+
+  it("re-issues a fresh token for an already-added member who never activated the account", async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: "user-new",
+      email: "new@gmail.com",
+      onboardingTokens: [{ usedAt: null }],
+      passwordResetTokens: [],
+    })
+    prisma.workspaceMember.findUnique.mockImplementation(
+      async ({ where }: { where: { workspaceId_userId: { userId: string } } }) => {
+        if (where.workspaceId_userId.userId === "user-1") return { id: "m-self", role: "admin" }
+        if (where.workspaceId_userId.userId === "user-new") return memberRow()
+        return null
+      }
+    )
+
+    const { POST } = await import("@/app/api/settings/workspace/members/route")
+    const response = await POST(
+      jsonRequest("POST", { email: "new@gmail.com", role: { type: "custom", customRoleId: "role-op" } })
+    )
+    const data = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(data.invitation).toMatchObject({ emailSent: true, resent: true })
+    expect(prisma.onboardingToken.deleteMany).toHaveBeenCalledWith({ where: { userId: "user-new", usedAt: null } })
+    expect(prisma.onboardingToken.create).toHaveBeenCalled()
+    expect(prisma.workspaceMember.create).not.toHaveBeenCalled()
+  })
+
+  it("adds an existing activated user and notifies them by email without a setup link", async () => {
+    prisma.user.findUnique.mockResolvedValue({
+      id: "user-existing",
+      email: "existing@gmail.com",
+      onboardingTokens: [],
+      passwordResetTokens: [],
+    })
+
+    const { POST } = await import("@/app/api/settings/workspace/members/route")
+    const response = await POST(
+      jsonRequest("POST", { email: "existing@gmail.com", role: { type: "custom", customRoleId: "role-op" } })
+    )
+
+    expect(response.status).toBe(200)
+    expect(prisma.user.create).not.toHaveBeenCalled()
+    expect(prisma.onboardingToken.create).not.toHaveBeenCalled()
+    expect(mocks.sendEmail).toHaveBeenCalledTimes(1)
+    expect(mocks.sendEmail.mock.calls[0][0].html).not.toContain("setup-password")
+    expect(mocks.sendEmail.mock.calls[0][0].html).toContain("https://app.test/login")
+  })
+
+  it("forbids changing your own role", async () => {
+    prisma.workspaceMember.findFirst.mockResolvedValue({
+      id: "m-self",
+      userId: "user-1",
+      role: "custom",
+      customRoleId: "role-manager",
+      branchId: null,
+      departmentId: null,
+      orgUnitId: null,
+    })
+    prisma.customRole.findFirst.mockResolvedValue({ id: "role-seller", name: "Sotuvchi" })
+
+    const { PATCH } = await import("@/app/api/settings/workspace/members/route")
+    const response = await PATCH(
+      jsonRequest("PATCH", { memberId: "m-self", role: { type: "custom", customRoleId: "role-seller" } })
+    )
+
+    expect(response.status).toBe(403)
+    expect(prisma.workspaceMember.update).not.toHaveBeenCalled()
+  })
+
+  it("forbids a non-admin from promoting another member to admin", async () => {
+    prisma.workspaceMember.findFirst.mockResolvedValue({
+      id: "m-2",
+      userId: "user-2",
+      role: "custom",
+      customRoleId: "role-op",
+      branchId: null,
+      departmentId: null,
+      orgUnitId: null,
+    })
+
+    const { PATCH } = await import("@/app/api/settings/workspace/members/route")
+    const response = await PATCH(jsonRequest("PATCH", { memberId: "m-2", role: { type: "admin" } }))
+
+    expect(response.status).toBe(403)
+    expect(mocks.ensureWorkspaceAdminRole).not.toHaveBeenCalled()
+    expect(prisma.workspaceMember.update).not.toHaveBeenCalled()
+  })
+
+  it("lets a workspace admin promote another member to admin", async () => {
+    setActorRole("admin")
+    prisma.workspaceMember.findFirst.mockResolvedValue({
+      id: "m-2",
+      userId: "user-2",
+      role: "custom",
+      customRoleId: "role-op",
+      branchId: null,
+      departmentId: null,
+      orgUnitId: null,
+    })
+    prisma.workspaceMember.update.mockResolvedValue(memberRow({ id: "m-2", role: "admin", customRoleId: "role-admin" }))
+
+    const { PATCH } = await import("@/app/api/settings/workspace/members/route")
+    const response = await PATCH(jsonRequest("PATCH", { memberId: "m-2", role: { type: "admin" } }))
+
+    expect(response.status).toBe(200)
+    expect(prisma.workspaceMember.update).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ role: "admin", customRoleId: "role-admin" }) })
+    )
+  })
+
+  it("returns only id/name/avatar for mention lookups", async () => {
+    prisma.workspaceMember.findMany.mockResolvedValue([
+      { id: "m-2", userId: "user-2", user: { id: "user-2", name: "Ali", avatarUrl: null } },
+    ])
+
+    const { GET } = await import("@/app/api/settings/workspace/members/route")
+    const response = await GET(jsonRequest("GET", undefined, "http://localhost:3000/api/settings/workspace/members?purpose=mentions"))
+    const data = await response.json()
+
+    expect(response.status).toBe(200)
+    const query = prisma.workspaceMember.findMany.mock.calls[0][0]
+    expect(query.select.user.select.email).toBeUndefined()
+    expect(query.include).toBeUndefined()
+    expect(data.members[0]).toEqual({ id: "m-2", userId: "user-2", user: { id: "user-2", name: "Ali", avatarUrl: null } })
+  })
+
+  it("still returns emails on the settings list for members:view", async () => {
+    prisma.workspaceMember.findMany.mockResolvedValue([memberRow()])
+
+    const { GET } = await import("@/app/api/settings/workspace/members/route")
+    const response = await GET(jsonRequest("GET"))
+    const data = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(data.members[0].user.email).toBe("new@gmail.com")
+  })
+
+  it("invalidates only the removed member's sessions for this workspace", async () => {
+    setActorRole("admin")
+    prisma.workspaceMember.findFirst.mockResolvedValue({ id: "m-2", role: "custom", userId: "user-2", customRoleId: "role-op" })
+    prisma.workspaceMember.delete.mockResolvedValue({ id: "m-2" })
+    prisma.session.findMany.mockResolvedValue([{ id: "sess-ws1-a" }, { id: "sess-ws1-b" }])
+
+    const { DELETE } = await import("@/app/api/settings/workspace/members/route")
+    const response = await DELETE(
+      jsonRequest("DELETE", undefined, "http://localhost:3000/api/settings/workspace/members?id=m-2")
+    )
+
+    expect(response.status).toBe(200)
+    expect(prisma.session.findMany).toHaveBeenCalledWith({
+      where: { userId: "user-2", workspaceId: "ws-1" },
+      select: { id: true },
+    })
+    expect(mocks.deleteSession).toHaveBeenCalledTimes(2)
+    expect(mocks.deleteSession).toHaveBeenCalledWith("sess-ws1-a")
+  })
+
+  it("does not let a non-admin remove an admin", async () => {
+    prisma.workspaceMember.findFirst.mockResolvedValue({ id: "m-2", role: "admin", userId: "user-2", customRoleId: "role-admin" })
+
+    const { DELETE } = await import("@/app/api/settings/workspace/members/route")
+    const response = await DELETE(
+      jsonRequest("DELETE", undefined, "http://localhost:3000/api/settings/workspace/members?id=m-2")
+    )
+
+    expect(response.status).toBe(403)
+    expect(prisma.workspaceMember.delete).not.toHaveBeenCalled()
+  })
+})

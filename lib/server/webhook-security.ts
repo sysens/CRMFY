@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+
 import { NextRequest, NextResponse } from "next/server"
 
 import { isAuthorizedLoadTestRequest } from "@/lib/server/load-test-auth"
@@ -8,6 +10,23 @@ interface WebhookProtectionOptions {
   maxBodyBytes: number
   maxRequests: number
   windowSeconds: number
+  /**
+   * Tenant-scoped rate-limit key (for example a per-account path secret or a verified
+   * account id). Provider webhook traffic (Meta, Telegram, Zernio ...) arrives from a small
+   * set of shared provider IPs, so an IP-only bucket throttles every tenant together.
+   * When provided, the bucket is keyed by a hash of this value instead of the client IP.
+   */
+  rateLimitKey?: string | null
+  /**
+   * What to do when the rate-limit backend (Redis) fails. Defaults to "allow": every
+   * webhook route still enforces its own signature / secret verification, so failing open
+   * here does not bypass authentication but avoids dropping provider deliveries.
+   */
+  onRateLimitError?: "allow" | "deny"
+}
+
+function hashRateLimitKey(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 32)
 }
 
 export async function protectWebhookRequest(
@@ -26,12 +45,13 @@ export async function protectWebhookRequest(
   }
 
   if (!isAuthorizedLoadTestRequest(req.headers)) {
-    const ip = getIP(req)
+    const scopedKey = options.rateLimitKey?.trim()
+    const bucket = scopedKey ? `k:${hashRateLimitKey(scopedKey)}` : `ip:${getIP(req)}`
     const rateLimitResult = await rateLimit({
-      key: `webhook:${options.provider}:${ip}`,
+      key: `webhook:${options.provider}:${bucket}`,
       limit: options.maxRequests,
       windowSeconds: options.windowSeconds,
-      onError: "deny",
+      onError: options.onRateLimitError ?? "allow",
     })
 
     if (!rateLimitResult.isAllowed) {
@@ -40,4 +60,52 @@ export async function protectWebhookRequest(
   }
 
   return null
+}
+
+export type WebhookBodyReadResult =
+  | { ok: true; text: string }
+  | { ok: false; response: NextResponse }
+
+/**
+ * Reads the request body while enforcing the byte limit on the actual bytes received
+ * (Content-Length can be absent, e.g. chunked transfer encoding, or untruthful).
+ */
+export async function readWebhookBodyWithLimit(
+  req: Request,
+  maxBodyBytes: number,
+): Promise<WebhookBodyReadResult> {
+  const body = req.body
+  if (!body) {
+    return { ok: true, text: "" }
+  }
+
+  const reader = body.getReader()
+  const chunks: Buffer[] = []
+  let totalBytes = 0
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (!value) continue
+
+      totalBytes += value.byteLength
+      if (totalBytes > maxBodyBytes) {
+        await reader.cancel().catch(() => {})
+        return {
+          ok: false,
+          response: NextResponse.json({ error: "Payload too large" }, { status: 413 }),
+        }
+      }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength))
+    }
+  } finally {
+    try {
+      reader.releaseLock()
+    } catch {
+      // reader may already be released after cancel()
+    }
+  }
+
+  return { ok: true, text: Buffer.concat(chunks, totalBytes).toString("utf8") }
 }

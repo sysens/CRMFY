@@ -1,25 +1,15 @@
 'use client'
 
-import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { CartesianGrid, Line, LineChart, XAxis } from 'recharts'
 import { Target } from 'lucide-react'
 
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart'
 import { cn } from '@/lib/utils'
+import { formatMoneyFromCents, useDashboardCurrency } from './dashboard-currency'
 import type { TargetStats } from './types'
 
-type RangeId = 'today' | '7d' | '1m' | '3m' | '6m' | '1y' | 'all'
-
-const RANGE_TABS: { id: RangeId; label: string; points: number }[] = [
-  { id: 'today', label: 'Bugun', points: 2 },
-  { id: '7d', label: '7K', points: 3 },
-  { id: '1m', label: '1O', points: 4 },
-  { id: '3m', label: '3O', points: 5 },
-  { id: '6m', label: '6O', points: 6 },
-  { id: '1y', label: '1Y', points: 7 },
-  { id: 'all', label: 'Hammasi', points: 8 },
-]
+const UZ_MONTH_SHORT_LABELS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn', 'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'] as const
 
 const ROW_COLORS = ['#FF7A3F', '#2B7FFF', '#FF3F6C', '#9B5CFF', '#10B981', '#00B8DB']
 
@@ -28,16 +18,13 @@ const chartConfig = {
   target: { label: 'Reja', color: 'var(--muted-foreground)' },
 } satisfies ChartConfig
 
-export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null }) {
-  const [activeRange, setActiveRange] = useState<RangeId>('1m')
+export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: { stats: TargetStats | null; currency?: string }) {
+  const currency = useDashboardCurrency(responseCurrency)
+  const formatCurrency = (cents: number) => formatMoneyFromCents(cents, currency)
   const targetCents = stats?.targetCents ?? 0
   const actualCents = stats?.actualCents ?? 0
-  const chartPoints = RANGE_TABS.find((tab) => tab.id === activeRange)?.points ?? 4
-  const sourceChartData = stats?.chartData?.length ? stats.chartData : buildChartData(actualCents, targetCents, chartPoints)
-  const visibleSourceChartData = sourceChartData.slice(Math.max(0, sourceChartData.length - chartPoints))
-  const chartData = hasActualVariance(visibleSourceChartData)
-    ? visibleSourceChartData
-    : buildChartData(actualCents, targetCents, chartPoints)
+  // Faqat serverdan kelgan haqiqiy (kumulyativ) ma'lumot — sun'iy egri chiziq chizilmaydi
+  const chartData = stats?.chartData ?? []
 
   if (!stats) {
     return (
@@ -85,6 +72,11 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
           </p>
         </div>
 
+        {chartData.length === 0 ? (
+          <div className="flex h-20 w-full items-center justify-center rounded-xl border border-dashed border-border/70 text-[10px] font-semibold text-neutral-500 dark:text-neutral-400">
+            Grafik uchun ma&apos;lumot yo&apos;q
+          </div>
+        ) : (
         <ChartContainer config={chartConfig} className="h-20 w-full">
           <LineChart accessibilityLayer data={chartData} margin={{ left: 0, right: 4, top: 8, bottom: 0 }}>
             <CartesianGrid vertical={false} strokeDasharray="3 8" />
@@ -100,7 +92,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
               cursor={false}
               content={
                 <ChartTooltipContent
-                  labelFormatter={(value) => String(value)}
+                  labelFormatter={(value) => formatChartTick(String(value))}
                   valueFormatter={(value) => formatCurrency(Number(value) * 100)}
                 />
               }
@@ -109,10 +101,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             <Line dataKey="actual" type="monotone" stroke="var(--color-actual)" strokeWidth={2.5} dot={false} />
           </LineChart>
         </ChartContainer>
-      </div>
-
-      <div className="border-b border-border/70 px-3 py-2.5">
-        <AnimatedTabs activeTab={activeRange} onChange={setActiveRange} />
+        )}
       </div>
 
       <div className="space-y-2 border-b border-border/70 px-3 py-3">
@@ -156,7 +145,7 @@ export function DashboardSalesTargetCard({ stats }: { stats: TargetStats | null 
             </div>
             <div className="min-h-72 overflow-y-auto">
               {stats.performers.map((performer, index) => (
-                <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} />
+                <PerformerRow key={performer.userId} color={ROW_COLORS[index % ROW_COLORS.length]} performer={performer} formatCurrency={formatCurrency} />
               ))}
             </div>
           </div>
@@ -218,40 +207,14 @@ function TargetProgressBar({
   )
 }
 
-function AnimatedTabs({ activeTab, onChange }: { activeTab: RangeId; onChange: (tab: RangeId) => void }) {
-  return (
-    <div className="flex w-full gap-1 overflow-x-auto rounded-full border border-border/70 bg-neutral-50/80 p-1 backdrop-blur-xl dark:bg-neutral-950/80">
-      {RANGE_TABS.map((tab) => (
-        <button
-          key={tab.id}
-          type="button"
-          onClick={() => onChange(tab.id)}
-          className={cn(
-            'relative w-full rounded-full px-2 py-1.5 text-[10px] font-black uppercase text-neutral-500 dark:text-neutral-400 outline-orange-500 transition focus-visible:outline-2',
-            activeTab !== tab.id && 'bg-neutral-200/60  hover:text-neutral-950 dark:bg-neutral-800 dark:hover:text-white/70'
-          )}
-          style={{ WebkitTapHighlightColor: 'transparent' }}
-        >
-          {activeTab === tab.id ? (
-            <motion.span
-              layoutId="dashboard-sales-target-tab"
-              className="absolute inset-0 z-0 rounded-full bg-[#FF7A3F]/10 ring-1 ring-[#FF7A3F]/30 dark:bg-orange-500/15"
-              transition={{ type: 'spring', bounce: 0.2, duration: 0.6 }}
-            />
-          ) : null}
-          <span className={cn('relative z-10', activeTab === tab.id && 'text-[#FF7A3F]')}>{tab.label}</span>
-        </button>
-      ))}
-    </div>
-  )
-}
-
 function PerformerRow({
   color,
   performer,
+  formatCurrency,
 }: {
   color: string
   performer: NonNullable<TargetStats['performers']>[number]
+  formatCurrency: (cents: number) => string
 }) {
   const fulfillment = Math.min(100, Math.max(0, performer.fulfillment))
   const visibleFulfillment = fulfillment > 0 ? Math.max(fulfillment, 6) : 0
@@ -286,43 +249,15 @@ function PerformerRow({
       <div className="text-right">
         <p className="truncate text-xs font-semibold text-[#39D98A]">{formatCurrency(performer.actualCents)}</p>
         <p className="text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
-          {Math.round(performer.sharePercent)}% share
+          {Math.round(performer.sharePercent)}% ulush
         </p>
       </div>
     </div>
   )
 }
 
-function buildChartData(actualCents: number, targetCents: number, points: number) {
-  const labels = ['Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May']
-  return Array.from({ length: points }, (_, index) => {
-    const ratio = points <= 1 ? 1 : index / (points - 1)
-    const curve = ratio * ratio * (3 - 2 * ratio)
-    return {
-      date: labels[index % labels.length],
-      actual: Math.round((actualCents * curve) / 100),
-      target: Math.round((targetCents * ratio) / 100),
-    }
-  })
-}
-
-function hasActualVariance(data: { actual: number }[]): boolean {
-  if (data.length < 2) return false
-
-  const firstValue = data[0]?.actual ?? 0
-  return data.some((point) => point.actual !== firstValue)
-}
-
 function formatChartTick(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
-  return new Intl.DateTimeFormat('en-US', { month: 'short' }).format(date)
-}
-
-function formatCurrency(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    currency: 'USD',
-    maximumFractionDigits: 0,
-    style: 'currency',
-  }).format(cents / 100)
+  return `${date.getDate()} ${UZ_MONTH_SHORT_LABELS[date.getMonth()] ?? ''}`.trim()
 }

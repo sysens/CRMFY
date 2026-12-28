@@ -1,43 +1,48 @@
 # Workers
 
-## Asosiy worker (`worker.ts`) – real-time chiquvchi xabarlar
+Barcha background process'lar asosiy app image'idan alohida compose servislari
+sifatida ishlaydi (`docker-compose.yml`). Har biri `init: true` (tini) va exec-form
+buyruq bilan ishga tushadi — `SIGTERM` to'g'ridan-to'g'ri processga yetadi va
+quyidagi shutdown handlerlar ishlaydi.
 
-**Ishga tushirish:** `bun run worker` (yoki `node workers/worker.js`)
+## Asosiy worker (`worker.ts`) — `crmfy-worker`
 
-Bu process quyidagi navbatlarni ishlaydi:
-- **outbound-messages** – Telegram/WhatsApp va boshqa kanallar orqali yuboriladigan xabarlar (poll har 300ms, tez yetkazish uchun)
-- inbound-messages, webhooks, automation, app-events
+**Ishga tushirish:** `bun run worker` (entry: `scripts/run-worker.ts`, `CRMFY_PROCESS_ROLE=worker`)
 
-**Muhim:** Chiquvchi xabarlar (CRM → Telegram) real-time yetkazish uchun worker ishlashi kerak. Worker ishlamasa, cron `/api/cron/process-queues` har 1–2 daqiqada navbatni ishlaydi (sekinroq).
+Navbatlar va background job'lar:
+- **outbound-messages** — Telegram/WhatsApp va boshqa kanallar orqali chiquvchi xabarlar (real-time)
+- inbound-messages, webhook delivery, app-events, time-based / delayed automation, workflow resume, PDF processing
+- Interval job'lar: Zernio inbox sync, task reminders, trash purge, lead distribution drain,
+  lead SLA monitor, salary late-penalty / daily accrual, Telegram health check / bridge
 
-**Deploy:** Railway/Vercel da worker alohida process sifatida ishga tushiriladi (masalan `bun run worker`). Vercel faqat serverless bo'lsa, cron orqali fallback ishlatiladi.
+Shutdown: `SIGTERM`/`SIGINT` → Telegram bridge, outbox va barcha queue worker'lar yopiladi, keyin `exit(0)`.
 
----
+Healthcheck: `scripts/run-worker.ts` har 15s event-loop heartbeat faylini yozadi
+(`/tmp/crmfy-worker.heartbeat`); `scripts/container-healthcheck.mjs worker` fayl 120s dan eski bo'lsa
+container'ni `unhealthy` deb belgilaydi.
 
-# WhatsApp Microservice - Railway Deployment Guide (No Docker)
+Fatal xatolar: `uncaughtException` / `unhandledRejection` `lib/server/logger.ts` da fatal
+sifatida loglanadi (+ Telegram alert) va process `exit(1)` qiladi; compose uni qayta ko'taradi.
 
-Bu xizmat WhatsApp ulanishini boshqaradi va Webhook orqali asosiy CRM bilan bog'lanadi.
+## WhatsApp microservice (`whatsapp-service.ts`) — `crmfy-whatsapp`
 
-## Railway'da sozlash (Website orqali)
+**Ishga tushirish:** `bun run whatsapp-service` (entry: `scripts/run-whatsapp-service.ts`, port `3001`)
 
-1.  **Railway Dashboard**'ga kiring va yangi loyiha yarating.
-2.  **GitHub Repo**'ni ulang.
-3.  **Service Settings** (Sozlamalar) bo'limiga o'ting:
-    *   **Build Command**: `bun install && bunx prisma generate`
-    *   **Start Command**: `bun run whatsapp-service`
-    *   **Root Directory**: `/` (ildiz katalogda qolsin)
-4.  **Variables** (O'zgaruvchilar) bo'limiga quyidagilarni qo'shing:
-    *   `DATABASE_URL`: (Neon DB URL)
-    *   `INTERNAL_SECRET`: (CRM bilan bir xil maxfiy kalit)
-    *   `WEBHOOK_BASE_URL`: (Asosiy CRM'ning URL manzili, masalan: `https://crm-pro.up.railway.app`)
-    *   `PORT`: `3001`
-5.  **Networking** bo'limida:
-    *   Service portini `3001` qilib sozlang.
-    *   Railway bergan public URL'ni nusxalab oling.
-6.  Asosiy CRM `.env` faylidagi `WHATSAPP_SERVICE_URL` ga ushbu URL'ni qo'ying.
+- Baileys (WhatsApp Web) sessiyalari; auth state DB'da shifrlangan holda saqlanadi
+  (`lib/server/whatsapp-auth-state.ts`) — fayl/volume kerak emas.
+- Ichki API `x-internal-secret: $INTERNAL_SECRET` bilan himoyalangan; faqat ichki tarmoqda.
+- Health: `GET /health`.
+- `unhandledRejection` default faqat fatal log + alert (`CRMFY_EXIT_ON_UNHANDLED_REJECTION=false`
+  compose'da) — bitta sessiyadagi xato barcha sessiyalarni qayta ulamasligi uchun.
 
-## Mahalliy ishga tushirish (Local)
+## Cron
+
+`/api/cron/*` route'lari `crmfy-cron` servisi tomonidan chaqiriladi — `docs/deployment/cron.md`.
+Worker ishlamay qolsa `process-queues` cron'i navbatlarni fallback sifatida ishlaydi.
+
+## Local
 
 ```bash
+bun run worker
 bun run whatsapp-service
 ```

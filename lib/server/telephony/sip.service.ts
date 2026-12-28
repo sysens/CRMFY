@@ -1,9 +1,14 @@
+import { createHash, timingSafeEqual } from "node:crypto"
+
 import { decryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { normalizePhone } from "@/lib/server/contacts"
+import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
+import { normalizePhoneNumber as normalizePhoneE164 } from "@/lib/shared/phone"
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { assertSafeOutboundUrl, OutboundUrlBlockedError } from "./ssrf-guard"
 import {
   normalizeSipuniWebhook,
   originateSipuniCall,
@@ -25,6 +30,8 @@ import type {
 const CALL_DIRECTION_OUT = "out"
 const CALL_DIRECTION_IN = "in"
 const CALL_MESSAGE_STATUS = "sent"
+const PBX_REQUEST_TIMEOUT_MS = 15_000
+const UZ_NATIONAL_NUMBER_LENGTH = 9
 
 type SipChannelAccountRecord = {
   id: string
@@ -55,11 +62,67 @@ function normalizeBaseUrl(value: string): string {
   return value.replace(/\/+$/, "")
 }
 
-function detectSipTrunkCountry(phoneNumber: string | null | undefined): SipTrunkCountry | null {
+function isUzOrUnknownCountry(workspaceCountry: string | null | undefined): boolean {
+  const country = workspaceCountry?.trim().toUpperCase()
+  return !country || country === "UZ"
+}
+
+/**
+ * Trunk mamlakatini aniqlaydi. "90" bilan boshlanishi o'zi Turkiya degani emas:
+ * 9 xonali O'zbekiston milliy raqami (masalan 90 123 45 67 — UZ mobil) ham "90" bilan boshlanadi.
+ * Turkiya faqat to'liq TR uzunligida (90 + 10 = 12 raqam) yoki workspace mamlakati TR bo'lsa.
+ */
+export function detectSipTrunkCountry(
+  phoneNumber: string | null | undefined,
+  workspaceCountry: string | null = null,
+): SipTrunkCountry | null {
   const compact = (phoneNumber ?? "").replace(/\D/g, "")
+  if (!compact) return null
+  if (compact.startsWith("998") && compact.length === 12) return "UZ"
+  if (compact.startsWith("90") && compact.length === 12) return "TR"
+  if (compact.length === UZ_NATIONAL_NUMBER_LENGTH) {
+    return isUzOrUnknownCountry(workspaceCountry) ? "UZ" : null
+  }
   if (compact.startsWith("998")) return "UZ"
-  if (compact.startsWith("90")) return "TR"
+  if (compact.startsWith("90") && workspaceCountry?.trim().toUpperCase() === "TR") return "TR"
   return null
+}
+
+/**
+ * Terish uchun E.164 raqam. 9 xonali raqam (TR milliy raqami 10 xonali) workspace mamlakati
+ * UZ yoki noma'lum bo'lsa +998 bilan to'ldiriladi; qolganlari umumiy normalizator orqali.
+ */
+export function toSipDialNumber(rawPhone: string, workspaceCountry: string | null): string | null {
+  const digits = rawPhone.replace(/\D/g, "")
+  if (!digits) return null
+  if (digits.length === UZ_NATIONAL_NUMBER_LENGTH && isUzOrUnknownCountry(workspaceCountry)) {
+    return `+998${digits}`
+  }
+  return normalizePhoneE164(rawPhone, { defaultCountry: workspaceCountry })
+}
+
+function needsWorkspaceCountry(rawPhone: string): boolean {
+  const trimmed = rawPhone.trim()
+  const digits = trimmed.replace(/\D/g, "")
+  const explicitInternational = trimmed.startsWith("+") || digits.startsWith("00")
+  return !explicitInternational || digits.length === UZ_NATIONAL_NUMBER_LENGTH
+}
+
+async function resolveWorkspaceCountry(workspaceId: string): Promise<string | null> {
+  try {
+    const settings = await getWorkspaceSettings(workspaceId)
+    return settings.country?.trim().toUpperCase() || null
+  } catch (error) {
+    logger.warn({ err: error, workspaceId }, "[sip] workspace country unavailable; using defaults")
+    return null
+  }
+}
+
+function secretsEqual(provided: string, expected: string): boolean {
+  // sha256 digest'lar teng uzunlikda — timingSafeEqual uzunlikni ham sizdirmaydi.
+  const providedDigest = createHash("sha256").update(provided, "utf8").digest()
+  const expectedDigest = createHash("sha256").update(expected, "utf8").digest()
+  return timingSafeEqual(providedDigest, expectedDigest)
 }
 
 function resolveAccountCountry(credentials: SipChannelAccountRecord["credentials"]): SipTrunkCountry | null {
@@ -209,9 +272,11 @@ async function resolveCallTargetPhone(input: {
   contactId?: string
   explicitPhone?: string | null
 }): Promise<string | null> {
-  const explicitPhone = normalizePhone(input.explicitPhone ?? null)
-  if (explicitPhone) {
-    return explicitPhone
+  // Xom (raw) raqam qaytariladi — mamlakatni hisobga olgan normalizatsiya originateSipCall'da.
+  const hasDigits = (value: string | null | undefined): value is string => Boolean(value && /\d/.test(value))
+
+  if (hasDigits(input.explicitPhone)) {
+    return input.explicitPhone.trim()
   }
 
   if (input.contactId) {
@@ -220,7 +285,8 @@ async function resolveCallTargetPhone(input: {
       select: { phone: true },
     })
 
-    return normalizePhone(contact?.phone ?? null)
+    const contactPhone = contact?.phone ?? null
+    return hasDigits(contactPhone) ? contactPhone.trim() : null
   }
 
   if (!input.dealId) {
@@ -238,7 +304,8 @@ async function resolveCallTargetPhone(input: {
     },
   })
 
-  return normalizePhone(deal?.contact?.phone ?? null)
+  const dealPhone = deal?.contact?.phone ?? null
+  return hasDigits(dealPhone) ? dealPhone.trim() : null
 }
 
 async function originateAsteriskCall(input: {
@@ -270,23 +337,45 @@ async function originateAsteriskCall(input: {
   }
   url.searchParams.set("variables", JSON.stringify(ariVariables))
 
+  // SSRF: PBX manzili har chaqiruvdan oldin qayta tekshiriladi (DNS -> faqat public IP).
+  let safeUrl: URL
+  try {
+    safeUrl = await assertSafeOutboundUrl(url)
+  } catch (error) {
+    const reason = error instanceof OutboundUrlBlockedError ? error.reason : "invalid_url"
+    logger.warn({ accountId: input.accountId, reason }, "[sip] ARI base URL blocked by SSRF guard")
+    return {
+      success: false,
+      accountId: input.accountId,
+      reason: "pbx_request_failed",
+      detail: "PBX manzili ruxsat etilmagan",
+    }
+  }
+
   const authHeader = Buffer.from(`${input.secrets.ariUsername}:${input.secrets.ariPassword}`).toString("base64")
   try {
-    const response = await fetch(url, {
+    const response = await fetch(safeUrl, {
       method: "POST",
       headers: {
         Authorization: `Basic ${authHeader}`,
         Accept: "application/json",
       },
+      redirect: "manual",
+      signal: AbortSignal.timeout(PBX_REQUEST_TIMEOUT_MS),
     })
 
     if (!response.ok) {
+      // Upstream javob tanasi mijozga qaytarilmaydi (SSRF orqali ichki ma'lumot sizishining oldini olish).
       const body = await response.text().catch(() => "")
+      logger.warn(
+        { accountId: input.accountId, status: response.status, body: body.slice(0, 300) },
+        "[sip] Asterisk ARI originate rejected",
+      )
       return {
         success: false,
         accountId: input.accountId,
         reason: "pbx_request_failed",
-        detail: `${response.status} ${response.statusText} ${body}`.trim(),
+        detail: `PBX HTTP ${response.status}`,
       }
     }
 
@@ -299,11 +388,12 @@ async function originateAsteriskCall(input: {
     }
   } catch (error) {
     logger.warn({ err: error, accountId: input.accountId }, "[sip] Asterisk ARI originate failed")
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
     return {
       success: false,
       accountId: input.accountId,
       reason: "pbx_request_failed",
-      detail: error instanceof Error ? error.message : "Unknown PBX error",
+      detail: timedOut ? "PBX javob bermadi (timeout)" : "PBX bilan bog'lanib bo'lmadi",
     }
   }
 }
@@ -315,17 +405,26 @@ export async function originateSipCall(input: {
   phone?: string | null
   accountId?: string
 }): Promise<SipOriginateResult> {
-  const phoneNumber = await resolveCallTargetPhone({
+  const rawPhone = await resolveCallTargetPhone({
     workspaceId: input.workspaceId,
     dealId: input.dealId,
     contactId: input.contactId,
     explicitPhone: input.phone,
   })
+  if (!rawPhone) {
+    return { success: false, accountId: null, reason: "phone_not_found" }
+  }
+
+  // Workspace mamlakati faqat mahalliy / noaniq (9 xonali) raqamlar uchun kerak.
+  const workspaceCountry = needsWorkspaceCountry(rawPhone)
+    ? await resolveWorkspaceCountry(input.workspaceId)
+    : null
+  const phoneNumber = toSipDialNumber(rawPhone, workspaceCountry)
   if (!phoneNumber) {
     return { success: false, accountId: null, reason: "phone_not_found" }
   }
 
-  const targetCountry = detectSipTrunkCountry(phoneNumber)
+  const targetCountry = detectSipTrunkCountry(phoneNumber, workspaceCountry)
   const account = await findSipAccount({
     workspaceId: input.workspaceId,
     accountId: input.accountId,
@@ -377,6 +476,8 @@ export async function verifySipWebhookSecret(input: {
     where: {
       id: input.accountId,
       provider: Provider.sip,
+      // Soft-disconnect qilingan akkauntlar webhook qabul qilmaydi.
+      status: { not: "disconnected" },
       ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
     },
     select: {
@@ -396,11 +497,27 @@ export async function verifySipWebhookSecret(input: {
   const typedAccount = account as SipChannelAccountRecord
   const pbxType = resolvePbxType(typedAccount.credentials)
   const secrets = parseSecrets(typedAccount, pbxType)
-  if (!secrets || secrets.webhookSecret !== input.providedSecret) {
+  if (!secrets || !secretsEqual(input.providedSecret, secrets.webhookSecret)) {
     return { valid: false }
   }
 
   return { valid: true, account: typedAccount }
+}
+
+async function resolveWorkspaceDealId(
+  workspaceId: string,
+  dealId: string | undefined,
+): Promise<string | null> {
+  if (!dealId) return null
+  const deal = await prisma.deal.findFirst({
+    where: { id: dealId, workspaceId, deletedAt: null },
+    select: { id: true },
+  })
+  if (!deal) {
+    logger.warn({ workspaceId, dealId }, "[sip] webhook dealId ignored: not found in workspace")
+    return null
+  }
+  return deal.id
 }
 
 function mapWebhookCallType(type: SipWebhookPayload["type"]): string {
@@ -418,6 +535,8 @@ export async function processSipWebhookEvent(input: {
   payload: SipWebhookPayload
 }) {
   const phoneNumber = normalizePhone(input.payload.phoneNumber) ?? input.payload.phoneNumber
+  // Payload'dagi dealId faqat shu workspace'ga tegishli bo'lsa bog'lanadi (cross-tenant linkni oldini olish).
+  const dealId = await resolveWorkspaceDealId(input.account.workspaceId, input.payload.dealId)
   const existingContact = await prisma.contact.findFirst({
     where: {
       workspaceId: input.account.workspaceId,
@@ -446,7 +565,7 @@ export async function processSipWebhookEvent(input: {
     },
     update: {
       lastMessageAt: new Date(input.payload.occurredAt ?? Date.now()),
-      ...(input.payload.dealId ? { dealId: input.payload.dealId } : {}),
+      ...(dealId ? { dealId } : {}),
       ...(existingContact?.id ? { contactId: existingContact.id } : {}),
     },
     create: {
@@ -454,7 +573,7 @@ export async function processSipWebhookEvent(input: {
       channelAccountId: input.account.id,
       externalChatId: phoneNumber,
       contactId: existingContact?.id,
-      dealId: input.payload.dealId,
+      dealId: dealId ?? undefined,
       lastMessageAt: new Date(input.payload.occurredAt ?? Date.now()),
       unreadCount: input.payload.type === "call.missed" || input.payload.type === "call.inbound" ? 1 : 0,
     },

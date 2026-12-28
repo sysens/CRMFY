@@ -1,14 +1,24 @@
 # syntax=docker/dockerfile:1.7
+
+# Runtime node_modules manbasi:
+#   prod-deps (default) — faqat production dependency'lar (devDeps, Playwright, ESLint, Vitest yo'q)
+#   builder             — oldingi xatti-harakat: builder'ning to'liq node_modules'i (rollback uchun)
+# Misol: docker build --build-arg RUNTIME_NODE_MODULES_STAGE=builder ...
+ARG RUNTIME_NODE_MODULES_STAGE=prod-deps
+
 FROM oven/bun:1.3.9-alpine AS build-base
 
-RUN apk add --no-cache nodejs npm libc6-compat
+# npm ishlatilmaydi (bun + node yetarli).
+RUN apk add --no-cache nodejs libc6-compat
 
 WORKDIR /app
 
+# Faqat `prisma generate` uchun kerakli fayllar: schema (*.prisma) va config.
+# Migration SQL'lar bu layer'ga kirmaydi — ular o'zgarganda dependency install keshi buzilmaydi.
 FROM build-base AS deps
 
 COPY package.json bun.lock ./
-COPY prisma ./prisma
+COPY prisma/schema/*.prisma ./prisma/schema/
 COPY prisma.config.ts ./prisma.config.ts
 COPY scripts/ensure-prisma-client.mjs ./scripts/ensure-prisma-client.mjs
 COPY telegram-service/package.json ./telegram-service/package.json
@@ -22,6 +32,12 @@ FROM deps AS builder
 
 COPY . .
 
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_CONTACT_URL
+ARG NEXT_PUBLIC_ENABLE_SENTRY_REPLAY
+ARG NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID
+ARG NEXT_PUBLIC_NEW_RELIC_LICENSE_KEY
 ARG NEXT_PUBLIC_PUSHER_KEY
 ARG NEXT_PUBLIC_PUSHER_CLUSTER
 ARG NEXT_PUBLIC_SENTRY_DSN
@@ -29,6 +45,7 @@ ARG NEXT_PUBLIC_SENTRY_ENVIRONMENT
 ARG NEXT_PUBLIC_SENTRY_HIGH_VALUE_TRACE_SAMPLE_RATE
 ARG NEXT_PUBLIC_SENTRY_RELEASE
 ARG NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE
+ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ARG R2_PUBLIC_DOMAIN
 ARG SENTRY_ORG
 ARG SENTRY_PROJECT
@@ -37,7 +54,20 @@ ARG SENTRY_UPLOAD_SOURCEMAPS
 
 # Build uses non-secret placeholders only. Runtime secrets are injected by
 # Dokploy/Compose at container start; do not mount production secrets here.
+# NEXT_PUBLIC_* qiymatlar build vaqtida bundle'ga inline qilinadi. Bo'sh build-arg
+# ("" sifatida inline bo'lib, runtime fallback'larni buzmasligi uchun) unset qilinadi.
+# Build keshi (.next/cache, yuzlab MB) runtime image'ga kirmasligi uchun build'dan keyin o'chiriladi.
 RUN --mount=type=secret,id=sentry_auth_token,required=false \
+    for var in NEXT_PUBLIC_APP_URL NEXT_PUBLIC_API_URL NEXT_PUBLIC_CONTACT_URL \
+      NEXT_PUBLIC_ENABLE_SENTRY_REPLAY NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID \
+      NEXT_PUBLIC_NEW_RELIC_LICENSE_KEY NEXT_PUBLIC_PUSHER_KEY NEXT_PUBLIC_PUSHER_CLUSTER \
+      NEXT_PUBLIC_SENTRY_DSN NEXT_PUBLIC_SENTRY_ENVIRONMENT \
+      NEXT_PUBLIC_SENTRY_HIGH_VALUE_TRACE_SAMPLE_RATE NEXT_PUBLIC_SENTRY_RELEASE \
+      NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE NEXT_PUBLIC_TURNSTILE_SITE_KEY \
+      R2_PUBLIC_DOMAIN SENTRY_ORG SENTRY_PROJECT SENTRY_RELEASE SENTRY_UPLOAD_SOURCEMAPS; do \
+      eval "value=\${$var:-}"; \
+      if [ -n "$value" ]; then export "$var=$value"; else unset "$var"; fi; \
+    done && \
     export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token 2>/dev/null)" && \
     DATABASE_URL=postgresql://build_user:build_password@127.0.0.1:5432/build?sslmode=require \
     DIRECT_URL=postgresql://build_user:build_password@127.0.0.1:5432/build?sslmode=require \
@@ -48,34 +78,33 @@ RUN --mount=type=secret,id=sentry_auth_token,required=false \
     CRON_SECRET=dummy_cron_secret \
     PUSHER_APP_ID=dummy_app_id \
     PUSHER_SECRET=dummy_secret \
-    NEXT_PUBLIC_PUSHER_KEY="$NEXT_PUBLIC_PUSHER_KEY" \
-    NEXT_PUBLIC_PUSHER_CLUSTER="$NEXT_PUBLIC_PUSHER_CLUSTER" \
-    NEXT_PUBLIC_SENTRY_DSN="$NEXT_PUBLIC_SENTRY_DSN" \
-    NEXT_PUBLIC_SENTRY_ENVIRONMENT="$NEXT_PUBLIC_SENTRY_ENVIRONMENT" \
-    NEXT_PUBLIC_SENTRY_HIGH_VALUE_TRACE_SAMPLE_RATE="$NEXT_PUBLIC_SENTRY_HIGH_VALUE_TRACE_SAMPLE_RATE" \
-    NEXT_PUBLIC_SENTRY_RELEASE="$NEXT_PUBLIC_SENTRY_RELEASE" \
-    NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE="$NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE" \
-    R2_PUBLIC_DOMAIN="$R2_PUBLIC_DOMAIN" \
-    SENTRY_ORG="$SENTRY_ORG" \
-    SENTRY_PROJECT="$SENTRY_PROJECT" \
-    SENTRY_RELEASE="$SENTRY_RELEASE" \
-    SENTRY_UPLOAD_SOURCEMAPS="$SENTRY_UPLOAD_SOURCEMAPS" \
-    bun run build
+    bun run build && \
+    rm -rf .next/cache
 RUN cd telegram-service && bun run build
 
+# Production-only dependency'lar. `prisma` CLI dependencies'da — crmfy-migrate
+# shu image'dan `prisma migrate deploy` ishlatadi. postinstall (ensure-prisma-client)
+# Prisma client'ni shu yerda generate qiladi.
 FROM build-base AS prod-deps
 
+COPY package.json bun.lock ./
+COPY prisma/schema/*.prisma ./prisma/schema/
+COPY prisma.config.ts ./prisma.config.ts
+COPY scripts/ensure-prisma-client.mjs ./scripts/ensure-prisma-client.mjs
 COPY telegram-service/package.json ./telegram-service/package.json
 COPY telegram-service/bun.lock ./telegram-service/bun.lock
 COPY telegram-service/prisma ./telegram-service/prisma
 
+RUN bun install --frozen-lockfile --production
 RUN cd telegram-service && bun install --frozen-lockfile --production
+
+FROM ${RUNTIME_NODE_MODULES_STAGE} AS runtime-node-modules
 
 FROM oven/bun:1.3.9-alpine AS runtime
 
 ARG SENTRY_RELEASE
 
-RUN apk add --no-cache nodejs npm libc6-compat
+RUN apk add --no-cache nodejs libc6-compat
 
 ENV NODE_ENV=production
 ENV PORT=3000
@@ -94,22 +123,32 @@ COPY --from=builder --chown=bun:bun /app/scripts/validate-runtime-env.ts ./scrip
 COPY --from=builder --chown=bun:bun /app/scripts/start-runtime.mjs ./scripts/start-runtime.mjs
 COPY --from=builder --chown=bun:bun /app/scripts/run-worker.ts ./scripts/run-worker.ts
 COPY --from=builder --chown=bun:bun /app/scripts/run-whatsapp-service.ts ./scripts/run-whatsapp-service.ts
+COPY --from=builder --chown=bun:bun /app/scripts/cron-runner.mjs ./scripts/cron-runner.mjs
+COPY --from=builder --chown=bun:bun /app/scripts/container-healthcheck.mjs ./scripts/container-healthcheck.mjs
+COPY --from=builder --chown=bun:bun /app/scripts/verify-next-externals.mjs ./scripts/verify-next-externals.mjs
+COPY --from=builder --chown=bun:bun /app/scripts/lib/heartbeat.mjs ./scripts/lib/heartbeat.mjs
 COPY --from=builder --chown=bun:bun /app/workers ./workers
 COPY --from=builder --chown=bun:bun /app/lib ./lib
 COPY --from=builder --chown=bun:bun /app/tsconfig.json ./tsconfig.json
-# Turbopack server output emits .next/node_modules symlinks against the builder
-# dependency graph. Reusing the exact builder node_modules layout avoids broken
-# instrumentation/runtime externals in production containers.
-COPY --from=builder --chown=bun:bun /app/node_modules ./node_modules
+# Turbopack server output emits .next/node_modules symlinks into ../../node_modules.
+# Production install bir xil bun.lock'dan bo'lgani uchun paketlar bir xil joyda turadi;
+# verify-next-externals.mjs build vaqtida har bir symlink target mavjudligini tekshiradi.
+COPY --from=runtime-node-modules --chown=bun:bun /app/node_modules ./node_modules
 COPY --from=builder --chown=bun:bun /app/telegram-service/dist ./telegram-service/dist
 COPY --from=prod-deps --chown=bun:bun /app/telegram-service/node_modules ./telegram-service/node_modules
 
 RUN find /app/lib -type d \( -name "__tests__" -o -name "__mocks__" \) -prune -exec rm -rf {} + \
     && find /app/lib -type f \( -name "*.test.*" -o -name "*.spec.*" \) -delete \
-    && find /app/telegram-service/dist -type f \( -name "*.test.*" -o -name "*.spec.*" \) -delete
+    && find /app/telegram-service/dist -type f \( -name "*.test.*" -o -name "*.spec.*" \) -delete \
+    && node scripts/verify-next-externals.mjs
 
 USER bun
 
 EXPOSE 3000
+
+# Role-aware: CRMFY_PROCESS_ROLE (web/worker/whatsapp/telegram/cron/migrate) bo'yicha tekshiradi.
+# docker-compose.yml har bir servis uchun o'z healthcheck'ini ham belgilaydi.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=5 \
+    CMD ["node", "scripts/container-healthcheck.mjs"]
 
 CMD ["node", "scripts/start-runtime.mjs"]

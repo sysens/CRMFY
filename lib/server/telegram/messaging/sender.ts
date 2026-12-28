@@ -54,6 +54,18 @@ export async function sendTelegramMessage(
       throw new TelegramValidationError('text', 'Message text is required')
     }
 
+    // Get workspace ID for metrics; refuse to send through a (soft-)disconnected account
+    const account = await prisma.channelAccount.findUnique({
+      where: { id: channelAccountId },
+      select: { workspaceId: true, status: true },
+    })
+    if (!account || account.status === 'disconnected') {
+      throw new TelegramMessageError(
+        'Telegram akkaunt uzilgan yoki topilmadi',
+        { channelAccountId, status: account?.status ?? null }
+      )
+    }
+
     // Validate chat ID before sending
     const validation = await chatValidator.validateChatId(channelAccountId, chatId)
     if (!validation.valid) {
@@ -67,12 +79,6 @@ export async function sendTelegramMessage(
 
     // Generate unique message ID
     const messageId = `msg-${Date.now()}-${Math.random()}`
-
-    // Get workspace ID for metrics
-    const account = await prisma.channelAccount.findUnique({
-      where: { id: channelAccountId },
-      select: { workspaceId: true },
-    })
 
     // CRITICAL: Subscribe to response channel BEFORE publishing request
     // to avoid race condition where telegram-service responds before we subscribe

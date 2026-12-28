@@ -91,7 +91,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       if (
         message === "Stage does not belong to pipeline" ||
         message === "Owner not in workspace" ||
-        message === "Deal owner must be Sotuvchi" ||
+        error.name === "OwnerNotEligibleError" ||
         message === "Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR"
       ) {
         return badRequest(message)

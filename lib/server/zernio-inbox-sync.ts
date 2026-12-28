@@ -1,8 +1,13 @@
+import { randomUUID } from "node:crypto"
+
+import type { Prisma } from "@prisma/client"
+
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { redis } from "@/lib/server/redis"
 import {
   getZernioChannelConfig,
   readZernioCredentials,
@@ -33,6 +38,8 @@ export interface ZernioInboxSyncResult {
   messages: number
   errors: string[]
   rateLimited: boolean
+  /** Boshqa jarayon shu akkauntni sync qilayotgani uchun o'tkazib yuborilganlar. */
+  skippedLocked: number
 }
 const ZERNIO_DEBUG_INBOX = process.env.ZERNIO_DEBUG_INBOX === "1"
 
@@ -40,6 +47,158 @@ const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
   maxWait: 10_000,
   timeout: 20_000,
 } as const
+
+// ─── Per-account sync lock ───────────────────────────────────────────────────
+// Webhook (har bir event) va cron/worker bir xil akkauntni parallel sync
+// qilmasligi uchun Redis SET NX PX + token bilan lock. Lock band bo'lsa:
+//  - webhook-trigger (channelAccountId) "dirty" belgisini qo'yadi va lock egasi
+//    sync'ni yana bir marta (MAX_DIRTY_RERUNS gacha) takrorlaydi;
+//  - cron/global sync shunchaki o'tkazib yuboradi (egasi allaqachon sync qilyapti).
+// Redis ishlamasa lock'siz davom etamiz (avvalgi xatti-harakat) — sync to'xtamaydi.
+
+const ZERNIO_SYNC_LOCK_PREFIX = "zernio:inbox-sync:lock:"
+const ZERNIO_SYNC_DIRTY_PREFIX = "zernio:inbox-sync:dirty:"
+const ZERNIO_SYNC_LOCK_TTL_MS = 5 * 60_000
+const ZERNIO_SYNC_DIRTY_TTL_MS = 10 * 60_000
+const ZERNIO_SYNC_MAX_DIRTY_RERUNS = 2
+
+const RELEASE_LOCK_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
+const REFRESH_LOCK_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end"
+
+type ZernioSyncLock = { key: string; token: string }
+
+type AcquireLockResult =
+  | { status: "acquired"; lock: ZernioSyncLock }
+  | { status: "busy" }
+  | { status: "unavailable" }
+
+async function acquireZernioSyncLock(channelAccountId: string): Promise<AcquireLockResult> {
+  const key = `${ZERNIO_SYNC_LOCK_PREFIX}${channelAccountId}`
+  const token = randomUUID()
+  try {
+    const result = await redis.set(key, token, { px: ZERNIO_SYNC_LOCK_TTL_MS, nx: true })
+    return result === "OK" ? { status: "acquired", lock: { key, token } } : { status: "busy" }
+  } catch (error) {
+    logger.warn(
+      { err: error, channelAccountId },
+      "[zernio] inbox sync lock unavailable (redis) — syncing without lock"
+    )
+    return { status: "unavailable" }
+  }
+}
+
+async function releaseZernioSyncLock(lock: ZernioSyncLock): Promise<void> {
+  try {
+    await redis.eval(RELEASE_LOCK_SCRIPT, [lock.key], [lock.token])
+  } catch (error) {
+    logger.warn({ err: error, key: lock.key }, "[zernio] failed to release inbox sync lock")
+  }
+}
+
+async function refreshZernioSyncLock(lock: ZernioSyncLock): Promise<void> {
+  try {
+    await redis.eval(REFRESH_LOCK_SCRIPT, [lock.key], [lock.token, String(ZERNIO_SYNC_LOCK_TTL_MS)])
+  } catch (error) {
+    logger.warn({ err: error, key: lock.key }, "[zernio] failed to refresh inbox sync lock")
+  }
+}
+
+async function markZernioSyncDirty(channelAccountId: string): Promise<void> {
+  try {
+    await redis.set(`${ZERNIO_SYNC_DIRTY_PREFIX}${channelAccountId}`, "1", {
+      px: ZERNIO_SYNC_DIRTY_TTL_MS,
+    })
+  } catch (error) {
+    logger.warn({ err: error, channelAccountId }, "[zernio] failed to mark inbox sync dirty")
+  }
+}
+
+/** Dirty belgisini atomik o'qib-o'chiradi (DEL o'chirilgan kalitlar sonini qaytaradi). */
+async function consumeZernioSyncDirty(channelAccountId: string): Promise<boolean> {
+  try {
+    return (await redis.del(`${ZERNIO_SYNC_DIRTY_PREFIX}${channelAccountId}`)) > 0
+  } catch (error) {
+    logger.warn({ err: error, channelAccountId }, "[zernio] failed to read inbox sync dirty flag")
+    return false
+  }
+}
+
+/**
+ * `run` ni akkaunt lock'i ostida bajaradi. Lock band bo'lsa "skipped" qaytaradi.
+ * `run` ga lock TTL'ini uzaytiruvchi heartbeat beriladi (uzoq sync'lar uchun).
+ */
+export async function runWithZernioAccountSyncLock(
+  channelAccountId: string,
+  options: { markDirtyIfBusy: boolean },
+  run: (heartbeat: () => Promise<void>) => Promise<void>
+): Promise<"ran" | "skipped"> {
+  let acquired = await acquireZernioSyncLock(channelAccountId)
+
+  if (acquired.status === "busy") {
+    if (!options.markDirtyIfBusy) return "skipped"
+    await markZernioSyncDirty(channelAccountId)
+    // Lock egasi dirty'ni oxirgi marta tekshirib bo'lib, endi lock'ni
+    // bo'shatayotgan bo'lishi mumkin — bir marta qayta urinib ko'ramiz, aks
+    // holda belgilangan dirty keyingi sync'gacha "osilib" qolardi.
+    acquired = await acquireZernioSyncLock(channelAccountId)
+    if (acquired.status === "busy") return "skipped"
+  }
+
+  if (acquired.status === "unavailable") {
+    await run(async () => {})
+    return "ran"
+  }
+
+  const { lock } = acquired
+  const heartbeat = () => refreshZernioSyncLock(lock)
+  try {
+    // Oldingi (lock band bo'lgan paytdagi) dirty belgisi shu sync bilan qoplanadi.
+    await consumeZernioSyncDirty(channelAccountId)
+    await run(heartbeat)
+
+    for (let rerun = 0; rerun < ZERNIO_SYNC_MAX_DIRTY_RERUNS; rerun += 1) {
+      if (!(await consumeZernioSyncDirty(channelAccountId))) break
+      await heartbeat()
+      await run(heartbeat)
+    }
+  } finally {
+    await releaseZernioSyncLock(lock)
+  }
+  return "ran"
+}
+
+// ─── Round-robin cursor ──────────────────────────────────────────────────────
+// Cron/worker har safar `limitAccounts` ta akkauntni oladi; keyingi safar
+// oxirgi ko'rilgan akkauntdan keyingisidan davom etadi (id bo'yicha), oxiriga
+// yetganda boshiga qaytadi. Shu tariqa BARCHA ulangan akkauntlar navbat bilan
+// sync bo'ladi. Redis ishlamasa boshidan boshlaymiz.
+
+const ZERNIO_SYNC_CURSOR_KEY = "zernio:inbox-sync:cursor"
+const ZERNIO_SYNC_CURSOR_TTL_SECONDS = 7 * 24 * 60 * 60
+
+function zernioSyncCursorKey(workspaceId: string | undefined): string {
+  return workspaceId ? `${ZERNIO_SYNC_CURSOR_KEY}:ws:${workspaceId}` : ZERNIO_SYNC_CURSOR_KEY
+}
+
+async function readZernioSyncCursor(key: string): Promise<string | null> {
+  try {
+    const value = await redis.get<string>(key)
+    return typeof value === "string" && value.trim().length > 0 ? value.trim() : null
+  } catch (error) {
+    logger.warn({ err: error, key }, "[zernio] failed to read inbox sync cursor — starting from beginning")
+    return null
+  }
+}
+
+async function writeZernioSyncCursor(key: string, value: string): Promise<void> {
+  try {
+    await redis.set(key, value, { ex: ZERNIO_SYNC_CURSOR_TTL_SECONDS })
+  } catch (error) {
+    logger.warn({ err: error, key }, "[zernio] failed to persist inbox sync cursor")
+  }
+}
 
 function uniqueSocialAccountAttempts(account: ZernioSyncChannelAccount): string[] {
   const credentials = readZernioCredentials(account.credentials)
@@ -170,7 +329,11 @@ function emitMessageReceivedRealtime(workspaceId: string, conversationId: string
 async function syncAccountConversations(
   account: ZernioSyncChannelAccount,
   result: ZernioInboxSyncResult,
-  input: { conversationLimit: number; messageLimit: number }
+  input: {
+    conversationLimit: number
+    messageLimit: number
+    heartbeat?: () => Promise<void>
+  }
 ): Promise<void> {
   const config = getZernioChannelConfig(account)
   if (!config) return
@@ -225,6 +388,10 @@ async function syncAccountConversations(
   }
 
   for (const zernioConversation of conversationRows) {
+    // Uzoq davom etadigan sync (429 backoff) paytida lock muddati tugab
+    // qolmasligi uchun har bir suhbat oldidan TTL'ni yangilaymiz.
+    await input.heartbeat?.()
+
     const providerName =
       account.provider.charAt(0).toUpperCase() + account.provider.slice(1)
     const leadSource = await ensureLeadSource(
@@ -271,7 +438,7 @@ async function syncAccountConversations(
 
       await prisma.$transaction(async (tx) => {
         await ensureZernioContact(tx, account, conversationForContact, leadSource.id)
-      })
+      }, ZERNIO_SYNC_TRANSACTION_OPTIONS)
       continue
     }
 
@@ -358,51 +525,113 @@ export async function syncConnectedZernioInboxes(input: {
     messages: 0,
     errors: [],
     rateLimited: false,
+    skippedLocked: 0,
   }
 
-  let rows
+  // `status = disconnected` (soft-disconnect) akkauntlar bu filtrdan o'tmaydi.
+  const baseWhere = {
+    provider: { in: [Provider.instagram, Provider.facebook] },
+    status: { in: ["connected", "active"] },
+  } satisfies Prisma.ChannelAccountWhereInput
+
+  let rows: ZernioSyncChannelAccount[]
+  let cursorKey: string | null = null
 
   if (input.channelAccountId) {
     const one = await prisma.channelAccount.findFirst({
       where: {
+        ...baseWhere,
         id: input.channelAccountId,
         ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
-        provider: { in: [Provider.instagram, Provider.facebook] },
-        status: { in: ["connected", "active"] },
       },
     })
     rows = one ? [one] : []
   } else {
-    rows = await prisma.channelAccount.findMany({
+    cursorKey = zernioSyncCursorKey(input.workspaceId)
+    rows = await loadZernioSyncBatch({
       where: {
-        workspaceId: input.workspaceId,
-        provider: { in: [Provider.instagram, Provider.facebook] },
-        status: { in: ["connected", "active"] },
+        ...baseWhere,
+        ...(input.workspaceId ? { workspaceId: input.workspaceId } : {}),
+        // Faqat Zernio orqali ulangan akkauntlar (to'g'ridan-to'g'ri Meta
+        // akkauntlari batch o'rnini egallamasligi uchun).
+        credentials: { path: ["zernioApiKey"], equals: true },
       },
-      orderBy: { createdAt: "desc" },
-      take: input.limitAccounts ?? 25,
+      batchSize: Math.max(1, input.limitAccounts ?? 25),
+      cursorKey,
     })
   }
 
-  for (const account of rows) {
-    if (!getZernioChannelConfig(account)) continue
-    result.accounts += 1
-    try {
-      await syncAccountConversations(account, result, {
-        conversationLimit: input.conversationLimit ?? 50,
-        messageLimit: input.messageLimit ?? 100,
-      })
-      await invalidateConversationsCache(account.workspaceId)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "Zernio inbox sync failed"
-      result.errors.push(`${account.id}: ${message}`)
-      if (error instanceof Error && isZernioRateLimitError(error)) {
-        result.rateLimited = true
+  let lastAttemptedId: string | null = null
+
+  try {
+    for (const account of rows) {
+      lastAttemptedId = account.id
+      if (!getZernioChannelConfig(account)) continue
+      try {
+        const outcome = await runWithZernioAccountSyncLock(
+          account.id,
+          // Webhook-trigger: lock band bo'lsa egasi qayta sync qilsin.
+          { markDirtyIfBusy: Boolean(input.channelAccountId) },
+          async (heartbeat) => {
+            await syncAccountConversations(account, result, {
+              conversationLimit: input.conversationLimit ?? 50,
+              messageLimit: input.messageLimit ?? 100,
+              heartbeat,
+            })
+            await invalidateConversationsCache(account.workspaceId)
+          }
+        )
+        if (outcome === "skipped") {
+          result.skippedLocked += 1
+          continue
+        }
+        result.accounts += 1
+      } catch (error) {
+        result.accounts += 1
+        const message = error instanceof Error ? error.message : "Zernio inbox sync failed"
+        result.errors.push(`${account.id}: ${message}`)
+        if (error instanceof Error && isZernioRateLimitError(error)) {
+          result.rateLimited = true
+        }
+        logger.warn({ err: error, channelAccountId: account.id }, "[zernio] inbox sync failed")
+        if (result.rateLimited) break
       }
-      logger.warn({ err: error, channelAccountId: account.id }, "[zernio] inbox sync failed")
-      if (result.rateLimited) break
+    }
+  } finally {
+    // Keyingi run oxirgi urinilgan akkauntdan keyin davom etadi (rate-limit'da
+    // to'xtagan bo'lsak ham — aks holda bitta "og'ir" akkaunt navbatni to'sib qo'yardi).
+    if (cursorKey && lastAttemptedId) {
+      await writeZernioSyncCursor(cursorKey, lastAttemptedId)
     }
   }
 
   return result
+}
+
+async function loadZernioSyncBatch(params: {
+  where: Prisma.ChannelAccountWhereInput
+  batchSize: number
+  cursorKey: string
+}): Promise<ZernioSyncChannelAccount[]> {
+  const cursor = await readZernioSyncCursor(params.cursorKey)
+
+  const head = await prisma.channelAccount.findMany({
+    where: cursor ? { AND: [params.where, { id: { gt: cursor } }] } : params.where,
+    orderBy: { id: "asc" },
+    take: params.batchSize,
+  })
+
+  if (!cursor || head.length >= params.batchSize) {
+    return head
+  }
+
+  // Oxiriga yetdik — boshidan davom etamiz (wrap-around). `id <= cursor`
+  // bo'lgani uchun `head` bilan kesishmaydi.
+  const wrapped = await prisma.channelAccount.findMany({
+    where: { AND: [params.where, { id: { lte: cursor } }] },
+    orderBy: { id: "asc" },
+    take: params.batchSize - head.length,
+  })
+
+  return [...head, ...wrapped]
 }

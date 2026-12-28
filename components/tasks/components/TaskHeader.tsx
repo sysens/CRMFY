@@ -7,7 +7,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Columns, Filter, Plus, Search, CalendarPlus, X } from "lucide-react"
+import { Filter, Plus, Search, CalendarPlus, X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -20,7 +20,23 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import type { CustomTaskStage, TaskView } from "../types"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import type { CustomTaskStage, TaskOwnershipFilter, TaskView } from "../types"
+
+const OWNERSHIP_FILTER_OPTIONS: { value: TaskOwnershipFilter; label: string }[] = [
+  { value: "all", label: "Barcha vazifalar" },
+  { value: "mine", label: "Men mas'ul bo'lganlar" },
+  { value: "assigned_to_me", label: "Menga biriktirilganlar" },
+  { value: "delegated", label: "Men topshirganlar" },
+]
 
 interface TaskHeaderProps {
   view: TaskView
@@ -36,6 +52,8 @@ interface TaskHeaderProps {
   customStages: CustomTaskStage[]
   onAddCustomStage: (input: { title: string; date: string }) => void
   onRemoveCustomStage: (stageId: string) => void
+  ownershipFilter: TaskOwnershipFilter
+  onOwnershipFilterChange: (filter: TaskOwnershipFilter) => void
 }
 
 function formatStageDate(date: string): string {
@@ -64,6 +82,8 @@ export function TaskHeader({
   customStages,
   onAddCustomStage,
   onRemoveCustomStage,
+  ownershipFilter,
+  onOwnershipFilterChange,
 }: TaskHeaderProps) {
   const [stageDialogOpen, setStageDialogOpen] = useState(false)
   const [stageTitle, setStageTitle] = useState("")
@@ -166,24 +186,36 @@ export function TaskHeader({
             </Button>
           )}
 
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
-            aria-label="Filtrlar"
-          >
-            <Filter size={14} />
-            Filtrlar
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
-            aria-label="Ustunlar"
-          >
-            <Columns size={14} />
-            Ustunlar
-          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant={ownershipFilter === "all" ? "outline" : "secondary"}
+                size="sm"
+                className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
+                aria-label="Filtrlar"
+              >
+                <Filter size={14} />
+                Filtrlar
+                {ownershipFilter !== "all" ? (
+                  <span className="ml-0.5 size-1.5 rounded-full bg-[#FF7A3F]" aria-hidden="true" />
+                ) : null}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <DropdownMenuLabel className="text-xs">Egalik bo&apos;yicha</DropdownMenuLabel>
+              <DropdownMenuSeparator />
+              <DropdownMenuRadioGroup
+                value={ownershipFilter}
+                onValueChange={(value) => onOwnershipFilterChange(value as TaskOwnershipFilter)}
+              >
+                {OWNERSHIP_FILTER_OPTIONS.map((option) => (
+                  <DropdownMenuRadioItem key={option.value} value={option.value} className="text-xs">
+                    {option.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             size="sm"
             className="h-8 rounded-lg gap-2 bg-neutral-950 px-3 text-[13px] font-medium text-neutral-50 hover:bg-neutral-950/90 dark:bg-neutral-50 dark:text-neutral-950 dark:hover:bg-neutral-50/90"

@@ -1,4 +1,9 @@
+import { Prisma } from "@prisma/client"
+
+import type { AuthContext } from "../auth"
 import { prisma } from "../db"
+import { getWorkspaceLeadStageFilterIds } from "../lead-stages"
+import { hasPermissionForAuth } from "../permissions"
 
 interface SearchResult<T> {
   items: T[]
@@ -16,7 +21,7 @@ interface ContactSearchResult {
 interface DealSearchResult {
   id: string
   title: string
-  valueCents: bigint | null
+  valueCents: number | null
   currency: string
   rank: number
 }
@@ -47,28 +52,61 @@ export type NavigationItemId =
   | "nav-settings"
   | "nav-analytics"
 
+/**
+ * `*:view_all` ruxsati bo'lmagan xodim uchun egasi bo'yicha cheklov (userId).
+ * undefined/null — cheklov yo'q (view_all bor).
+ */
+export interface GlobalSearchOwnerScope {
+  contacts?: string | null
+  deals?: string | null
+  tasks?: string | null
+  leads?: string | null
+}
+
 export interface GlobalSearchScope {
   contacts: boolean
   deals: boolean
   tasks: boolean
   leads: boolean
   navigationIds: readonly NavigationItemId[]
+  /** Ro'yxat endpointlari bilan bir xil owner-scope (qarang: buildGlobalSearchOwnerScope) */
+  ownerIds?: GlobalSearchOwnerScope
 }
+
+/** Joriy foydalanuvchi uchun owner-scope: view_all bo'lmagan resurslarda faqat o'ziniki */
+export async function buildGlobalSearchOwnerScope(auth: AuthContext): Promise<GlobalSearchOwnerScope> {
+  const [contactsAll, dealsAll, tasksAll, leadsAll] = await Promise.all([
+    hasPermissionForAuth(auth, "contacts:view_all"),
+    hasPermissionForAuth(auth, "deals:view_all"),
+    hasPermissionForAuth(auth, "tasks:view_all"),
+    hasPermissionForAuth(auth, "leads:view_all"),
+  ])
+  const userId = auth.user.id
+  return {
+    contacts: contactsAll ? null : userId,
+    deals: dealsAll ? null : userId,
+    tasks: tasksAll ? null : userId,
+    leads: leadsAll ? null : userId,
+  }
+}
+
+// Barcha Unicode harflar (lotin/kirill/turk/o'zbek) — `\w` faqat ASCII edi
+const SEARCH_DISALLOWED_PATTERN = new RegExp("[^\\p{L}\\p{M}\\p{N}_\\s@.-]", "gu")
 
 function sanitizeSearchQuery(query: string): string {
   const sanitized = query
-    .replace(/[^\w\s\u0400-\u04FF@.-]/g, "")
+    .replace(SEARCH_DISALLOWED_PATTERN, "")
     .replace(/[:*&|!<>()'"\\]/g, "")
     .trim()
     .slice(0, 100)
-  
+
   const words = sanitized
     .split(/\s+/)
     .filter((word: string) => word.length >= 1 && word.length <= 50)
     .slice(0, 10)
-  
+
   if (words.length === 0) return ""
-  
+
   return words.map((word: string) => `${word}:*`).join(" & ")
 }
 
@@ -81,11 +119,12 @@ function sanitizeLikePattern(query: string): string {
 export async function searchContacts(
   workspaceId: string,
   query: string,
-  limit = 10
+  limit = 10,
+  ownerId?: string | null
 ): Promise<SearchResult<ContactSearchResult>> {
   const searchQuery = sanitizeSearchQuery(query)
   const likePattern = `%${sanitizeLikePattern(query)}%`
-  
+
   if (!searchQuery) {
     return { items: [], total: 0 }
   }
@@ -93,7 +132,7 @@ export async function searchContacts(
   const safeLimit = Math.min(Math.max(1, limit), 100)
 
   const results = await prisma.$queryRaw<ContactSearchResult[]>`
-    SELECT 
+    SELECT
       id,
       name,
       email,
@@ -105,9 +144,10 @@ export async function searchContacts(
         to_tsquery('simple', ${searchQuery})
       ) as rank
     FROM "Contact"
-    WHERE 
+    WHERE
       "workspaceId" = ${workspaceId}
       AND "deletedAt" IS NULL
+      ${ownerId ? Prisma.sql`AND "ownerId" = ${ownerId}` : Prisma.empty}
       AND (
         to_tsvector('simple', COALESCE(name, '') || ' ' || COALESCE(email, '') || ' ' || COALESCE(phone, ''))
         @@ to_tsquery('simple', ${searchQuery})
@@ -128,11 +168,12 @@ export async function searchContacts(
 export async function searchDeals(
   workspaceId: string,
   query: string,
-  limit = 10
+  limit = 10,
+  ownerId?: string | null
 ): Promise<SearchResult<DealSearchResult>> {
   const searchQuery = sanitizeSearchQuery(query)
   const likePattern = `%${sanitizeLikePattern(query)}%`
-  
+
   if (!searchQuery) {
     return { items: [], total: 0 }
   }
@@ -140,7 +181,7 @@ export async function searchDeals(
   const safeLimit = Math.min(Math.max(1, limit), 100)
 
   const results = await prisma.$queryRaw<DealSearchResult[]>`
-    SELECT 
+    SELECT
       id,
       title,
       "valueCents",
@@ -150,9 +191,10 @@ export async function searchDeals(
         to_tsquery('simple', ${searchQuery})
       ) as rank
     FROM "Deal"
-    WHERE 
+    WHERE
       "workspaceId" = ${workspaceId}
       AND "deletedAt" IS NULL
+      ${ownerId ? Prisma.sql`AND "ownerId" = ${ownerId}` : Prisma.empty}
       AND (
         to_tsvector('simple', COALESCE(title, ''))
         @@ to_tsquery('simple', ${searchQuery})
@@ -163,7 +205,11 @@ export async function searchDeals(
   `
 
   return {
-    items: results.map((result: DealSearchResult) => ({ ...result, rank: Number(result.rank) })),
+    items: results.map((result: DealSearchResult) => ({
+      ...result,
+      valueCents: result.valueCents === null ? null : Number(result.valueCents),
+      rank: Number(result.rank),
+    })),
     total: results.length
   }
 }
@@ -171,11 +217,12 @@ export async function searchDeals(
 export async function searchTasks(
   workspaceId: string,
   query: string,
-  limit = 10
+  limit = 10,
+  ownerId?: string | null
 ): Promise<SearchResult<TaskSearchResult>> {
   const searchQuery = sanitizeSearchQuery(query)
   const likePattern = `%${sanitizeLikePattern(query)}%`
-  
+
   if (!searchQuery) {
     return { items: [], total: 0 }
   }
@@ -183,7 +230,7 @@ export async function searchTasks(
   const safeLimit = Math.min(Math.max(1, limit), 100)
 
   const results = await prisma.$queryRaw<TaskSearchResult[]>`
-    SELECT 
+    SELECT
       id,
       title,
       "dueAt",
@@ -192,10 +239,15 @@ export async function searchTasks(
         to_tsvector('simple', COALESCE(title, '')),
         to_tsquery('simple', ${searchQuery})
       ) as rank
-    FROM "Task"
-    WHERE 
+    FROM "Task" t
+    WHERE
       "workspaceId" = ${workspaceId}
       AND "deletedAt" IS NULL
+      ${ownerId
+        ? Prisma.sql`AND (t."ownerId" = ${ownerId} OR EXISTS (
+            SELECT 1 FROM "_TaskAssignees" ta WHERE ta."A" = t."id" AND ta."B" = ${ownerId}
+          ))`
+        : Prisma.empty}
       AND (
         to_tsvector('simple', COALESCE(title, ''))
         @@ to_tsquery('simple', ${searchQuery})
@@ -214,11 +266,12 @@ export async function searchTasks(
 export async function searchLeads(
   workspaceId: string,
   query: string,
-  limit = 10
+  limit = 10,
+  ownerId?: string | null
 ): Promise<SearchResult<LeadSearchResult>> {
   const searchQuery = sanitizeSearchQuery(query)
   const likePattern = `%${sanitizeLikePattern(query)}%`
-  
+
   if (!searchQuery) {
     return { items: [], total: 0 }
   }
@@ -226,7 +279,7 @@ export async function searchLeads(
   const safeLimit = Math.min(Math.max(1, limit), 100)
 
   const results = await prisma.$queryRaw<LeadSearchResult[]>`
-    SELECT 
+    SELECT
       id,
       title,
       name,
@@ -238,9 +291,14 @@ export async function searchLeads(
         to_tsquery('simple', ${searchQuery})
       ) as rank
     FROM "Lead"
-    WHERE 
+    WHERE
       "workspaceId" = ${workspaceId}
       AND "deletedAt" IS NULL
+      ${ownerId
+        ? Prisma.sql`AND ("ownerId" = ${ownerId} OR ("ownerId" IS NULL AND status NOT IN (${Prisma.join(
+            getWorkspaceLeadStageFilterIds(workspaceId, "UNASSIGNED")
+          )})))`
+        : Prisma.empty}
       AND (
         to_tsvector('simple', COALESCE(name, '') || ' ' || COALESCE(title, '') || ' ' || COALESCE(email, ''))
         @@ to_tsquery('simple', ${searchQuery})
@@ -301,18 +359,19 @@ export async function globalSearch(
     navigationIds: NAVIGATION_ITEMS.map((item: (typeof NAVIGATION_ITEMS)[number]) => item.id),
   }
 
+  const ownerIds = resolvedScope.ownerIds ?? {}
   const [contactsResult, dealsResult, tasksResult, leadsResult] = await Promise.all([
     resolvedScope.contacts
-      ? searchContacts(workspaceId, query, limit)
+      ? searchContacts(workspaceId, query, limit, ownerIds.contacts)
       : Promise.resolve({ items: [], total: 0 }),
     resolvedScope.deals
-      ? searchDeals(workspaceId, query, limit)
+      ? searchDeals(workspaceId, query, limit, ownerIds.deals)
       : Promise.resolve({ items: [], total: 0 }),
     resolvedScope.tasks
-      ? searchTasks(workspaceId, query, limit)
+      ? searchTasks(workspaceId, query, limit, ownerIds.tasks)
       : Promise.resolve({ items: [], total: 0 }),
     resolvedScope.leads
-      ? searchLeads(workspaceId, query, limit)
+      ? searchLeads(workspaceId, query, limit, ownerIds.leads)
       : Promise.resolve({ items: [], total: 0 }),
   ])
 

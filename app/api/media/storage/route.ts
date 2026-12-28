@@ -17,6 +17,15 @@ function getContentType(key: string): string {
 
 function canReadStorageKey(key: string, workspaceId: string): boolean {
   const normalizedKey = key.replace(/^\/+/, "")
+  // Defense-in-depth: ba'zi S3-mos storage'lar yo'lni normallashtiradi — `..`, backslash
+  // va boshqarish belgilari bo'lgan kalitlarni umuman qabul qilmaymiz.
+  if (
+    normalizedKey.split("/").some((segment) => segment === ".." || segment === ".") ||
+    normalizedKey.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(normalizedKey)
+  ) {
+    return false
+  }
   return (
     normalizedKey.startsWith(`uploads/${workspaceId}/`) ||
     normalizedKey.startsWith(`avatars/${workspaceId}/`) ||
@@ -40,6 +49,7 @@ export const GET = withAuth(async (req: NextRequest, auth) => {
     headers: {
       "Cache-Control": "private, max-age=300",
       "Content-Type": getContentType(key),
+      "X-Content-Type-Options": "nosniff",
     },
   })
 }, { requireCsrf: false })

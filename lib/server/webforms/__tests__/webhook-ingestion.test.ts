@@ -74,6 +74,10 @@ const webform: WebhookIngestionWebform = {
   },
   stageId: "stage_1",
   workspaceId: "ws_1",
+  fieldsJson: [{ key: "name", label: "Ism", type: "text", required: true }],
+  webhookEnabled: true,
+  webhookSecret: "encrypted-secret",
+  successRedirectUrl: "https://example.uz/rahmat",
 }
 
 describe("webform webhook ingestion helpers", () => {
@@ -94,11 +98,33 @@ describe("webform webhook ingestion helpers", () => {
     expect(first).toEqual(webform)
     expect(second).toEqual(webform)
     expect(mocks.findFirst).toHaveBeenCalledTimes(1)
+  })
+
+  it("selects the webhook security fields needed by the public webhook route", async () => {
+    mocks.findFirst.mockResolvedValue({
+      ...webform,
+      webhookEnabled: null,
+      webhookSecret: undefined,
+      successRedirectUrl: undefined,
+    })
+
+    const result = await findWebhookIngestionWebform("wf_security")
+
+    expect(result).toMatchObject({
+      webhookEnabled: false,
+      webhookSecret: null,
+      successRedirectUrl: null,
+      fieldsJson: webform.fieldsJson,
+    })
     expect(mocks.findFirst).toHaveBeenCalledWith({
       select: {
         id: true,
         name: true,
         pipelineId: true,
+        fieldsJson: true,
+        webhookEnabled: true,
+        webhookSecret: true,
+        successRedirectUrl: true,
         stage: {
           select: {
             id: true,
@@ -112,7 +138,7 @@ describe("webform webhook ingestion helpers", () => {
       where: {
         deletedAt: null,
         enabled: true,
-        id: "wf_cached",
+        id: "wf_security",
       },
     })
   })

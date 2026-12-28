@@ -3,9 +3,9 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { forbidden, badRequest } from "@/lib/server/responses"
+import { forbidden, badRequest, conflict } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
-import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { AuditAction, recordAuditLog } from "@/lib/server/audit-logger"
 import { permanentlyDeleteTrashItems, isValidTrashType } from "@/lib/server/trash"
 import { Role } from "@/lib/shared/workspace-role"
 
@@ -36,20 +36,35 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const workspaceId = auth.workspace.id
 
+  // O'chirish va audit yozuvi bitta tranzaksiyada: audit yozilmasa o'chirish ham bekor bo'ladi.
   const result = await prisma.$transaction(async (tx: TransactionClient) => {
-    const deleteResult = await permanentlyDeleteTrashItems(tx, type, itemIds, workspaceId)
+    const purgeResult = await permanentlyDeleteTrashItems(tx, type, itemIds, workspaceId)
 
-    await createAuditLog({
-      action: AuditAction.DELETE,
-      entityType: type,
-      entityId: "bulk-purge",
-      userId: auth.user.id,
-      workspaceId,
-      payload: { purgedIds: itemIds, type, count: deleteResult.count }
-    })
+    if (purgeResult.count > 0 || purgeResult.skipped.length > 0) {
+      await recordAuditLog({
+        action: AuditAction.PURGE,
+        entityType: type,
+        entityId: itemIds.length === 1 ? itemIds[0] : "bulk-purge",
+        userId: auth.user.id,
+        workspaceId,
+        req,
+        payload: {
+          requestedIds: itemIds,
+          type,
+          count: purgeResult.count,
+          skipped: purgeResult.skipped,
+        },
+      }, { db: tx, strict: true })
+    }
 
-    return deleteResult
+    return purgeResult
   })
 
-  return NextResponse.json({ success: true, count: result.count })
+  if (result.count === 0 && result.skipped.length > 0) {
+    return conflict(
+      "Butunlay o'chirib bo'lmaydi: bu element hali bitimlar, veb-formalar, lidlar yoki avtomatlashtirish qoidalari tomonidan ishlatilmoqda. Avval ularni boshqa voronka/bosqichga ko'chiring yoki o'chiring."
+    )
+  }
+
+  return NextResponse.json({ success: true, count: result.count, skipped: result.skipped })
 })

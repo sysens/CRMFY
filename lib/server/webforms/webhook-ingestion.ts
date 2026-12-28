@@ -30,6 +30,12 @@ export interface WebhookIngestionWebform {
   pipelineId: string
   stageId: string
   stage: WebhookIngestionStage | null
+  /** Forma'da sozlangan maydonlar (legacy/unsigned rejimda custom field allowlist). */
+  fieldsJson: Prisma.JsonValue
+  webhookEnabled: boolean
+  /** Shifrlangan holda saqlanadi; `decryptWebformWebhookSecret` bilan oching. */
+  webhookSecret: string | null
+  successRedirectUrl: string | null
 }
 
 export interface InsertAuthorizedLoadTestWebhookInput {
@@ -97,6 +103,10 @@ async function loadWebhookIngestionWebform(webformId: string): Promise<WebhookIn
       name: true,
       pipelineId: true,
       stageId: true,
+      fieldsJson: true,
+      webhookEnabled: true,
+      webhookSecret: true,
+      successRedirectUrl: true,
       stage: {
         select: {
           id: true,
@@ -115,6 +125,10 @@ async function loadWebhookIngestionWebform(webformId: string): Promise<WebhookIn
     name: webform.name,
     pipelineId: webform.pipelineId,
     stageId: webform.stageId,
+    fieldsJson: webform.fieldsJson,
+    webhookEnabled: webform.webhookEnabled === true,
+    webhookSecret: webform.webhookSecret ?? null,
+    successRedirectUrl: webform.successRedirectUrl ?? null,
     stage: webform.stage
       ? {
           id: webform.stage.id,

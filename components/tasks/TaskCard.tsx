@@ -9,7 +9,7 @@ import { WorkflowKanbanCard } from "@/components/kanban/WorkflowKanbanCard"
 import { formatTaskRatio, getInitials, toWorkflowCustomer } from "@/components/kanban/workflow-kanban-utils"
 import { cn } from "@/lib/utils"
 import { TaskEditPanel } from "./TaskEditPanel"
-import type { Task } from "./types"
+import type { Task, TaskUpdatePayload } from "./types"
 
 function formatDateParts(dueAt: string) {
   const date = new Date(dueAt)
@@ -54,7 +54,7 @@ export function TaskCard({
   onCompleteToggle?: (task: Task, nextDone: boolean) => void
   onDelete?: (task: Task) => void
   onSelectToggle?: (id: string) => void
-  onUpdate?: (task: Task, payload: Partial<Pick<Task, "type" | "contact" | "deal" | "title" | "description" | "owner" | "assignees" | "reminderAt">>) => Promise<void>
+  onUpdate?: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   task: Task
 }) {
   const [editing, setEditing] = useState(false)

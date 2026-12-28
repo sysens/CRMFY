@@ -26,9 +26,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { escapeCsvCell } from "@/lib/shared/csv"
-import { RoiMetrics } from "@/components/analytics/RoiMetrics"
+import { RoiMetrics, type RoiMetricsSummary } from "@/components/analytics/RoiMetrics"
 import { CallAnalytics } from "@/components/analytics/CallAnalytics"
 import { SalesFunnel } from "@/components/analytics/SalesFunnel"
+import {
+  AnalyticsFetchError,
+  fetchAnalyticsJson,
+  formatAnalyticsMoney,
+  isAnalyticsFetchError,
+  otherCurrencyNote,
+} from "@/components/analytics/analytics-client"
+import { useWorkspaceSettings } from "@/lib/client/hooks/use-workspace-settings"
 
 interface RoiDataItem {
   source: string
@@ -75,17 +83,13 @@ interface RoiResponse {
   roiData: RoiDataItem[]
   leadSourceData: LeadSourceDataItem[]
   leadSourceMode: "lead" | "deal"
-}
-
-class AnalyticsFetchError extends Error {
-  constructor(message: string, readonly status: number) {
-    super(message)
-    this.name = "AnalyticsFetchError"
-  }
-}
-
-function isAnalyticsFetchError(error: AnalyticsFetchError | undefined): error is AnalyticsFetchError {
-  return error instanceof AnalyticsFetchError
+  metrics?: RoiMetricsSummary
+  /** Pul summalari jamlangan valyuta (workspace asosiy valyutasi). */
+  currency?: string
+  otherCurrencyDealCount?: number
+  otherCurrencySpendCount?: number
+  /** false — xarajatga asoslangan ko'rsatkichlar bu foydalanuvchiga ko'rsatilmaydi. */
+  spendVisible?: boolean
 }
 
 const COLORS = ["#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#ec4899"]
@@ -95,34 +99,13 @@ const EMPTY_LEAD_SOURCE_DATA: LeadSourceDataItem[] = []
 const EMPTY_HEATMAP_DATA: HeatmapDataItem[] = []
 const EMPTY_STAGE_STATS: StageStats[] = []
 
-const usdFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-})
-
-async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url)
-  if (!response.ok) {
-    const payload = (await response.json().catch(() => ({ error: "Noma'lum xatolik" }))) as {
-      error?: string
-    }
-    throw new AnalyticsFetchError(payload.error || `${url} so'rovida xatolik`, response.status)
-  }
-  return (await response.json()) as T
-}
-
-const fetchRoi = (url: string) => fetchJson<RoiResponse>(url)
-const fetchVelocity = (url: string) => fetchJson<VelocityData>(url)
-const fetchHeatmap = (url: string) => fetchJson<HeatmapDataItem[]>(url)
+const fetchRoi = (url: string) => fetchAnalyticsJson<RoiResponse>(url)
+const fetchVelocity = (url: string) => fetchAnalyticsJson<VelocityData>(url)
+const fetchHeatmap = (url: string) => fetchAnalyticsJson<HeatmapDataItem[]>(url)
 
 function toNumericValue(value: number | string | ReadonlyArray<number | string> | undefined): number {
   if (Array.isArray(value)) return Number(value[0] ?? 0)
   return Number(value ?? 0)
-}
-
-function formatUsd(value: number): string {
-  return usdFormatter.format(Number.isFinite(value) ? value : 0)
 }
 
 function StageTooltip({
@@ -156,7 +139,7 @@ function StageTooltip({
 }
 
 export default function AnalyticsPage() {
-  const userTimeZone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", [])
+  const { settings } = useWorkspaceSettings()
   const {
     data: roiResponse,
     isLoading: roiLoading,
@@ -183,7 +166,7 @@ export default function AnalyticsPage() {
     isValidating: heatmapValidating,
     error: heatmapError,
     mutate: refreshHeatmap,
-  } = useSWR<HeatmapDataItem[], AnalyticsFetchError>(`/api/analytics/activity-heatmap?timeZone=${encodeURIComponent(userTimeZone)}`, fetchHeatmap, {
+  } = useSWR<HeatmapDataItem[], AnalyticsFetchError>("/api/analytics/activity-heatmap", fetchHeatmap, {
     revalidateOnFocus: false,
   })
 
@@ -195,11 +178,17 @@ export default function AnalyticsPage() {
   const leadSourceMode = roiResponse?.leadSourceMode ?? "lead"
   const leadValueKey: "leadCount" | "dealCount" = leadSourceMode === "lead" ? "leadCount" : "dealCount"
 
+  // Server summalarni workspace asosiy valyutasida jamlaydi — formatlash ham shu valyutada.
+  const currency = roiResponse?.currency ?? settings?.defaultCurrency ?? "USD"
+  const spendVisible = roiResponse?.spendVisible !== false
+  const formatMoney = useCallback((value: number) => formatAnalyticsMoney(value, currency), [currency])
+  const revenueCurrencyNote = otherCurrencyNote(roiResponse?.otherCurrencyDealCount)
+
   const totalRevenue = useMemo(() => roiData.reduce((acc, curr) => acc + curr.revenue, 0), [roiData])
   const totalSpend = useMemo(() => roiData.reduce((acc, curr) => acc + curr.spend, 0), [roiData])
   const totalProfit = useMemo(() => roiData.reduce((acc, curr) => acc + curr.profit, 0), [roiData])
   const totalWonDeals = useMemo(() => roiData.reduce((acc, curr) => acc + curr.dealCount, 0), [roiData])
-  const overallRoi = totalSpend > 0 ? (totalProfit / totalSpend) * 100 : null
+  const overallRoi = spendVisible && totalSpend > 0 ? (totalProfit / totalSpend) * 100 : null
 
   const isInitialLoading =
     (roiLoading || velocityLoading || heatmapLoading) &&
@@ -229,12 +218,22 @@ export default function AnalyticsPage() {
   const handleExport = useCallback(() => {
     const rows: Array<Array<number | string | null>> = [
       ['Bo\'lim', 'Nomi', 'Qiymat', 'Qo\'shimcha'],
-      ['Umumiy', 'Jami daromad', totalRevenue, formatUsd(totalRevenue)],
-      ['Umumiy', 'Jami xarajat', totalSpend, formatUsd(totalSpend)],
-      ['Umumiy', 'Jami foyda', totalProfit, formatUsd(totalProfit)],
+      ['Umumiy', 'Valyuta', currency, revenueCurrencyNote],
+      ['Umumiy', 'Jami daromad', totalRevenue, formatMoney(totalRevenue)],
+      ...(spendVisible
+        ? [
+            ['Umumiy', 'Jami xarajat', totalSpend, formatMoney(totalSpend)],
+            ['Umumiy', 'Jami foyda', totalProfit, formatMoney(totalProfit)],
+          ]
+        : []),
       ['Umumiy', 'Yutilgan bitimlar', totalWonDeals, null],
       ['Umumiy', 'ROI', overallRoi === null ? null : Number(overallRoi.toFixed(2)), overallRoi === null ? 'Hisoblanmadi' : `${overallRoi.toFixed(2)}%`],
-      ...roiData.map((item) => ['ROI', item.source, item.roi, `${formatUsd(item.revenue)} / ${formatUsd(item.spend)}`]),
+      ...roiData.map((item) => [
+        'ROI',
+        item.source,
+        spendVisible ? item.roi : null,
+        spendVisible ? `${formatMoney(item.revenue)} / ${formatMoney(item.spend)}` : formatMoney(item.revenue),
+      ]),
       ...leadSourceData.map((item) => ['Manba', item.source, item[leadValueKey], `${item.percentage.toFixed(1)}%`]),
       ...(velocityData?.stageStats ?? EMPTY_STAGE_STATS).map((item) => ['Bosqich', item.stageName, Number(item.avgDaysInStage.toFixed(2)), item.dealCount]),
       ...heatmapData.map((item) => ['Faollik', `${WEEKDAYS[item.day] ?? item.day} ${item.hour}:00`, item.count, null]),
@@ -250,7 +249,7 @@ export default function AnalyticsPage() {
     link.click()
     URL.revokeObjectURL(url)
     toast.success('Analitika eksport qilindi')
-  }, [heatmapData, leadSourceData, leadValueKey, overallRoi, roiData, totalProfit, totalRevenue, totalSpend, totalWonDeals, velocityData?.stageStats])
+  }, [currency, formatMoney, heatmapData, leadSourceData, leadValueKey, overallRoi, revenueCurrencyNote, roiData, spendVisible, totalProfit, totalRevenue, totalSpend, totalWonDeals, velocityData?.stageStats])
 
   if (isInitialLoading) {
     return (
@@ -345,7 +344,7 @@ export default function AnalyticsPage() {
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showVelocityError
                 ? "Savdo tezligi ma'lumoti yuklanmadi"
-                : "Bitimni yopish uchun ortacha vaqt"}
+                : "Bitimni yopish uchun o'rtacha vaqt (so'nggi 12 oy)"}
             </p>
           </CardContent>
         </Card>
@@ -355,12 +354,15 @@ export default function AnalyticsPage() {
             <CardDescription className="flex items-center gap-2">
               <DollarSign className="h-4 w-4 text-green-500" /> Jami daromad
             </CardDescription>
-            <CardTitle className="text-2xl">{showRoiError ? '—' : formatUsd(totalRevenue)}</CardTitle>
+            <CardTitle className="text-2xl">{showRoiError ? '—' : formatMoney(totalRevenue)}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              {showRoiError ? "Daromad ma'lumoti yuklanmadi" : "Yutilgan bitimlardan"}
+              {showRoiError ? "Daromad ma'lumoti yuklanmadi" : "Yutilgan bitimlardan (so'nggi 12 oy)"}
             </p>
+            {!showRoiError && revenueCurrencyNote ? (
+              <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400">{revenueCurrencyNote}</p>
+            ) : null}
           </CardContent>
         </Card>
 
@@ -377,9 +379,11 @@ export default function AnalyticsPage() {
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showRoiError
                 ? "ROI ma'lumoti yuklanmadi"
-                : totalSpend > 0
-                  ? "ROI = (Daromad - Xarajat) / Xarajat"
-                  : "ROI uchun marketing xarajati kiritilishi kerak"}
+                : !spendVisible
+                  ? "Marketing xarajatlari faqat to'liq ruxsatga ega foydalanuvchilarga ko'rinadi"
+                  : totalSpend > 0
+                    ? "ROI = (Daromad - Xarajat) / Xarajat"
+                    : "ROI uchun marketing xarajati kiritilishi kerak"}
             </p>
           </CardContent>
         </Card>
@@ -402,7 +406,13 @@ export default function AnalyticsPage() {
       </Card>
 
       {/* ROI/ROAS/CAC Metrics */}
-      <RoiMetrics />
+      <RoiMetrics
+        metrics={roiResponse?.metrics ?? null}
+        currency={currency}
+        spendVisible={spendVisible}
+        isLoading={roiLoading}
+        errorMessage={roiError?.message ?? null}
+      />
 
       {/* Call Analytics & Sales Funnel */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -415,7 +425,9 @@ export default function AnalyticsPage() {
           <CardHeader>
             <CardTitle>Manba bo'yicha marketing ROI</CardTitle>
             <CardDescription>
-              Formula: ROI = (daromad - xarajat) / xarajat x 100. Agar manba topilmasa u &quot;To'g'ridan-to'g'ri&quot; deb belgilanadi.
+              {spendVisible
+                ? "Formula: ROI = (daromad - xarajat) / xarajat x 100. Agar manba topilmasa u \"To'g'ridan-to'g'ri\" deb belgilanadi."
+                : "Manbalar bo'yicha daromad. Marketing xarajatlari faqat to'liq ruxsatga ega foydalanuvchilarga ko'rinadi."}
             </CardDescription>
           </CardHeader>
           <CardContent className="h-87.5">
@@ -431,14 +443,16 @@ export default function AnalyticsPage() {
                   <YAxis />
                   <Tooltip
                     formatter={(value: number | string | ReadonlyArray<number | string> | undefined) => [
-                      formatUsd(toNumericValue(value)),
+                      formatMoney(toNumericValue(value)),
                       "",
                     ]}
                     contentStyle={{ borderRadius: "8px", border: "none", boxShadow: "0 4px 12px rgba(0,0,0,0.1)" }}
                   />
                   <Legend />
                   <Bar dataKey="revenue" name="Daromad" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="spend" name="Xarajat" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  {spendVisible ? (
+                    <Bar dataKey="spend" name="Xarajat" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                  ) : null}
                 </BarChart>
               </ResponsiveContainer>
             )}

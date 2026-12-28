@@ -249,6 +249,7 @@ describe('Pipelines API', () => {
         workspaceId: 'ws-1',
         departmentId: null,
         orgUnitId: 'org-root',
+        entityType: 'deals',
         deletedAt: null,
         createdAt: new Date(),
       } satisfies Prisma.PipelineGetPayload<{}>)

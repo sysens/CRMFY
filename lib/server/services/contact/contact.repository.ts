@@ -32,7 +32,8 @@ type ContactIdentityLookupFilter =
   | { provider: Provider; externalId: string }
   | { provider: Provider; username: string }
   | { provider: Provider; phone: string }
-type ContactLookupFilter = { email: string } | { phone: string }
+  | { provider: Provider; phone: { in: string[] } }
+type ContactLookupFilter = { email: string } | { phone: string } | { phone: { in: string[] } }
 
 interface ContactIdentityWithContactRecord extends ContactIdentityRecord {
   contact: ContactRecord | null
@@ -224,6 +225,24 @@ export async function findContactByPhone(
     where: {
       workspaceId,
       phone,
+      deletedAt: null,
+      ...(excludeId ? { NOT: { id: excludeId } } : {}),
+    },
+  })) as ContactRecord | null
+}
+
+/** Telefon nomzodlaridan (normallashtirilgan + eski formatlar) biri bo'yicha */
+export async function findContactByPhoneCandidates(
+  workspaceId: string,
+  phones: string[],
+  excludeId?: string,
+  db: DbClient = prisma,
+): Promise<ContactRecord | null> {
+  if (phones.length === 0) return null
+  return (await db.contact.findFirst({
+    where: {
+      workspaceId,
+      phone: { in: phones },
       deletedAt: null,
       ...(excludeId ? { NOT: { id: excludeId } } : {}),
     },

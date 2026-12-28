@@ -8,7 +8,7 @@ import { Role } from "@/lib/shared/workspace-role"
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit", { personalAccount: true }))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 

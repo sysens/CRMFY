@@ -99,7 +99,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     limit,
     totalPages: Math.ceil(total / limit),
   })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "create"))) {
@@ -189,4 +189,4 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     throw error
   }
-})
+}, { requiredModule: "education" })

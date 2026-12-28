@@ -152,6 +152,11 @@ export const ERROR_ADD_STAGE = 'Bosqich qo\'shishda xatolik'
 export const ERROR_DELETE_STAGE = 'Bosqichni o\'chirishda xatolik'
 export const ERROR_DELETE_RULE = 'Qoidani o\'chirishda xatolik'
 export const ERROR_GENERAL = 'Xatolik yuz berdi'
+export const ERROR_REORDER_DEALS = 'Bitimlar tartibini saqlashda xatolik'
+export const ERROR_LOAD_MORE_DEALS = 'Qo\'shimcha bitimlarni yuklashda xatolik'
+export const ERROR_DEAL_VERSION_CONFLICT =
+  'Bitim boshqa foydalanuvchi tomonidan o\'zgartirilgan. Ma\'lumotlar yangilandi, qayta urinib ko\'ring.'
+export const LABEL_LOAD_MORE = 'Yana yuklash'
 
 // Backward-compatible aliases (legacy imports)
 export const ERROR_BULK_ACTION_FAILED = ERROR_BULK_ACTION

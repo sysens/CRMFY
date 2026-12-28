@@ -1,6 +1,7 @@
 "use client"
 
 import { AutomationBuilderDialog } from "./automation/AutomationBuilderDialog"
+import type { AutomationEntityType } from "./automation/automationEntityContext"
 import type { AutomationStage } from "./automation/types"
 
 interface StageAutomationModalProps {
@@ -10,6 +11,8 @@ interface StageAutomationModalProps {
   stages: AutomationStage[]
   isOpen: boolean
   onClose: () => void
+  /** Robotlar qaysi board uchun: lid boardida faqat lid uchun xavfsiz amallar taklif qilinadi */
+  entityType?: AutomationEntityType
 }
 
 export function StageAutomationModal({
@@ -19,6 +22,7 @@ export function StageAutomationModal({
   pipelineName,
   stageId,
   stages,
+  entityType = "deal",
 }: StageAutomationModalProps) {
   return (
     <AutomationBuilderDialog
@@ -27,6 +31,7 @@ export function StageAutomationModal({
       pipelineName={pipelineName}
       stages={stages}
       initialStageId={stageId}
+      entityType={entityType}
       onOpenChange={(open) => {
         if (!open) onClose()
       }}

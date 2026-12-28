@@ -11,7 +11,11 @@ import {
 } from "@/lib/server/entity-preferences"
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 import { dealService } from "@/lib/server/services/deal/deal.service"
-import { dealManagementService } from "@/lib/server/services/deal-management.service"
+import {
+  DEAL_VERSION_CONFLICT_ERROR,
+  dealManagementService,
+} from "@/lib/server/services/deal-management.service"
+import { getOwnerNotEligibleMessage } from "@/lib/server/services/deal/owner-eligibility"
 import { isSupportedCurrencyInput } from "@/lib/currency"
 
 const jsonValueSchema = z.union([
@@ -31,7 +35,7 @@ const customFieldValueSchema = z.object({
 })
 
 const updateSchema = z.object({
-  title: z.string().min(1).optional(),
+  title: z.string().trim().min(1).max(255).optional(),
   pipelineId: z.string().optional(),
   stageId: z.string().optional(),
   contactId: z.string().nullable().optional(),
@@ -40,10 +44,11 @@ const updateSchema = z.object({
   universityId: z.string().trim().min(1).nullable().optional(),
   facultyId: z.string().trim().min(1).nullable().optional(),
   programId: z.string().trim().min(1).nullable().optional(),
-  valueCents: z.number().int().optional(),
+  valueCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   boardOrder: z.number().int().min(0).optional(),
   currency: z.string().trim().min(1).max(10).optional(),
-  status: z.string().trim().min(1).optional(),
+  // Status bosqich turidan kelib chiqadi; aniq qiymat faqat open/won/lost
+  status: z.enum(["open", "won", "lost"]).optional(),
   leadSource: z.string().trim().nullable().optional(),
   leadSourceId: z.string().trim().nullable().optional(),
   customFields: z.array(customFieldValueSchema).optional(),
@@ -95,14 +100,29 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
   if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
   }
-  const currentVersion = parseInt(req.headers.get("x-deal-version") || "0")
+  const versionHeader = Number.parseInt(req.headers.get("x-deal-version") || "0", 10)
+  const currentVersion = Number.isFinite(versionHeader) && versionHeader > 0 ? versionHeader : 0
   try {
     const result = await dealManagementService.updateDeal(auth, id, body, currentVersion)
     return NextResponse.json({ deal: result })
 
   } catch (error) {
-      if (error instanceof Error && error.message === "Conflict: Deal was modified by another user") {
-        return NextResponse.json({ error: error.message, currentDeal: deal }, { status: 409 })
+      if (error instanceof Error && error.message === DEAL_VERSION_CONFLICT_ERROR) {
+        const currentDeal = await serializeDeal(workspaceId, id)
+        return NextResponse.json(
+          {
+            error: "Bitim boshqa foydalanuvchi tomonidan o'zgartirilgan",
+            code: "VERSION_CONFLICT",
+            currentDeal,
+          },
+          { status: 409 }
+        )
+      }
+      if (error instanceof Error && error.name === "OwnerNotEligibleError") {
+        return NextResponse.json({ error: error.message || getOwnerNotEligibleMessage("deals") }, { status: 400 })
+      }
+      if (error instanceof Error && error.message === "Not found") {
+        return NextResponse.json({ error: "Not found" }, { status: 404 })
       }
       return NextResponse.json({
         error:

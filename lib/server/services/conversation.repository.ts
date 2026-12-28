@@ -32,21 +32,28 @@ export async function findWorkspaceInboxRoutingMode(
 }
 
 export async function findAvailableConversationProviders(where: Prisma.ConversationWhereInput): Promise<string[]> {
-  const providerRows = await prisma.conversation.findMany({
+  // `findMany({ distinct })` Prisma'da xotirada (in-memory) distinct qiladi — barcha
+  // suhbat qatorlari yuklanardi. GROUP BY esa distinct'ni DB tomonida bajaradi.
+  const accountGroups = await prisma.conversation.groupBy({
+    by: ["channelAccountId"],
     where,
-    distinct: ["channelAccountId"],
-    select: {
-      channelAccount: {
-        select: {
-          provider: true,
-        },
-      },
-    },
+  })
+
+  const channelAccountIds = accountGroups
+    .map((group) => group.channelAccountId)
+    .filter((value): value is string => typeof value === "string" && value.length > 0)
+  if (channelAccountIds.length === 0) {
+    return []
+  }
+
+  const accounts = await prisma.channelAccount.findMany({
+    where: { id: { in: channelAccountIds } },
+    select: { provider: true },
   })
 
   const providers = new Set<string>()
-  for (const row of providerRows) {
-    const provider = row.channelAccount?.provider?.trim().toLowerCase()
+  for (const account of accounts) {
+    const provider = account.provider?.trim().toLowerCase()
     if (provider) {
       providers.add(provider)
     }
@@ -230,22 +237,64 @@ export async function updateConversationLinks(
   }
 }
 
+/**
+ * Suhbatni `requestedCutoff` gacha o'qilgan deb belgilaydi.
+ *
+ * Avval server `lastMessageAt` mijoz cutoff'idan yangi bo'lsa hech narsa qilinmasdi
+ * (no-op) — natijada ochiq chatdagi unread soni server tomonda o'sib boraverardi.
+ * Endi unreadCount cutoff'dan KEYIN kelgan kiruvchi xabarlar soniga qayta hisoblanadi.
+ */
 export async function updateConversationUnreadState(
   conversationId: string,
+  workspaceId: string,
   requestedCutoff: Date | null
-) {
-  return prisma.conversation.updateMany({
-    where: {
-      id: conversationId,
-      unreadCount: { gt: 0 },
-      ...(requestedCutoff
-        ? {
-            OR: [{ lastMessageAt: { lte: requestedCutoff } }, { lastMessageAt: null }],
-          }
-        : {}),
-    },
-    data: { unreadCount: 0 },
-  })
+): Promise<{ count: number; unreadCount: number }> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const current = await prisma.conversation.findFirst({
+      where: { id: conversationId, workspaceId },
+      select: { unreadCount: true, lastMessageAt: true },
+    })
+    if (!current) {
+      return { count: 0, unreadCount: 0 }
+    }
+    if (current.unreadCount <= 0) {
+      return { count: 0, unreadCount: 0 }
+    }
+
+    const hasNewerMessages =
+      requestedCutoff !== null &&
+      current.lastMessageAt !== null &&
+      current.lastMessageAt.getTime() > requestedCutoff.getTime()
+
+    const nextUnreadCount = hasNewerMessages
+      ? await prisma.message.count({
+          where: {
+            workspaceId,
+            conversationId,
+            direction: "in",
+            deletedAt: null,
+            createdAt: { gt: requestedCutoff as Date },
+          },
+        })
+      : 0
+
+    if (nextUnreadCount >= current.unreadCount) {
+      return { count: 0, unreadCount: current.unreadCount }
+    }
+
+    // Optimistik himoya: oraliqda yangi kiruvchi xabar unreadCount'ni oshirgan bo'lsa,
+    // qiymatni qayta hisoblaymiz (yo'qolgan inkrementni yozib yubormaslik uchun).
+    const updated = await prisma.conversation.updateMany({
+      where: { id: conversationId, workspaceId, unreadCount: current.unreadCount },
+      data: { unreadCount: nextUnreadCount },
+    })
+    if (updated.count > 0) {
+      return { count: updated.count, unreadCount: nextUnreadCount }
+    }
+  }
+
+  const latest = await findConversationUnreadSnapshot(conversationId)
+  return { count: 0, unreadCount: latest?.unreadCount ?? 0 }
 }
 
 export async function findConversationUnreadSnapshot(id: string) {

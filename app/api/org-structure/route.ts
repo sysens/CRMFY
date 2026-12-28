@@ -6,6 +6,8 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { orgStructureService } from "@/lib/server/services"
 
+import { withOrgStructureErrors } from "./_errors"
+
 const createSchema = z.object({
   parentId: z.string().trim().optional().nullable(),
   type: z.enum(["BRANCH", "DEPARTMENT", "TEAM", "POSITION", "CUSTOM"]),
@@ -36,17 +38,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
-  const orgUnit = await orgStructureService.create({
-    workspaceId: auth.workspace.id,
-    parentId: parsed.data.parentId ?? null,
-    type: parsed.data.type,
-    name: parsed.data.name,
-    managerUserId: parsed.data.managerUserId ?? null,
-    sortOrder: parsed.data.sortOrder,
-    isActive: parsed.data.isActive,
-    branchId: parsed.data.branchId ?? null,
-    address: parsed.data.address ?? null,
-  })
+  const data = parsed.data
+  return withOrgStructureErrors(async () => {
+    const orgUnit = await orgStructureService.create({
+      workspaceId: auth.workspace.id,
+      parentId: data.parentId ?? null,
+      type: data.type,
+      name: data.name,
+      managerUserId: data.managerUserId ?? null,
+      sortOrder: data.sortOrder,
+      isActive: data.isActive,
+      branchId: data.branchId ?? null,
+      address: data.address ?? null,
+    })
 
-  return jsonSuccess({ orgUnit }, 201)
+    return jsonSuccess({ orgUnit }, 201)
+  })
 })

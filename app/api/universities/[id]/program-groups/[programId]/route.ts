@@ -47,7 +47,7 @@ export const PATCH = withAuth(
 
       throw error
     }
-  }
+  }, { requiredModule: "education" }
 )
 
 export const DELETE = withAuth(
@@ -78,5 +78,5 @@ export const DELETE = withAuth(
 
       throw error
     }
-  }
+  }, { requiredModule: "education" }
 )

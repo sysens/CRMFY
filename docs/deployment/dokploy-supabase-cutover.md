@@ -43,11 +43,11 @@ Shu sabab bu kalitlar faqat 1 martadan qolishi kerak:
 
 ## 3) CRMFY envlarini Supabase uchun tayyorlash
 
-CRMFY service (`web`, `worker`, `telegram-service`) uchun Dokploy `Environment` da:
+CRMFY compose (`crmfy-web`, `crmfy-worker`, `crmfy-whatsapp`, `crmfy-telegram`, `crmfy-cron`) uchun Dokploy `Environment` da:
 
 - `APP_IMAGE`:
-  immutable GHCR tag ishlating. Misol:
-  `ghcr.io/1sfandyor/educrm:<git-sha>`
+  immutable GHCR tag ishlating (GitHub Actions `Deploy` workflow avtomatik qo'yadi). Misol:
+  `ghcr.io/sysens/crmfy:<git-sha>`
 
 - `DATABASE_URL`:
   pooler URL (runtime querylar uchun). Misol:
@@ -60,13 +60,14 @@ CRMFY service (`web`, `worker`, `telegram-service`) uchun Dokploy `Environment` 
 
 Izoh:
 - Agar TLS bilan ishlatsangiz `sslmode=require` qiling.
-- `DATABASE_URL` va `DIRECT_URL` 3 ta service uchun bir xil bo'lsin.
+- `DATABASE_URL` va `DIRECT_URL` barcha servislar uchun bir xil `.env` dan olinadi.
+- `APP_URL` production'da majburiy (aks holda web/worker ishga tushmaydi).
 
 ## 4) Data migration (Neon -> Supabase)
 
 ### 3.1 Maintenance
 1. CRMFY yozuvlarini vaqtincha to'xtating:
-   - `web`, `worker`, `telegram-service` ni stop qiling
+   - `crmfy-web`, `crmfy-worker`, `crmfy-whatsapp`, `crmfy-telegram`, `crmfy-cron` ni stop qiling
    - yoki maintenance page yoqing
 
 ### 3.2 Dump olish
@@ -97,16 +98,17 @@ bun run scripts/verify-db-cutover.ts
 
 ## 5) Prisma migration deploy
 
-CRMFY app container ichida:
+Odatda qo'lda kerak emas: har deploy'da `crmfy-migrate` servisi boshqa servislardan oldin
+`bun run migrate:deploy` ni bajaradi. Qo'lda ishga tushirish kerak bo'lsa:
 
 ```bash
-bunx prisma migrate deploy --schema=prisma/schema
+docker compose run --rm crmfy-migrate
 ```
 
 ## 6) Cutover
 
 1. CRMFY service envlarida Supabase URLlar saqlanganini qayta tekshiring.
-2. `web`, `worker`, `telegram-service` ni `Deploy`/`Restart` qiling.
+2. Compose'ni `Deploy` qiling (yoki servislarni `Restart`).
 3. Smoke-test:
    - login
    - dashboard
@@ -119,3 +121,8 @@ bunx prisma migrate deploy --schema=prisma/schema
 1. Dokploy envlarda `DATABASE_URL` va `DIRECT_URL` ni Neon qiymatiga qaytaring.
 2. Service'larni qayta deploy qiling.
 3. Muammo bartaraf etilgach Supabase cutoverni qayta urinib ko'ring.
+
+## 8) Cutover'dan keyin
+
+- Kunlik backup'ni yoqing: `docs/deployment/backups.md` (`crmfy-backup`, profile `backup`).
+- Cron jadvali: `docs/deployment/cron.md` (`crmfy-cron`).

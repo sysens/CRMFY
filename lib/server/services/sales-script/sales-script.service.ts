@@ -22,8 +22,10 @@ class SalesScriptService {
     return updated
   }
 
-  delete(id: string) {
-    return repository.deleteSalesScript(id)
+  /** Workspace bilan cheklangan o'chirish; topilmasa false qaytaradi. */
+  async delete(workspaceId: string, id: string): Promise<boolean> {
+    const deletedCount = await repository.deleteSalesScript(workspaceId, id)
+    return deletedCount > 0
   }
 }
 

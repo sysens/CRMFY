@@ -8,7 +8,13 @@ vi.mock('@/lib/server/auth', () => ({
   clearRefreshCookie: vi.fn(),
   deleteSession: vi.fn(),
   getSessionId: vi.fn(),
+  getRefreshToken: vi.fn(),
   getAuth: vi.fn(),
+  revokeRefreshTokenValue: vi.fn(),
+}))
+
+vi.mock('@/lib/server/logger', () => ({
+  logger: { warn: vi.fn(), info: vi.fn(), error: vi.fn() },
 }))
 
 vi.mock('@/lib/server/audit-logger', () => ({
@@ -28,7 +34,9 @@ import {
   clearRefreshCookie,
   deleteSession,
   getSessionId,
-  getAuth
+  getRefreshToken,
+  getAuth,
+  revokeRefreshTokenValue,
 } from '@/lib/server/auth'
 import { createAuditLog, AuditAction } from '@/lib/server/audit-logger'
 import { clearCsrfToken, validateCsrfToken } from '@/lib/server/csrf'
@@ -304,6 +312,62 @@ describe('Logout API', () => {
       expect(mockClearCsrfToken).toHaveBeenCalled()
       expect(mockClearSessionCookie).toHaveBeenCalledWith(result, mockRequest)
       expect(mockClearRefreshCookie).toHaveBeenCalledWith(result, mockRequest)
+    })
+  })
+  describe('Refresh token revocation', () => {
+    beforeEach(() => {
+      mockClearCsrfToken.mockResolvedValue(undefined)
+    })
+
+    it('revokes the refresh token from the rid cookie', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue('session-123')
+      vi.mocked(getRefreshToken).mockReturnValue('raw-refresh-token')
+      vi.mocked(revokeRefreshTokenValue).mockResolvedValue(undefined)
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(revokeRefreshTokenValue).toHaveBeenCalledWith('raw-refresh-token')
+    })
+
+    it('does not call revoke when there is no refresh cookie', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      vi.mocked(getRefreshToken).mockReturnValue(undefined)
+
+      await POST(mockRequest)
+
+      expect(revokeRefreshTokenValue).not.toHaveBeenCalled()
+    })
+
+    it('still succeeds when refresh token revocation fails', async () => {
+      mockGetAuth.mockResolvedValue(null)
+      mockGetSessionId.mockReturnValue(undefined)
+      vi.mocked(getRefreshToken).mockReturnValue('raw-refresh-token')
+      vi.mocked(revokeRefreshTokenValue).mockRejectedValue(new Error('redis down'))
+
+      const result = await POST(mockRequest)
+
+      expect(result.status).toBe(200)
+      expect(mockClearRefreshCookie).toHaveBeenCalled()
+    })
+
+    it('also deletes a session that getAuth rotated or minted during logout', async () => {
+      mockGetAuth.mockResolvedValue({
+        session: { id: 'rotated-session', userId: 'user-1', workspaceId: null, ipAddress: '127.0.0.1', userAgent: 'test', expiresAt: new Date() },
+        user: { id: 'user-1', email: 'u@example.com', name: null, avatarUrl: null, isAdmin: false, createdAt: new Date() },
+        workspace: null,
+        membership: null,
+      })
+      mockGetSessionId.mockReturnValue('cookie-session')
+      vi.mocked(getRefreshToken).mockReturnValue(undefined)
+      mockDeleteSession.mockResolvedValue(undefined)
+
+      await POST(mockRequest)
+
+      expect(mockDeleteSession).toHaveBeenCalledWith('cookie-session')
+      expect(mockDeleteSession).toHaveBeenCalledWith('rotated-session')
     })
   })
 })

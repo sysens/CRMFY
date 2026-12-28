@@ -5,10 +5,13 @@ import { BadgeDollarSign, CircleUserRound } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { ManagerStats } from '../types'
+import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currency'
 
 interface ManagerPerformanceWidgetProps {
   managers: ManagerStats[]
   onClickManager: (ownerId: string) => void
+  /** Server javobidagi valyuta */
+  currency?: string
 }
 
 interface ManagerDistributionItem {
@@ -30,7 +33,8 @@ const managerColors = [
   { bar: 'bg-rose-500', icon: 'text-rose-400' },
 ] as const
 
-export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPerformanceWidgetProps) {
+export function ManagerPerformanceWidget({ managers, onClickManager, currency: responseCurrency }: ManagerPerformanceWidgetProps) {
+  const currency = useDashboardCurrency(responseCurrency)
   const distribution = React.useMemo(() => buildDistribution(managers), [managers])
 
   return (
@@ -67,7 +71,7 @@ export function ManagerPerformanceWidget({ managers, onClickManager }: ManagerPe
                   </span>
                 </div>
                 <span className="shrink-0 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">
-                  {formatCompactCurrency(manager.totalValueCents)}
+                  {formatMoneyFromCents(manager.totalValueCents, currency, { compact: true })}
                 </span>
               </div>
               <div className="h-3 overflow-hidden rounded-sm bg-neutral-200/60 dark:bg-neutral-800/60 dark:bg-neutral-50/[0.06]">
@@ -119,11 +123,3 @@ function buildDistribution(managers: ManagerStats[]): ManagerDistributionItem[] 
   })
 }
 
-function formatCompactCurrency(valueCents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    currency: 'USD',
-    maximumFractionDigits: 1,
-    notation: 'compact',
-    style: 'currency',
-  }).format(valueCents / 100)
-}

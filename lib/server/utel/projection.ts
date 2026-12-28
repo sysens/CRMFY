@@ -3,12 +3,17 @@ import { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { logger } from "@/lib/server/logger"
 import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
-import { broadcastToUser } from "@/lib/server/pusher"
+import { redis, withRedisOperationTimeout } from "@/lib/server/redis"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { CallDirection, CallStatus, Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
-import { phoneSearchCandidates, type NormalizedUtelCall } from "./payload"
+import { isFinalUtelEvent, isTerminalCallStatus, resolveUtelCallStatus } from "./call-status"
+import { describeUtelCallMessage, phoneSearchCandidates, type NormalizedUtelCall } from "./payload"
+
+/** call.* automation eventlari va timeline yozuvi har bir qo'ng'iroq uchun bir marta chiqariladi. */
+const CALL_EVENT_ONCE_TTL_SECONDS = 7 * 24 * 60 * 60
 
 interface UtelProjectionAccount {
   workspaceId: string
@@ -36,6 +41,16 @@ function messageDirection(direction: CallDirection): Direction {
   return direction === CallDirection.outgoing ? Direction.out : Direction.in
 }
 
+function recordingMediaType(recordingUrl: string): string {
+  const path = recordingUrl.split(/[?#]/, 1)[0]?.toLowerCase() ?? ""
+  if (path.endsWith(".mp3")) return "audio/mpeg"
+  if (path.endsWith(".ogg")) return "audio/ogg"
+  if (path.endsWith(".m4a")) return "audio/mp4"
+  if (path.endsWith(".aac")) return "audio/aac"
+  if (path.endsWith(".flac")) return "audio/flac"
+  return "audio/wav"
+}
+
 function callEventName(direction: CallDirection, callStatus: string): string {
   if (callStatus === "missed") return "call.missed"
   return direction === CallDirection.outgoing ? "call.outbound" : "call.inbound"
@@ -45,12 +60,38 @@ function withFinalCallStatus(
   normalized: NormalizedUtelCall,
   finalStatus: CallStatus,
 ): NormalizedUtelCall {
-  if (finalStatus !== CallStatus.missed) return { ...normalized, status: finalStatus }
+  if (finalStatus === normalized.status) return normalized
+  if (finalStatus !== CallStatus.missed) {
+    // Status qayta hal qilingan bo'lsa (kechikkan event), xabar matnini ham shunga moslaymiz.
+    return { ...normalized, status: finalStatus, ...describeUtelCallMessage(normalized.direction, finalStatus) }
+  }
   return {
     ...normalized,
     status: finalStatus,
     messageCallType: "missed",
     messageText: "O'tkazib yuborilgan qo'ng'iroq",
+  }
+}
+
+/**
+ * Atomically claims a once-per-call side effect (Redis SET NX + TTL).
+ * Redis ishlamasa fail-open: DB'dagi yakuniy-status o'tishi tekshiruvi asosiy himoya bo'lib qoladi.
+ */
+async function claimCallEventOnce(input: {
+  workspaceId: string
+  callId: string
+  eventType: string
+}): Promise<boolean> {
+  const key = `utel:call-event-once:${input.workspaceId}:${input.callId}:${input.eventType}`
+  try {
+    const result = await withRedisOperationTimeout(
+      redis.set(key, "1", { ex: CALL_EVENT_ONCE_TTL_SECONDS, nx: true }),
+      "utel_call_event_once",
+    )
+    return result === "OK"
+  } catch (error) {
+    logger.warn({ err: error, ...input }, "[utel] call event dedupe unavailable; emitting without Redis guard")
+    return true
   }
 }
 
@@ -270,6 +311,8 @@ async function upsertCallMessage(input: {
   if (!input.conversationId || !input.normalized.callId) return null
   const externalMessageId = `utel:${input.normalized.callId}`
   const mediaUrl = input.recordingUrl ?? null
+  const mediaType = mediaUrl ? recordingMediaType(mediaUrl) : null
+  const callDurationSeconds = input.normalized.conversationSeconds || input.normalized.durationSeconds || null
   const message = await prisma.message.upsert({
     where: {
       workspaceId_conversationId_externalMessageId: {
@@ -286,9 +329,9 @@ async function upsertCallMessage(input: {
       text: input.normalized.messageText,
       status: MessageStatus.sent,
       callType: input.normalized.messageCallType,
-      callDurationSeconds: input.normalized.conversationSeconds || input.normalized.durationSeconds || null,
+      callDurationSeconds,
       mediaUrl,
-      mediaType: mediaUrl ? "audio/wav" : null,
+      mediaType,
       createdAt: input.normalized.startedAt,
     },
     update: {
@@ -296,8 +339,9 @@ async function upsertCallMessage(input: {
       text: input.normalized.messageText,
       status: MessageStatus.sent,
       callType: input.normalized.messageCallType,
-      callDurationSeconds: input.normalized.conversationSeconds || input.normalized.durationSeconds || null,
-      ...(mediaUrl ? { mediaUrl, mediaType: "audio/wav" } : {}),
+      // Kechikkan/oraliq event'lar (davomiylik 0) yakuniy davomiylikni o'chirib yubormasin.
+      ...(callDurationSeconds ? { callDurationSeconds } : {}),
+      ...(mediaUrl ? { mediaUrl, mediaType } : {}),
     },
     select: { id: true },
   })
@@ -313,6 +357,8 @@ function emitProjectionEvents(input: {
   ownerUserId: string | null
   messageId: string | null
   messageAlreadyExists: boolean
+  /** True only when this event finalized the call (see persistUtelCallProjection). */
+  emitCallOutcome: boolean
 }) {
   if (input.conversationId && input.messageId) {
     if (input.messageAlreadyExists) {
@@ -321,10 +367,8 @@ function emitProjectionEvents(input: {
         lastMessageId: input.messageId,
         callId: input.callId,
       }
+      // realtime.ts eligible foydalanuvchilarga (owner ham) o'zi tarqatadi — trace id bilan dedupe qilinadi
       void broadcastConversationUpdated(input.account.workspaceId, input.conversationId, conversationPayload)
-      if (input.ownerUserId) {
-        void broadcastToUser(input.ownerUserId, "conversation_updated", conversationPayload)
-      }
     } else {
       const messagePayload = {
         conversationId: input.conversationId,
@@ -344,37 +388,62 @@ function emitProjectionEvents(input: {
         type: "message.received",
         payload: messagePayload,
       })
-      if (input.ownerUserId) {
-        void broadcastToUser(input.ownerUserId, "message.received", messagePayload)
-      }
     }
     void invalidateConversationsCache(input.account.workspaceId)
-    void emitEvent({
-      name: callEventName(input.normalized.direction, input.normalized.status),
-      workspaceId: input.account.workspaceId,
-      entityType: TimelineEntityType.conversation,
-      entityId: input.conversationId,
-      payload: {
-        callId: input.callId,
-        messageId: input.messageId,
-        status: input.normalized.status,
-      },
-    })
   }
 
-  if (input.contactId) {
-    void recordTimelineEvent({
-      workspaceId: input.account.workspaceId,
-      entityType: TimelineEntityType.contact,
-      entityId: input.contactId,
-      type: "utel_call",
-      payload: {
-        callId: input.callId,
-        direction: input.normalized.direction,
-        status: input.normalized.status,
-        extension: input.normalized.extension,
-      },
-    })
+  // call.* automation event va kontakt timeline yozuvi: har bir webhook'da emas,
+  // qo'ng'iroq yakunlanganda bir marta (Redis SET NX bilan atomik).
+  if (input.emitCallOutcome) {
+    void emitCallOutcomeOnce(input)
+  }
+}
+
+async function emitCallOutcomeOnce(input: {
+  account: UtelProjectionAccount
+  normalized: NormalizedUtelCall
+  callId: string
+  conversationId: string | null
+  contactId: string | null
+  messageId: string | null
+}): Promise<void> {
+  const workspaceId = input.account.workspaceId
+  try {
+    if (input.conversationId && input.messageId) {
+      const eventName = callEventName(input.normalized.direction, input.normalized.status)
+      if (await claimCallEventOnce({ workspaceId, callId: input.callId, eventType: eventName })) {
+        await emitEvent({
+          name: eventName,
+          workspaceId,
+          entityType: TimelineEntityType.conversation,
+          entityId: input.conversationId,
+          payload: {
+            callId: input.callId,
+            messageId: input.messageId,
+            status: input.normalized.status,
+          },
+        })
+      }
+    }
+
+    if (input.contactId) {
+      if (await claimCallEventOnce({ workspaceId, callId: input.callId, eventType: "utel_call" })) {
+        await recordTimelineEvent({
+          workspaceId,
+          entityType: TimelineEntityType.contact,
+          entityId: input.contactId,
+          type: "utel_call",
+          payload: {
+            callId: input.callId,
+            direction: input.normalized.direction,
+            status: input.normalized.status,
+            extension: input.normalized.extension,
+          },
+        })
+      }
+    }
+  } catch (error) {
+    logger.error({ err: error, workspaceId, callId: input.callId }, "[utel] call outcome event emission failed")
   }
 }
 
@@ -396,7 +465,7 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
   })
   const previousCall = await prisma.call.findUnique({
     where: { workspaceId_utelCallId: { workspaceId: input.account.workspaceId, utelCallId: callId } },
-    select: { answeredAt: true, recordingUrl: true },
+    select: { answeredAt: true, recordingUrl: true, status: true },
   })
   const preliminaryConversationId = input.normalized.customerNumber
     ? await prisma.conversation
@@ -425,10 +494,26 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
     messageAlreadyExists: Boolean(existingMessage),
   })
 
-  const finalStatus =
-    input.normalized.status === CallStatus.ended && previousCall && !previousCall.answeredAt
+  const wasAnswered = Boolean(
+    previousCall?.answeredAt ||
+      previousCall?.status === CallStatus.answered ||
+      input.normalized.answeredAt ||
+      input.normalized.conversationSeconds > 0,
+  )
+  const eventStatus =
+    input.normalized.status === CallStatus.ended && previousCall && !wasAnswered
       ? CallStatus.missed
       : input.normalized.status
+  // Status faqat oldinga siljiydi; kechikkan/tartibsiz event yakunlangan qo'ng'iroqni orqaga qaytarmaydi.
+  const finalStatus = resolveUtelCallStatus({
+    previousStatus: previousCall?.status ?? null,
+    incomingStatus: eventStatus,
+    eventName: input.normalized.eventName,
+  })
+  const finalEvent = isFinalUtelEvent(input.normalized.eventName)
+  const previouslyFinalized = isTerminalCallStatus(previousCall?.status)
+  // Yakunlangan qo'ng'iroqqa kelgan kechikkan jonli event: identifikatsiya maydonlarini qayta yozmaymiz.
+  const staleLiveEvent = previouslyFinalized && !finalEvent
 
   const call = await prisma.call.upsert({
     where: { workspaceId_utelCallId: { workspaceId: input.account.workspaceId, utelCallId: callId } },
@@ -459,22 +544,28 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
     update: {
       conversationId,
       contactId,
-      direction: input.normalized.direction,
       status: finalStatus,
-      callerNumber: input.normalized.callerNumber,
-      calledNumber: input.normalized.calledNumber,
-      externalNumber: input.normalized.externalNumber,
-      extension: input.normalized.extension,
-      ownerUserId,
+      ...(staleLiveEvent
+        ? {}
+        : {
+            direction: input.normalized.direction,
+            callerNumber: input.normalized.callerNumber,
+            calledNumber: input.normalized.calledNumber,
+            externalNumber: input.normalized.externalNumber,
+            extension: input.normalized.extension,
+            ownerUserId,
+            raw: input.raw,
+          }),
       answeredAt: input.normalized.answeredAt ?? undefined,
       endedAt: input.normalized.endedAt ?? undefined,
-      durationSeconds: input.normalized.durationSeconds,
-      conversationSeconds: input.normalized.conversationSeconds,
+      // 0 qiymatli oraliq event'lar yakuniy davomiylik / transfer ma'lumotini o'chirmasin.
+      durationSeconds: input.normalized.durationSeconds > 0 ? input.normalized.durationSeconds : undefined,
+      conversationSeconds:
+        input.normalized.conversationSeconds > 0 ? input.normalized.conversationSeconds : undefined,
       recordingUtelUrl: input.normalized.recordingUtelUrl ?? undefined,
-      transferredFrom: input.normalized.transferredFrom,
-      transferredTo: input.normalized.transferredTo,
-      transferType: input.normalized.transferType,
-      raw: input.raw,
+      transferredFrom: input.normalized.transferredFrom ?? undefined,
+      transferredTo: input.normalized.transferredTo ?? undefined,
+      transferType: input.normalized.transferType ?? undefined,
     },
     select: { id: true, recordingUrl: true },
   })
@@ -496,6 +587,9 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
     ownerUserId,
     messageId,
     messageAlreadyExists: Boolean(existingMessage),
+    // Outcome faqat qo'ng'iroqni yakunlagan event'da (call_ended / call_saved) va
+    // qo'ng'iroq avval yakunlanmagan bo'lsa chiqariladi; Redis NX takroriy/parallel holatlarni to'sadi.
+    emitCallOutcome: finalEvent && !previouslyFinalized,
   })
 
   return { callId: call.id, conversationId, messageId }
@@ -505,6 +599,7 @@ export async function updateUtelRecordingProjection(input: {
   workspaceId: string
   callId: string
   recordingUrl: string
+  mediaType?: string
 }): Promise<void> {
   const call = await prisma.call.findUnique({
     where: { id: input.callId },
@@ -522,7 +617,7 @@ export async function updateUtelRecordingProjection(input: {
     },
     data: {
       mediaUrl: input.recordingUrl,
-      mediaType: "audio/wav",
+      mediaType: input.mediaType ?? recordingMediaType(input.recordingUrl),
     },
     select: { id: true },
   })

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { isCustomerPortalAuthorized, customerPortalUnauthorized } from "@/lib/server/customer-portal-auth"
 import { readCustomerPortalProfile } from "@/lib/server/customer-portal-access"
+import { toCustomerPortalProfile } from "@/lib/server/customer-profile"
 
 export async function GET(req: NextRequest) {
   if (!isCustomerPortalAuthorized(req)) {
@@ -30,5 +31,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Contact profile not found" }, { status: 404 })
   }
 
-  return NextResponse.json({ profile: result.profile, status: result.status })
+  // Tashqi portalga faqat mijozga mo'ljallangan ma'lumot: custom field'lar, qo'ng'iroq
+  // yozuvlari, ichki raqamlar va xodim email'lari olib tashlanadi (idempotent).
+  return NextResponse.json({ profile: toCustomerPortalProfile(result.profile), status: result.status })
 }

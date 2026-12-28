@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { FileText, Phone, UserRound } from "lucide-react"
+import { toast } from "sonner"
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -35,6 +36,7 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
   const [profile, setProfile] = useState<CustomerProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
     let alive = true
@@ -43,23 +45,35 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
       setLoading(true)
       setError(null)
 
-      const response = await fetch(`/api/contacts/${contactId}/profile`, {
-        credentials: "include",
-        cache: "no-store",
-      })
-      const body = (await response.json().catch(() => ({ error: "Mijoz profilini o'qib bo'lmadi" }))) as CustomerProfileResponse
+      try {
+        const response = await fetch(`/api/contacts/${encodeURIComponent(contactId)}/profile`, {
+          credentials: "include",
+          cache: "no-store",
+        })
+        const body = (await response.json().catch(() => ({ error: "Mijoz profilini o'qib bo'lmadi" }))) as CustomerProfileResponse
 
-      if (!alive) return
+        if (!alive) return
 
-      if (!response.ok || !body.profile) {
+        if (!response.ok || !body.profile) {
+          setProfile(null)
+          setError(
+            response.status === 403
+              ? "Bu mijoz profilini ko'rish uchun ruxsat yo'q"
+              : body.error || "Mijoz profili topilmadi"
+          )
+          return
+        }
+
+        setProfile(body.profile)
+      } catch {
+        // Tarmoq xatosi va h.k. — unhandled rejection o'rniga xato holatini ko'rsatamiz
+        if (!alive) return
         setProfile(null)
-        setError(body.error || "Mijoz profili topilmadi")
-        setLoading(false)
-        return
+        setError("Mijoz profilini yuklashda xatolik yuz berdi. Internet aloqasini tekshirib, qayta urinib ko'ring.")
+        toast.error("Mijoz profilini yuklashda xatolik yuz berdi")
+      } finally {
+        if (alive) setLoading(false)
       }
-
-      setProfile(body.profile)
-      setLoading(false)
     }
 
     void loadProfile()
@@ -67,7 +81,7 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
     return () => {
       alive = false
     }
-  }, [contactId])
+  }, [contactId, reloadKey])
 
   if (loading) {
     return <CustomerProfileSkeleton />
@@ -80,6 +94,14 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
           <AlertTitle>Mijoz profili ochilmadi</AlertTitle>
           <AlertDescription>{error || "Ma'lumot topilmadi"}</AlertDescription>
         </Alert>
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="outline" onClick={() => window.history.back()}>
+            Orqaga
+          </Button>
+          <Button onClick={() => setReloadKey((current) => current + 1)}>
+            Qayta urinish
+          </Button>
+        </div>
       </div>
     )
   }

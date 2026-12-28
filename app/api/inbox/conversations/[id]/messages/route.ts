@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { resolveAllowedOutboundAttachmentUrl } from "@/lib/server/inbox/attachment-url"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
 
@@ -58,8 +59,24 @@ export const POST = withAuth<RouteParamsResolved>(async (req, auth, params) => {
     )
   }
 
+  // SSRF himoyasi: ilova URL'lari keyin server tomonida yuklab olinadi, shuning uchun
+  // faqat o'z storage'imizdagi (joriy workspace) fayllarga ruxsat beriladi.
+  const attachments: typeof parsed.data.attachments = []
+  for (const attachment of parsed.data.attachments) {
+    const safeUrl = resolveAllowedOutboundAttachmentUrl(attachment.url, auth.workspace.id)
+    if (!safeUrl) {
+      return NextResponse.json({ error: "Attachment URL is not allowed" }, { status: 400 })
+    }
+    attachments.push({ ...attachment, url: safeUrl })
+  }
+
   try {
-    const result = await conversationMessageService.sendMessage(auth, params!.id, parsed.data, req.nextUrl.origin)
+    const result = await conversationMessageService.sendMessage(
+      auth,
+      params!.id,
+      { ...parsed.data, attachments },
+      req.nextUrl.origin
+    )
     return NextResponse.json(result)
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to send message"

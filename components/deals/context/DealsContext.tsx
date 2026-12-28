@@ -52,7 +52,7 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
   const dealsPermissions = permissionData?.permissions?.deals
   const dealStagesPermissions = permissionData?.permissions?.deal_stages ?? permissionData?.permissions?.stages
   const canSelectDeals = isAdmin || !!dealsPermissions?.delete
-  const bulkActions = useBulkActions(kanban.fetchBoard, canSelectDeals)
+  const bulkActions = useBulkActions(kanban.fetchBoard, canSelectDeals, kanban.dealsById)
   const pipelinePermissions = {
     canCreate: isAdmin || !!dealStagesPermissions?.create,
     canEdit: isAdmin || !!dealStagesPermissions?.edit,

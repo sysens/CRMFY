@@ -21,6 +21,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Loader2, Plus, RefreshCw, Save, Trash } from 'lucide-react'
 
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -40,10 +41,11 @@ const ALL_ENTITY_TYPES = [
   { value: 'contact', label: 'Kontakt' },
   { value: 'deal', label: 'Bitim' },
   { value: 'lead', label: 'Lid' },
-  { value: 'university', label: 'Hujjat (Ariza)' },
+  { value: 'university', label: 'Universitet' },
 ] as const
 
-const MANAGEABLE_ENTITY_TYPES = ALL_ENTITY_TYPES
+/** Faqat "education" moduli yoqilganda boshqariladigan obyekt turlari */
+const EDUCATION_ENTITY_TYPES: ReadonlySet<string> = new Set(['university'])
 
 const FIELD_TYPES = [
   { value: 'text', label: 'Matn' },
@@ -64,7 +66,7 @@ const ENTITY_LABELS: Record<EntityType, string> = {
   contact: 'Kontakt',
   deal: 'Bitim',
   lead: 'Lid',
-  university: 'Hujjat (Ariza)',
+  university: 'Universitet',
 }
 
 interface ServiceType {
@@ -214,6 +216,16 @@ function buildGroupTitle(definition: CustomFieldDefinition): string {
 }
 
 const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) => {
+  const { isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings()
+  const educationEnabled = isWorkspaceModuleEnabled('education')
+  // "Universitet" obyekt turi faqat Ta'lim moduli yoqilganda ko'rsatiladi (ma'lumotlar o'chirilmaydi)
+  const manageableEntityTypes = useMemo<ReadonlyArray<(typeof ALL_ENTITY_TYPES)[number]>>(
+    () =>
+      educationEnabled
+        ? ALL_ENTITY_TYPES
+        : ALL_ENTITY_TYPES.filter((entityType) => !EDUCATION_ENTITY_TYPES.has(entityType.value)),
+    [educationEnabled]
+  )
   const [definitions, setDefinitions] = useState<CustomFieldDefinition[]>([])
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([])
   const [loading, setLoading] = useState(true)
@@ -258,13 +270,16 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
   const filteredDefinitions = useMemo(() => {
     return definitions
       .filter((definition) => {
+        if (!educationEnabled && EDUCATION_ENTITY_TYPES.has(definition.entityType)) {
+          return false
+        }
         const matchesEntity = filterEntity === 'all' || definition.entityType === filterEntity
         const matchesServiceType =
           filterServiceTypeId === 'all' || definition.serviceType.id === filterServiceTypeId
         return matchesEntity && matchesServiceType
       })
       .sort(compareDefinitions)
-  }, [definitions, filterEntity, filterServiceTypeId])
+  }, [definitions, educationEnabled, filterEntity, filterServiceTypeId])
 
   const visibleOrderMap = useMemo(() => {
     const grouped = new Map<string, CustomFieldDefinition[]>()
@@ -672,7 +687,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Barcha turlar</SelectItem>
-              {MANAGEABLE_ENTITY_TYPES.map((entityType) => (
+              {manageableEntityTypes.map((entityType) => (
                 <SelectItem key={entityType.value} value={entityType.value}>
                   {entityType.label}
                 </SelectItem>
@@ -699,7 +714,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Xizmat yo'nalishi yaratish</h3>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Masalan: Universitet, Viza, Konsalting.
+                Masalan: Konsalting, Yetkazib berish, Servis xizmati.
               </p>
             </div>
             <div className="flex gap-2">
@@ -755,10 +770,12 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Universitet sahifasida ko'rinishi kerak bo'lgan maydonlar uchun shu yerda
-                {' '}<strong>Universitet</strong>{' '}yo'nalishini tanlang.
-              </p>
+              {educationEnabled ? (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Universitet sahifasida ko'rinishi kerak bo'lgan maydonlar uchun shu yerda
+                  {' '}<strong>Universitet</strong>{' '}yo'nalishini tanlang.
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-1">
@@ -774,7 +791,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                   <SelectValue placeholder="Tanlang" />
                 </SelectTrigger>
                 <SelectContent>
-                  {MANAGEABLE_ENTITY_TYPES.map((entityType) => (
+                  {manageableEntityTypes.map((entityType) => (
                     <SelectItem key={entityType.value} value={entityType.value}>
                       {entityType.label}
                     </SelectItem>

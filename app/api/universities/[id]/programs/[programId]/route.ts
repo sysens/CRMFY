@@ -111,7 +111,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ program: updated })
-})
+}, { requiredModule: "education" })
 
 export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "delete"))) {
@@ -134,4 +134,4 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
   await prisma.program.delete({ where: { id: params!.programId } })
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ success: true })
-})
+}, { requiredModule: "education" })

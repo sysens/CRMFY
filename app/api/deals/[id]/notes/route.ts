@@ -8,7 +8,7 @@ import { dealService, noteService } from "@/lib/server/services"
 import { createMentionNotifications } from "@/lib/server/mention-notifications"
 
 const createSchema = z.object({
-  body: z.string().trim().min(1),
+  body: z.string().trim().min(1).max(10000),
 })
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

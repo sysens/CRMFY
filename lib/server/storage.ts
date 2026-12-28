@@ -1,5 +1,6 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { randomBytes } from "crypto";
 import { logger } from "./logger";
 
 let _s3Client: S3Client | null = null;
@@ -149,18 +150,61 @@ export async function downloadFile(urlOrKey: string): Promise<Buffer> {
   return readResponseBodyToBuffer(response.Body)
 }
 
+export interface UploadFileOptions {
+  /** Asl fayl nomi — object key'da emas, Content-Disposition va metadata'da saqlanadi. */
+  originalFileName?: string
+  dispositionType?: "inline" | "attachment"
+}
+
+function toAsciiFallbackFileName(fileName: string): string {
+  const fallback = fileName
+    .replace(/[^\x20-\x7E]/g, "_")
+    .replace(/["\\]/g, "_")
+    .trim()
+  return fallback || "file"
+}
+
+export function buildContentDisposition(
+  fileName: string,
+  dispositionType: "inline" | "attachment" = "inline"
+): string {
+  const safeName = fileName.replace(/[\r\n]/g, " ").slice(0, 255)
+  const encodedName = encodeURIComponent(safeName).replace(
+    /['()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  )
+  return `${dispositionType}; filename="${toAsciiFallbackFileName(safeName)}"; filename*=UTF-8''${encodedName}`
+}
+
+/**
+ * Taxmin qilib bo'lmaydigan (128-bit tasodifiy) object key segmenti — public R2 URL'larini
+ * (pasport, shartnoma va h.k.) sanab chiqib bo'lmasligi uchun.
+ */
+export function generateUnguessableStorageSegment(): string {
+  return randomBytes(16).toString("hex")
+}
+
 export async function uploadFile(
   file: Buffer | Uint8Array,
   key: string,
-  contentType: string
+  contentType: string,
+  options: UploadFileOptions = {}
 ) {
   if (!process.env.R2_BUCKET_NAME) throw new Error("R2_BUCKET_NAME is not defined");
 
+  const originalFileName = options.originalFileName?.trim()
   const command = new PutObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME,
     Key: key,
     Body: file,
     ContentType: contentType,
+    ...(originalFileName
+      ? {
+          ContentDisposition: buildContentDisposition(originalFileName, options.dispositionType),
+          // S3 metadata faqat ASCII qabul qiladi — URL-encode qilinadi.
+          Metadata: { "original-filename": encodeURIComponent(originalFileName).slice(0, 1024) },
+        }
+      : {}),
   });
 
   await withRetry(() => getS3Client().send(command), 'uploadFile');

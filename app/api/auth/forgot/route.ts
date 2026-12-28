@@ -157,7 +157,11 @@ export async function POST(req: NextRequest) {
           })
         })
 
-        await sendPasswordResetEmail(user.email, token, req)
+        // Email fon rejimida yuboriladi: SMTP kechikishi javob vaqtiga ta'sir qilmasin
+        // (aks holda mavjud/mavjud bo'lmagan email'larni vaqt bo'yicha farqlash mumkin).
+        void sendPasswordResetEmail(user.email, token, req).catch((error: unknown) => {
+          logger.error({ err: error }, "Password reset email dispatch failed")
+        })
         resetToken = token
       }
     }

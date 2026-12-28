@@ -1,44 +1,28 @@
 # Contributing to CRMFY
 
-We love your input! We want to make contributing to CRMFY as easy and transparent as possible, whether it's:
+## Development process
 
-- Reporting a bug
-- Discussing the current state of the code
-- Submitting a fix
-- Proposing new features
-- Becoming a maintainer
+1. `main` dan branch oching; `main` ga to'g'ridan-to'g'ri push qilmang — faqat Pull Request orqali.
+2. Kod o'zgarsa test qo'shing yoki yangilang (`bun run test`).
+3. API o'zgarsa `docs/API.md` / `docs/openapi.yaml` ni yangilang.
+4. Schema o'zgarishi faqat Prisma migration orqali (`prisma/MIGRATE_README.md`); `prisma db push` ishlatilmaydi.
+5. Yangi env o'zgaruvchi qo'shsangiz — `.env.example` (izoh + required/optional) va kerak bo'lsa
+   `scripts/validate-runtime-env.ts` ni yangilang.
+6. PR'da CI yashil bo'lishi kerak: secret scan (gitleaks), type-check, lint, tests (coverage gate), build,
+   fresh-DB migration gate.
 
-## Development Process
+## Secrets
 
-We use Github to host code, to track issues and feature requests, and to accept pull requests.
+- Hech qachon secret, token, parol, DB URL yoki shaxsiy ma'lumot (pasport, ariza formalari va h.k.)
+  commit qilmang. Hujjatlarda faqat placeholder ishlating (`<password>`, `your_api_key`).
+- Test fixture'lari `docs/fixtures/` da bo'lsin va shaxsiy ma'lumotsiz bo'lsin.
+- Tasodifan commit qilingan secret darhol **rotate** qilinadi (faqat o'chirish yetarli emas — git tarixida qoladi).
 
-1.  Fork the repo and create your branch from `main`.
-2.  If you've added code that should be tested, add tests.
-3.  If you've changed APIs, update the documentation.
-4.  Ensure the test suite passes.
-5.  Make sure your code lints.
-6.  Issue that pull request!
+## Bug reports
 
-## Any contributions you make will be under the MIT Software License
-
-In short, when you submit code changes, your submissions are understood to be under the same [MIT License](http://choosealicense.com/licenses/mit/) that covers the project. Feel free to contact the maintainers if that's a concern.
-
-## Report bugs using Github's [issue tracker](https://github.com/your-org/crmfy/issues)
-
-We use GitHub issues to track public bugs. Report a bug by [opening a new issue](); it's that easy!
-
-## Write bug reports with detail, background, and sample code
-
-**Great Bug Reports** tend to have:
-
-- A quick summary and/or background
-- Steps to reproduce
-    - Be specific!
-    - Give sample code if you can.
-- What you expected would happen
-- What actually happened
-- Notes (possibly including why you think this might be happening, or stuff you tried that didn't work)
+Yaxshi bug report'da: qisqa tavsif, qadamba-qadam takrorlash, kutilgan va haqiqiy natija,
+loglar (secretlarsiz) va muhit (browser, workspace modullari).
 
 ## License
 
-By contributing, you agree that your contributions will be licensed under its MIT License.
+Private — All rights reserved. Bu repository'ga qo'shilgan hissalar loyiha egasining mulki hisoblanadi.

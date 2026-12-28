@@ -16,6 +16,14 @@ export function normalizeChatId(chatId: string | number): string | number {
   return chatId
 }
 
+/**
+ * Provider timestamp for an inbound message: Telegram `message.date` is unix seconds.
+ * Falls back to the current time only when the provider value is missing/invalid.
+ */
+export function toTelegramTimestampMs(date: number | null | undefined): number {
+  return typeof date === 'number' && Number.isFinite(date) && date > 0 ? date * 1000 : Date.now()
+}
+
 export function extractSenderId(message: Api.Message): string | undefined {
   let senderId: string | undefined
   if (message.fromId) {
@@ -29,6 +37,46 @@ export function extractSenderId(message: Api.Message): string | undefined {
   }
 
   return senderId
+}
+
+/**
+ * Byte count from a Telegram size value: GramJS `long` fields are big-integer objects,
+ * but numbers / native bigint / numeric strings are accepted too.
+ */
+export function toByteCount(value: unknown): number | undefined {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 ? value : undefined
+  }
+  if (typeof value === 'bigint') {
+    return value >= BigInt(0) ? Number(value) : undefined
+  }
+  if (typeof value === 'string') {
+    return /^\d+$/.test(value.trim()) ? Number(value.trim()) : undefined
+  }
+  if (value && typeof (value as { toJSNumber?: unknown }).toJSNumber === 'function') {
+    const parsed = (value as { toJSNumber(): number }).toJSNumber()
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
+  }
+  return undefined
+}
+
+/** Largest known byte size among a photo's size variants. */
+export function getLargestPhotoSize(photo: Api.Photo): number | undefined {
+  let largest: number | undefined
+  const consider = (size: number | undefined) => {
+    if (size === undefined) return
+    if (largest === undefined || size > largest) largest = size
+  }
+  for (const size of photo.sizes ?? []) {
+    if (size instanceof Api.PhotoSize) {
+      consider(toByteCount(size.size))
+    } else if (size instanceof Api.PhotoSizeProgressive) {
+      for (const progressive of size.sizes ?? []) consider(toByteCount(progressive))
+    } else if (size instanceof Api.PhotoCachedSize) {
+      consider(size.bytes?.length)
+    }
+  }
+  return largest
 }
 
 export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
@@ -49,6 +97,7 @@ export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
         mimeType: doc.mimeType,
         fileName: fileName || `document_${doc.id.toString()}`,
         isVideoNote,
+        fileSize: toByteCount(doc.size),
       }
     }
   } else if (message.media instanceof Api.MessageMediaPhoto) {
@@ -58,6 +107,7 @@ export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
         fileId: `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`,
         mimeType: 'image/jpeg',
         fileName: `photo_${photo.id.toString()}.jpg`,
+        fileSize: getLargestPhotoSize(photo),
       }
     }
   }

@@ -3,6 +3,8 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, recordAuditLog } from "@/lib/server/audit-logger"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   findInUseRemovedSelectOptions,
   normalizeCustomFieldOptions,
@@ -125,7 +127,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 })
 
-export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: { id: string }) => {
+export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: { id: string }) => {
   if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
     return forbidden("Missing permission: settings:edit")
   }
@@ -133,15 +135,38 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
   const id = params?.id
   if (!id) return notFound("Custom field not found")
 
+  const workspaceId = auth.workspace.id
   const definition = await prisma.customFieldDefinition.findUnique({
     where: { id },
   })
-  if (!definition || definition.workspaceId !== auth.workspace.id) return notFound("Custom field not found")
+  if (!definition || definition.workspaceId !== workspaceId) return notFound("Custom field not found")
 
-  await prisma.$transaction([
-    prisma.customFieldValue.deleteMany({ where: { fieldId: id } }),
-    prisma.customFieldDefinition.delete({ where: { id: id } }),
-  ])
+  // Qiymatlar qaytarib bo'lmas tarzda o'chiriladi — shuning uchun audit yozuvi bilan
+  // bitta tranzaksiyada (audit yozilmasa o'chirish ham bekor bo'ladi).
+  const removedValues = await prisma.$transaction(async (tx: TransactionClient) => {
+    const deletedValues = await tx.customFieldValue.deleteMany({ where: { fieldId: id, workspaceId } })
+    await tx.customFieldDefinition.delete({ where: { id } })
 
-  return jsonSuccess({ ok: true })
+    await recordAuditLog({
+      workspaceId,
+      userId: auth.user.id,
+      action: AuditAction.DELETE,
+      entityType: "custom_field_definition",
+      entityId: id,
+      req,
+      payload: {
+        label: definition.label,
+        key: definition.key,
+        entityType: definition.entityType,
+        type: definition.type,
+        serviceTypeId: definition.serviceTypeId,
+        required: definition.required,
+        valuesRemoved: deletedValues.count,
+      },
+    }, { db: tx, strict: true })
+
+    return deletedValues.count
+  })
+
+  return jsonSuccess({ ok: true, valuesRemoved: removedValues })
 })

@@ -44,7 +44,17 @@ import { toast } from 'sonner'
 import { LeadCard } from './LeadCard'
 import { LeadDetailModal } from './LeadDetailModal'
 import { CreateLeadModal } from './CreateLeadModal'
-import { api } from '@/lib/client/api'
+import {
+  appendLeadColumnPage,
+  applyLeadCardUpdate,
+  buildLeadBoardColumns,
+  commitLeadColumnMove,
+  type LeadBoardColumn,
+  type LeadBoardStatusMeta,
+} from './lead-board-state'
+import { api, ApiError } from '@/lib/client/api'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
+import { cn } from '@/lib/utils'
 import { resolveKanbanTone, WorkflowKanbanColumnShell } from '@/components/kanban/WorkflowKanbanColumnShell'
 import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
 import { StageAutomationModal } from '@/components/deals/StageAutomationModal'
@@ -97,13 +107,7 @@ interface Lead {
   program?: { id: string; name: string; degree?: string | null } | null
 }
 
-interface LeadStatus {
-  id: string
-  name: string
-  color: string
-  isCustom?: boolean
-  order?: number
-}
+type LeadStatus = LeadBoardStatusMeta
 
 interface Pipeline {
   id: string
@@ -115,34 +119,57 @@ interface KanbanResponse {
   leads: Lead[]
 }
 
-interface LeadColumn {
-  id: string
-  title: string
-  color: string
-  isCustom: boolean
-  order: number
-  leads: Lead[]
-}
-
-interface LeadBoardOrderUpdate {
-  id: string
-  boardOrder: number
-}
+type LeadColumn = LeadBoardColumn<Lead>
 
 interface LeadSourceFilterOption {
   id: string
   name: string
 }
 
-async function persistLeadOrderUpdates(updates: LeadBoardOrderUpdate[]) {
-  await Promise.all(
-    updates.map((update) =>
-      api.request(`/api/leads/${update.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ boardOrder: update.boardOrder }),
-      })
-    )
-  )
+/** Har bir ustun uchun bir sahifada yuklanadigan lidlar soni (server max 100) */
+const LEAD_KANBAN_PAGE_SIZE = 50
+/** POST /api/leads/reorder bir so'rovda qabul qiladigan maksimal id soni */
+const LEAD_REORDER_MAX_IDS = 500
+const REALTIME_REFRESH_DEBOUNCE_MS = 250
+/** Bir vaqtda kutilayotgan karta yangilanishlari shundan oshsa, bitta to'liq yangilash qilinadi */
+const MAX_PENDING_LEAD_CARD_REFRESHES = 20
+const CONVERSION_DROP_HINT = "Lidni bitimga o'tkazish uchun kartadagi \"Bitimga o'tkazish\" amalidan foydalaning"
+
+function buildLeadKanbanUrl(pipelineId: string | null | undefined, extraParams: Record<string, string> = {}): string {
+  const params = new URLSearchParams()
+  if (pipelineId) params.set('pipelineId', pipelineId)
+  params.set('limit', String(LEAD_KANBAN_PAGE_SIZE))
+  for (const [key, value] of Object.entries(extraParams)) {
+    params.set(key, value)
+  }
+  return `/api/leads/kanban?${params.toString()}`
+}
+
+async function readKanbanResponse(res: Response): Promise<KanbanResponse> {
+  const data = (await res.json()) as Partial<KanbanResponse> | null
+  const statuses = data?.statuses
+  const leads = data?.leads
+  return {
+    statuses: Array.isArray(statuses) ? statuses : [],
+    leads: Array.isArray(leads) ? leads : [],
+  }
+}
+
+async function persistLeadColumnOrder(status: string, orderedIds: string[], pipelineId: string | null) {
+  await api.request('/api/leads/reorder', {
+    method: 'POST',
+    body: JSON.stringify({
+      status,
+      orderedIds: orderedIds.slice(0, LEAD_REORDER_MAX_IDS),
+      ...(pipelineId ? { pipelineId } : {}),
+    }),
+  })
+}
+
+/** api.request 401/403 da o'zi ogohlantiradi — takroriy toast chiqarmaymiz */
+function resolveErrorToastMessage(error: unknown, fallback: string): string | null {
+  if (error instanceof ApiError && (error.status === 401 || error.status === 403)) return null
+  return error instanceof Error && error.message ? error.message : fallback
 }
 
 const DroppableColumnBody = ({ column, children }: { column: LeadColumn; children: React.ReactNode }) => {
@@ -157,7 +184,7 @@ const DroppableColumnBody = ({ column, children }: { column: LeadColumn; childre
   )
 }
 
-const SortableLeadItem = ({ lead }: { lead: Lead }) => {
+const SortableLeadItem = ({ lead, showEducationDetails }: { lead: Lead; showEducationDetails: boolean }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: lead.id,
     data: { type: 'Lead', lead },
@@ -172,7 +199,7 @@ const SortableLeadItem = ({ lead }: { lead: Lead }) => {
 
   return (
     <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
-      <LeadCard lead={lead} />
+      <LeadCard lead={lead} showEducationDetails={showEducationDetails} />
     </div>
   )
 }
@@ -206,8 +233,15 @@ const LeadsBoardInner = () => {
   const dragColumnsSnapshotRef = useRef<LeadColumn[] | null>(null)
   const columnsRef = useRef<LeadColumn[]>([])
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const leadRefreshTimersRef = useRef<
+    Map<string, { timer: ReturnType<typeof setTimeout>; previousStatus: string | null | undefined }>
+  >(new Map())
   const boardRequestIdRef = useRef(0)
+  const loadingMoreColumnIdsRef = useRef<Set<string>>(new Set())
+  const [loadingMoreColumnIds, setLoadingMoreColumnIds] = useState<Set<string>>(() => new Set())
   const [workspaceId, setWorkspaceId] = useState<string | null>(null)
+  const { isEnabled } = useWorkspaceSettings()
+  const isEducationEnabled = isEnabled('education')
 
   // Pipeline selector state
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
@@ -224,14 +258,16 @@ const LeadsBoardInner = () => {
     }
   }, [urlLeadId])
 
-  const handleCloseDetail = () => {
+  // Barqaror referens: LeadDetailModal fetchLead'i onClose'ga bog'liq — har renderda yangi
+  // funksiya bo'lsa, doskadagi har bir yangilanish ochiq lidni qayta yuklab, tahrirlarni o'chirardi.
+  const handleCloseDetail = useCallback(() => {
     setSelectedLeadId(null)
     if (urlLeadId) {
       const params = new URLSearchParams(searchParams?.toString() ?? '')
       params.delete('id')
       router.replace(`/leads${params.toString() ? `?${params.toString()}` : ''}`)
     }
-  }
+  }, [router, searchParams, urlLeadId])
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -250,7 +286,10 @@ const LeadsBoardInner = () => {
   const fetchPipelines = useCallback(async () => {
     try {
       const res = await fetch('/api/pipelines?purpose=leads')
-      if (!res.ok) return
+      if (!res.ok) {
+        toast.error("Voronkalarni yuklab bo'lmadi")
+        return null
+      }
       const body = await res.json().catch(() => ({}))
       const list: Pipeline[] = body.pipelines || []
       setPipelines(list)
@@ -261,6 +300,7 @@ const LeadsBoardInner = () => {
       setActivePipelineIdState(initial)
       return initial
     } catch {
+      toast.error("Voronkalarni yuklab bo'lmadi")
       return null
     }
   }, [])
@@ -270,23 +310,13 @@ const LeadsBoardInner = () => {
     boardRequestIdRef.current = requestId
     setIsLoading(true)
     try {
-      const params = new URLSearchParams()
-      if (pipelineId) params.set('pipelineId', pipelineId)
-      const res = await fetch(`/api/leads/kanban${params.toString() ? `?${params.toString()}` : ''}`)
+      const res = await fetch(buildLeadKanbanUrl(pipelineId))
       if (!res.ok) throw new Error('Failed to fetch leads')
-        const data: KanbanResponse = await res.json()
-        
-        const mappedColumns: LeadColumn[] = data.statuses.map((status: LeadStatus, index: number) => ({
-          id: status.id,
-          title: status.name,
-          color: status.color,
-          isCustom: Boolean(status.isCustom),
-          order: status.order ?? index,
-          leads: data.leads.filter((l: Lead) => l.status === status.id)
-        }))
-      
+      const data = await readKanbanResponse(res)
+
       if (requestId !== boardRequestIdRef.current) return
-      setColumns(mappedColumns)
+      // To'liq yangilash qo'shimcha yuklangan sahifalarni ham qayta tiklaydi (birinchi sahifaga qaytadi).
+      setColumns(buildLeadBoardColumns(data.statuses, data.leads))
     } catch (err) {
       if (requestId !== boardRequestIdRef.current) return
       console.error('Failed to fetch leads:', err)
@@ -322,20 +352,82 @@ const LeadsBoardInner = () => {
     }
   }, [])
 
-  const scheduleRealtimeRefresh = useCallback((_event?: LeadUpdatedEvent) => {
+  const clearPendingLeadRefreshes = useCallback(() => {
+    for (const pending of leadRefreshTimersRef.current.values()) {
+      clearTimeout(pending.timer)
+    }
+    leadRefreshTimersRef.current.clear()
+  }, [])
+
+  const scheduleFullRefresh = useCallback(() => {
+    // To'liq yangilash kutilayotgan barcha karta yangilanishlarini qamrab oladi.
+    clearPendingLeadRefreshes()
     if (realtimeRefreshTimerRef.current) {
       clearTimeout(realtimeRefreshTimerRef.current)
     }
     realtimeRefreshTimerRef.current = setTimeout(() => {
       realtimeRefreshTimerRef.current = null
       void fetchBoard(activePipelineId)
-    }, 250)
-  }, [activePipelineId, fetchBoard])
+    }, REALTIME_REFRESH_DEBOUNCE_MS)
+  }, [activePipelineId, clearPendingLeadRefreshes, fetchBoard])
+
+  /** Bitta kartani serverdan olib, doskani lokal yangilaydi (butun doskani qayta yuklamasdan). */
+  const refreshLeadCard = useCallback(async (leadId: string, previousStatus?: string | null) => {
+    const generation = boardRequestIdRef.current
+    try {
+      const res = await fetch(buildLeadKanbanUrl(activePipelineId, { leadId }))
+      if (!res.ok) throw new Error('Failed to refresh lead card')
+      const data = await readKanbanResponse(res)
+      // Shu orada to'liq yangilash yoki voronka almashgan bo'lsa — eskirgan javobni tashlaymiz.
+      if (generation !== boardRequestIdRef.current) return
+
+      const card = data.leads.find((lead) => lead.id === leadId) ?? null
+      if (card && !columnsRef.current.some((column) => column.id === card.status)) {
+        // Karta doskada hali yo'q ustunga tegishli (masalan, yangi bosqich) — to'liq yangilaymiz.
+        scheduleFullRefresh()
+        return
+      }
+      setColumns((prev) => applyLeadCardUpdate(prev, leadId, card, previousStatus))
+    } catch (err) {
+      if (generation !== boardRequestIdRef.current) return
+      console.error('[LeadsBoard] Lid kartasini yangilashda xatolik:', err)
+      scheduleFullRefresh()
+    }
+  }, [activePipelineId, scheduleFullRefresh])
+
+  const handleLeadRealtimeEvent = useCallback((event?: LeadUpdatedEvent) => {
+    const leadId = event && typeof event.leadId === 'string' && event.leadId ? event.leadId : null
+    if (!leadId) {
+      scheduleFullRefresh()
+      return
+    }
+    // To'liq yangilash allaqachon rejalashtirilgan — u bu lidni ham qamrab oladi.
+    if (realtimeRefreshTimerRef.current) return
+
+    const pendingRefreshes = leadRefreshTimersRef.current
+    const pending = pendingRefreshes.get(leadId)
+    if (pending) {
+      clearTimeout(pending.timer)
+    } else if (pendingRefreshes.size >= MAX_PENDING_LEAD_CARD_REFRESHES) {
+      scheduleFullRefresh()
+      return
+    }
+
+    // Debounce oynasidagi eng birinchi previousStatus — lidning shu oynagacha bo'lgan ustuni.
+    const previousStatus = pending && pending.previousStatus !== undefined
+      ? pending.previousStatus
+      : event?.previousStatus
+    const timer = setTimeout(() => {
+      leadRefreshTimersRef.current.delete(leadId)
+      void refreshLeadCard(leadId, previousStatus)
+    }, REALTIME_REFRESH_DEBOUNCE_MS)
+    pendingRefreshes.set(leadId, { timer, previousStatus })
+  }, [refreshLeadCard, scheduleFullRefresh])
 
   usePusher({
     workspaceId,
     enabled: Boolean(workspaceId),
-    onLeadUpdate: scheduleRealtimeRefresh,
+    onLeadUpdate: handleLeadRealtimeEvent,
   })
 
   useEffect(() => {
@@ -344,8 +436,44 @@ const LeadsBoardInner = () => {
         clearTimeout(realtimeRefreshTimerRef.current)
         realtimeRefreshTimerRef.current = null
       }
+      clearPendingLeadRefreshes()
     }
+  }, [clearPendingLeadRefreshes])
+
+  const setColumnLoadingMore = useCallback((columnId: string, loading: boolean) => {
+    const next = new Set(loadingMoreColumnIdsRef.current)
+    if (loading) {
+      next.add(columnId)
+    } else {
+      next.delete(columnId)
+    }
+    loadingMoreColumnIdsRef.current = next
+    setLoadingMoreColumnIds(next)
   }, [])
+
+  const loadMoreColumn = useCallback(async (columnId: string) => {
+    const column = columnsRef.current.find((item) => item.id === columnId)
+    const cursor = column && column.hasMore ? column.nextCursor : null
+    if (!cursor || loadingMoreColumnIdsRef.current.has(columnId)) return
+
+    const generation = boardRequestIdRef.current
+    setColumnLoadingMore(columnId, true)
+    try {
+      const res = await fetch(buildLeadKanbanUrl(activePipelineId, { status: columnId, cursor }))
+      if (!res.ok) throw new Error('Failed to load more leads')
+      const data = await readKanbanResponse(res)
+      // To'liq yangilash sahifalarni qayta tiklagan bo'lsa, bu sahifa endi eskirgan.
+      if (generation !== boardRequestIdRef.current) return
+      const meta = data.statuses.find((status) => status.id === columnId)
+      setColumns((prev) => appendLeadColumnPage(prev, columnId, meta, data.leads))
+    } catch (err) {
+      if (generation !== boardRequestIdRef.current) return
+      console.error('[LeadsBoard] Qo\'shimcha lidlarni yuklashda xatolik:', err)
+      toast.error("Qo'shimcha lidlarni yuklab bo'lmadi")
+    } finally {
+      setColumnLoadingMore(columnId, false)
+    }
+  }, [activePipelineId, setColumnLoadingMore])
 
   // Initial load: fetch pipelines first, then board
   useEffect(() => {
@@ -577,6 +705,8 @@ const LeadsBoardInner = () => {
     const overColumnId = findColumnId(overId)
 
     if (!activeColumnId || !overColumnId || activeColumnId === overColumnId) return
+    // "Bitimga o'tdi" ustuni oddiy drop maqsadi emas — kartani u yerga vizual ko'chirmaymiz.
+    if (columnsRef.current.find((col) => col.id === overColumnId)?.isConversion) return
 
     setColumns((prev) => {
       const activeCol = prev.find((col) => col.id === activeColumnId)
@@ -692,18 +822,31 @@ const LeadsBoardInner = () => {
     }
 
     if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
+      const targetColumn = columnsRef.current.find((column) => column.id === overColumnId)
+      if (targetColumn?.isConversion) {
+        // Konvertatsiya faqat POST /api/leads/:id/convert orqali (bitim yaratiladi) —
+        // statusni PATCH qilmaymiz, lid kartasini ochib, foydalanuvchini yo'naltiramiz.
+        restoreDragSnapshot()
+        cleanupDragState()
+        setSelectedLeadId(activeId)
+        toast.info(CONVERSION_DROP_HINT)
+        return
+      }
       try {
         await api.request(`/api/leads/${activeId}`, {
           method: 'PATCH',
           body: JSON.stringify({ status: overColumnId, pipelineId: activePipelineId })
         })
+        setColumns((prev) => commitLeadColumnMove(prev, activeId, sourceColumnId, overColumnId))
         toast.success('Lid holati yangilandi')
-        await fetchBoard(activePipelineId)
         setDndKey((k) => k + 1)
+        // Butun doskani qayta yuklamasdan, faqat shu kartani server bilan sinxronlaymiz.
+        handleLeadRealtimeEvent({ leadId: activeId, previousStatus: overColumnId })
       } catch (err) {
         console.error('[LeadsBoard] Lid holati o\'zgartirishda xatolik:', err)
         restoreDragSnapshot()
-        toast.error('Xatolik yuz berdi')
+        const message = resolveErrorToastMessage(err, 'Xatolik yuz berdi')
+        if (message) toast.error(message)
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
       restoreSnapshotWithReorder()
@@ -722,13 +865,13 @@ const LeadsBoardInner = () => {
       if (activeIndex >= 0 && overIndex >= 0 && activeIndex !== overIndex) {
         const reorderedLeads = arrayMove(sourceColumn.leads, activeIndex, overIndex)
         try {
-          await persistLeadOrderUpdates(
-            reorderedLeads.map((lead, index) => ({
-              id: lead.id,
-              boardOrder: index,
-            }))
+          // Bitta so'rov: faqat boardOrder o'zgaradi (egasi/bo'limi emas). Lokal tartib allaqachon
+          // qo'llangan, shuning uchun muvaffaqiyatda doskani qayta yuklamaymiz.
+          await persistLeadColumnOrder(
+            sourceColumnId,
+            reorderedLeads.map((lead) => lead.id),
+            activePipelineId
           )
-          await fetchBoard(activePipelineId)
         } catch (err) {
           console.error('[LeadsBoard] Lid tartibini saqlashda xatolik:', err)
           await fetchBoard(activePipelineId)
@@ -783,8 +926,11 @@ const LeadsBoardInner = () => {
     return <BoardLoadingSkeleton title="Lidlar" />
   }
 
-  const totalLeads = columns.reduce((count, column) => count + column.leads.length, 0)
-  
+  // Server jami sonlari (yuklanmagan sahifalar ham hisobga olinadi).
+  const totalLeads = columns.reduce((count, column) => count + Math.max(column.total, column.leads.length), 0)
+  // Lokal qidiruv/manba filtri faqat yuklangan lidlarga qo'llanadi — u holda yuklangan sonni ko'rsatamiz.
+  const isLocallyFiltered = searchQuery !== '' || leadSourceFilter !== 'all'
+
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-100/45 shadow-sm backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-900/45">
       <CardHeader className="gap-2 border-b border-neutral-200/70 px-3 dark:border-neutral-800/80">
@@ -895,15 +1041,23 @@ const LeadsBoardInner = () => {
                     {(dragHandleProps) => (
                     <WorkflowKanbanColumnShell
                     accentColor={col.color}
-                    className="h-[calc(100vh-14rem)] min-h-128"
+                    className={cn(
+                      'h-[calc(100vh-14rem)] min-h-128',
+                      // Lid sudralayotganda konvertatsiya ustuni oddiy drop maqsadi emasligini ko'rsatamiz.
+                      activeLead && col.isConversion && 'opacity-60'
+                    )}
                     collapsed={collapsedStageIds.has(col.id)}
-                    count={col.leads.length}
+                    count={isLocallyFiltered ? col.leads.length : Math.max(col.total, col.leads.length)}
                     dragHandleProps={dragHandleProps}
                     emptyLabel="Bu bosqichda hozircha lid yo'q."
-                    onAdd={() => {
-                      setCreateInitialStageId(col.id)
-                      setIsCreateModalOpen(true)
-                    }}
+                    onAdd={
+                      col.isConversion
+                        ? undefined
+                        : () => {
+                            setCreateInitialStageId(col.id)
+                            setIsCreateModalOpen(true)
+                          }
+                    }
                     onCollapse={() => toggleCollapsedStage(col.id)}
                     title={col.title}
                     tone={resolveKanbanTone(col.color)}
@@ -943,11 +1097,26 @@ const LeadsBoardInner = () => {
                         <div className="flex flex-col gap-3">
                         {col.leads.map((lead) => (
                           <div key={lead.id} onClick={() => setSelectedLeadId(lead.id)}>
-                            <SortableLeadItem lead={lead} />
+                            <SortableLeadItem lead={lead} showEducationDetails={isEducationEnabled} />
                           </div>
                         ))}
                       </div>
                     </SortableContext>
+                    {col.hasMore ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        disabled={loadingMoreColumnIds.has(col.id)}
+                        onClick={() => void loadMoreColumn(col.id)}
+                        className="mt-3 h-9 w-full rounded-xl border border-neutral-200/60 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-orange-400/25 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+                      >
+                        {loadingMoreColumnIds.has(col.id) ? (
+                          <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                        ) : null}
+                        Yana yuklash
+                      </Button>
+                    ) : null}
                   </DroppableColumnBody>
                 </WorkflowKanbanColumnShell>
                     )}
@@ -962,7 +1131,7 @@ const LeadsBoardInner = () => {
               defaultDropAnimationSideEffects({ styles: { active: { opacity: '0.3' } } }) as DropAnimation
             }
           >
-            {activeLead ? <LeadCard lead={activeLead} /> : null}
+            {activeLead ? <LeadCard lead={activeLead} showEducationDetails={isEducationEnabled} /> : null}
           </DragOverlay>
         </DndContext>
       </CardContent>
@@ -972,7 +1141,7 @@ const LeadsBoardInner = () => {
           leadId={selectedLeadId}
           pipelineId={activePipelineId}
           onClose={handleCloseDetail}
-          onUpdated={() => void fetchBoard(activePipelineId)}
+          onUpdated={() => handleLeadRealtimeEvent({ leadId: selectedLeadId })}
         />
       )}
       {isCreateModalOpen && (
@@ -994,6 +1163,7 @@ const LeadsBoardInner = () => {
           stages={columns.map((column) => ({ id: column.id, name: column.title }))}
           isOpen={isAutomationOpen}
           onClose={() => setIsAutomationOpen(false)}
+          entityType="lead"
         />
       )}
       <WorkflowBoardEditDialog

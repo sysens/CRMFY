@@ -15,6 +15,53 @@ function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds
   return { limit: 120, windowSeconds: 60 }
 }
 
+// Sessiya ID formati (lib/server/auth: crypto.randomBytes(32).toString("hex")).
+const SESSION_ID_FORMAT = /^[a-f0-9]{64}$/i
+
+function readPositiveIntEnv(name: string, fallback: number): number {
+  const parsed = Number.parseInt(process.env[name]?.trim() ?? '', 10)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback
+}
+
+/**
+ * sid bo'yicha bucket faqat format jihatdan to'g'ri sessiya ID uchun ishlatiladi.
+ * Aks holda (yo'q yoki soxta sid) — IP bo'yicha, shunda tasodifiy sid bilan har safar
+ * yangi bucket olib bo'lmaydi.
+ */
+function getProxyApiRateLimitIdentity(sessionId: string | undefined, ip: string): {
+  identifier: string
+  sessionScoped: boolean
+} {
+  if (sessionId && SESSION_ID_FORMAT.test(sessionId)) {
+    return { identifier: `sid:${sessionId}`, sessionScoped: true }
+  }
+  return { identifier: `ip:${ip}`, sessionScoped: false }
+}
+
+/**
+ * Tashqi xizmatlar (cron, customer portal, OAuth redirect) uchun API yo'llari: ular sid
+ * cookie yubormaydi va o'zlarini o'zlari autentifikatsiya qiladi:
+ * - /api/cron/*                         → verifyCronAuth (CRON_SECRET, Bearer / X-Cron-Secret)
+ * - /api/customer-portal/access-requests, /profile → isCustomerPortalAuthorized (CRMFY_PORTAL_SECRET)
+ * - /api/integrations/{facebook,instagram}/callback → faqat code/state ni fragment orqali
+ *   /settings ga uzatadi (almashinuv autentifikatsiyalangan client so'rovida bo'ladi)
+ * - /api/integrations/tiktok/callback   → HMAC-imzolangan state + PKCE cookie
+ * - /api/integrations/zernio/callback   → bir martalik connect token
+ * /api/customer-portal/admin/* bu ro'yxatga kirmaydi (withAuth, sid talab qilinadi).
+ */
+function isSelfAuthenticatedApiPath(pathname: string): boolean {
+  return (
+    pathname === '/api/cron' ||
+    pathname.startsWith('/api/cron/') ||
+    pathname === '/api/customer-portal/access-requests' ||
+    pathname === '/api/customer-portal/profile' ||
+    pathname === '/api/integrations/facebook/callback' ||
+    pathname === '/api/integrations/instagram/callback' ||
+    pathname.startsWith('/api/integrations/tiktok/callback') ||
+    pathname.startsWith('/api/integrations/zernio/callback')
+  )
+}
+
 function shouldApplyProxyApiRateLimit(isProduction: boolean): boolean {
   return isProduction || process.env.ENABLE_DEV_PROXY_RATE_LIMIT === 'true'
 }
@@ -185,10 +232,23 @@ export async function proxy(request: NextRequest) {
   ) {
     const { checkApiRateLimit, getApiRateLimitId, getIP } = await import('@/lib/server/rate-limit')
     const ip = getIP(request)
-    const identifier = sessionId ? `sid:${sessionId}` : `ip:${ip}`
+    const { identifier, sessionScoped } = getProxyApiRateLimitIdentity(sessionId, ip)
     const bucket = getApiRateLimitBucket(pathname)
     const { limit, windowSeconds } = getApiRateLimitConfig(pathname)
-    const rl = await checkApiRateLimit(getApiRateLimitId(identifier, bucket), limit, windowSeconds)
+    let rl = await checkApiRateLimit(getApiRateLimitId(identifier, bucket), limit, windowSeconds)
+    let effectiveLimit = limit
+
+    // sid bo'yicha bucket'ga qo'shimcha: bitta IP uchun umumiy (yirikroq) limit — format
+    // jihatdan to'g'ri, lekin soxta sid'larni aylantirib limitni chetlab o'tishning oldini oladi.
+    if (rl.allowed && sessionScoped) {
+      const ipLimit = readPositiveIntEnv('PROXY_API_IP_RATE_LIMIT', 1200)
+      const ipRl = await checkApiRateLimit(getApiRateLimitId(`ip:${ip}`, 'ip-total'), ipLimit, 60)
+      if (!ipRl.allowed) {
+        rl = ipRl
+        effectiveLimit = ipLimit
+      }
+    }
+
     if (!rl.allowed) {
       return applySecurityHeaders(
         NextResponse.json(
@@ -197,7 +257,7 @@ export async function proxy(request: NextRequest) {
             status: 429,
             headers: {
               'Retry-After': (rl.retryAfter || 60).toString(),
-              'X-RateLimit-Limit': String(limit),
+              'X-RateLimit-Limit': String(effectiveLimit),
               'X-RateLimit-Remaining': rl.remaining.toString(),
               'X-RateLimit-Reset': rl.resetAt.toISOString(),
             },
@@ -220,8 +280,7 @@ export async function proxy(request: NextRequest) {
     pathname === '/privacy-policy' ||
     pathname === '/terms-of-service' ||
     pathname.startsWith('/webforms/') ||
-    pathname.startsWith('/api/integrations/tiktok/callback') ||
-    pathname.startsWith('/api/integrations/zernio/callback') ||
+    isSelfAuthenticatedApiPath(pathname) ||
     pathname.startsWith('/setup-password') ||
     pathname.startsWith('/forgot-password') ||
     pathname.startsWith('/reset-password') ||

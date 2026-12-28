@@ -46,7 +46,7 @@ export const PATCH = withAuth(
       }
       return handleApiError(error, "programDegrees.update")
     }
-  }
+  }, { requiredModule: "education" }
 )
 
 export const DELETE = withAuth(
@@ -72,5 +72,5 @@ export const DELETE = withAuth(
       }
       return handleApiError(error, "programDegrees.delete")
     }
-  }
+  }, { requiredModule: "education" }
 )

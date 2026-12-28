@@ -29,9 +29,9 @@ model Contact {
   // Randevu (Turkey e-ikamet) fields
   // DEPRECATED: ContactRandevuInfo ga ko'chirildi (Faza 1). Faza 3 da o'chiriladi.
   // Yangi kod uchun contact.randevuInfo?.* dan foydalaning.
-  randevuRegistrationNumber String?  // 2026-11-0040386
-  randevuDocumentNumber     String?  // FA9081227
-  randevuPhone              String?  // 5010088801
+  randevuRegistrationNumber String?  // 2026-11-0000001
+  randevuDocumentNumber     String?  // AB1234567
+  randevuPhone              String?  // 5000000001
   randevuEmail              String?  // informer@gmail.com
   randevuLastCheck          DateTime?
   randevuStatus             String?  // "Onaylandi", "Beklemede", etc.
@@ -123,6 +123,7 @@ model ContactIdentity {
 
   @@unique([workspaceId, provider, externalId])
   @@unique([workspaceId, provider, phone])
+  @@index([workspaceId, contactId])
 }
 
 model Pipeline {
@@ -131,6 +132,9 @@ model Pipeline {
   departmentId    String?
   orgUnitId       String?
   name            String
+  // Voronka nima uchun ishlatiladi: "deals" | "leads" | "applications".
+  // Ilgari nom bo'yicha taxmin qilinardi ("lid", "call center", "hujjat"...) — endi aniq saqlanadi.
+  entityType      String           @default("deals")
   deletedAt       DateTime?
   createdAt       DateTime         @default(now())
   automationRules AutomationRule[]
@@ -144,6 +148,7 @@ model Pipeline {
   @@index([workspaceId])
   @@index([workspaceId, departmentId])
   @@index([workspaceId, orgUnitId])
+  @@index([workspaceId, entityType])
   @@unique([workspaceId, id])
 }
 
@@ -189,7 +194,7 @@ model Deal {
   programId     String?
   leadId        String?
   title         String
-  valueCents    Int            @default(0)
+  valueCents    Float            @default(0)
   currency      String         @default("USD")
   status        String         @default("open")
   priority      String         @default("medium")
@@ -218,8 +223,10 @@ model Deal {
   leadSourceRef LeadSource?    @relation("DealLeadSource", fields: [workspaceId, leadSourceId], references: [workspaceId, id], onDelete: Restrict)
   owner         User?          @relation("DealOwner", fields: [ownerId], references: [id], onDelete: SetNull)
   orgUnit       OrgUnit?       @relation(fields: [workspaceId, orgUnitId], references: [workspaceId, id], onDelete: SetNull)
-  pipeline      Pipeline       @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: Cascade)
-  stage         Stage          @relation(fields: [workspaceId, stageId], references: [workspaceId, id], onDelete: Cascade)
+  // NoAction: soft-delete qilingan voronka/bosqich trash purge'da hard-delete bo'lganda
+  // tirik bitimlar kaskad bilan o'chib ketmasligi uchun (workspace o'chirilishi baribir ishlaydi).
+  pipeline      Pipeline       @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: NoAction)
+  stage         Stage          @relation(fields: [workspaceId, stageId], references: [workspaceId, id], onDelete: NoAction)
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   branch        Branch?        @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
   notes         Note[]
@@ -321,6 +328,7 @@ model Lead {
   @@index([workspaceId, facultyId])
   @@index([workspaceId, programId])
   @@unique([workspaceId, id])
+  @@index([workspaceId, contactId])
 }
 
 model Task {
@@ -342,6 +350,8 @@ model Task {
   title       String?
   reminderAt  DateTime?
   reminderSent Boolean   @default(false)
+  /// Ustun (kanban) ichidagi qo'lda belgilangan tartib; dueAt'ga tegmasdan saralash uchun
+  sortOrder   Int       @default(0)
 
   contact       Contact?  @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
   deal          Deal?     @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
@@ -353,11 +363,10 @@ model Task {
   branch      Branch?   @relation(fields: [workspaceId, branchId], references: [workspaceId, id])
 
   @@index([workspaceId, deletedAt])
-  @@index([workspaceId, ownerId])
   @@index([workspaceId, orgUnitId])
   @@index([workspaceId, dueAt, isDone])
-  @@index([workspaceId, dueAt])
   @@index([workspaceId, ownerId, isDone])
+  @@index([reminderSent, isDone, reminderAt])
   @@index([branchId])
   @@index([dealId])
   @@index([contactId])
@@ -433,6 +442,8 @@ model TimelineEvent {
 
   @@index([workspaceId])
   @@index([workspaceId, entityType, entityId])
+  @@index([workspaceId, entityType, entityId, createdAt(sort: Desc)])
+  @@index([workspaceId, createdAt])
 }
 
 model LeadSource {
@@ -457,7 +468,7 @@ model SalesTarget {
   id          String   @id @default(cuid())
   workspaceId String
   userId      String?
-  targetCents Int
+  targetCents Float
   period      String
   startDate   DateTime
   endDate     DateTime
@@ -475,7 +486,7 @@ model MarketingSpend {
   id          String   @id @default(cuid())
   workspaceId String
   utmSource   String
-  amountCents Int      @default(0)
+  amountCents Float      @default(0)
   currency    String   @default("USD")
   periodStart DateTime
   periodEnd   DateTime
@@ -495,9 +506,9 @@ model ContactRandevuInfo {
   workspaceId         String
   contactId           String
 
-  registrationNumber  String?   // was randevuRegistrationNumber, masalan: 2026-11-0040386
-  documentNumber      String?   // was randevuDocumentNumber, masalan: FA9081227
-  phone               String?   // was randevuPhone, masalan: 5010088801
+  registrationNumber  String?   // was randevuRegistrationNumber, masalan: 2026-11-0000001
+  documentNumber      String?   // was randevuDocumentNumber, masalan: AB1234567
+  phone               String?   // was randevuPhone, masalan: 5000000001
   email               String?   // was randevuEmail
   lastCheck           DateTime? // was randevuLastCheck
   status              String?   // was randevuStatus: "Onaylandi", "Beklemede"

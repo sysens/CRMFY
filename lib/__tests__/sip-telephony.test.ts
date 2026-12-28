@@ -19,6 +19,11 @@ vi.mock("@/lib/server/crypto", () => ({
   decryptSecret: mocks.decryptSecret,
 }))
 
+// SSRF guard resolves the PBX host before each ARI request — keep tests offline/deterministic.
+vi.mock("node:dns/promises", () => ({
+  lookup: vi.fn(async () => [{ address: "93.184.216.34", family: 4 }]),
+}))
+
 describe("SIP telephony", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -86,7 +91,7 @@ describe("SIP telephony", () => {
     const requestUrl = String(mocks.fetch.mock.calls[0]?.[0])
     expect(requestUrl).toContain("https://pbx.tr/ari/channels")
     expect(decodeURIComponent(requestUrl)).toContain("endpoint=PJSIP/905301234567@turktelekom-trunk")
-  })
+  }, 30_000) // first test pays the cold dynamic-import cost of sip.service
 
   it("originates a Sipuni call with MD5 signature", async () => {
     const { originateSipCall } = await import("@/lib/server/telephony/sip.service")

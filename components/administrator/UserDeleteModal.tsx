@@ -28,8 +28,9 @@ export function UserDeleteModal({ state, isDeleting, onClose, onConfirm }: UserD
         <AlertDialogHeader>
           <AlertDialogTitle>Foydalanuvchini o&apos;chirish</AlertDialogTitle>
           <AlertDialogDescription>
-            <strong>{state.user.name || state.user.email}</strong> foydalanuvchisi va uning barcha
-            ma&apos;lumotlari o&apos;chiriladi. Bu amalni ortga qaytarib bo&apos;lmaydi.
+            <strong>{state.user.name || state.user.email}</strong> barcha workspace&apos;lardan
+            chiqariladi, sessiyalari bekor qilinadi va joriy paroli bilan kira olmaydi. Uning vazifalari,
+            izohlari va workspace ma&apos;lumotlari saqlanib qoladi; workspace&apos;lar o&apos;chirilmaydi.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -42,7 +43,7 @@ export function UserDeleteModal({ state, isDeleting, onClose, onConfirm }: UserD
               void onConfirm()
             }}
           >
-            {isDeleting ? "O'chirilmoqda..." : "O'chirish"}
+            {isDeleting ? "Bajarilmoqda..." : "Chiqarish va bloklash"}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -1,9 +1,8 @@
-import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
-import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
+import { normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
@@ -12,12 +11,29 @@ import { logger } from "@/lib/server/logger"
 import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { calculateLeadPriority } from "@/lib/server/scoring"
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
+import {
+  applyWebformCustomFieldValues,
+  getConfiguredWebformFieldKeys,
+  resolveWebformContact,
+  resolveWebformCustomFieldValues,
+  runWithUniqueConstraintRetry,
+} from "@/lib/server/webforms/lead-intake"
+import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
+import {
+  WEBFORM_WEBHOOK_ID_HEADER,
+  WEBFORM_WEBHOOK_MAX_BODY_BYTES,
+  decryptWebformWebhookSecret,
+  parseWebhookDeliveryId,
+  readRawBodyWithLimit,
+  resolveSafeWebhookRedirect,
+  resolveWebformWebhookAccessMode,
+  verifyWebformWebhookRequest,
+} from "@/lib/server/webforms/webhook-auth"
+import { claimWebhookDelivery, releaseWebhookDelivery } from "@/lib/server/webforms/webhook-idempotency"
 import {
   findWebhookIngestionWebform,
   insertAuthorizedLoadTestWebhookSubmission,
 } from "@/lib/server/webforms/webhook-ingestion"
-import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const webhookPayloadSchema = z.record(webhookValueSchema)
@@ -31,12 +47,36 @@ type WebhookPayloadCandidate =
   | readonly WebhookPayloadCandidate[]
   | { readonly [key: string]: WebhookPayloadCandidate }
 
+/**
+ * CORS: imzolangan (secret) webhook'lar server-to-server — ularga CORS kerak emas va secret
+ * hech qachon brauzerga berilmasligi kerak (Authorization/X-CRMFY-Signature header'lari
+ * ataylab ruxsat etilmagan). `*` faqat legacy (secret'siz) rejimda saytdan to'g'ridan-to'g'ri
+ * `fetch()` qiladigan eski integratsiyalar uchun saqlangan; credentials HECH QACHON ruxsat etilmaydi.
+ * Oddiy HTML `<form method="POST">` navigatsiyasi CORS'ga bog'liq emas.
+ */
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, X-CRMFY-Webhook-Id",
   "Access-Control-Max-Age": "86400",
 }
+
+const NAME_KEYS = ["name", "fullName", "full_name", "fio", "ism", "customerName", "clientName"] as const
+const FIRST_NAME_KEYS = ["firstName", "first_name", "ism"] as const
+const LAST_NAME_KEYS = ["lastName", "last_name", "familya"] as const
+const EMAIL_KEYS = ["email", "e_mail", "mail"] as const
+const PHONE_KEYS = ["phone", "tel", "telefon", "mobile", "whatsapp"] as const
+
+/** Lead/contact maydonlariga map qilingan yoki xizmat kalitlari — custom field sifatida yozilmaydi. */
+const RESERVED_PAYLOAD_KEYS: ReadonlySet<string> = new Set<string>([
+  ...NAME_KEYS,
+  ...FIRST_NAME_KEYS,
+  ...LAST_NAME_KEYS,
+  ...EMAIL_KEYS,
+  ...PHONE_KEYS,
+  "_hp_",
+  "_redirect",
+])
 
 type LoadTestPayloadMode = "json" | "header"
 
@@ -69,54 +109,36 @@ function toPrismaJsonObject(payload: WebhookPayload): Prisma.InputJsonObject {
 }
 
 function deriveName(payload: WebhookPayload): string {
-  const directName = asText(payload, ["name", "fullName", "full_name", "fio", "ism", "customerName", "clientName"])
+  const directName = asText(payload, NAME_KEYS)
   if (directName) return directName
 
-  const firstName = asText(payload, ["firstName", "first_name", "ism"]) ?? ""
-  const lastName = asText(payload, ["lastName", "last_name", "familya"]) ?? ""
+  const firstName = asText(payload, FIRST_NAME_KEYS) ?? ""
+  const lastName = asText(payload, LAST_NAME_KEYS) ?? ""
   const fullName = [firstName, lastName].filter(Boolean).join(" ").trim()
   return fullName || "Webhook lid"
 }
 
-/** Payload'dagi fieldlarni workspace'ning lead custom field definition'lariga key bo'yicha match qiladi */
-async function resolveCustomFieldValues(
-  workspaceId: string,
-  payload: WebhookPayload,
-  tx: TransactionClient
-): Promise<Array<{ fieldId: string; value: unknown }>> {
-  // Standard fieldlarni skip qilamiz — ular allaqachon lead/contact fieldlariga map qilingan
-  const STANDARD_KEYS = new Set(["name", "fullName", "full_name", "fio", "ism", "customerName", "clientName",
-    "firstName", "first_name", "lastName", "last_name", "familya",
-    "email", "e_mail", "mail", "phone", "tel", "telefon", "mobile", "whatsapp", "_hp_"])
+/** Payload raw baytlardan parse qilinadi (imzo shu baytlar ustida tekshirilgan). */
+async function parseWebhookPayload(rawBody: Buffer, contentTypeHeader: string | null): Promise<WebhookPayload | null> {
+  const contentType = contentTypeHeader?.toLowerCase() ?? ""
 
-  const extraKeys = Object.keys(payload).filter((key) => !STANDARD_KEYS.has(key))
-  if (extraKeys.length === 0) return []
+  if (contentType.includes("application/x-www-form-urlencoded")) {
+    const params = new URLSearchParams(rawBody.toString("utf8"))
+    const payload: WebhookPayload = {}
+    params.forEach((value, key) => {
+      payload[key] = value
+    })
+    return payload
+  }
 
-  // Workspace'dagi barcha lead custom field definition'larini key bo'yicha yuklaymiz
-  const definitions = await tx.customFieldDefinition.findMany({
-    where: {
-      workspaceId,
-      entityType: CustomFieldEntityType.lead,
-      deletedAt: null,
-      key: { in: extraKeys },
-    },
-    select: { id: true, key: true },
-  })
-
-  if (definitions.length === 0) return []
-
-  const keyToFieldId = new Map(definitions.map((d: { id: string; key: string }) => [d.key, d.id]))
-
-  return extraKeys
-    .filter((key) => keyToFieldId.has(key) && payload[key] !== null && payload[key] !== undefined)
-    .map((key) => ({ fieldId: keyToFieldId.get(key)!, value: payload[key] }))
-}
-
-async function parseWebhookPayload(req: NextRequest): Promise<WebhookPayload | null> {
-  const contentType = req.headers.get("content-type")?.toLowerCase() ?? ""
-
-  if (contentType.includes("application/x-www-form-urlencoded") || contentType.includes("multipart/form-data")) {
-    const formData = await req.formData().catch(() => null)
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await new Request("http://webform.local/webhook", {
+      method: "POST",
+      headers: { "content-type": contentTypeHeader ?? "" },
+      body: new Uint8Array(rawBody),
+    })
+      .formData()
+      .catch(() => null)
     if (!formData) return null
 
     const payload: WebhookPayload = {}
@@ -126,7 +148,12 @@ async function parseWebhookPayload(req: NextRequest): Promise<WebhookPayload | n
     return payload
   }
 
-  const rawPayload = await req.json().catch(() => null)
+  let rawPayload: unknown = null
+  try {
+    rawPayload = JSON.parse(rawBody.toString("utf8"))
+  } catch {
+    return null
+  }
   const parsed = webhookPayloadSchema.safeParse(rawPayload)
   return parsed.success ? parsed.data : null
 }
@@ -216,6 +243,9 @@ export async function POST(
     }
   }
 
+  // Ishlov berish xato bilan tugasa idempotency kalitini bo'shatamiz (retry qayta ishlanadi).
+  let claimedDeliveryId: string | null = null
+
   try {
     const webform = await findWebhookIngestionWebform(id, {
       useLoadTestCache: authorizedLoadTestRequest,
@@ -229,6 +259,7 @@ export async function POST(
       return NextResponse.json({ error: "Webhook not found or disabled" }, { status: 404, headers: CORS_HEADERS })
     }
 
+    // Load-test yo'li LOAD_TEST_SECRET bilan alohida autentifikatsiya qilinadi (lid yaratmaydi).
     if (authorizedLoadTestRequest) {
       const payload = await parseAuthorizedLoadTestPayload(req, id)
       if (!payload) {
@@ -248,7 +279,40 @@ export async function POST(
       return new NextResponse(null, { status: 202, headers: CORS_HEADERS })
     }
 
-    const payload = await parseWebhookPayload(req)
+    const accessMode = resolveWebformWebhookAccessMode({
+      webhookEnabled: webform.webhookEnabled,
+      webhookSecret: webform.webhookSecret,
+    })
+
+    if (accessMode === "disabled") {
+      return NextResponse.json({ error: "Webhook not found or disabled" }, { status: 404, headers: CORS_HEADERS })
+    }
+
+    const rawBodyResult = await readRawBodyWithLimit(req, WEBFORM_WEBHOOK_MAX_BODY_BYTES)
+    if (!rawBodyResult.ok) {
+      return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: CORS_HEADERS })
+    }
+    const rawBody = rawBodyResult.body
+
+    const authenticated = accessMode === "secret"
+    if (authenticated) {
+      const secret = decryptWebformWebhookSecret(webform.webhookSecret)
+      const verification = secret
+        ? verifyWebformWebhookRequest({ headers: req.headers, rawBody, secret })
+        : ({ ok: false, reason: "missing_credentials" } as const)
+
+      if (!verification.ok) {
+        logger.warn({ webformId: id, reason: verification.reason }, "Webform webhook rejected: invalid credentials")
+        return NextResponse.json({ error: "Invalid webhook signature" }, { status: 401, headers: CORS_HEADERS })
+      }
+    } else {
+      logger.warn(
+        { webformId: id, workspaceId: webform.workspaceId },
+        "Webform webhook accepted without a secret (legacy mode); generate a webhook secret in settings"
+      )
+    }
+
+    const payload = await parseWebhookPayload(rawBody, req.headers.get("content-type"))
     if (!payload) {
       return NextResponse.json({ error: "Invalid payload. Send flat JSON or form-data values." }, { status: 400, headers: CORS_HEADERS })
     }
@@ -258,149 +322,147 @@ export async function POST(
       return NextResponse.json({ success: true }, { status: 200, headers: CORS_HEADERS })
     }
 
-    // HTML forma redirect support: _redirect field bo'lsa muvaffaqiyatdan keyin u yerga yo'naltiramiz
-    const redirectUrl = typeof payload["_redirect"] === "string" && payload["_redirect"].trim()
-      ? payload["_redirect"].trim()
-      : null
+    const deliveryId = parseWebhookDeliveryId(req.headers.get(WEBFORM_WEBHOOK_ID_HEADER))
+    if (deliveryId === undefined) {
+      return NextResponse.json({ error: "Invalid X-CRMFY-Webhook-Id header" }, { status: 400, headers: CORS_HEADERS })
+    }
+
+    if (deliveryId) {
+      const claim = await claimWebhookDelivery(webform.id, deliveryId)
+      if (claim === "duplicate") {
+        return NextResponse.json({ success: true, duplicate: true }, { status: 200, headers: CORS_HEADERS })
+      }
+      if (claim === "claimed") {
+        claimedDeliveryId = deliveryId
+      }
+    }
+
+    // `_redirect` faqat sozlangan successRedirectUrl origin'iga ruxsat etiladi (open redirect himoyasi)
+    const requestedRedirect = typeof payload["_redirect"] === "string" ? payload["_redirect"].trim() : ""
+    const redirectUrl = resolveSafeWebhookRedirect(requestedRedirect, webform.successRedirectUrl)
+    if (requestedRedirect && !redirectUrl) {
+      logger.warn({ webformId: id }, "Webform webhook ignored _redirect outside the configured success URL")
+    }
 
     const name = deriveName(payload)
-    const email = normalizeEmail(asText(payload, ["email", "e_mail", "mail"]))
-    const phone = normalizePhone(asText(payload, ["phone", "tel", "telefon", "mobile", "whatsapp"]))
+    const email = normalizeEmail(asText(payload, EMAIL_KEYS))
+    const phone = normalizePhone(asText(payload, PHONE_KEYS))
     const payloadJson = toPrismaJsonObject(payload)
     const priority = calculateLeadPriority({ hasEmail: Boolean(email), hasPhone: Boolean(phone) })
 
-    const result = await prisma.$transaction(async (tx: TransactionClient) => {
-      const leadSource = await ensureLeadSource(webform.workspaceId, "webhook", "Webhook", tx)
-      const existing = await findContactByIdentifiers({
-        workspaceId: webform.workspaceId,
-        email,
-        phone,
-        db: tx,
-      })
+    // Imzolangan (ishonchli server) webhook istalgan lead custom field kalitini yozishi mumkin;
+    // secret'siz legacy rejimda faqat formada sozlangan maydonlar qabul qilinadi.
+    // Faqat o'qish — transaction'dan oldin; yozish commit'dan keyin.
+    const customFieldValues = await resolveWebformCustomFieldValues({
+      workspaceId: webform.workspaceId,
+      payload,
+      allowedKeys: authenticated ? null : getConfiguredWebformFieldKeys(webform.fieldsJson),
+      reservedKeys: RESERVED_PAYLOAD_KEYS,
+    })
 
-      let contactId: string
-      if (existing) {
-        const updated = await tx.contact.update({
-          where: { id: existing.id },
-          data: {
-            name: existing.name || name,
-            email: email ?? existing.email,
-            phone: phone ?? existing.phone,
-            leadSourceId: existing.leadSourceId ?? leadSource.id,
-          },
-          select: { id: true },
-        })
-        contactId = updated.id
-      } else {
-        const created = await tx.contact.create({
-          data: {
+    const result = await runWithUniqueConstraintRetry(
+      () =>
+        prisma.$transaction(async (tx: TransactionClient) => {
+          const leadSource = await ensureLeadSource(webform.workspaceId, "webhook", "Webhook", tx)
+          const contactId = await resolveWebformContact(tx, {
             workspaceId: webform.workspaceId,
             name,
             email,
             phone,
             leadSourceId: leadSource.id,
-          },
-          select: { id: true },
-        })
-        contactId = created.id
-      }
-
-      // Webhook lead uchun ownerId: workspace'ning birinchi admin a'zosi
-      const defaultOwner = await tx.workspaceMember.findFirst({
-        where: { workspaceId: webform.workspaceId, role: "admin" },
-        orderBy: { createdAt: "asc" },
-        select: { userId: true },
-      })
-
-      const lead = await tx.lead.create({
-        data: {
-          workspaceId: webform.workspaceId,
-          contactId,
-          title: `Webhook: ${name}`,
-          name,
-          email,
-          phone,
-          leadSourceId: leadSource.id,
-          status: deriveLeadStatusFromStage(webform.stage),
-          ...(defaultOwner ? { ownerId: defaultOwner.userId } : {}),
-        },
-        select: { id: true },
-      })
-
-      // Payload'dagi qo'shimcha fieldlarni custom field definition'larga map qilamiz
-      const customFieldValues = await resolveCustomFieldValues(webform.workspaceId, payload, tx)
-      if (customFieldValues.length > 0) {
-        try {
-          await upsertCustomFieldValues({
-            workspaceId: webform.workspaceId,
-            entityType: CustomFieldEntityType.lead,
-            entityId: lead.id,
-            values: customFieldValues,
-            db: tx,
           })
-        } catch (cfErr) {
-          // Custom field xatosi butun webhook'ni to'xtatmasin — faqat log qilamiz
-          logger.warn({ err: cfErr, webformId: id, leadId: lead.id }, "Webhook custom field mapping failed")
-        }
-      }
 
-      const deal = await tx.deal.create({
-        data: {
-          workspaceId: webform.workspaceId,
-          pipelineId: webform.pipelineId,
-          stageId: webform.stageId,
-          contactId,
-          leadId: lead.id,
-          title: `Webhook: ${name}`,
-          leadSourceId: leadSource.id,
-        },
-        select: { id: true },
-      })
+          // Webhook lead uchun ownerId: workspace'ning birinchi admin a'zosi
+          const defaultOwner = await tx.workspaceMember.findFirst({
+            where: { workspaceId: webform.workspaceId, role: "admin" },
+            orderBy: { createdAt: "asc" },
+            select: { userId: true },
+          })
 
-      await tx.webformSubmission.create({
-        data: {
-          workspaceId: webform.workspaceId,
-          webformId: webform.id,
-          payloadJson,
-        },
-      })
+          const lead = await tx.lead.create({
+            data: {
+              workspaceId: webform.workspaceId,
+              contactId,
+              title: `Webhook: ${name}`,
+              name,
+              email,
+              phone,
+              leadSourceId: leadSource.id,
+              status: deriveLeadStatusFromStage(webform.stage),
+              ...(defaultOwner ? { ownerId: defaultOwner.userId } : {}),
+            },
+            select: { id: true },
+          })
 
-      const timelinePayload: Prisma.InputJsonObject = {
-        contactId,
-        dealId: deal.id,
-        payload: payloadJson,
-        priority,
-        webformId: webform.id,
-        webformName: webform.name,
-      }
+          const deal = await tx.deal.create({
+            data: {
+              workspaceId: webform.workspaceId,
+              pipelineId: webform.pipelineId,
+              stageId: webform.stageId,
+              contactId,
+              leadId: lead.id,
+              title: `Webhook: ${name}`,
+              leadSourceId: leadSource.id,
+            },
+            select: { id: true },
+          })
 
-      await tx.timelineEvent.create({
-        data: {
-          workspaceId: webform.workspaceId,
-          entityType: "lead",
-          entityId: lead.id,
-          type: "webform_webhook_submission",
-          payloadJson: timelinePayload,
-        },
-      })
+          await tx.webformSubmission.create({
+            data: {
+              workspaceId: webform.workspaceId,
+              webformId: webform.id,
+              payloadJson,
+            },
+          })
 
-      await enqueueWebformSideEffectsOutbox(tx, {
-        workspaceId: webform.workspaceId,
-        webformId: webform.id,
-        webformName: webform.name,
-        pipelineId: webform.pipelineId,
-        stageId: webform.stageId,
-        contactId,
-        leadId: lead.id,
-        dealId: deal.id,
-        leadName: name,
-        priority,
-        source: "webhook",
-        sourceLabel: "Webhook",
-        emitFeedbackFormSubmitted: false,
-      })
+          const timelinePayload: Prisma.InputJsonObject = {
+            contactId,
+            dealId: deal.id,
+            payload: payloadJson,
+            priority,
+            webformId: webform.id,
+            webformName: webform.name,
+          }
 
-      return { contactId, dealId: deal.id, leadId: lead.id, priority }
+          await tx.timelineEvent.create({
+            data: {
+              workspaceId: webform.workspaceId,
+              entityType: "lead",
+              entityId: lead.id,
+              type: "webform_webhook_submission",
+              payloadJson: timelinePayload,
+            },
+          })
+
+          await enqueueWebformSideEffectsOutbox(tx, {
+            workspaceId: webform.workspaceId,
+            webformId: webform.id,
+            webformName: webform.name,
+            pipelineId: webform.pipelineId,
+            stageId: webform.stageId,
+            contactId,
+            leadId: lead.id,
+            dealId: deal.id,
+            leadName: name,
+            priority,
+            source: "webhook",
+            sourceLabel: "Webhook",
+            emitFeedbackFormSubmitted: false,
+          })
+
+          return { contactId, dealId: deal.id, leadId: lead.id, priority }
+        }),
+      { webformId: id }
+    )
+
+    // Lid commit bo'ldi — endi idempotency kaliti saqlanib qoladi.
+    claimedDeliveryId = null
+
+    await applyWebformCustomFieldValues({
+      workspaceId: webform.workspaceId,
+      webformId: webform.id,
+      leadId: result.leadId,
+      values: customFieldValues,
     })
 
     return redirectUrl
@@ -415,6 +477,9 @@ export async function POST(
           { headers: CORS_HEADERS }
         )
   } catch (error) {
+    if (claimedDeliveryId) {
+      await releaseWebhookDelivery(id, claimedDeliveryId)
+    }
     logger.error({ err: error, webformId: id }, "Webform webhook submission error")
     return NextResponse.json({ error: "Submission failed" }, { status: 500, headers: CORS_HEADERS })
   }

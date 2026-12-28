@@ -8,9 +8,7 @@ import { salesScriptService } from "@/lib/server/services/sales-script/sales-scr
 
 export const dynamic = "force-dynamic"
 
-interface RouteContext {
-  params: Promise<{ id: string }>
-}
+type RouteParams = { id: string }
 
 const nodeSchema = z.object({
   id: z.string().min(1).optional(),
@@ -75,12 +73,13 @@ async function getScriptOrNull(workspaceId: string, id: string) {
   return salesScriptService.getById(workspaceId, id)
 }
 
-export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, ctx?: RouteContext) => {
+// withAuth params'ni allaqachon resolve qilib 3-argument sifatida beradi (ctx.params emas).
+export const GET = withAuth<RouteParams>(async (_req: NextRequest, auth: AuthenticatedContext, params: RouteParams) => {
   if (!(await hasResourceActionForAuth(auth, "settings", "view"))) {
     return forbidden("Ruxsat yo'q")
   }
 
-  const scriptId = (await ctx?.params)?.id
+  const scriptId = params?.id
   if (!scriptId) {
     return notFound("Topilmadi")
   }
@@ -93,12 +92,12 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   return jsonSuccess({ script })
 })
 
-export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, ctx?: RouteContext) => {
+export const PATCH = withAuth<RouteParams>(async (req: NextRequest, auth: AuthenticatedContext, params: RouteParams) => {
   if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
     return forbidden("Ruxsat yo'q")
   }
 
-  const scriptId = (await ctx?.params)?.id
+  const scriptId = params?.id
   if (!scriptId) {
     return notFound("Topilmadi")
   }
@@ -129,12 +128,12 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   return jsonSuccess({ script })
 })
 
-export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, ctx?: RouteContext) => {
+export const DELETE = withAuth<RouteParams>(async (_req: NextRequest, auth: AuthenticatedContext, params: RouteParams) => {
   if (!(await hasResourceActionForAuth(auth, "settings", "edit"))) {
     return forbidden("Ruxsat yo'q")
   }
 
-  const scriptId = (await ctx?.params)?.id
+  const scriptId = params?.id
   if (!scriptId) {
     return notFound("Topilmadi")
   }
@@ -144,6 +143,9 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
     return notFound("Skript topilmadi")
   }
 
-  await salesScriptService.delete(scriptId)
+  const deleted = await salesScriptService.delete(auth.workspace.id, scriptId)
+  if (!deleted) {
+    return notFound("Skript topilmadi")
+  }
   return jsonSuccess({ success: true })
 })

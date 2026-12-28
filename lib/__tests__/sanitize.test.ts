@@ -6,6 +6,7 @@ import {
   sanitizeUrl,
   isValidUuid,
   sanitizeSearchQuery,
+  sanitizePlainText,
   sanitizePhoneNumber,
   sanitizeEmail
 } from '../server/sanitize'
@@ -124,6 +125,28 @@ describe('Sanitize Functions', () => {
       expect(isValidUuid('123e4567-e89b-12d3-a456')).toBe(false) // too short
       expect(isValidUuid('123e4567-e89b-12d3-a456-426614174000-extra')).toBe(false) // too long
       expect(isValidUuid('')).toBe(false)
+    })
+  })
+
+  describe('sanitizePlainText', () => {
+    it('stores raw text without HTML-encoding', () => {
+      expect(sanitizePlainText("O'g'il / Qiz <b>")).toBe("O'g'il / Qiz <b>")
+    })
+
+    it('strips control characters, collapses line breaks and trims', () => {
+      expect(sanitizePlainText('  Ali\u0000\nVali\t ')).toBe('Ali Vali')
+    })
+
+    it('limits length', () => {
+      expect(sanitizePlainText('a'.repeat(300))).toHaveLength(255)
+      expect(sanitizePlainText('abcdef', 3)).toBe('abc')
+    })
+  })
+
+  describe('sanitizeSearchQuery (unicode)', () => {
+    it('keeps non-ASCII letters', () => {
+      expect(sanitizeSearchQuery('Олим Şükrü')).toBe('Олим Şükrü')
+      expect(sanitizeSearchQuery("Gʻayrat O'g'il")).toBe("Gʻayrat O'g'il")
     })
   })
 

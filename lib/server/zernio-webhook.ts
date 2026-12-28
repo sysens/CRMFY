@@ -1,8 +1,9 @@
-import { createHmac } from "node:crypto"
+import { createHmac, timingSafeEqual } from "node:crypto"
 
-import type { ChannelAccount } from "@prisma/client"
+import type { ChannelAccount, Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import {
   getZernioChannelConfig,
   readZernioCredentials,
@@ -13,14 +14,7 @@ type UnknownRecord = Record<string, unknown>
 
 export const ZERNIO_WEBHOOK_MESSAGE_EVENTS = new Set(["message.received", "message.sent"])
 
-function timingSafeEqualHex(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let out = 0
-  for (let i = 0; i < a.length; i += 1) {
-    out |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  }
-  return out === 0
-}
+const HMAC_SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
 
 export function verifyZernioWebhookSignature(opts: {
   secret: string
@@ -28,10 +22,13 @@ export function verifyZernioWebhookSignature(opts: {
   signature: string | null
   legacySignature: string | null
 }): boolean {
-  const expected = createHmac("sha256", opts.secret).update(opts.rawBody).digest("hex")
   const header = opts.signature ?? opts.legacySignature
   if (!header || typeof header !== "string") return false
-  return timingSafeEqualHex(expected, header.toLowerCase())
+  const provided = header.trim().toLowerCase()
+  if (!HMAC_SHA256_HEX_PATTERN.test(provided)) return false
+
+  const expected = createHmac("sha256", opts.secret).update(opts.rawBody).digest()
+  return timingSafeEqual(expected, Buffer.from(provided, "hex"))
 }
 
 function normalizeMongoId(value: unknown): string | null {
@@ -84,9 +81,51 @@ export function resolveWebhookProvider(params: {
   return null
 }
 
-export async function resolveZernioMessageWebhookChannelAccount(
+export type ZernioWebhookChannelAccountMatch = Pick<ChannelAccount, "id" | "workspaceId" | "provider">
+
+/**
+ * Bir xil Zernio akkaunt (bir nechta workspace bir xil IG/FB akkauntni ulagan holat)
+ * uchun nazariy chegaradan ortiq qatorlarni o'qimaslik uchun himoya limiti.
+ */
+const ZERNIO_WEBHOOK_MAX_MATCHES = 50
+
+function zernioAccountIdentityFilters(params: {
+  mongoId: string | null
+  socialId: string | null
+}): Prisma.ChannelAccountWhereInput[] {
+  const filters: Prisma.ChannelAccountWhereInput[] = []
+  if (params.socialId) {
+    filters.push(
+      { externalId: params.socialId },
+      { credentials: { path: ["zernioSocialAccountId"], equals: params.socialId } },
+      { credentials: { path: ["zernioAccountId"], equals: params.socialId } },
+    )
+  }
+  if (params.mongoId) {
+    filters.push(
+      { externalId: params.mongoId },
+      { credentials: { path: ["zernioAccountId"], equals: params.mongoId } },
+      { credentials: { path: ["zernioSocialAccountId"], equals: params.mongoId } },
+    )
+  }
+  return filters
+}
+
+/**
+ * Zernio webhook payload'idagi akkaunt identifikatorlari bo'yicha barcha mos
+ * (ulangan) ChannelAccount'larni topadi.
+ *
+ * - DB'da to'g'ridan-to'g'ri qidiriladi (oldingi "eng yangi 100 ta akkaunt"
+ *   skan qilish o'rniga) — har qanday miqdordagi akkauntlarda ishlaydi.
+ * - `status = disconnected` (soft-disconnect) qatorlar hisobga olinmaydi.
+ * - Bir nechta workspace (yoki kanal) bir xil Zernio akkauntni ulagan bo'lsa,
+ *   HAMMASI qaytariladi: webhook faqat har bir kanalning o'z API kaliti bilan
+ *   pull-sync'ni ishga tushiradi (payload'dagi xabar to'g'ridan-to'g'ri
+ *   yozilmaydi), shuning uchun hammasiga yetkazish xavfsiz va xabar yo'qolmaydi.
+ */
+export async function resolveZernioMessageWebhookChannelAccounts(
   payload: UnknownRecord,
-): Promise<Pick<ChannelAccount, "id" | "workspaceId" | "provider"> | null> {
+): Promise<ZernioWebhookChannelAccountMatch[]> {
   const accountPayload =
     typeof payload.account === "object" &&
     payload.account !== null &&
@@ -98,7 +137,7 @@ export async function resolveZernioMessageWebhookChannelAccount(
     account: accountPayload ?? undefined,
     payloadPlatform: payload.platform,
   })
-  if (!provider) return null
+  if (!provider) return []
 
   const mongoId = accountPayload
     ? normalizeMongoId(accountPayload._id) ?? normalizeMongoId(accountPayload.id)
@@ -107,12 +146,13 @@ export async function resolveZernioMessageWebhookChannelAccount(
     ? pickString(accountPayload.accountId, accountPayload.platformAccountId)
     : null
 
-  if (!mongoId && !socialId) return null
+  if (!mongoId && !socialId) return []
 
   const candidates = await prisma.channelAccount.findMany({
     where: {
       provider,
       status: { in: ["connected", "active"] },
+      OR: zernioAccountIdentityFilters({ mongoId, socialId }),
     },
     select: {
       id: true,
@@ -123,8 +163,10 @@ export async function resolveZernioMessageWebhookChannelAccount(
       accessTokenEncrypted: true,
     },
     orderBy: { createdAt: "desc" },
-    take: 100,
+    take: ZERNIO_WEBHOOK_MAX_MATCHES,
   })
+
+  const matches: ZernioWebhookChannelAccountMatch[] = []
 
   for (const row of candidates) {
     if (!getZernioChannelConfig(row)) continue
@@ -132,7 +174,9 @@ export async function resolveZernioMessageWebhookChannelAccount(
 
     const mongoHit =
       !!mongoId &&
-      (c.zernioAccountId === mongoId || c.zernioSocialAccountId === mongoId)
+      (c.zernioAccountId === mongoId ||
+        c.zernioSocialAccountId === mongoId ||
+        row.externalId === mongoId)
 
     const socialHit =
       !!socialId &&
@@ -140,14 +184,33 @@ export async function resolveZernioMessageWebhookChannelAccount(
         row.externalId === socialId ||
         c.zernioAccountId === socialId)
 
-    if (mongoHit || socialHit) {
-      return {
-        id: row.id,
-        workspaceId: row.workspaceId,
-        provider: row.provider,
-      }
-    }
+    if (!mongoHit && !socialHit) continue
+
+    matches.push({
+      id: row.id,
+      workspaceId: row.workspaceId,
+      provider: row.provider,
+    })
   }
 
-  return null
+  if (matches.length > 1) {
+    logger.info(
+      {
+        provider,
+        matchCount: matches.length,
+        workspaceIds: [...new Set(matches.map((match) => match.workspaceId))],
+      },
+      "[zernio] webhook: account matched multiple channel accounts; delivering to all"
+    )
+  }
+
+  return matches
+}
+
+/** @deprecated `resolveZernioMessageWebhookChannelAccounts` dan foydalaning. */
+export async function resolveZernioMessageWebhookChannelAccount(
+  payload: UnknownRecord,
+): Promise<ZernioWebhookChannelAccountMatch | null> {
+  const matches = await resolveZernioMessageWebhookChannelAccounts(payload)
+  return matches[0] ?? null
 }

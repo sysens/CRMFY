@@ -1,10 +1,10 @@
 'use client'
 
-import { useState, useEffect } from 'react'
 import { TrendingUp, TrendingDown, DollarSign, Users, Target, BarChart3 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { formatAnalyticsMoney } from '@/components/analytics/analytics-client'
 
-interface MetricsSummary {
+export interface RoiMetricsSummary {
   totalRevenue: number
   totalSpend: number
   totalProfit: number
@@ -17,28 +17,20 @@ interface MetricsSummary {
   conversionRate: number
 }
 
-interface RoiData {
-  metrics?: MetricsSummary
+interface RoiMetricsProps {
+  /** `/api/analytics/roi` javobidagi `metrics` (sahifa SWR'i orqali olinadi — qayta so'rov yo'q). */
+  metrics?: RoiMetricsSummary | null
+  currency: string
+  /** false bo'lsa — xarajatga asoslangan ko'rsatkichlar (ROI/ROAS/CAC) yashiriladi. */
+  spendVisible?: boolean
+  isLoading?: boolean
+  errorMessage?: string | null
 }
 
-function formatCurrency(value: number): string {
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`
-  return `$${value.toFixed(0)}`
-}
+const HIDDEN_VALUE = '—'
 
-export function RoiMetrics() {
-  const [data, setData] = useState<RoiData | null>(null)
-  const [loading, setLoading] = useState(true)
-
-  useEffect(() => {
-    fetch('/api/analytics/roi')
-      .then(r => r.json())
-      .then(d => { setData(d); setLoading(false) })
-      .catch(() => setLoading(false))
-  }, [])
-
-  if (loading) {
+export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading = false, errorMessage = null }: RoiMetricsProps) {
+  if (isLoading && !metrics) {
     return (
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
         {[1, 2, 3, 4, 5, 6].map(i => (
@@ -48,41 +40,51 @@ export function RoiMetrics() {
     )
   }
 
-  const m = data?.metrics
-  if (!m) return null
+  if (!metrics) {
+    if (!errorMessage) return null
+    return (
+      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 text-xs text-neutral-500 dark:text-neutral-400">
+        ROI ko&apos;rsatkichlari yuklanmadi: {errorMessage}
+      </div>
+    )
+  }
+
+  const m = metrics
+  const money = (value: number) => formatAnalyticsMoney(value, currency, { compact: true })
+  const spendHiddenNote = "Faqat to'liq ruxsat bilan"
 
   const cards = [
     {
       label: 'Jami daromad',
-      value: formatCurrency(m.totalRevenue),
+      value: money(m.totalRevenue),
       icon: DollarSign,
       color: 'text-emerald-500 bg-emerald-500/10',
-      subtitle: `Foyda: ${formatCurrency(m.totalProfit)}`,
+      subtitle: spendVisible ? `Foyda: ${money(m.totalProfit)}` : 'Yutilgan bitimlardan',
     },
     {
       label: 'ROI',
-      value: `${m.overallRoi.toFixed(1)}%`,
-      icon: m.overallRoi >= 0 ? TrendingUp : TrendingDown,
-      color: m.overallRoi >= 0 ? 'text-emerald-500 bg-emerald-500/10' : 'text-red-500 bg-red-500/10',
-      subtitle: `Xarajat: ${formatCurrency(m.totalSpend)}`,
+      value: spendVisible ? `${m.overallRoi.toFixed(1)}%` : HIDDEN_VALUE,
+      icon: !spendVisible || m.overallRoi >= 0 ? TrendingUp : TrendingDown,
+      color: !spendVisible || m.overallRoi >= 0 ? 'text-emerald-500 bg-emerald-500/10' : 'text-red-500 bg-red-500/10',
+      subtitle: spendVisible ? `Xarajat: ${money(m.totalSpend)}` : spendHiddenNote,
     },
     {
       label: 'ROAS',
-      value: `${m.roas.toFixed(2)}x`,
+      value: spendVisible ? `${m.roas.toFixed(2)}x` : HIDDEN_VALUE,
       icon: BarChart3,
-      color: m.roas >= 1 ? 'text-orange-500 bg-orange-500/10' : 'text-amber-500 bg-amber-500/10',
-      subtitle: 'Reklama samarasi',
+      color: !spendVisible || m.roas >= 1 ? 'text-orange-500 bg-orange-500/10' : 'text-amber-500 bg-amber-500/10',
+      subtitle: spendVisible ? 'Reklama samarasi' : spendHiddenNote,
     },
     {
       label: 'CAC',
-      value: formatCurrency(m.cac),
+      value: spendVisible ? money(m.cac) : HIDDEN_VALUE,
       icon: Target,
       color: 'text-violet-500 bg-violet-500/10',
-      subtitle: "Mijoz olish narxi",
+      subtitle: spendVisible ? "Mijoz jalb qilish narxi" : spendHiddenNote,
     },
     {
       label: 'LTV',
-      value: formatCurrency(m.ltv),
+      value: money(m.ltv),
       icon: Users,
       color: 'text-indigo-500 bg-indigo-500/10',
       subtitle: `${m.newCustomers} yangi mijoz`,

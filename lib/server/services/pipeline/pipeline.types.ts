@@ -1,5 +1,13 @@
 import { type StageType } from "@/lib/shared/prisma-enums"
 
+/** Voronka maqsadi (Pipeline.entityType) — nom bo'yicha taxmin qilinmaydi */
+export const PIPELINE_ENTITY_TYPES = ["deals", "leads", "applications"] as const
+export type PipelineEntityType = (typeof PIPELINE_ENTITY_TYPES)[number]
+
+export function isPipelineEntityType(value: unknown): value is PipelineEntityType {
+  return typeof value === "string" && (PIPELINE_ENTITY_TYPES as readonly string[]).includes(value)
+}
+
 export interface PipelineRecord {
   id: string
   workspaceId: string
@@ -34,18 +42,21 @@ export interface PipelineCreateInput {
   departmentId?: string | null
   orgUnitId?: string | null
   name: string
+  entityType?: PipelineEntityType
 }
 
 export interface PipelineUpdateInput {
   name?: string
   departmentId?: string | null
   orgUnitId?: string | null
+  entityType?: PipelineEntityType
 }
 
 export interface PipelineUpdateMutationData {
   name?: string
   departmentId?: string | null
   orgUnitId?: string | null
+  entityType?: PipelineEntityType
 }
 
 export interface PipelineWithStages extends PipelineRecord {

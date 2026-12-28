@@ -29,7 +29,14 @@ const createMockKanbanDeal = (
   university: null,
   faculty: null,
   program: null,
-  _count: { tasks: 0 },
+  status: 'open',
+  boardOrder: 0,
+  _count: { crmDocuments: 0 },
+  totalTaskCount: 0,
+  completedTaskCount: 0,
+  overdueTaskCount: 0,
+  mentionCount: 0,
+  crmDocumentsCount: 0,
   ...overrides,
 })
 
@@ -343,6 +350,9 @@ describe('Deals API', () => {
             deals: [],
             totalDeals: 0,
             totalValue: 0,
+            totalsByCurrency: {},
+            hasMore: false,
+            nextCursor: null,
           },
         ],
         hasMore: false,
@@ -395,6 +405,9 @@ describe('Deals API', () => {
             ],
             totalDeals: 2,
             totalValue: 3000,
+            totalsByCurrency: { USD: 3000 },
+            hasMore: false,
+            nextCursor: null,
           },
         ],
         hasMore: false,
@@ -406,11 +419,48 @@ describe('Deals API', () => {
       const response = await GET(req)
 
       expect(response.status).toBe(200)
-      const data = await response.json()
-      expect(data.columns[0].deals).toHaveLength(1)
-      expect(data.columns[0].deals[0].id).toBe('deal-new')
-      expect(data.columns[0].totalDeals).toBe(1)
-      expect(data.columns[0].totalValue).toBe(2000)
+      // Sana filtri endi DB darajasida qo'llanadi (ustun sanog'i/summasi ham shu filtr bilan)
+      const call = vi.mocked(dealService.getKanbanBoard).mock.calls[0]?.[0]
+      expect(call?.dateRange?.field).toBe('createdAt')
+      expect(call?.dateRange?.start).toBeInstanceOf(Date)
+      expect(call?.dateRange?.end).toBeInstanceOf(Date)
+      expect(call?.dateRange && call.dateRange.start <= new Date('2026-03-09T10:00:00.000Z')).toBe(true)
+      expect(call?.dateRange && call.dateRange.end >= new Date('2026-03-09T10:00:00.000Z')).toBe(true)
+      expect(call?.showClosed).toBe(false)
+    })
+
+    it('should pass showClosed and per-column cursor to the service', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { dealService } = await import('@/lib/server/services/deal/deal.service')
+
+      const { prisma } = await import('@/lib/server/db')
+
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
+      vi.mocked(prisma.stage.findFirst).mockResolvedValue({
+        id: 's1',
+        pipelineId: 'p1',
+        pipeline: { id: 'p1', departmentId: null, orgUnitId: null },
+      } as never)
+      vi.mocked(dealService.getKanbanBoard).mockResolvedValue({ columns: [], hasMore: false, nextCursor: null })
+
+      const req = new NextRequest('http://localhost:3000/api/deals/kanban?showClosed=true&stageId=s1&cursor=deal-50&limit=20')
+      const { GET } = await import('@/app/api/deals/kanban/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(200)
+      const call = vi.mocked(dealService.getKanbanBoard).mock.calls[0]?.[0]
+      expect(call).toMatchObject({ showClosed: true, stageId: 's1', cursor: 'deal-50', limit: 20 })
+    })
+
+    it('should reject cursor without stageId', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
+
+      const req = new NextRequest('http://localhost:3000/api/deals/kanban?cursor=deal-50')
+      const { GET } = await import('@/app/api/deals/kanban/route')
+      const response = await GET(req)
+
+      expect(response.status).toBe(400)
     })
   })
 })

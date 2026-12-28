@@ -76,6 +76,8 @@ vi.mock('@/lib/server/audit-logger', () => ({
 }))
 
 vi.mock('@/lib/server/services/task/task.service', () => ({
+  isTaskParticipant: (task: { ownerId: string; assignees?: { id: string }[] | null }, userId: string) =>
+    task.ownerId === userId || (task.assignees ?? []).some((assignee) => assignee.id === userId),
   taskService: {
     findMany: findManyMock,
     findAllBuckets: findAllBucketsMock,
@@ -178,7 +180,7 @@ describe('Tasks API', () => {
       )
     })
 
-    it('should scope tasks to the current owner when tasks:view_all is missing', async () => {
+    it('should scope tasks to tasks the user owns or is assigned to when tasks:view_all is missing', async () => {
       hasPermissionForAuthMock.mockImplementation(async (_auth: MockAuthContext, permission: string) => permission !== 'tasks:view_all')
 
       const req = new NextRequest('http://localhost:3000/api/tasks?ownerId=user-2')
@@ -190,8 +192,30 @@ describe('Tasks API', () => {
       expect(findManyMock).toHaveBeenCalledWith(
         expect.objectContaining({
           workspaceId: 'ws-1',
-          ownerId: 'user-1',
+          visibleToUserId: 'user-1',
         })
+      )
+    })
+
+    it('should reject a non-numeric limit', async () => {
+      const req = new NextRequest('http://localhost:3000/api/tasks?limit=abc')
+      const { GET } = await import('@/app/api/tasks/route')
+
+      const response = await GET(req)
+
+      expect(response.status).toBe(400)
+      expect(findManyMock).not.toHaveBeenCalled()
+    })
+
+    it('should order done tasks by completion date', async () => {
+      const req = new NextRequest('http://localhost:3000/api/tasks?done=true&limit=50&offset=50')
+      const { GET } = await import('@/app/api/tasks/route')
+
+      const response = await GET(req)
+
+      expect(response.status).toBe(200)
+      expect(findManyMock).toHaveBeenCalledWith(
+        expect.objectContaining({ isDone: true, orderBy: 'doneAt', limit: 50, offset: 50 })
       )
     })
   })
@@ -229,6 +253,28 @@ describe('Tasks API', () => {
         })
       )
       expect(recordTimelineEventMock).toHaveBeenCalled()
+    })
+  })
+
+  describe('POST /api/tasks/[id]/complete as assignee', () => {
+    it('should allow an assignee without tasks:edit_all to complete the task', async () => {
+      hasPermissionForAuthMock.mockImplementation(async (_auth: MockAuthContext, permission: string) => permission !== 'tasks:edit_all')
+      findByIdMock.mockResolvedValue({ ...createTask({ ownerId: 'user-9' }), assignees: [{ id: 'user-1' }] })
+
+      const req = new NextRequest('http://localhost:3000/api/tasks/task-1/complete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': 'token',
+        },
+        body: JSON.stringify({ done: true }),
+      })
+
+      const { POST } = await import('@/app/api/tasks/[id]/complete/route')
+      const response = await POST(req, { params: Promise.resolve({ id: 'task-1' }) })
+
+      expect(response.status).toBe(200)
+      expect(completeMock).toHaveBeenCalledWith('task-1', 'ws-1', true)
     })
   })
 

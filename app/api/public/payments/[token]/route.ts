@@ -55,6 +55,15 @@ async function findPublicPaymentLink(token: string) {
   })
 }
 
+/**
+ * Ushbu public endpoint to'lov provayderi tomonidan tasdiqlanmagan holda to'lovni "paid"
+ * deb belgilaydi, shuning uchun u faqat aniq yoqilgan test rejimida ishlaydi.
+ * Haqiqiy to'lovlar provayder webhook'i (imzo tekshiruvi bilan) orqali tasdiqlanishi kerak.
+ */
+function isPublicPaymentTestModeEnabled(): boolean {
+  return process.env.PUBLIC_PAYMENT_TEST_MODE === "true"
+}
+
 function formatAmount(amountCents: number, currency: string): string {
   return `${(amountCents / 100).toFixed(2)} ${currency}`
 }
@@ -77,6 +86,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   const description = paymentLink.description ? `<p>${escapeHtml(paymentLink.description)}</p>` : ""
   const status = expired ? "Muddati tugagan" : paymentLink.status === "paid" ? "To‘langan" : "To‘lov kutilmoqda"
   const buttonText = paymentLink.status === "paid" ? "To‘langan" : expired ? "Havola yopilgan" : "Test to‘lovni yakunlash"
+  const actionHtml = isPublicPaymentTestModeEnabled()
+    ? `<form method="post">
+            <button type="submit"${disabled ? " disabled" : ""}>${escapeHtml(buttonText)}</button>
+          </form>`
+    : disabled
+      ? ""
+      : "<p>Onlayn to‘lov hozircha ulanmagan. To‘lov bo‘yicha menejeringiz bilan bog‘laning.</p>"
 
   return htmlResponse(`
     <!doctype html>
@@ -92,9 +108,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           ${description}
           <p><strong>Summa:</strong> ${escapeHtml(formatAmount(paymentLink.amountCents, paymentLink.currency))}</p>
           <p><strong>Status:</strong> ${escapeHtml(status)}</p>
-          <form method="post">
-            <button type="submit"${disabled ? " disabled" : ""}>${escapeHtml(buttonText)}</button>
-          </form>
+          ${actionHtml}
         </main>
       </body>
     </html>
@@ -148,6 +162,10 @@ async function emitPaymentPaidEvents(input: {
 }
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
+  if (!isPublicPaymentTestModeEnabled()) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+
   const { token } = await params
   const paymentLink = await findPublicPaymentLink(token)
   if (!paymentLink) return NextResponse.json({ error: "Payment link not found" }, { status: 404 })

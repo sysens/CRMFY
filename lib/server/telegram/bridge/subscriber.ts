@@ -29,31 +29,35 @@ let messageSubscriber: Redis | null = null
  * Start Message Subscriber
  * 
  * Kiruvchi xabarlar va session events uchun alohida subscriber
+ *
+ * @returns true when the subscriber is connected and subscribed (or already running)
  */
-export async function startMessageSubscriber(): Promise<void> {
+export async function startMessageSubscriber(): Promise<boolean> {
   // Prevent duplicate subscribers
   if (messageSubscriber && messageSubscriber.status !== 'end') {
     logger.debug('Message subscriber already running')
-    return
+    return true
   }
 
   const url = getRedisUrl()
   if (!url) {
     logger.warn('Redis not configured, skipping message subscriber')
-    return
+    return false
   }
 
+  let connection: Redis | null = null
   try {
     // Create dedicated subscriber for messages
-    messageSubscriber = createRedisConnection(url, {
+    connection = createRedisConnection(url, {
       lazyConnect: true,
       connectionName: 'telegram-message-subscriber',
     })
+    messageSubscriber = connection
 
-    await messageSubscriber.connect()
+    await connection.connect()
 
     // Subscribe to message and session channels
-    await messageSubscriber.subscribe(
+    await connection.subscribe(
       telegramChannels.message,
       telegramChannels.sessionTerminated
     )
@@ -138,13 +142,19 @@ export async function startMessageSubscriber(): Promise<void> {
     }
 
     // Remove any existing handlers before adding new one
-    messageSubscriber.removeAllListeners('message')
-    messageSubscriber.on('message', messageHandler)
+    connection.removeAllListeners('message')
+    connection.on('message', messageHandler)
 
     logger.info('Telegram message subscriber started')
+    return true
   } catch (error) {
     logger.warn({ err: error }, 'Failed to start telegram message subscriber')
-    messageSubscriber = null
+    // Stop the failed connection's own reconnect loop; the bridge retries with a fresh one.
+    connection?.disconnect()
+    if (messageSubscriber === connection) {
+      messageSubscriber = null
+    }
+    return false
   }
 }
 

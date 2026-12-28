@@ -3,7 +3,6 @@ import {
   Decimal,
   objectEnumValues,
   type InputJsonValue,
-  type JsonValue,
 } from "@prisma/client/runtime/library"
 import {
   CustomFieldEntityType,
@@ -40,15 +39,6 @@ interface CustomFieldDefinitionRow {
     key: string
     name: string
   } | null
-}
-
-interface PersistedCustomFieldValueRow {
-  fieldId: string
-  valueString: string | null
-  valueNumber: Decimal | number | string | null
-  valueBool: boolean | null
-  valueDate: Date | string | null
-  valueJson: JsonValue | null
 }
 
 export class CustomFieldValidationError extends Error {
@@ -91,21 +81,6 @@ export function isFilledCustomFieldValue(value: unknown): boolean {
     return Object.keys(value as Record<string, unknown>).length > 0
   }
   return false
-}
-
-function getStoredCustomFieldValue(value: {
-  valueString: string | null
-  valueNumber: Decimal | number | string | null
-  valueBool: boolean | null
-  valueDate: Date | string | null
-  valueJson: JsonValue | null
-}) {
-  if (value.valueString !== null && value.valueString !== undefined) return value.valueString
-  if (value.valueNumber !== null && value.valueNumber !== undefined) return Number(value.valueNumber)
-  if (value.valueBool !== null && value.valueBool !== undefined) return value.valueBool
-  if (value.valueDate !== null && value.valueDate !== undefined) return value.valueDate
-  if (value.valueJson !== null && value.valueJson !== undefined) return value.valueJson
-  return null
 }
 
 function asFieldError(def: { id: string; label: string }, code: string) {
@@ -243,12 +218,22 @@ export async function getCustomFieldDefinitionsForService(params: {
   })) as CustomFieldDefinitionRow[]
 }
 
+/**
+ * Majburiy (required) custom field'larni tekshiradi.
+ *
+ *  - Yaratishda (`entityId` yo'q yoki `mode: "create"`): barcha majburiy maydonlar
+ *    to'ldirilgan bo'lishi shart.
+ *  - Mavjud yozuvni tahrirlashda (`entityId` berilgan): faqat SO'ROVDA kelgan majburiy
+ *    maydonlar tekshiriladi (ularni bo'shatib bo'lmaydi). Keyinroq qo'shilgan majburiy
+ *    maydon eski yozuvlarning boshqa maydonlarini saqlashni bloklamaydi.
+ */
 export async function assertRequiredCustomFields(params: {
   workspaceId: string
   entityType: SharedCustomFieldEntityType
   values: CustomFieldValueInput[]
   serviceTypeKey?: string
   entityId?: string
+  mode?: "create" | "update"
   db?: DbClient
 }) {
   const {
@@ -259,6 +244,7 @@ export async function assertRequiredCustomFields(params: {
     entityId,
     db = prisma,
   } = params
+  const mode = params.mode ?? (entityId ? "update" : "create")
 
   const definitions: CustomFieldDefinitionRow[] = await getCustomFieldDefinitionsForService({
     workspaceId,
@@ -269,43 +255,16 @@ export async function assertRequiredCustomFields(params: {
 
   if (definitions.length === 0) return
 
-  const relevantFieldIds = definitions.map((definition) => definition.id)
-  const existingValueMap = new Map<string, unknown>()
-
-  if (entityId) {
-    const existingValues = (await db.customFieldValue.findMany({
-      where: {
-        workspaceId,
-        entityType,
-        entityId,
-        fieldId: { in: relevantFieldIds },
-      },
-      select: {
-        fieldId: true,
-        valueString: true,
-        valueNumber: true,
-        valueBool: true,
-        valueDate: true,
-        valueJson: true,
-      },
-    })) as PersistedCustomFieldValueRow[]
-
-    for (const value of existingValues) {
-      existingValueMap.set(value.fieldId, getStoredCustomFieldValue(value))
-    }
-  }
-
   const inputValueMap = new Map<string, unknown>(
     values.map((value: CustomFieldValueInput) => [value.fieldId, value.value])
   )
 
   for (const definition of definitions) {
     if (!definition.required) continue
-    const candidateValue = inputValueMap.has(definition.id)
-      ? inputValueMap.get(definition.id)
-      : existingValueMap.get(definition.id)
+    const isProvided = inputValueMap.has(definition.id)
+    if (mode === "update" && !isProvided) continue
 
-    if (!isFilledCustomFieldValue(candidateValue)) {
+    if (!isFilledCustomFieldValue(inputValueMap.get(definition.id))) {
       throw new CustomFieldValidationError(
         "required_field_missing",
         definition.id,

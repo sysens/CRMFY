@@ -124,8 +124,8 @@ export default function TrashPage() {
       });
       toast.success('Element muvaffaqiyatli tiklandi');
       void fetchTrash();
-    } catch {
-      toast.error('Tiklashda xatolik');
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : 'Tiklashda xatolik');
     } finally {
       setActionLoading(false);
       setConfirmDialog({ open: false, type: 'restore', item: null });
@@ -135,15 +135,19 @@ export default function TrashPage() {
   const handlePurge = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      await api.request('/api/admin/trash/purge', {
+      const result = await api.request<{ count?: number; skipped?: Array<{ id: string }> }>('/api/admin/trash/purge', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-      toast.success('Element butunlay o\'chirildi');
+      if ((result.skipped?.length ?? 0) > 0) {
+        toast.warning('Ba\'zi elementlar hali ishlatilayotgani uchun o\'chirilmadi');
+      } else {
+        toast.success('Element butunlay o\'chirildi');
+      }
       void fetchTrash();
-    } catch {
-      toast.error('O\'chirishda xatolik');
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : 'O\'chirishda xatolik');
     } finally {
       setActionLoading(false);
       setConfirmDialog({ open: false, type: 'purge', item: null });

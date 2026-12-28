@@ -1,22 +1,50 @@
 import { NextRequest, NextResponse } from "next/server"
+import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
-import { withSWRCache } from "@/lib/server/cache"
+import { getDashboardCacheVersion, withSWRCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import {
   fetchDashboardStatsOptimized,
   DashboardFilters,
   DashboardStatsResponse,
 } from "@/lib/server/services/dashboard"
+import { resolveDashboardAccess, scopeKey } from "@/lib/server/services/dashboard/access"
 import {
   buildDashboardSpanAttributes,
   runDashboardSpan,
 } from "@/lib/server/services/dashboard/sentry-instrumentation"
+import {
+  getWorkspaceDefaultCurrency,
+  getWorkspaceTimeZone,
+} from "@/lib/server/services/analytics/workspace-time-zone"
 
 const CACHE_FRESH_TTL = 60
 const CACHE_STALE_TTL = 300
 const inFlightDashboardStats = new Map<string, Promise<DashboardStatsResponse>>()
+
+const DASHBOARD_PERIODS = [
+  "today",
+  "yesterday",
+  "last7days",
+  "thisMonth",
+  "lastMonth",
+  "thisYear",
+  "custom",
+  "all",
+] as const
+
+const MAX_TZ_OFFSET_MINUTES = 14 * 60
+
+const querySchema = z.object({
+  pipelineId: z.string().trim().min(1).max(64).optional(),
+  branchId: z.string().trim().min(1).max(64).optional(),
+  period: z.enum(DASHBOARD_PERIODS).default("last7days"),
+  // Eskirgan: kun chegaralari endi workspace timezone'ida hisoblanadi; faqat validatsiya qilinadi
+  tzOffsetMinutes: z.coerce.number().int().min(-MAX_TZ_OFFSET_MINUTES).max(MAX_TZ_OFFSET_MINUTES).optional(),
+  startDate: z.string().trim().optional(),
+  endDate: z.string().trim().optional(),
+})
 
 function parseIsoDateOnly(value: string): Date | null {
   const trimmed = value.trim()
@@ -41,10 +69,6 @@ function parseIsoDateOnly(value: string): Date | null {
   return utc
 }
 
-async function fetchDashboardStats(filters: DashboardFilters): Promise<DashboardStatsResponse> {
-  return fetchDashboardStatsOptimized(filters)
-}
-
 async function fetchDashboardStatsWithInFlightDedup(
   cacheKey: string,
   filters: DashboardFilters
@@ -52,7 +76,7 @@ async function fetchDashboardStatsWithInFlightDedup(
   const existing = inFlightDashboardStats.get(cacheKey)
   if (existing) return existing
 
-  const promise = fetchDashboardStats(filters).finally(() => {
+  const promise = fetchDashboardStatsOptimized(filters).finally(() => {
     const current = inFlightDashboardStats.get(cacheKey)
     if (current === promise) {
       inFlightDashboardStats.delete(cacheKey)
@@ -65,49 +89,75 @@ async function fetchDashboardStatsWithInFlightDedup(
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   const url = new URL(req.url)
-  const pipelineIdFilter = url.searchParams.get("pipelineId") || undefined
-  const branchIdFilter = url.searchParams.get("branchId") || undefined
-  const period = url.searchParams.get("period") || "last7days"
-  const tzOffsetMinutesRaw = url.searchParams.get("tzOffsetMinutes")
-  const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : 0
-  const customStartDate = url.searchParams.get("startDate") || undefined
-  const customEndDate = url.searchParams.get("endDate") || undefined
-
-  if (Number.isNaN(tzOffsetMinutes)) {
-    return NextResponse.json({ error: "Invalid tzOffsetMinutes" }, { status: 400 })
+  const rawQuery = Object.fromEntries(
+    Array.from(url.searchParams.entries()).filter(([, value]) => value !== "")
+  )
+  const parsed = querySchema.safeParse(rawQuery)
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Noto'g'ri so'rov parametrlari", issues: parsed.error.flatten() },
+      { status: 400 }
+    )
   }
+
+  const {
+    pipelineId: pipelineIdFilter,
+    branchId: branchIdFilter,
+    period,
+    tzOffsetMinutes,
+    startDate: customStartDate,
+    endDate: customEndDate,
+  } = parsed.data
 
   if (period === "custom") {
     if (!customStartDate || !customEndDate) {
-      return NextResponse.json({ error: "custom period requires startDate and endDate" }, { status: 400 })
+      return NextResponse.json({ error: "Erkin davr uchun startDate va endDate majburiy" }, { status: 400 })
     }
     const startParsed = parseIsoDateOnly(customStartDate)
     const endParsed = parseIsoDateOnly(customEndDate)
     if (!startParsed || !endParsed) {
-      return NextResponse.json({ error: "Invalid custom date range" }, { status: 400 })
+      return NextResponse.json({ error: "Noto'g'ri sana oralig'i" }, { status: 400 })
     }
     if (startParsed > endParsed) {
-      return NextResponse.json({ error: "startDate must be before endDate" }, { status: 400 })
+      return NextResponse.json({ error: "startDate endDate'dan oldin bo'lishi kerak" }, { status: 400 })
     }
   }
 
   const workspaceId = auth.workspace.id
   // Dashboard is a per-user workspace landing page, not the restricted analytics module.
-  // Limited roles are scoped below through canViewAllDeals=false instead of being blocked.
-  const canViewAllDeals = auth.member.role === "admin"
-    ? true
-    : await hasPermissionForAuth(auth, "deals:view_all")
+  // Limited roles are scoped below (deals/tasks separately) instead of being blocked.
+  const [access, timeZone, currency, cacheVersion] = await Promise.all([
+    resolveDashboardAccess(auth),
+    getWorkspaceTimeZone(workspaceId),
+    getWorkspaceDefaultCurrency(workspaceId),
+    getDashboardCacheVersion(workspaceId),
+  ])
   const customDateKey = period === "custom" ? `${customStartDate}:${customEndDate}` : ""
-  const cacheKey = `dashboard:stats:v8:${workspaceId}:${pipelineIdFilter || "all"}:${branchIdFilter || "all"}:${period}:${customDateKey}:${tzOffsetMinutes}:${canViewAllDeals ? "all" : auth.user.id}`
+  const cacheKey = [
+    "dashboard:stats:v9",
+    workspaceId,
+    cacheVersion,
+    pipelineIdFilter || "all",
+    branchIdFilter || "all",
+    period,
+    customDateKey,
+    timeZone,
+    currency,
+    `d=${scopeKey(access.canViewAllDeals, auth.user.id)}`,
+    `t=${scopeKey(access.canViewAllTasks, auth.user.id)}`,
+  ].join(":")
 
   const filters: DashboardFilters = {
     workspaceId,
     userId: auth.user.id,
-    canViewAllDeals,
+    canViewAllDeals: access.canViewAllDeals,
+    canViewAllTasks: access.canViewAllTasks,
     pipelineIdFilter,
     branchIdFilter,
     period,
-    tzOffsetMinutes,
+    tzOffsetMinutes: tzOffsetMinutes ?? 0,
+    timeZone,
+    currency,
     customStartDate,
     customEndDate,
   }
@@ -119,7 +169,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       sentryAttributes,
       () => withSWRCache(
         cacheKey,
-        { freshTtl: CACHE_FRESH_TTL, staleTtl: CACHE_STALE_TTL, tags: [`workspace:${workspaceId}`] },
+        { freshTtl: CACHE_FRESH_TTL, staleTtl: CACHE_STALE_TTL },
         () => runDashboardSpan(
           "dashboard.stats.compute_or_inflight",
           sentryAttributes,
@@ -130,6 +180,6 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     return NextResponse.json(response)
   } catch (error) {
     logger.error({ err: error, workspaceId }, "Dashboard stats fetch failed")
-    return NextResponse.json({ error: "Failed to fetch dashboard stats" }, { status: 500 })
+    return NextResponse.json({ error: "Dashboard statistikasini yuklab bo'lmadi" }, { status: 500 })
   }
 })

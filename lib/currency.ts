@@ -1,3 +1,5 @@
+import { SUPPORTED_CURRENCIES } from "@/lib/shared/workspace-modules"
+
 export const DEFAULT_CURRENCY_CODE = "USD" as const
 
 export type CurrencySelectOption = {
@@ -6,18 +8,14 @@ export type CurrencySelectOption = {
 }
 
 /**
- * "TR" is UI-facing alias for Turkish lira.
+ * "TR" is UI-facing alias for Turkish lira (legacy).
  * We store it as ISO code "TRY" in DB/API.
  */
-export const CURRENCY_SELECT_OPTIONS: readonly CurrencySelectOption[] = [
-  { value: "USD", label: "USD" },
-  { value: "UZS", label: "UZS" },
-  { value: "RUB", label: "RUB" },
-  { value: "EUR", label: "EUR" },
-  { value: "TR", label: "TR" },
-] as const
+export const CURRENCY_SELECT_OPTIONS: readonly CurrencySelectOption[] = SUPPORTED_CURRENCIES.map((code) =>
+  code === "TRY" ? { value: "TR", label: "TRY" } : { value: code, label: code }
+)
 
-const SUPPORTED_CURRENCY_INPUTS = new Set(["USD", "UZS", "RUB", "EUR", "TR", "TRY"])
+const SUPPORTED_CURRENCY_INPUTS = new Set<string>([...SUPPORTED_CURRENCIES, "TR"])
 
 export function isSupportedCurrencyInput(currency: string | null | undefined): boolean {
   const normalized = currency?.trim().toUpperCase()

@@ -84,7 +84,8 @@ export async function generateE2EAuthState(
   const defaultAppUrl = options.appUrl?.trim() || DEFAULT_APP_URL
 
   try {
-    const fixture = await ensureAdminFixture()
+    // E2E schema vaqtinchalik: credential env bo'lmasa test-only email + random parol.
+    const fixture = await ensureAdminFixture({ allowEphemeralDefaults: true })
     const user = await prisma.user.findUnique({
       where: { id: fixture.userId },
       include: {

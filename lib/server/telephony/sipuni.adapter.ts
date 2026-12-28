@@ -11,6 +11,7 @@ import type {
 
 const SIPUNI_API_BASE = "https://sipuni.com/api"
 const SIPUNI_CALL_EXTERNAL_PATH = "/callback/call_external"
+const SIPUNI_REQUEST_TIMEOUT_MS = 15_000
 
 export function buildSipuniHash(input: {
   phoneFrom: string
@@ -75,15 +76,22 @@ export async function originateSipuniCall(input: {
         Accept: "application/json, text/plain, */*",
       },
       body: body.toString(),
+      redirect: "manual",
+      signal: AbortSignal.timeout(SIPUNI_REQUEST_TIMEOUT_MS),
     })
 
     if (!response.ok) {
+      // Upstream javob tanasi mijozga qaytarilmaydi — faqat server logida (qisqartirilgan).
       const detail = await response.text().catch(() => "")
+      logger.warn(
+        { accountId: input.accountId, status: response.status, body: detail.slice(0, 300) },
+        "[sip] Sipuni originate rejected",
+      )
       return {
         success: false,
         accountId: input.accountId,
         reason: "pbx_request_failed",
-        detail: `${response.status} ${response.statusText} ${detail}`.trim(),
+        detail: `Sipuni HTTP ${response.status}`,
       }
     }
 
@@ -97,11 +105,12 @@ export async function originateSipuniCall(input: {
     }
   } catch (error) {
     logger.warn({ err: error, accountId: input.accountId }, "[sip] Sipuni originate failed")
+    const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
     return {
       success: false,
       accountId: input.accountId,
       reason: "pbx_request_failed",
-      detail: error instanceof Error ? error.message : "Unknown Sipuni error",
+      detail: timedOut ? "Sipuni javob bermadi (timeout)" : "Sipuni bilan bog'lanib bo'lmadi",
     }
   }
 }

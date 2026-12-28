@@ -11,7 +11,7 @@ export default defineConfig({
       ['components/**/*.test.tsx', 'jsdom'],
       ['app/**/*.test.tsx', 'jsdom'],
     ],
-    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'app/**/*.test.tsx'],
+    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'app/**/*.test.tsx', 'scripts/**/*.test.ts'],
     exclude: [
       'node_modules/**',
       '.next/**',

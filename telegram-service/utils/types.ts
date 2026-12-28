@@ -43,6 +43,8 @@ export interface DownloadMediaData {
   fileId: string
   requestId: string
   workspaceId: string
+  /** Optional provider file size (bytes) – lets oversized files be rejected before downloading. */
+  fileSize?: number | string
 }
 
 export interface MediaInfo {
@@ -51,6 +53,8 @@ export interface MediaInfo {
   fileName?: string
   /** Telegram video note (dumaloq video) */
   isVideoNote?: boolean
+  /** Provider file size in bytes (document.size / largest photo size), if known. */
+  fileSize?: number
 }
 
 export interface DownloadProfilePhotoData {

@@ -11,12 +11,12 @@ import { ThemeAccentProvider } from '@/components/theme-accent-provider'
 
 export const metadata: Metadata = {
   title: {
-    default: 'CRMFY - Ta\'lim Agentliklari uchun CRM',
+    default: 'CRMFY - Biznes uchun universal CRM',
     template: '%s | CRMFY'
   },
   applicationName: 'CRMFY',
-  description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM. Talabalar, universitetlar, arizalar va to\'lovlarni bir joydan boshqaring.',
-  keywords: ['CRMFY', 'ta\'lim agentlik', 'study abroad', 'talaba CRM', 'universitet', 'ariza boshqaruv', 'o\'qishga yuborish'],
+  description: 'Savdo voronkalari, omnikanal inbox, telefoniya, avtomatlashtirish va analitika — har qanday soha uchun bitta CRM tizimida.',
+  keywords: ['CRMFY', 'CRM', 'savdo voronkasi', 'omnikanal inbox', 'telefoniya', 'avtomatlashtirish', 'biznes boshqaruvi'],
   authors: [{ name: 'CRMFY', url: 'https://crmfy.uz' }],
   creator: 'CRMFY',
   robots: {
@@ -27,15 +27,15 @@ export const metadata: Metadata = {
     type: 'website',
     locale: 'uz_UZ',
     siteName: 'CRMFY',
-    title: 'CRMFY - Ta\'lim Agentliklari uchun CRM',
-    description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM tizimi',
+    title: 'CRMFY - Biznes uchun universal CRM',
+    description: 'Savdo, mijozlar, xabarlar va jamoani bitta joyda boshqaring.',
     url: 'https://crmfy.uz',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'CRMFY - Ta\'lim Agentliklari uchun CRM',
+    title: 'CRMFY - Biznes uchun universal CRM',
     site: '@CRMFY',
-    description: 'Chet elga o\'qishga yuboruvchi agentliklar uchun maxsus CRM tizimi',
+    description: 'Savdo, mijozlar, xabarlar va jamoani bitta joyda boshqaring.',
   },
 }
 

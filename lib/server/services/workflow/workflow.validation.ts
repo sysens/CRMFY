@@ -1,5 +1,65 @@
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
-import type { WorkflowNodeInput, WorkflowNodeType } from "./workflow.types"
+import type { WorkflowNodeInput, WorkflowNodeType, WorkflowTriggerType } from "./workflow.types"
+import { WORKFLOW_EDUCATION_TRIGGER_TYPES, WORKFLOW_UNSUPPORTED_NODE_TYPES } from "./workflow.types"
+
+export function isEducationTriggerType(type: WorkflowTriggerType | string): boolean {
+  return (WORKFLOW_EDUCATION_TRIGGER_TYPES as readonly string[]).includes(type)
+}
+
+export function isUnsupportedNodeType(type: WorkflowNodeType | string): boolean {
+  return (WORKFLOW_UNSUPPORTED_NODE_TYPES as readonly string[]).includes(type)
+}
+
+/**
+ * Qo'llab-quvvatlanmaydigan (legacy) node turlarini yangi qo'shishni taqiqlaydi.
+ * Mavjud workflow'dagi o'sha ID va turdagi node'lar saqlanib qolishi mumkin
+ * (runtime'da ular o'tkazib yuboriladi), shunda eski workflow'larni tahrirlash bloklanmaydi.
+ */
+export function validateNoNewUnsupportedNodes(
+  nodes: WorkflowNodeInput[],
+  existingNodes: WorkflowNodeInput[] = []
+): string | null {
+  const existingLegacyIds = new Set(
+    existingNodes.filter((node) => isUnsupportedNodeType(node.type)).map((node) => `${node.type}:${node.id}`)
+  )
+
+  for (const node of nodes) {
+    if (isUnsupportedNodeType(node.type) && !existingLegacyIds.has(`${node.type}:${node.id}`)) {
+      if (node.type === "send_telegram") {
+        return "Telegram xabar qadami hozircha qo'llab-quvvatlanmaydi. Uning o'rniga \"Bildirishnoma\" yoki \"Email\" qadamidan foydalaning."
+      }
+      return `"${node.type}" qadami qo'llab-quvvatlanmaydi`
+    }
+  }
+
+  return null
+}
+
+export interface WorkflowNodeReferences {
+  /** userId → shu ID'ni ishlatgan birinchi node ID'si */
+  userIds: Map<string, string>
+  /** orgUnitId → shu ID'ni ishlatgan birinchi node ID'si */
+  orgUnitIds: Map<string, string>
+}
+
+/** Node config'laridagi aniq `userId` va `orgUnitId` havolalarini yig'adi (workspace tekshiruvi uchun). */
+export function collectWorkflowNodeReferences(nodes: WorkflowNodeInput[]): WorkflowNodeReferences {
+  const userIds = new Map<string, string>()
+  const orgUnitIds = new Map<string, string>()
+
+  for (const node of nodes) {
+    const userId = getStringValue(node.config, "userId")
+    if (userId && !userIds.has(userId)) {
+      userIds.set(userId, node.id)
+    }
+    const orgUnitId = getStringValue(node.config, "orgUnitId")
+    if (orgUnitId && !orgUnitIds.has(orgUnitId)) {
+      orgUnitIds.set(orgUnitId, node.id)
+    }
+  }
+
+  return { userIds, orgUnitIds }
+}
 
 function getStringValue(config: JsonObject, key: string): string | null {
   const value = config[key]

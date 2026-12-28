@@ -13,6 +13,7 @@ import { logger } from "@/lib/server/logger"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 
 const ZERNIO_BASE_URL = "https://zernio.com/api/v1"
+const ZERNIO_REQUEST_TIMEOUT_MS = 15_000
 
 export type ZernioPlatform = "instagram" | "facebook" | "tiktok"
 
@@ -81,6 +82,8 @@ async function zernioFetch<T>(
   const res = await fetch(url, {
     ...options,
     headers,
+    // Zernio javob bermasa request handler/worker osilib qolmasligi uchun
+    signal: options?.signal ?? AbortSignal.timeout(ZERNIO_REQUEST_TIMEOUT_MS),
   })
 
   const bodyText = await res.text().catch(() => "")

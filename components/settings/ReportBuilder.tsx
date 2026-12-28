@@ -11,6 +11,7 @@ import {
   PieChart,
   Play,
   Plus,
+  RefreshCw,
   Save,
   Settings,
   Table,
@@ -55,8 +56,17 @@ import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
 
 import { api } from '@/lib/client/api'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 
-const fetcher = (url: string) => fetch(url, { credentials: 'include' }).then((res) => res.json())
+/** Xato javobni "ma'lumot yo'q" deb ko'rsatmaslik uchun !ok holatda xato tashlaydi. */
+async function fetcher<T>(url: string): Promise<T> {
+  const response = await fetch(url, { credentials: 'include' })
+  const body = (await response.json().catch(() => ({}))) as { error?: string } & T
+  if (!response.ok) {
+    throw new Error(body.error || "Ma'lumotlarni yuklab bo'lmadi")
+  }
+  return body
+}
 
 type ReportEntity = 'applications' | 'deals' | 'contacts'
 type ReportFormType = 'TABLE' | 'CHART' | 'PIVOT' | 'SUMMARY'
@@ -355,8 +365,24 @@ function buildFilters(
 
 export default function ReportBuilder() {
   const { confirmAsync } = useConfirmDialog()
-  const { data, isLoading } = useSWR<{ reports?: SavedReport[] }>('/api/reports', fetcher)
-  const { data: metadata } = useSWR<ReportMetadataResponse>('/api/reports?action=metadata', fetcher)
+  const { isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings()
+  const educationEnabled = isWorkspaceModuleEnabled('education')
+  const {
+    data,
+    error: reportsError,
+    isLoading,
+    isValidating: reportsValidating,
+    mutate: refreshReports,
+  } = useSWR<{ reports?: SavedReport[] }, Error>('/api/reports', (url: string) =>
+    fetcher<{ reports?: SavedReport[] }>(url)
+  )
+  const {
+    data: metadata,
+    error: metadataError,
+    mutate: refreshMetadata,
+  } = useSWR<ReportMetadataResponse, Error>('/api/reports?action=metadata', (url: string) =>
+    fetcher<ReportMetadataResponse>(url)
+  )
 
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingReport, setEditingReport] = useState<SavedReport | null>(null)
@@ -426,6 +452,8 @@ export default function ReportBuilder() {
     [filters.serviceTypeId, serviceTypes]
   )
   const isUniversityService = selectedServiceType?.key === 'university'
+  // Universitet filtri faqat Ta'lim moduli yoqilganda ko'rsatiladi. Saqlangan filtr qiymati o'chirilmaydi.
+  const showUniversityFilter = educationEnabled && isUniversityService
 
   const stageOptions = useMemo(
     () =>
@@ -556,9 +584,13 @@ export default function ReportBuilder() {
       return
     }
 
-    await api.request(`/api/reports?id=${id}`, { method: 'DELETE' })
-    mutate('/api/reports')
-    toast.success("Hisobot o'chirildi")
+    try {
+      await api.request(`/api/reports?id=${id}`, { method: 'DELETE' })
+      mutate('/api/reports')
+      toast.success("Hisobot o'chirildi")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Hisobotni o'chirib bo'lmadi")
+    }
   }
 
   return (
@@ -603,6 +635,25 @@ export default function ReportBuilder() {
           {isLoading ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 className="w-6 h-6 animate-spin" />
+            </div>
+          ) : reportsError && !data ? (
+            <div className="rounded-3xl border border-destructive/20 bg-destructive/5 px-6 py-12 text-center">
+              <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">Hisobotlarni yuklab bo&apos;lmadi</p>
+              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{reportsError.message}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-4 rounded-2xl"
+                onClick={() => void refreshReports()}
+                disabled={reportsValidating}
+              >
+                {reportsValidating ? (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                )}
+                Qayta urinish
+              </Button>
             </div>
           ) : reports.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 px-6 py-16 text-center text-neutral-500 dark:text-neutral-400">
@@ -728,7 +779,7 @@ export default function ReportBuilder() {
                     <Input
                       value={form.name}
                       onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-                      placeholder="Oylik arizalar hisoboti"
+                      placeholder="Oylik bitimlar hisoboti"
                     />
                   </div>
                   <div className="space-y-2">
@@ -834,10 +885,24 @@ export default function ReportBuilder() {
                         <div>
                           <p className="text-sm font-medium">Bitimlarni aniq segment bo'yicha oling</p>
                           <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                            Avval xizmat turini tanlang, kerak bo'lsa universitet va bosqichni ham cheklang.
+                            {educationEnabled
+                              ? "Avval xizmat turini tanlang, kerak bo'lsa universitet va bosqichni ham cheklang."
+                              : "Avval xizmat turini tanlang, kerak bo'lsa bosqichni ham cheklang."}
                           </p>
                         </div>
                       </div>
+
+                      {metadataError && !metadata ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2">
+                          <p className="text-sm text-destructive">
+                            Filter ma&apos;lumotlarini yuklab bo&apos;lmadi: {metadataError.message}
+                          </p>
+                          <Button variant="outline" size="sm" onClick={() => void refreshMetadata()}>
+                            <RefreshCw className="mr-2 h-4 w-4" />
+                            Qayta urinish
+                          </Button>
+                        </div>
+                      ) : null}
 
                       <div className="grid gap-4 md:grid-cols-2">
                         <div className="space-y-2">
@@ -892,7 +957,7 @@ export default function ReportBuilder() {
                         </div>
                       </div>
 
-                      {isUniversityService ? (
+                      {showUniversityFilter ? (
                         <div className="space-y-2">
                           <Label>Universitet</Label>
                           <Select
@@ -919,7 +984,7 @@ export default function ReportBuilder() {
                         </div>
                       ) : null}
 
-                      <div className="grid gap-3 md:grid-cols-3">
+                      <div className={educationEnabled ? 'grid gap-3 md:grid-cols-3' : 'grid gap-3 md:grid-cols-2'}>
                         <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
                           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                             Xizmat turi
@@ -928,14 +993,16 @@ export default function ReportBuilder() {
                             {selectedServiceType?.name || 'Barchasi'}
                           </p>
                         </div>
-                        <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
-                            Universitet
-                          </p>
-                          <p className="mt-2 text-sm font-medium">
-                            {universities.find((item) => item.id === filters.universityId)?.name || 'Barchasi'}
-                          </p>
-                        </div>
+                        {educationEnabled ? (
+                          <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
+                            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
+                              Universitet
+                            </p>
+                            <p className="mt-2 text-sm font-medium">
+                              {universities.find((item) => item.id === filters.universityId)?.name || 'Barchasi'}
+                            </p>
+                          </div>
+                        ) : null}
                         <div className="rounded-2xl border border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
                           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                             Bosqich

@@ -22,12 +22,14 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth, AuthContext } from "./auth"
-import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden } from "./responses"
+import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden, moduleDisabled } from "./responses"
 import { logger } from "./logger"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { rateLimit, getIP } from "./rate-limit"
 import { getIsolatedPrisma, WorkspaceScopedPrisma, runWithDbRequestScope } from "./db"
 import { hasPermissionForAuth, Permission } from "./permissions"
+import { isWorkspaceModuleEnabled } from "./workspace-settings"
+import { WORKSPACE_MODULES, type WorkspaceModuleKey } from "@/lib/shared/workspace-modules"
 
 export type AuthenticatedContext = AuthContext & {
   workspace: NonNullable<AuthContext["workspace"]>
@@ -56,6 +58,8 @@ interface AuthOptions {
   requireCsrf?: boolean
   rateLimit?: { limit: number; windowSeconds: number }
   requiredPermission?: Permission
+  /** Sohaga xos ixtiyoriy modul (masalan "education") — o'chiq bo'lsa 403 MODULE_DISABLED */
+  requiredModule?: WorkspaceModuleKey
 }
 
 export function withAuth<T = Record<string, never>>(
@@ -105,6 +109,13 @@ export function withAuth<T = Record<string, never>>(
       if (!auth.membership) {
         response = forbidden("Missing workspace membership")
         return response
+      }
+
+      if (options?.requiredModule) {
+        if (!(await isWorkspaceModuleEnabled(auth.workspace.id, options.requiredModule))) {
+          response = moduleDisabled(WORKSPACE_MODULES[options.requiredModule].label)
+          return response
+        }
       }
 
       if (options?.requiredPermission) {

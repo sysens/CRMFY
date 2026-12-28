@@ -1,42 +1,69 @@
 import { prisma } from "@/lib/server/db"
+import { buildCurrencyWhere, buildWonDealWhere } from "@/lib/server/services/analytics/deal-outcome"
 import { type DealWhereClause, type TargetStats } from "./types"
 
-export async function fetchTargetStats(
-  workspaceId: string,
-  period: string,
-  start: Date,
-  end: Date,
-  now: Date,
-  periodWonValueCents: number,
+export interface TargetStatsInput {
+  workspaceId: string
+  period: string
+  start: Date
+  end: Date
+  now: Date
+  periodWonValueCents: number
+  /** Dashboard bitim filtri (cheklangan foydalanuvchi uchun ownerId = o'zi) */
   baseWhere: DealWhereClause
-): Promise<TargetStats | null> {
-  const target = await prisma.salesTarget.findFirst({
-    where: {
-      workspaceId,
-      ...(period !== "all"
-        ? {
-            OR: [
-              { startDate: { lte: end }, endDate: { gte: start } },
-              { startDate: { lte: now }, endDate: { gte: now } },
-            ],
-          }
-        : {
-            startDate: { lte: now },
-            endDate: { gte: now },
-          }),
-    },
+  /** Maqsadlar workspace asosiy valyutasida — haqiqiy summa ham shu valyutada hisoblanadi */
+  currency: string
+  userId: string
+  /** deals:view_all — kompaniya maqsadi va barcha xodimlar natijalari */
+  canViewAllDeals: boolean
+}
+
+function buildTargetWindowWhere(period: string, start: Date, end: Date, now: Date) {
+  return period !== "all"
+    ? {
+        OR: [
+          { startDate: { lte: end }, endDate: { gte: start } },
+          { startDate: { lte: now }, endDate: { gte: now } },
+        ],
+      }
+    : {
+        startDate: { lte: now },
+        endDate: { gte: now },
+      }
+}
+
+export async function fetchTargetStats(input: TargetStatsInput): Promise<TargetStats | null> {
+  const { workspaceId, period, start, end, now, periodWonValueCents, baseWhere, currency, userId, canViewAllDeals } = input
+  const windowWhere = buildTargetWindowWhere(period, start, end, now)
+
+  // Kompaniya maqsadi — userId bo'lmagan yozuv (shaxsiy maqsadlar bilan aralashmasligi kerak)
+  const companyTarget = await prisma.salesTarget.findFirst({
+    where: { workspaceId, userId: null, ...windowWhere },
     orderBy: { createdAt: "desc" },
   })
 
+  // Cheklangan foydalanuvchi: o'z maqsadi va o'z natijasi
+  const personalTarget = canViewAllDeals
+    ? null
+    : await prisma.salesTarget.findFirst({
+        where: { workspaceId, userId, ...windowWhere },
+        orderBy: { createdAt: "desc" },
+      })
+
+  const target = personalTarget ?? companyTarget
   if (!target) return null
 
   const closedAtWindow = { closedAt: { gte: target.startDate, lte: target.endDate } }
-  const scopedWonWhere = { ...baseWhere, ...closedAtWindow, status: "won" }
+  const scopedWonWhere: DealWhereClause = {
+    ...baseWhere,
+    ...closedAtWindow,
+    AND: [buildWonDealWhere(), buildCurrencyWhere(currency)],
+  }
   const memberWhere: { workspaceId: string; userId?: string; branchId?: string } = { workspaceId }
-  if (typeof baseWhere.ownerId === "string") memberWhere.userId = baseWhere.ownerId
+  if (!canViewAllDeals) memberWhere.userId = userId
   if (typeof baseWhere.branchId === "string") memberWhere.branchId = baseWhere.branchId
 
-  const [members, deals, userTargets] = await Promise.all([
+  const [members, deals, userTargets, workspaceMemberCount] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: memberWhere,
       select: {
@@ -54,13 +81,22 @@ export async function fetchTargetStats(
     prisma.salesTarget.findMany({
       where: {
         workspaceId,
-        userId: { not: null },
+        userId: canViewAllDeals ? { not: null } : userId,
         startDate: { lte: target.endDate },
         endDate: { gte: target.startDate },
       },
       orderBy: { createdAt: "desc" },
       select: { userId: true, targetCents: true },
     }),
+    // Kompaniya maqsadini xodimlarga teng taqsimlash uchun umumiy xodimlar soni
+    canViewAllDeals
+      ? Promise.resolve<number | null>(null)
+      : prisma.workspaceMember.count({
+          where: {
+            workspaceId,
+            ...(typeof baseWhere.branchId === "string" ? { branchId: baseWhere.branchId } : {}),
+          },
+        }),
   ])
 
   const actualByOwner = new Map<string, number>()
@@ -78,7 +114,10 @@ export async function fetchTargetStats(
     }
   }
 
-  const fallbackTargetCents = Math.round(target.targetCents / Math.max(members.length, 1))
+  const memberCountForSplit = workspaceMemberCount ?? members.length
+  const fallbackTargetCents = companyTarget
+    ? Math.round(companyTarget.targetCents / Math.max(memberCountForSplit, 1))
+    : 0
   const performers = members
     .map((member) => {
       const memberTargetCents = userTargetById.get(member.userId) ?? fallbackTargetCents
@@ -96,12 +135,22 @@ export async function fetchTargetStats(
     })
     .sort((a, b) => b.actualCents - a.actualCents)
 
+  // Cheklangan foydalanuvchi uchun maqsad: shaxsiy maqsad yoki kompaniya maqsadining ulushi
+  const effectiveTargetCents = canViewAllDeals
+    ? target.targetCents
+    : personalTarget?.targetCents ?? fallbackTargetCents
+
+  if (effectiveTargetCents <= 0 && !canViewAllDeals) return null
+
   return {
-    targetCents: target.targetCents,
+    targetCents: effectiveTargetCents,
     actualCents: targetActualCents,
-    fulfillment: target.targetCents > 0 ? (targetActualCents / target.targetCents) * 100 : 0,
+    fulfillment: effectiveTargetCents > 0 ? (targetActualCents / effectiveTargetCents) * 100 : 0,
     period: target.period,
-    chartData: buildTargetChartData(target, deals),
+    chartData: buildTargetChartData(
+      { targetCents: effectiveTargetCents, startDate: target.startDate, endDate: target.endDate },
+      deals
+    ),
     performers,
   }
 }

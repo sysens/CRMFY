@@ -25,10 +25,32 @@ export const WORKFLOW_NODE_TYPES = [
   "request_form",
 ] as const
 
+/** Faqat "education" moduli yoqilgan workspace'larda ruxsat etiladigan trigger'lar. */
+export const WORKFLOW_EDUCATION_TRIGGER_TYPES = [
+  "application_status_changed",
+  "visa_status_changed",
+  "deadline_approaching",
+] as const satisfies readonly (typeof WORKFLOW_TRIGGER_TYPES)[number][]
+
+/**
+ * Executor'da haqiqiy bajaruvchisi yo'q (legacy) node turlari. Yangi node sifatida
+ * qo'shish taqiqlanadi; mavjud workflow'larda runtime'da "skipped" bo'lib o'tkaziladi.
+ */
+export const WORKFLOW_UNSUPPORTED_NODE_TYPES = [
+  "send_telegram",
+] as const satisfies readonly (typeof WORKFLOW_NODE_TYPES)[number][]
+
 export const WORKFLOW_EXECUTION_QUEUE = "workflow-executions"
 
 export type WorkflowTriggerType = (typeof WORKFLOW_TRIGGER_TYPES)[number]
 export type WorkflowNodeType = (typeof WORKFLOW_NODE_TYPES)[number]
+
+/** Approval / form so'rovi bo'yicha qaror qabul qilayotgan foydalanuvchi. */
+export interface WorkflowActor {
+  userId: string
+  /** Workspace root admin (membership.role === admin) — istalgan approval'ni hal qila oladi */
+  isWorkspaceAdmin: boolean
+}
 
 export interface WorkflowTriggerInput {
   type: WorkflowTriggerType
@@ -123,6 +145,7 @@ export interface WorkflowApprovalRecord {
   status: string
   requestedAt: Date
   decidedAt: Date | null
+  decidedByUserId: string | null
   decisionNote: string | null
 }
 
@@ -141,6 +164,7 @@ export interface WorkflowFormRequestRecord {
   submissionJson: JsonValue | null
   requestedAt: Date
   submittedAt: Date | null
+  submittedByUserId: string | null
 }
 
 export interface WorkflowExecutionFilters {

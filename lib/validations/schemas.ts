@@ -107,17 +107,18 @@ export const contactCreateSchema = z.object({
 })
 
 export const dealCreateSchema = z.object({
-  title: z.string().trim().min(1),
+  title: z.string().trim().min(1).max(255),
   pipelineId: z.string().min(1),
   stageId: z.string().min(1),
   contactId: z.string().optional(),
-  contactName: z.string().trim().min(1).optional(),
+  contactName: z.string().trim().min(1).max(255).optional(),
   serviceTypeId: z.string().trim().min(1).optional().nullable(),
   universityId: z.string().trim().min(1).optional().nullable(),
   facultyId: z.string().trim().min(1).optional().nullable(),
   programId: z.string().trim().min(1).optional().nullable(),
   ownerId: z.string().optional(),
-  valueCents: z.number().int().optional(),
+  // Tiyin/sentlarda butun, manfiy emas (Deal.valueCents turi alohida migratsiya qilinadi)
+  valueCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
   currency: z.string().trim().min(1).max(10).optional(),
   leadSource: z.string().trim().min(1).optional(),
   leadSourceId: z.string().trim().min(1).optional(),
@@ -130,6 +131,20 @@ export const dealCreateSchema = z.object({
 })
 
 export type DealCreateInput = z.infer<typeof dealCreateSchema>
+
+/** Query-string boolean: faqat "true"/"1" → true; "false"/"0"/bo'sh → false */
+export const queryBooleanSchema = z.preprocess(
+  (value) => {
+    if (typeof value === "boolean") return value
+    if (typeof value === "string") {
+      const normalized = value.trim().toLowerCase()
+      if (normalized === "true" || normalized === "1") return true
+      if (normalized === "false" || normalized === "0" || normalized === "") return false
+    }
+    return value
+  },
+  z.boolean()
+)
 
 export const paginationSchema = z.object({
   page: z.coerce.number().min(1).default(1),
@@ -149,7 +164,8 @@ export const dealSearchSchema = paginationSchema.extend({
 
 export const contactSearchSchema = paginationSchema.extend({
   q: z.string().optional(),
-  includeArchived: z.coerce.boolean().default(false),
+  // z.coerce.boolean() "false" ni true qilardi
+  includeArchived: queryBooleanSchema.default(false),
   leadSource: z.string().optional(),
   leadSourceId: z.string().optional(),
   ownerId: z.string().optional(),

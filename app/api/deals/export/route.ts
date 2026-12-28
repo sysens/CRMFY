@@ -4,13 +4,12 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
-import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
 import { dealExportService } from "@/lib/server/services/deal-export.service"
-import { dealManagementService } from "@/lib/server/services/deal-management.service"
+import { dealManagementService, type DealExportFilterInput } from "@/lib/server/services/deal-management.service"
+import { parseDealBoardSearchParams } from "@/lib/server/services/deal/deal-board-query"
+import { ensurePipelineScope, ensureStageScope } from "@/lib/server/pipeline-scope"
 
 const LARGE_EXPORT_THRESHOLD = 5000
-
-const INSENSITIVE_MODE = "insensitive" as const
 
 export async function GET(req: NextRequest) {
   const check = await checkPermission(req, "deals:export")
@@ -24,40 +23,41 @@ export async function GET(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const userId = auth.user.id
   const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
-  const ownerScope = canViewAllDeals ? undefined : userId
   const { searchParams } = new URL(req.url)
-  const pipelineId = searchParams.get("pipelineId") || undefined
-  const branchId = searchParams.get("branchId") || undefined
-  const stageId = searchParams.get("stageId") || undefined
-  const leadSourceId = searchParams.get("leadSourceId") || undefined
-  const search = searchParams.get("search")?.trim()
-  const showClosedParam = searchParams.get("showClosed")
-  const showClosed =
-    showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
-  const period = searchParams.get("period") || undefined
-  const tzOffsetMinutesRaw = searchParams.get("tzOffsetMinutes")
-  const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : 0
-  const startDate = searchParams.get("startDate") || undefined
-  const endDate = searchParams.get("endDate") || undefined
+  // Kanban bilan bir xil filtrlar va bir xil where-builder
+  const query = parseDealBoardSearchParams(searchParams)
 
-  const createdAtFilter =
-    period && period !== "all"
-      ? (() => {
-          const range = getPeriodBoundaries(period, Number.isNaN(tzOffsetMinutes) ? 0 : tzOffsetMinutes, startDate, endDate)
-          return { gte: range.start, lte: range.end }
-        })()
-      : undefined
+  if (!canViewAllDeals && query.ownerId && query.ownerId !== userId) {
+    return NextResponse.json({ error: "Forbidden: owner filter is not allowed" }, { status: 403 })
+  }
 
-  const where = dealManagementService.createExportQuery(workspaceId, {
-    ownerScope,
-    pipelineId,
-    branchId,
-    stageId,
-    leadSourceId,
-    search,
-    showClosed,
-    createdAtFilter,
-  })
+  if (query.pipelineId) {
+    const pipelineScope = await ensurePipelineScope(auth, workspaceId, query.pipelineId)
+    if (pipelineScope.failure) {
+      return NextResponse.json({ error: pipelineScope.failure.error }, { status: pipelineScope.failure.status })
+    }
+  }
+  if (query.stageId) {
+    const stageScope = await ensureStageScope(auth, workspaceId, query.stageId)
+    if (stageScope.failure) {
+      return NextResponse.json({ error: stageScope.failure.error }, { status: stageScope.failure.status })
+    }
+  }
+
+  const exportFilters: DealExportFilterInput = {
+    pipelineId: query.pipelineId,
+    stageId: query.stageId,
+    ownerId: canViewAllDeals ? query.ownerId : userId,
+    branchId: query.branchId,
+    leadSourceId: query.leadSourceId,
+    search: query.search,
+    status: query.status,
+    // Eksportda default — barcha (yopilganlar ham), aniq showClosed=false bo'lsa — faqat ochiqlar
+    showClosed: query.showClosed ?? true,
+    dateRange: query.dateRange,
+  }
+
+  const where = dealManagementService.createExportQuery(workspaceId, exportFilters)
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -91,16 +91,7 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const totalCount = await dealManagementService.countExportDeals(workspaceId, {
-    ownerScope,
-    pipelineId,
-    branchId,
-    stageId,
-    leadSourceId,
-    search,
-    showClosed,
-    createdAtFilter,
-  })
+  const totalCount = await dealManagementService.countExportDeals(workspaceId, exportFilters)
 
   await createAuditLog({
     action: AuditAction.READ,

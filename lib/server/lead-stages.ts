@@ -86,18 +86,64 @@ function resolveLeadStagePipelineId(pipelineId?: string | null): string {
   return resolvedPipelineId
 }
 
-async function assertLeadStagePipeline(workspaceId: string, pipelineId: string): Promise<void> {
+const LEADS_PIPELINE_ENTITY_TYPE = "leads"
+
+async function assertLeadStagePipeline(
+  workspaceId: string,
+  pipelineId: string,
+  options: { requireLeadsType?: boolean } = {}
+): Promise<void> {
   const pipeline = await prisma.pipeline.findFirst({
     where: {
       id: pipelineId,
       workspaceId,
       deletedAt: null,
     },
-    select: { id: true },
+    select: { id: true, entityType: true },
   })
 
   if (!pipeline) {
     throw new Error("lead_stage_pipeline_not_found")
+  }
+  // Lid bosqichlari API'si bitim voronkalari bosqichlarini tahrirlay/o'chira olmasligi kerak
+  if (options.requireLeadsType && pipeline.entityType !== LEADS_PIPELINE_ENTITY_TYPE) {
+    throw new Error("lead_stage_pipeline_not_leads")
+  }
+}
+
+/**
+ * Virtual (DB'da hali yo'q) standart lid bosqichini tahrirlashdan oldin materializatsiya qiladi.
+ * Voronkada umuman bosqich bo'lmasa — barcha standart bosqichlar birga yaratiladi, aks holda
+ * bittasi yaratilgach qolgan virtual ustunlar board'dan yo'qolib qolardi.
+ */
+async function materializeDefaultLeadStagesForUpdate(
+  workspaceId: string,
+  pipelineId: string,
+  targetStageId: string
+): Promise<void> {
+  const existingStagesCount = await prisma.stage.count({
+    where: { workspaceId, pipelineId, deletedAt: null },
+  })
+  const stageIdsToMaterialize =
+    existingStagesCount === 0
+      ? DEFAULT_LEAD_STAGES.map((stage) => stage.id).filter(
+          (stageId) => stageId !== "UNASSIGNED" || stageId === targetStageId
+        )
+      : [targetStageId]
+
+  for (const stageId of stageIdsToMaterialize) {
+    // Standart bosqich qatori workspace bo'yicha yagona — boshqa voronkadagisini "o'g'irlamaymiz"
+    const existingRow = await prisma.stage.findFirst({
+      where: { workspaceId, id: { in: [...getLeadStageCandidateIds(workspaceId, stageId)] } },
+      select: { id: true, pipelineId: true },
+    })
+    if (existingRow && existingRow.pipelineId !== pipelineId) {
+      if (stageId === targetStageId) {
+        throw new Error("lead_stage_default_in_other_pipeline")
+      }
+      continue
+    }
+    await ensureDefaultLeadStageForPipeline({ workspaceId, pipelineId, stageId })
   }
 }
 
@@ -338,7 +384,7 @@ export async function createLeadStage(params: {
   }
 
   const pipelineId = resolveLeadStagePipelineId(params.pipelineId)
-  await assertLeadStagePipeline(params.workspaceId, pipelineId)
+  await assertLeadStagePipeline(params.workspaceId, pipelineId, { requireLeadsType: true })
 
   const duplicate = await prisma.stage.findFirst({
     where: {
@@ -409,11 +455,15 @@ export async function updateLeadStage(params: {
   }
 
   const pipelineId = resolveLeadStagePipelineId(params.pipelineId)
-  await assertLeadStagePipeline(params.workspaceId, pipelineId)
+  await assertLeadStagePipeline(params.workspaceId, pipelineId, { requireLeadsType: true })
 
   const normalizedStageId = normalizeLeadStageId(params.stageId)
+  const isDefaultStage = Boolean(normalizedStageId && DEFAULT_LEAD_STAGE_IDS.has(normalizedStageId))
+  if (isDefaultStage && normalizedStageId) {
+    await materializeDefaultLeadStagesForUpdate(params.workspaceId, pipelineId, normalizedStageId)
+  }
   const stageIdCandidates =
-    normalizedStageId && DEFAULT_LEAD_STAGE_IDS.has(normalizedStageId)
+    isDefaultStage && normalizedStageId
       ? getLeadStageCandidateIds(params.workspaceId, normalizedStageId)
       : [params.stageId]
 
@@ -456,7 +506,7 @@ export async function updateLeadStage(params: {
   }
 
   const updated = (await prisma.stage.update({
-    where: { id: existingStage.id },
+    where: { id: existingStage.id, workspaceId: params.workspaceId },
     data: {
       name,
       color: params.color ?? existingStage.color,
@@ -494,7 +544,7 @@ export async function deleteLeadStage(params: {
   }
 
   const pipelineId = resolveLeadStagePipelineId(params.pipelineId)
-  await assertLeadStagePipeline(params.workspaceId, pipelineId)
+  await assertLeadStagePipeline(params.workspaceId, pipelineId, { requireLeadsType: true })
 
   const existingStage = await prisma.stage.findFirst({
     where: {
@@ -508,6 +558,14 @@ export async function deleteLeadStage(params: {
 
   if (!existingStage) {
     throw new Error("lead_stage_not_found")
+  }
+
+  // Bosqichda faol bitimlar bo'lsa o'chirishni bloklaymiz (aks holda ular yetim qolardi)
+  const activeDealsCount = await prisma.deal.count({
+    where: { workspaceId: params.workspaceId, stageId: existingStage.id, deletedAt: null },
+  })
+  if (activeDealsCount > 0) {
+    throw new Error("lead_stage_has_deals")
   }
 
   const fallbackStage = await prisma.stage.findFirst({
@@ -539,7 +597,7 @@ export async function deleteLeadStage(params: {
     })
 
     await tx.stage.update({
-      where: { id: params.stageId },
+      where: { id: existingStage.id, workspaceId: params.workspaceId },
       data: {
         deletedAt: now,
       },
@@ -569,6 +627,12 @@ export function getLeadStageErrorMessage(error: Error): string {
       return "Standart bosqichlarni o'chirib bo'lmaydi"
     case "lead_stage_not_found":
       return "Bosqich topilmadi"
+    case "lead_stage_pipeline_not_leads":
+      return "Bu voronka lidlar uchun emas — bosqichlarni bitimlar bo'limidan boshqaring"
+    case "lead_stage_has_deals":
+      return "Bu bosqichda faol bitimlar bor. Avval ularni boshqa bosqichga o'tkazing"
+    case "lead_stage_default_in_other_pipeline":
+      return "Bu standart bosqich boshqa voronkaga biriktirilgan"
     default:
       return "Bosqich bilan ishlashda xatolik yuz berdi"
   }

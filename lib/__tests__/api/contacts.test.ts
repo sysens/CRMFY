@@ -102,6 +102,7 @@ vi.mock('@/lib/server/contacts', () => ({
   IdentityConflictError: class IdentityConflictError extends Error {},
   assertNoIdentifierConflicts: vi.fn(() => Promise.resolve()),
   findContactByIdentifiers: vi.fn(() => Promise.resolve(null)),
+  getWorkspacePhoneCountry: vi.fn(() => Promise.resolve(null)),
   normalizeEmail: vi.fn((value: string | null | undefined) => value ?? null),
   normalizePhone: vi.fn((value: string | null | undefined) => value ?? null),
   formatName: vi.fn((value: string | null | undefined) => value ?? null),
@@ -338,6 +339,88 @@ describe('Contacts API', () => {
 
       expect(response.status).toBe(409)
       expect(prisma.$transaction).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('POST /api/contacts dedupe', () => {
+    const adminAuth: MockAuthContext = {
+      user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+      workspace: { id: 'ws-1', name: 'Workspace' },
+      membership: { role: 'custom', workspaceId: 'ws-1', userId: 'user-1' },
+      session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+    }
+
+    it('returns 409 with existingId when the matched contact is not editable by the user', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { prisma } = await import('@/lib/server/db')
+      const contactsModule = await import('@/lib/server/contacts')
+      const permissions = await import('@/lib/server/permissions')
+
+      vi.mocked(getAuth).mockResolvedValue(adminAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
+      vi.mocked(contactsModule.findContactByIdentifiers).mockResolvedValueOnce({
+        id: 'existing-1',
+        workspaceId: 'ws-1',
+        ownerId: 'other-user',
+        leadSourceId: null,
+        name: 'Existing',
+        email: null,
+        phone: '+998901234567',
+        deletedAt: null,
+        createdAt: new Date(),
+      })
+      vi.mocked(permissions.canAccessEntity).mockResolvedValueOnce(false)
+
+      const req = new NextRequest('http://localhost:3000/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'valid-token' },
+        body: JSON.stringify({ name: 'Someone', phone: '+998901234567' }),
+      })
+
+      const { POST } = await import('@/app/api/contacts/route')
+      const response = await POST(req)
+
+      expect(response.status).toBe(409)
+      const data = await response.json()
+      expect(data).toMatchObject({ code: 'CONTACT_EXISTS', existingId: 'existing-1' })
+      expect(prisma.contact.update).not.toHaveBeenCalled()
+      expect(prisma.contact.create).not.toHaveBeenCalled()
+    })
+
+    it('only fills empty fields of an editable matched contact (never blanks the name)', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { prisma } = await import('@/lib/server/db')
+      const contactsModule = await import('@/lib/server/contacts')
+
+      vi.mocked(getAuth).mockResolvedValue(adminAuth as ReturnType<typeof getAuth> extends Promise<infer T> ? T : never)
+      vi.mocked(contactsModule.findContactByIdentifiers).mockResolvedValueOnce({
+        id: 'existing-2',
+        workspaceId: 'ws-1',
+        ownerId: 'user-1',
+        leadSourceId: null,
+        serviceTypeId: 'service-1',
+        name: 'Existing Name',
+        email: null,
+        phone: '+998901234567',
+        deletedAt: null,
+        createdAt: new Date(),
+      })
+      vi.mocked(prisma.contact.findFirst).mockResolvedValue({ id: 'existing-2', name: 'Existing Name' } as Contact)
+
+      const req = new NextRequest('http://localhost:3000/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'valid-token' },
+        body: JSON.stringify({ phone: '+998901234567', email: 'new@test.com' }),
+      })
+
+      const { POST } = await import('@/app/api/contacts/route')
+      const response = await POST(req)
+
+      expect(response.status).toBe(200)
+      expect(prisma.contact.create).not.toHaveBeenCalled()
+      expect(prisma.contact.update).toHaveBeenCalledWith({
+        where: { id: 'existing-2', workspaceId: 'ws-1' },
+        data: { email: 'new@test.com' },
+      })
     })
   })
 

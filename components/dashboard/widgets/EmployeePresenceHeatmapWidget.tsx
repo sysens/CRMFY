@@ -11,6 +11,7 @@ import {
 } from '@/components/kibo-ui/contribution-graph'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { useEmployeePresenceHeatmap } from '../hooks/useDashboardWidgetData'
 import type { EmployeePresenceHeatmapEmployee, EmployeePresenceHeatmapStats } from '../types'
 
 interface EmployeePresenceHeatmapWidgetProps {
@@ -41,6 +42,12 @@ const statusClassName: Record<EmployeePresenceHeatmapEmployee['status'], string>
   ONLINE: 'bg-emerald-400',
   AWAY: 'bg-yellow-400',
   OFFLINE: 'bg-neutral-500/40',
+}
+
+/** Heatmap ma'lumoti alohida endpointdan, widget ko'ringanda yuklanadi */
+export function DashboardEmployeePresenceHeatmap({ branchId }: { branchId?: string }) {
+  const { data } = useEmployeePresenceHeatmap(branchId)
+  return <EmployeePresenceHeatmapWidget data={data ?? null} />
 }
 
 export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapWidgetProps) {

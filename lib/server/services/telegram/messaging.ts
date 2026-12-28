@@ -126,7 +126,7 @@ export async function saveIncomingMessage(params: {
   chatId: string
   contactId: string
   message: TelegramMessage
-}): Promise<{ conversationId: string; messageId: string }> {
+}): Promise<{ conversationId: string; messageId: string; duplicate?: boolean }> {
   const { workspaceId, accountId, ownerId, chatId, contactId, message } = params
   const messageAt = new Date(message.date * 1000)
   const text = message.text ?? message.caption ?? ""
@@ -138,6 +138,8 @@ export async function saveIncomingMessage(params: {
   })
   const isCentralizedRouting = workspace?.inboxRoutingMode === "centralized"
 
+  // Conversation is ensured first, but unread/lastMessageAt/SLA are only touched after the
+  // message row is actually inserted, so duplicates / failed inserts never inflate the counter.
   const conversation = await prisma.conversation.upsert({
     where: {
       workspaceId_channelAccountId_externalChatId: {
@@ -147,14 +149,10 @@ export async function saveIncomingMessage(params: {
       },
     },
     update: {
-      lastMessageAt: messageAt,
-      unreadCount: { increment: 1 },
       contactId,
       channelAccountId: accountId,
       archivedAt: null,
       deletedAt: null,
-      slaBreachAt,
-      slaStatus: "ok",
     },
     create: {
       workspaceId,
@@ -163,26 +161,54 @@ export async function saveIncomingMessage(params: {
       externalChatId: chatId,
       contactId,
       lastMessageAt: messageAt,
-      unreadCount: 1,
+      unreadCount: 0,
       archivedAt: null,
       deletedAt: null,
       slaBreachAt,
       slaStatus: "ok",
     },
+    select: { id: true },
   })
 
-  const savedMessage = await prisma.message.create({
+  const externalMessageId = String(message.message_id)
+  let savedMessage: Awaited<ReturnType<typeof prisma.message.create>>
+  try {
+    savedMessage = await prisma.message.create({
+      data: {
+        workspaceId,
+        conversationId: conversation.id,
+        direction: Direction.in,
+        externalMessageId,
+        mediaGroupId: message.media_group_id,
+        text,
+        mediaUrl: mediaInfo ? `pending:${mediaInfo.fileId}` : null,
+        mediaType: mediaInfo?.mediaType || null,
+        status: MessageStatus.sent,
+        createdAt: messageAt,
+      },
+    })
+  } catch (error) {
+    if (!isDuplicateError(error)) throw error
+
+    // Same Telegram message already stored (redelivery) – no counters, no events.
+    const existing = await prisma.message.findFirst({
+      where: { workspaceId, conversationId: conversation.id, externalMessageId },
+      select: { id: true },
+    })
+    logger.info(
+      { workspaceId, conversationId: conversation.id, externalMessageId },
+      "Telegram webhook message already stored; skipping duplicate"
+    )
+    return { conversationId: conversation.id, messageId: existing?.id ?? "", duplicate: true }
+  }
+
+  await prisma.conversation.update({
+    where: { id: conversation.id },
     data: {
-      workspaceId,
-      conversationId: conversation.id,
-      direction: Direction.in,
-      externalMessageId: String(message.message_id),
-      mediaGroupId: message.media_group_id,
-      text,
-      mediaUrl: mediaInfo ? `pending:${mediaInfo.fileId}` : null,
-      mediaType: mediaInfo?.mediaType || null,
-      status: MessageStatus.sent,
-      createdAt: messageAt,
+      lastMessageAt: messageAt,
+      unreadCount: { increment: 1 },
+      slaBreachAt,
+      slaStatus: "ok",
     },
   })
 

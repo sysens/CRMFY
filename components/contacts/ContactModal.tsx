@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { X } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -26,7 +28,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { api } from '@/lib/client/api';
+import { api, ApiError } from '@/lib/client/api';
+import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
 import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
@@ -67,6 +71,17 @@ interface LeadSource {
 }
 
 const EMPTY_SELECT_VALUE = '__none__';
+const CONTACT_SAVE_ERROR_MESSAGE = 'Kontaktni saqlashda xatolik yuz berdi';
+const CONTACT_EXISTS_MESSAGE = 'Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud';
+const CONTACT_DEDUPED_MESSAGE = "Bu ma'lumotlar bilan kontakt allaqachon mavjud edi — mavjud kontakt yangilandi";
+
+/** POST /api/contacts javobi: muvaffaqiyatda `{ contact, deduped? }`, xatoda `{ error, code?, existingId? }` */
+interface CreateContactResponseBody {
+  deduped?: boolean;
+  error?: string;
+  code?: string;
+  existingId?: string;
+}
 
 function splitFullName(value: string | null | undefined): { firstName: string; lastName: string } {
   const trimmedValue = (value ?? '').trim()
@@ -84,6 +99,11 @@ function splitFullName(value: string | null | undefined): { firstName: string; l
 export function ContactModal({ contact, customFields, onClose, onSaved }: ContactModalProps) {
   const isEditing = !!contact;
   const initialNameParts = splitFullName(contact?.name)
+  const router = useRouter();
+  const { isEnabled } = useWorkspaceSettings();
+  // Sozlamalar yuklanayotganda false — ta'lim/randevu maydonlari ko'rsatilmaydi va yuborilmaydi
+  const educationEnabled = isEnabled('education');
+  const trResidenceEnabled = isEnabled('tr_residence');
 
   const [firstName, setFirstName] = useState(initialNameParts.firstName);
   const [lastName, setLastName] = useState(initialNameParts.lastName);
@@ -93,6 +113,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [leadSourceId, setLeadSourceId] = useState(contact?.leadSource?.id || '');
 
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([]);
+  const [serviceTypesLoaded, setServiceTypesLoaded] = useState(false);
   const [serviceTypeId, setServiceTypeId] = useState(contact?.serviceTypeId || '');
   const [universities, setUniversities] = useState<UniversityOption[]>([]);
   const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityDetails | null>(null);
@@ -127,6 +148,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   );
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general';
   const isUniversityServiceType = selectedServiceTypeKey === 'university';
+  const showUniversityFields = educationEnabled && isUniversityServiceType;
   const faculties = selectedUniversityDetails?.faculties ?? [];
   const programs = useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails]);
   const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs]);
@@ -163,6 +185,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
     void fetchServiceTypes()
       .then((types) => {
+        setServiceTypesLoaded(true);
         setServiceTypes(types);
         if (types.length === 0) {
           setServiceTypeId('');
@@ -180,6 +203,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         });
       })
       .catch(() => {
+        setServiceTypesLoaded(true);
         setServiceTypes([]);
       });
   }, [contact?.serviceTypeId]);
@@ -199,6 +223,10 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   }, [customFields, serviceTypeId, selectedServiceTypeKey]);
 
   React.useEffect(() => {
+    // Xizmat turlari yuklanmaguncha tozalamaymiz — aks holda tahrirlashda kontaktning
+    // universitet/fakultet/dastur qiymatlari birinchi renderdayoq o'chib ketadi
+    if (!serviceTypesLoaded) return;
+
     if (!isUniversityServiceType) {
       setUniversityId('');
       setFacultyId('');
@@ -209,12 +237,16 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
       return;
     }
 
+    if (!educationEnabled) return;
+
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
       .catch(() => setUniversities([]));
-  }, [isUniversityServiceType]);
+  }, [educationEnabled, isUniversityServiceType, serviceTypesLoaded]);
 
   React.useEffect(() => {
+    if (!serviceTypesLoaded) return;
+
     if (!isUniversityServiceType || !universityId) {
       setSelectedUniversityDetails(null);
       setFacultyId('');
@@ -223,10 +255,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
       return;
     }
 
+    if (!educationEnabled) return;
+
     void fetchUniversityDetails(universityId)
       .then((details) => setSelectedUniversityDetails(details))
       .catch(() => setSelectedUniversityDetails(null));
-  }, [isUniversityServiceType, universityId]);
+  }, [educationEnabled, isUniversityServiceType, serviceTypesLoaded, universityId]);
 
   React.useEffect(() => {
     if (!selectedUniversityDetails || !programId) return;
@@ -258,11 +292,18 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
       const cfValues = buildCustomFieldPayload(scopedCustomValues);
       const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ').trim()
+      // Ta'lim moduli o'chiq bo'lsa universitet/fakultet/dastur umuman yuborilmaydi (mavjud qiymatlar o'zgarmaydi)
+      const educationPayload: Pick<UpdateContactPayload, 'universityId' | 'facultyId' | 'programId'> =
+        educationEnabled
+          ? {
+              universityId: isUniversityServiceType ? universityId || null : null,
+              facultyId: isUniversityServiceType ? facultyId || null : null,
+              programId: isUniversityServiceType ? programId || null : null,
+            }
+          : {};
       const preferencePayload = {
         serviceTypeId: serviceTypeId || null,
-        universityId: isUniversityServiceType ? universityId || null : null,
-        facultyId: isUniversityServiceType ? facultyId || null : null,
-        programId: isUniversityServiceType ? programId || null : null,
+        ...educationPayload,
       };
 
       if (isEditing) {
@@ -286,12 +327,49 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           leadSourceId: leadSourceId || undefined,
           ...(cfValues.length > 0 && { customFields: cfValues }),
         };
-        await api.contacts.create(payload as Parameters<typeof api.contacts.create>[0]);
+        // api.contacts.create xato javobidagi `code`/`existingId` ni yo'qotadi, shuning uchun to'g'ridan-to'g'ri so'rov
+        const response = await fetchWithCsrf('/api/contacts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const body = (await response.json().catch(() => null)) as CreateContactResponseBody | null;
+
+        if (!response.ok) {
+          if (response.status === 409 && body && body.code === 'CONTACT_EXISTS') {
+            const message = body.error || CONTACT_EXISTS_MESSAGE;
+            const existingId = typeof body.existingId === 'string' && body.existingId ? body.existingId : null;
+            setError(message);
+            toast.error(
+              message,
+              existingId
+                ? {
+                    action: {
+                      label: 'Mavjud kontaktni ochish',
+                      onClick: () => router.push(`/contacts/${encodeURIComponent(existingId)}`),
+                    },
+                  }
+                : undefined
+            );
+            return;
+          }
+
+          setError(
+            response.status === 403
+              ? "Kontakt yaratish uchun ruxsat yo'q"
+              : body?.error || CONTACT_SAVE_ERROR_MESSAGE
+          );
+          return;
+        }
+
+        if (body?.deduped === true) {
+          toast.info(CONTACT_DEDUPED_MESSAGE);
+        }
       }
 
       onSaved();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : 'Something went wrong');
+      setError(submitError instanceof ApiError ? submitError.message : CONTACT_SAVE_ERROR_MESSAGE);
     } finally {
       setSaving(false);
     }
@@ -466,10 +544,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                     </div>
                   </div>
 
-                  <RandevuPdfUpload
-                    variant="compact"
-                    onDataExtracted={handleRandevuDataExtracted}
-                  />
+                  {trResidenceEnabled ? (
+                    <RandevuPdfUpload
+                      variant="compact"
+                      onDataExtracted={handleRandevuDataExtracted}
+                    />
+                  ) : null}
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
@@ -564,7 +644,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                     </Select>
                   </div>
 
-                  {isUniversityServiceType ? (
+                  {showUniversityFields ? (
                     <div className="space-y-4 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
                       <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Universitet tanlovi</p>
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

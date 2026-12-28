@@ -232,6 +232,55 @@ function customFieldDto(value: CustomValueRecord): CustomerProfileCustomField {
   }
 }
 
+function portalOwner<T extends { email: string | null } | null>(owner: T): T {
+  // Mijozga xodim ismi ko'rsatiladi, lekin ichki email manzili emas.
+  return (owner ? { ...owner, email: null } : owner) as T
+}
+
+/**
+ * Mijoz portali (tashqi ilova) uchun xavfsiz profil: xodimlarga mo'ljallangan ichki
+ * ma'lumotlar olib tashlanadi —
+ *  - barcha custom field qiymatlari va ulardan olingan fayllar (CustomFieldDefinition'da
+ *    "mijozga ko'rinadi" belgisi yo'q, shuning uchun hech biri chiqarilmaydi);
+ *  - qo'ng'iroq yozuvlari (recording URL'lar), ichki raqam (extension) va transfer tafsilotlari;
+ *  - mas'ul xodimlarning email manzillari (ism saqlanadi).
+ * Xodimlar uchun `getCustomerProfileForContact` to'liq ma'lumotni qaytarishda davom etadi.
+ */
+export function toCustomerPortalProfile(profile: CustomerProfile): CustomerProfile {
+  const files = profile.files.filter((file) => file.sourceType === "document")
+
+  return {
+    ...profile,
+    owner: portalOwner(profile.owner),
+    customFields: [],
+    files,
+    calls: profile.calls.map((call) => ({
+      ...call,
+      owner: portalOwner(call.owner),
+      extension: null,
+      recordingUrl: null,
+      recordingUtelUrl: null,
+      transferredFrom: null,
+      transferredTo: null,
+      transferType: null,
+    })),
+    leads: profile.leads.map((lead) => ({ ...lead, owner: portalOwner(lead.owner) })),
+    deals: profile.deals.map((deal) => ({ ...deal, owner: portalOwner(deal.owner) })),
+    stats: {
+      ...profile.stats,
+      files: files.length,
+    },
+  }
+}
+
+export async function getCustomerPortalProfileForContact(
+  workspaceId: string,
+  contactId: string
+): Promise<CustomerProfile | null> {
+  const profile = await getCustomerProfileForContact(workspaceId, contactId)
+  return profile ? toCustomerPortalProfile(profile) : null
+}
+
 export async function getCustomerProfileForContact(workspaceId: string, contactId: string): Promise<CustomerProfile | null> {
   const contact = await readCustomerProfileRecord(workspaceId, contactId)
   if (!contact) return null

@@ -6,7 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { taskService } from "@/lib/server/services/task/task.service"
+import { isTaskParticipant, taskService } from "@/lib/server/services/task/task.service"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 const completeSchema = z.object({
@@ -33,7 +33,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const existingTask = await taskService.findById(id, workspaceId)
   if (!existingTask) return NextResponse.json({ error: "Vazifa topilmadi" }, { status: 404 })
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
-  if (!canEditAllTasks && existingTask.ownerId !== auth.user.id) {
+  // Mas'ul yoki ijrochi o'ziga biriktirilgan vazifani bajarilgan deb belgilay oladi
+  if (!canEditAllTasks && !isTaskParticipant(existingTask, auth.user.id)) {
     return NextResponse.json({ error: "Ushbu vazifani tahrirlash huquqi yo'q" }, { status: 403 })
   }
 

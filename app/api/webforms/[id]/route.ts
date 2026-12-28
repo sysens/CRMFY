@@ -1,83 +1,78 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
-import { getAppUrlBase } from "@/lib/server/app-url"
-import { getAuth } from "@/lib/server/auth"
+import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { recordAuditLog } from "@/lib/server/audit-logger"
 import { prisma } from "@/lib/server/db"
-import { hasPermissionForAuth } from "@/lib/server/permissions"
-import { requireRole } from "@/lib/server/tenant"
-import { validateCsrfToken } from "@/lib/server/csrf"
-import { Role } from "@/lib/shared/workspace-role"
+import {
+  generateWebformWebhookUrl,
+  getWebformSettingsPermissions,
+  successRedirectUrlSchema,
+  toWebformResponse,
+  webformFieldSchema,
+} from "@/lib/server/webforms/admin"
+import {
+  encryptWebformWebhookSecret,
+  generateWebformWebhookSecret,
+} from "@/lib/server/webforms/webhook-auth"
+
+type RouteParams = { id: string }
 
 const updateSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
   pipelineId: z.string().min(1).optional(),
   stageId: z.string().min(1).optional(),
-  fieldsJson: z.array(z.object({
-    key: z.string(),
-    label: z.string(),
-    type: z.enum(["text", "email", "phone", "textarea"]),
-    required: z.boolean().optional(),
-  })).optional(),
+  fieldsJson: z.array(webformFieldSchema).max(50).optional(),
   enabled: z.boolean().optional(),
+  webhookEnabled: z.boolean().optional(),
+  successRedirectUrl: successRedirectUrlSchema.optional(),
 })
 
-export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+export const GET = withAuth<RouteParams>(
+  async (req: NextRequest, auth: AuthenticatedContext, params: RouteParams) => {
+    const permissions = await getWebformSettingsPermissions(auth)
+    if (!permissions.canView) {
+      return NextResponse.json({ error: "Missing permission: settings:view" }, { status: 403 })
+    }
+
+    const webform = await prisma.webform.findFirst({
+      where: { id: params.id, workspaceId: auth.workspace.id, deletedAt: null },
+      include: { pipeline: true, stage: true, _count: { select: { submissions: true } } },
+    })
+
+    if (!webform) {
+      return NextResponse.json({ error: "Webform not found" }, { status: 404 })
+    }
+
+    return NextResponse.json({
+      webform: toWebformResponse(webform),
+      webhookUrl: generateWebformWebhookUrl(req, webform.id),
+      permissions: { canEdit: permissions.canEdit },
+    })
   }
+)
 
-  const { id } = await params
+export const PUT = withAuth<RouteParams>(
+  async (req: NextRequest, auth: AuthenticatedContext, params: RouteParams) => {
+    const permissions = await getWebformSettingsPermissions(auth)
+    if (!permissions.canEdit) {
+      return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
+    }
 
-  const webform = await prisma.webform.findFirst({
-    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
-    include: { pipeline: true, stage: true, _count: { select: { submissions: true } } },
-  })
-
-  if (!webform) {
-    return NextResponse.json({ error: "Webform not found" }, { status: 404 })
-  }
-
-  const webhookUrl = generateWebhookUrl(req, webform.id)
-
-  return NextResponse.json({ webform, webhookUrl })
-}
-
-export async function PUT(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
-    const { id } = await params
-  
     const existing = await prisma.webform.findFirst({
-      where: { id, workspaceId: auth.workspace.id, deletedAt: null },
+      where: { id: params.id, workspaceId: auth.workspace.id, deletedAt: null },
     })
     if (!existing) {
       return NextResponse.json({ error: "Webform not found" }, { status: 404 })
     }
-  
+
     const parsed = updateSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
-  
-    const { pipelineId, stageId, ...rest } = parsed.data
-  
+
+    const { pipelineId, stageId, successRedirectUrl, webhookEnabled, ...rest } = parsed.data
+
     if (pipelineId) {
       const pipeline = await prisma.pipeline.findFirst({
         where: { id: pipelineId, workspaceId: auth.workspace.id, deletedAt: null },
@@ -86,7 +81,7 @@ export async function PUT(
         return NextResponse.json({ error: "Pipeline not found" }, { status: 404 })
       }
     }
-  
+
     if (stageId) {
       const targetPipelineId = pipelineId || existing.pipelineId
       const stage = await prisma.stage.findFirst({
@@ -96,54 +91,77 @@ export async function PUT(
         return NextResponse.json({ error: "Stage not found" }, { status: 404 })
       }
     }
-  
+
+    // Webhook o'chiq → yoqiq holatga o'tkazilayotganda secret yo'q bo'lsa — yangisini yaratamiz
+    // (imzo darhol majburiy bo'ladi). Allaqachon yoqilgan legacy (secret'siz) forma boshqa maydon
+    // tahrirlanganda buzilmasligi uchun avtomatik yaratilmaydi — admin "Kalit yaratish" tugmasidan foydalanadi.
+    const shouldGenerateSecret = webhookEnabled === true && !existing.webhookEnabled && !existing.webhookSecret
+    const generatedSecret = shouldGenerateSecret ? generateWebformWebhookSecret() : null
+
     const webform = await prisma.webform.update({
-      where: { id },
+      where: { id: existing.id },
       data: {
         ...rest,
         ...(pipelineId !== undefined ? { pipelineId } : {}),
         ...(stageId !== undefined ? { stageId } : {}),
+        ...(webhookEnabled !== undefined ? { webhookEnabled } : {}),
+        ...(successRedirectUrl !== undefined ? { successRedirectUrl } : {}),
+        ...(generatedSecret ? { webhookSecret: encryptWebformWebhookSecret(generatedSecret) } : {}),
       },
       include: { pipeline: true, stage: true },
     })
-  
-    return NextResponse.json({ webform })
+
+    await recordAuditLog({
+      workspaceId: auth.workspace.id,
+      userId: auth.user.id,
+      action: "webform.update",
+      entityType: "webform",
+      entityId: webform.id,
+      payload: {
+        fields: Object.keys(parsed.data),
+        ...(webhookEnabled !== undefined ? { webhookEnabled } : {}),
+        ...(generatedSecret ? { webhookSecretGenerated: true } : {}),
+      },
+      req,
+    })
+
+    return NextResponse.json({
+      webform: toWebformResponse(webform),
+      ...(generatedSecret ? { webhookSecret: generatedSecret } : {}),
+    })
   }
-  
-  export async function DELETE(
-    req: NextRequest,
-    { params }: { params: Promise<{ id: string }> }
-  ) {
-    const auth = await getAuth(req)
-    if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    try {
-      requireRole(auth, Role.admin)
-    } catch {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+)
+
+export const DELETE = withAuth<RouteParams>(
+  async (req: NextRequest, auth: AuthenticatedContext, params: RouteParams) => {
+    const permissions = await getWebformSettingsPermissions(auth)
+    if (!permissions.canEdit) {
+      return NextResponse.json({ error: "Missing permission: settings:edit" }, { status: 403 })
     }
-    const csrf = await validateCsrfToken(req)
-    if (!csrf.valid) {
-      return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-    }
-  
-    const { id } = await params
-  
+
     const existing = await prisma.webform.findFirst({
-      where: { id, workspaceId: auth.workspace.id, deletedAt: null },
+      where: { id: params.id, workspaceId: auth.workspace.id, deletedAt: null },
+      select: { id: true, name: true },
     })
     if (!existing) {
       return NextResponse.json({ error: "Webform not found" }, { status: 404 })
     }
-  
+
     await prisma.webform.update({
-      where: { id },
-      data: { deletedAt: new Date() }
+      where: { id: existing.id },
+      data: { deletedAt: new Date() },
     })
-  
+
+    await recordAuditLog({
+      workspaceId: auth.workspace.id,
+      userId: auth.user.id,
+      action: "webform.delete",
+      entityType: "webform",
+      entityId: existing.id,
+      payload: { name: existing.name },
+      req,
+    })
+
     return NextResponse.json({ success: true })
   }
-
-function generateWebhookUrl(req: NextRequest, webformId: string): string {
-  const appUrl = getAppUrlBase() || req.nextUrl.origin
-  return `${appUrl}/api/public/webforms/${webformId}/webhook`
-}
+)

@@ -139,7 +139,8 @@ export async function ensurePipelineScope(
   pipelineId: string
 ): Promise<ScopeResult<ScopedPipeline>> {
   const pipeline = await prisma.pipeline.findFirst({
-    where: { id: pipelineId, workspaceId },
+    // O'chirilgan (trash'dagi) voronka bilan ishlab bo'lmaydi
+    where: { id: pipelineId, workspaceId, deletedAt: null },
     select: { id: true, departmentId: true, orgUnitId: true },
   })
 
@@ -160,7 +161,7 @@ export async function ensureStageScope(
   stageId: string
 ): Promise<ScopeResult<ScopedStage>> {
   const stage = await prisma.stage.findFirst({
-    where: { id: stageId, workspaceId, deletedAt: null },
+    where: { id: stageId, workspaceId, deletedAt: null, pipeline: { deletedAt: null } },
     select: {
       id: true,
       pipelineId: true,

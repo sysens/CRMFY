@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/server/db"
+import { listLeadSlaEnabledWorkspaceIds } from "@/lib/server/workspace-automation-settings"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 export interface LeadSlaWorkspace {
@@ -11,10 +12,16 @@ export interface LeadSlaLead {
   title: string | null
 }
 
-export function listLeadSlaWorkspaces(): Promise<LeadSlaWorkspace[]> {
-  return prisma.workspace.findMany({
-    select: { id: true },
-  })
+/** Bitta ishga tushishda bitta qoida bo'yicha qayta ishlanadigan lidlar chegarasi. */
+const LEAD_SLA_BATCH_LIMIT = 500
+
+/**
+ * Faqat Lead SLA yoqilgan (opt-in yoki "education_consulting" default) workspace'lar.
+ * Boshqa sohalardagi workspace'larda lidlar avtomatik yopilmaydi.
+ */
+export async function listLeadSlaWorkspaces(): Promise<LeadSlaWorkspace[]> {
+  const workspaceIds = await listLeadSlaEnabledWorkspaceIds()
+  return workspaceIds.map((id) => ({ id }))
 }
 
 export function listLeadsPastSlaThreshold(input: {
@@ -34,6 +41,8 @@ export function listLeadsPastSlaThreshold(input: {
       ownerId: true,
       title: true,
     },
+    orderBy: { updatedAt: "asc" },
+    take: LEAD_SLA_BATCH_LIMIT,
   })
 }
 
@@ -123,6 +132,8 @@ export function listLeadsPastAutoMoveThreshold(input: {
       updatedAt: { lte: input.threshold },
     },
     select: { id: true, ownerId: true, title: true },
+    orderBy: { updatedAt: "asc" },
+    take: LEAD_SLA_BATCH_LIMIT,
   })
 }
 

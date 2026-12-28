@@ -15,10 +15,14 @@ const REQUIRED_WEB_ENV = [
   "NEXT_PUBLIC_PUSHER_CLUSTER",
 ]
 
-const OPTIONAL_WEB_ENV = ["APP_URL"]
+const isProduction = process.env.NODE_ENV === "production"
+// APP_URL production'da majburiy (havolalar, OAuth callback, cookie). Dev'da faqat ogohlantirish.
+const PRODUCTION_REQUIRED_WEB_ENV = ["APP_URL"]
+const OPTIONAL_WEB_ENV = isProduction ? ["HEALTHCHECK_SECRET", "CHANNEL_ENCRYPTION_KEY"] : ["APP_URL"]
 
 function validateWebRuntimeEnv() {
-  const missingRequired = REQUIRED_WEB_ENV.filter((key) => {
+  const requiredKeys = [...REQUIRED_WEB_ENV, ...(isProduction ? PRODUCTION_REQUIRED_WEB_ENV : [])]
+  const missingRequired = requiredKeys.filter((key) => {
     const value = process.env[key]
     return typeof value !== "string" || value.trim().length === 0
   })
@@ -38,6 +42,19 @@ function validateWebRuntimeEnv() {
   if (missingOptional.length > 0) {
     console.warn(
       `[runtime-env] Optional but recommended environment variables for web are missing: ${missingOptional.join(", ")}`
+    )
+  }
+
+  const channelEncryptionKey = process.env.CHANNEL_ENCRYPTION_KEY?.trim()
+  if (channelEncryptionKey && channelEncryptionKey.length < 32) {
+    console.error("[runtime-env] CHANNEL_ENCRYPTION_KEY must be at least 32 characters")
+    process.exit(1)
+  }
+
+  const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN?.trim()
+  if (r2PublicDomain && !/^https:\/\/[^/\s]+/i.test(r2PublicDomain)) {
+    console.error(
+      "[runtime-env] R2_PUBLIC_DOMAIN must be an absolute https:// URL (e.g. https://cdn.example.com) — attachment URLs will be rejected"
     )
   }
 

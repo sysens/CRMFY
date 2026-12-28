@@ -11,7 +11,7 @@ vi.mock('../server/redis', () => ({
   }
 }))
 
-import { checkApiRateLimit, checkRateLimit, apiRateLimiter, authRateLimiter, getIP, mediaRateLimiter } from '../server/rate-limit'
+import { checkApiRateLimit, checkRateLimit, apiRateLimiter, authRateLimiter, getIP, mediaRateLimiter, peekRateLimit, resetRateLimit } from '../server/rate-limit'
 
 afterEach(() => {
   vi.clearAllMocks()
@@ -100,6 +100,47 @@ describe('Rate Limit Utilities', () => {
     })
   })
 
+  describe('peekRateLimit / resetRateLimit', () => {
+    it('reports exhaustion without incrementing the counter', async () => {
+      const { redis } = await import('../server/redis')
+      vi.mocked(redis.get).mockResolvedValue('10')
+
+      const result = await peekRateLimit('acct:hash', {
+        windowMs: 15 * 60 * 1000,
+        maxRequests: 10,
+        keyPrefix: 'ratelimit:login:account',
+      })
+
+      expect(result.allowed).toBe(false)
+      expect(result.retryAfter).toBeGreaterThan(0)
+      expect(redis.incr).not.toHaveBeenCalled()
+    })
+
+    it('allows when below the threshold', async () => {
+      const { redis } = await import('../server/redis')
+      vi.mocked(redis.get).mockResolvedValue('3')
+
+      const result = await peekRateLimit('acct:hash', {
+        windowMs: 60000,
+        maxRequests: 10,
+        keyPrefix: 'ratelimit:login:account',
+      })
+
+      expect(result.allowed).toBe(true)
+      expect(result.remaining).toBe(7)
+      expect(redis.incr).not.toHaveBeenCalled()
+    })
+
+    it('deletes the counter key on reset', async () => {
+      const { redis } = await import('../server/redis')
+      vi.mocked(redis.del).mockResolvedValue(1)
+
+      await resetRateLimit('acct:hash', 'ratelimit:login:account')
+
+      expect(redis.del).toHaveBeenCalledWith(expect.stringContaining('ratelimit:login:account'))
+    })
+  })
+
   describe('getIP', () => {
     it('should not trust forwarded headers in development by default', () => {
       vi.stubEnv('NODE_ENV', 'development')
@@ -116,12 +157,13 @@ describe('Rate Limit Utilities', () => {
       expect(ip).toBe('10.0.0.1')
     })
 
-    it('should prefer trusted forwarded headers in production', () => {
+    it('should not trust proxy headers just because a client-supplied cf-ray header exists', () => {
       vi.stubEnv('NODE_ENV', 'production')
 
       const ip = getIP({
         headers: {
           'cf-ray': 'test-ray',
+          'cf-connecting-ip': '203.0.113.99',
           'x-forwarded-for': '198.51.100.10, 10.0.0.1',
         },
         socket: {
@@ -129,7 +171,71 @@ describe('Rate Limit Utilities', () => {
         },
       })
 
+      expect(ip).toBe('10.0.0.1')
+    })
+
+    it('should ignore spoofable Forwarded, CF-Connecting-IP and X-Real-IP headers by default', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('TRUST_PROXY_HEADERS', 'true')
+
+      const ip = getIP({
+        headers: {
+          forwarded: 'for=203.0.113.1',
+          'cf-connecting-ip': '203.0.113.2',
+          'x-real-ip': '203.0.113.3',
+          'x-forwarded-for': '203.0.113.4, 198.51.100.10',
+        },
+      })
+
       expect(ip).toBe('198.51.100.10')
+    })
+
+    it('should not let a client rotate its rate-limit identity via a spoofed X-Forwarded-For prefix', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('TRUST_PROXY_HEADERS', 'true')
+
+      const first = getIP({ headers: { 'x-forwarded-for': '1.1.1.1, 198.51.100.10' } })
+      const second = getIP({ headers: { 'x-forwarded-for': '2.2.2.2, 198.51.100.10' } })
+
+      expect(first).toBe('198.51.100.10')
+      expect(second).toBe('198.51.100.10')
+    })
+
+    it('should honour TRUSTED_PROXY_HOPS when multiple trusted proxies append to X-Forwarded-For', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('TRUST_PROXY_HEADERS', 'true')
+      vi.stubEnv('TRUSTED_PROXY_HOPS', '2')
+
+      const ip = getIP({
+        headers: { 'x-forwarded-for': '6.6.6.6, 198.51.100.10, 10.0.0.5' },
+      })
+
+      expect(ip).toBe('198.51.100.10')
+    })
+
+    it('should trust CF-Connecting-IP only when TRUST_CLOUDFLARE=true', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('TRUST_PROXY_HEADERS', 'true')
+      vi.stubEnv('TRUST_CLOUDFLARE', 'true')
+
+      const ip = getIP({
+        headers: {
+          'cf-connecting-ip': '203.0.113.2',
+          'x-forwarded-for': '198.51.100.10',
+        },
+      })
+
+      expect(ip).toBe('203.0.113.2')
+    })
+
+    it('should trust X-Real-IP only when TRUST_X_REAL_IP=true', () => {
+      vi.stubEnv('NODE_ENV', 'production')
+      vi.stubEnv('TRUST_PROXY_HEADERS', 'true')
+
+      expect(getIP({ headers: { 'x-real-ip': '203.0.113.3' }, socket: { remoteAddress: '10.0.0.1' } })).toBe('10.0.0.1')
+
+      vi.stubEnv('TRUST_X_REAL_IP', 'true')
+      expect(getIP({ headers: { 'x-real-ip': '203.0.113.3' }, socket: { remoteAddress: '10.0.0.1' } })).toBe('203.0.113.3')
     })
 
     it('should fall back to remote address when proxy headers are not trusted', () => {
@@ -153,7 +259,7 @@ describe('Rate Limit Utilities', () => {
 
       const ip = getIP({
         headers: {
-          'x-forwarded-for': '198.51.100.10, 10.0.0.1',
+          'x-forwarded-for': '198.51.100.10',
         },
         socket: {
           remoteAddress: '10.0.0.1',
@@ -168,7 +274,7 @@ describe('Rate Limit Utilities', () => {
 
       const ip = getIP({
         headers: {
-          'x-forwarded-for': '198.51.100.10, 10.0.0.1',
+          'x-forwarded-for': '198.51.100.10',
           'x-forwarded-proto': 'https',
           'x-forwarded-host': 'crmfy.uz',
         },
@@ -180,7 +286,7 @@ describe('Rate Limit Utilities', () => {
       expect(ip).toBe('198.51.100.10')
     })
 
-    it('should parse RFC7239 forwarded header in production auto mode', () => {
+    it('should ignore the client-controlled RFC7239 Forwarded header', () => {
       vi.stubEnv('NODE_ENV', 'production')
 
       const ip = getIP({
@@ -193,7 +299,7 @@ describe('Rate Limit Utilities', () => {
         },
       })
 
-      expect(ip).toBe('198.51.100.10')
+      expect(ip).toBe('10.0.0.1')
     })
 
     it('should ignore spoofed forwarded headers when the direct remote address is public', () => {

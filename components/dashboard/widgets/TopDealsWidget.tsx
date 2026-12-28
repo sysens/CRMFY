@@ -5,10 +5,13 @@ import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { TopDeal } from '../types'
+import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currency'
 
 interface TopDealsWidgetProps {
   deals: TopDeal[]
   onClickDeal: (id: string) => void
+  /** Server javobidagi valyuta */
+  currency?: string
 }
 
 interface DecoratedDeal {
@@ -62,8 +65,17 @@ function resolveSourceColor(slug?: string | null, name?: string | null): ColorTr
   return UNKNOWN_SOURCE_COLOR
 }
 
-export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
+export function TopDealsWidget({ deals, onClickDeal, currency: responseCurrency }: TopDealsWidgetProps) {
+  const workspaceCurrency = useDashboardCurrency(responseCurrency)
   const decoratedDeals = React.useMemo(() => decorateDeals(deals), [deals])
+  const currencyByDealId = React.useMemo(
+    () => new Map(deals.map((deal) => [deal.id, deal.currency || workspaceCurrency])),
+    [deals, workspaceCurrency]
+  )
+  const formatCurrency = (deal: { id: string; valueCents: number }) =>
+    formatMoneyFromCents(deal.valueCents, currencyByDealId.get(deal.id) ?? workspaceCurrency)
+  const formatCompactCurrency = (deal: { id: string; valueCents: number }) =>
+    formatMoneyFromCents(deal.valueCents, currencyByDealId.get(deal.id) ?? workspaceCurrency, { compact: true })
 
   return (
     <Card className="h-full min-h-120 overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
@@ -80,7 +92,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
                 className="relative h-full overflow-hidden border-r border-card/80 last:border-r-0 dark:border-neutral-900"
                 key={deal.id}
                 style={{ width: `${Math.max(4, deal.sharePercent)}%` }}
-                title={`${deal.name}: ${formatCurrency(deal.valueCents)}`}
+                title={`${deal.name}: ${formatCurrency(deal)}`}
               >
                 <span className={cn('absolute inset-0', deal.segmentFillClassName)} />
                 <span className={cn('absolute inset-y-0 left-0 w-0.5', deal.segmentEdgeClassName)} />
@@ -123,7 +135,7 @@ export function TopDealsWidget({ deals, onClickDeal }: TopDealsWidgetProps) {
                 ) : (
                   <ArrowDownRight className="h-3 w-3 text-rose-400" />
                 )}
-                {formatCompactCurrency(deal.valueCents)}
+                {formatCompactCurrency(deal)}
               </span>
             </button>
           ))}
@@ -165,19 +177,3 @@ function decorateDeals(deals: TopDeal[]): DecoratedDeal[] {
   })
 }
 
-function formatCurrency(valueCents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    currency: 'USD',
-    maximumFractionDigits: 0,
-    style: 'currency',
-  }).format(valueCents / 100)
-}
-
-function formatCompactCurrency(valueCents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    currency: 'USD',
-    maximumFractionDigits: 1,
-    notation: 'compact',
-    style: 'currency',
-  }).format(valueCents / 100)
-}

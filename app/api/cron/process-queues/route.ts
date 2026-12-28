@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
-import { processQueueOnce, requeueTimedOutProcessingJobs } from "@/lib/server/queue"
+import {
+  processQueueOnce,
+  promoteDueDelayedJobs,
+  requeueTimedOutProcessingJobs,
+} from "@/lib/server/queue"
 import { logger } from "@/lib/server/logger"
 import { sendEmail } from "@/lib/server/email"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
@@ -8,7 +12,11 @@ import { processOutboundMessage } from "@/lib/server/outbound"
 import { processInboundMessage } from "@/lib/server/inbound"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 import { PDF_PROCESSING_QUEUE, processPdfProcessingJob } from "@/lib/server/pdf-processing"
-import { deliverWebhook, type WebhookDeliveryPayload } from "@/lib/server/webhooks"
+import { deliverWebhook, WEBHOOK_DELIVERY_QUEUE, type WebhookDeliveryPayload } from "@/lib/server/webhooks"
+import { APP_EVENTS_QUEUE } from "@/lib/server/events"
+import { DELAYED_AUTOMATION_QUEUE } from "@/lib/server/automations/types"
+import { WORKFLOW_EXECUTION_QUEUE } from "@/lib/server/services/workflow/workflow.types"
+import { QueueConfigValues } from "@/lib/constants"
 import {
   processTelegramMediaJob,
   TELEGRAM_MEDIA_PROCESSING_TIMEOUT_MS,
@@ -16,6 +24,20 @@ import {
 
 export const runtime = "nodejs"
 export const maxDuration = 240
+
+/**
+ * Queues consumed only by the long-running worker process. The cron route does not run
+ * their processors, but it promotes their due delayed jobs (time-based automations,
+ * wait_delay continuations, workflow wait nodes, webhook retries, job retries with backoff)
+ * so they become runnable even if the worker's own promotion lags.
+ */
+const WORKER_ONLY_DELAYED_QUEUES = [
+  APP_EVENTS_QUEUE,
+  QueueConfigValues.TIME_BASED_AUTOMATION_QUEUE,
+  DELAYED_AUTOMATION_QUEUE,
+  WORKFLOW_EXECUTION_QUEUE,
+  WEBHOOK_DELIVERY_QUEUE,
+] as const
 
 async function processEmail(data: {
   to: string
@@ -98,6 +120,7 @@ export async function GET(req: NextRequest) {
       conversations: 0,
       messages: 0,
     },
+    promotedDelayed: 0,
     recovered: {
       outbound: 0,
       inbound: 0,
@@ -108,6 +131,16 @@ export async function GET(req: NextRequest) {
       pdf: 0,
     },
     errors: [] as string[],
+  }
+
+  for (const queueName of WORKER_ONLY_DELAYED_QUEUES) {
+    try {
+      results.promotedDelayed += await promoteDueDelayedJobs(queueName, 500)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Unknown error"
+      results.errors.push(`delayed-promotion:${queueName}: ${msg}`)
+      logger.error({ err, queue: queueName }, "Failed to promote delayed jobs")
+    }
   }
 
   try {

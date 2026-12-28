@@ -4,7 +4,10 @@ import { z } from "zod"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateWorkspaceCache } from "@/lib/server/cache"
 import { prisma } from "@/lib/server/db"
+import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { badRequest, conflict, forbidden, jsonSuccess } from "@/lib/server/responses"
+import { buildCurrencyWhere, buildWonDealWhere } from "@/lib/server/services/analytics/deal-outcome"
+import { getWorkspaceDefaultCurrency } from "@/lib/server/services/analytics/workspace-time-zone"
 
 export const dynamic = "force-dynamic"
 
@@ -55,8 +58,14 @@ type SalesTargetOverview = {
   performers: SalesTargetPerformer[]
 }
 
-function ensureSuperAdmin(auth: AuthenticatedContext) {
-  return auth.user.isAdmin ? null : forbidden("Faqat super admin savdo rejasini boshqarishi mumkin")
+/**
+ * Savdo rejasi workspace darajasidagi sozlama: workspace admini yoki
+ * workspace:manage huquqi bor xodim boshqaradi (platforma super-admini emas).
+ */
+async function ensureWorkspaceManager(auth: AuthenticatedContext) {
+  if (auth.member.role === "admin" || auth.user.isAdmin) return null
+  if (await hasPermissionForAuth(auth, "workspace:manage")) return null
+  return forbidden("Savdo rejasini faqat workspace administratori boshqarishi mumkin")
 }
 
 function parseDateOnly(value: string, boundary: "start" | "end"): Date | null {
@@ -163,6 +172,8 @@ async function buildOverview(
     return { target: null, actualCents: 0, fulfillment: 0, chartData: [], performers: [] }
   }
 
+  // Reja summasi workspace asosiy valyutasida — faqat shu valyutadagi bitimlar qo'shiladi
+  const currency = await getWorkspaceDefaultCurrency(workspaceId)
   const [members, deals, userTargets] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -178,8 +189,8 @@ async function buildOverview(
       where: {
         workspaceId,
         deletedAt: null,
-        status: "won",
         closedAt: { gte: target.startDate, lte: target.endDate },
+        AND: [buildWonDealWhere(), buildCurrencyWhere(currency)],
       },
       select: { ownerId: true, valueCents: true, closedAt: true },
     }),
@@ -238,7 +249,7 @@ async function buildOverview(
 }
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext) => {
-  const blocked = ensureSuperAdmin(auth)
+  const blocked = await ensureWorkspaceManager(auth)
   if (blocked) return blocked
 
   const targets = await prisma.salesTarget.findMany({
@@ -261,7 +272,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  const blocked = ensureSuperAdmin(auth)
+  const blocked = await ensureWorkspaceManager(auth)
   if (blocked) return blocked
 
   const parsed = upsertSalesTargetSchema.safeParse(await req.json().catch(() => null))

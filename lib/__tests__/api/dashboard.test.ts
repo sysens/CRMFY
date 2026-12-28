@@ -73,7 +73,13 @@ vi.mock('@/lib/server/csrf', () => ({
 vi.mock('@/lib/server/cache', () => ({
   getCached: vi.fn((_key: string, fn: () => Promise<unknown>) => fn()),
   invalidateTag: vi.fn(),
+  getDashboardCacheVersion: vi.fn(() => Promise.resolve(3)),
   withSWRCache: vi.fn((_key: string, _options: unknown, fn: () => Promise<unknown>) => fn()),
+}))
+
+vi.mock('@/lib/server/services/analytics/workspace-time-zone', () => ({
+  getWorkspaceTimeZone: vi.fn(() => Promise.resolve('Asia/Tashkent')),
+  getWorkspaceDefaultCurrency: vi.fn(() => Promise.resolve('UZS')),
 }))
 
 vi.mock('@/lib/server/permissions', () => ({
@@ -96,14 +102,12 @@ vi.mock('@/lib/server/services/dashboard', () => ({
     pipelines: [],
     allPipelines: [],
     tasks: { overdueCount: 0, todayCount: 0, tomorrowCount: 0, totalPendingCount: 0 },
-    taskCalendar: { year: new Date().getFullYear(), monthIndex: new Date().getMonth(), tasks: [] },
     managers: [],
     leadSources: [],
     branches: [],
     allBranches: [],
     forecast: [],
     priorityStats: [],
-    errorStats: [],
     wonValueCents: 0,
     wonValueTrend: [],
     totalOpenValueCents: 0,
@@ -112,9 +116,9 @@ vi.mock('@/lib/server/services/dashboard', () => ({
     winRate: 0,
     avgDealDurationDays: 0,
     targetStats: null,
-    employeePresenceHeatmap: { year: new Date().getFullYear(), employees: [] },
     topDeals: [],
-    recentActivities: [],
+    currency: 'UZS',
+    otherCurrencyDealCount: 0,
   })),
 }))
 
@@ -143,11 +147,48 @@ describe('Dashboard Stats API', () => {
 
       vi.mocked(getAuth).mockResolvedValue(createMockAuth({ membership: { role: 'custom' as Role } }))
 
-      const req = new NextRequest('http://localhost:3000/api/dashboard/stats?period=month')
+      const req = new NextRequest('http://localhost:3000/api/dashboard/stats?period=thisMonth')
       const { GET } = await import('@/app/api/dashboard/stats/route')
       const response = await GET(req)
 
       expect(response.status).toBe(200)
+    })
+
+    it('should reject an unknown period and an out-of-range tzOffsetMinutes', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth())
+      const { GET } = await import('@/app/api/dashboard/stats/route')
+
+      const badPeriod = await GET(new NextRequest('http://localhost:3000/api/dashboard/stats?period=month'))
+      expect(badPeriod.status).toBe(400)
+
+      const badOffset = await GET(new NextRequest('http://localhost:3000/api/dashboard/stats?tzOffsetMinutes=99999'))
+      expect(badOffset.status).toBe(400)
+    })
+
+    it('should pass workspace timezone, currency and separate task scope, and version the cache key', async () => {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { hasPermissionForAuth } = await import('@/lib/server/permissions')
+      const { withSWRCache } = await import('@/lib/server/cache')
+      const { fetchDashboardStatsOptimized } = await import('@/lib/server/services/dashboard')
+
+      vi.mocked(getAuth).mockResolvedValue(createMockAuth({ membership: { role: 'custom' as Role } }))
+      vi.mocked(hasPermissionForAuth).mockImplementation(async (_auth, permission) => permission === 'deals:view_all')
+
+      const { GET } = await import('@/app/api/dashboard/stats/route')
+      const response = await GET(new NextRequest('http://localhost:3000/api/dashboard/stats?period=thisMonth'))
+
+      expect(response.status).toBe(200)
+      expect(fetchDashboardStatsOptimized).toHaveBeenCalledWith(expect.objectContaining({
+        canViewAllDeals: true,
+        canViewAllTasks: false,
+        timeZone: 'Asia/Tashkent',
+        currency: 'UZS',
+      }))
+      const cacheKey = vi.mocked(withSWRCache).mock.calls.at(-1)?.[0] as string
+      expect(cacheKey).toContain(':3:')
+      expect(cacheKey).toContain('d=all')
+      expect(cacheKey).toContain('t=user-1')
     })
 
     it('should filter by branch', async () => {

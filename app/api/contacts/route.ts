@@ -2,19 +2,21 @@ import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
-import { checkPermission, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canAccessEntity, checkPermission, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { sanitizeText, sanitizeEmail as sanitizeEmailInput, sanitizePhoneNumber, sanitizeSearchQuery } from "@/lib/server/sanitize"
+import { sanitizePlainText, sanitizeEmail as sanitizeEmailInput, sanitizeSearchQuery } from "@/lib/server/sanitize"
 import {
   IdentityConflictError,
   assertNoIdentifierConflicts,
   findContactByIdentifiers,
+  getWorkspacePhoneCountry,
   normalizeEmail,
   normalizePhone,
   formatName,
   upsertIdentitiesForContact,
   type ContactIdentityInput,
 } from "@/lib/server/contacts"
+import type { AuthContext } from "@/lib/server/auth"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   assertRequiredCustomFields,
@@ -47,7 +49,6 @@ type ContactDedupedUpdateData = {
   name?: string
   phone?: string | null
   email?: string | null
-  deletedAt?: null
   ownerId?: string | null
   serviceTypeId?: string
   universityId?: string | null
@@ -60,6 +61,19 @@ type ContactDedupedUpdateData = {
   utmCampaign?: string
   utmTerm?: string
   utmContent?: string
+}
+
+/** Dedup topgan kontaktni joriy foydalanuvchi tahrirlay olmasa — 409 qaytariladi */
+class ContactExistsError extends Error {
+  constructor(readonly existingId: string) {
+    super("Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud")
+    this.name = "ContactExistsError"
+  }
+}
+
+async function canEditExistingContact(auth: AuthContext, contact: { ownerId: string | null }): Promise<boolean> {
+  if (!(await hasResourceActionForAuth(auth, "contacts", "edit"))) return false
+  return canAccessEntity(auth, contact, "contacts:edit_all")
 }
 
 async function serializeContact(workspaceId: string, contactId: string) {
@@ -214,15 +228,16 @@ function toContactRequestBody(
   }
 }
 
-function normalizeContactInput(body: ContactRequestBody) {
+function normalizeContactInput(body: ContactRequestBody, phoneCountry: string | null) {
   const email = normalizeEmail(body.email ? sanitizeEmailInput(body.email) : null)
-  const phone = normalizePhone(body.phone ? sanitizePhoneNumber(body.phone) : null)
-  const name = sanitizeText(formatName(body.name ?? null) ?? '')
+  const phone = normalizePhone(body.phone ?? null, phoneCountry)
+  // Xom matn (HTML-encode emas); bo'sh ism hech qachon mavjud ismni o'chirmaydi
+  const name = sanitizePlainText(formatName(body.name ?? null) ?? '', 255)
   const identities = (body.identities ?? []).map((ident) => ({
     provider: ident.provider,
     externalId: ident.externalId,
     username: ident.username ?? null,
-    phone: normalizePhone(ident.phone ?? null),
+    phone: normalizePhone(ident.phone ?? null, phoneCountry),
   })) as ContactIdentityInput[]
 
   return { email, phone, name, identities }
@@ -246,10 +261,22 @@ async function resolveLeadSourceWithDb(
   return null
 }
 
-async function validateContactRequest(body: ContactRequestBody, workspaceId: string, db: DbClient = prisma) {
-  const { email, phone, name, identities } = normalizeContactInput(body)
+async function validateContactRequest(
+  body: ContactRequestBody,
+  workspaceId: string,
+  phoneCountry: string | null,
+  db: DbClient = prisma
+) {
+  const { email, phone, name, identities } = normalizeContactInput(body, phoneCountry)
   const leadSourceIdValue = await resolveLeadSourceWithDb(workspaceId, db, body.leadSourceId, body.leadSource)
-  const dedupedContact = await findContactByIdentifiers({ workspaceId, email, phone, identities, db })
+  const dedupedContact = await findContactByIdentifiers({
+    workspaceId,
+    email,
+    phone,
+    identities,
+    db,
+    defaultCountry: phoneCountry,
+  })
 
   await assertNoIdentifierConflicts({
     workspaceId,
@@ -258,6 +285,7 @@ async function validateContactRequest(body: ContactRequestBody, workspaceId: str
     phone,
     identities,
     db,
+    defaultCountry: phoneCountry,
   })
 
   return { email, phone, name, identities, leadSourceIdValue, dedupedContact }
@@ -289,38 +317,53 @@ async function createOrUpdateContact(
 ) {
   const { email, phone, name, leadSourceIdValue, dedupedContact } = validated
 
-  const data: ContactDedupedUpdateData = {
-    name,
-    phone,
-    email,
-    deletedAt: null,
-    ownerId: body.ownerId ?? undefined,
-    serviceTypeId: body.serviceTypeId ?? undefined,
-    universityId: body.universityId === null ? null : body.universityId ?? undefined,
-    facultyId: body.facultyId === null ? null : body.facultyId ?? undefined,
-    programId: body.programId === null ? null : body.programId ?? undefined,
-    archivedAt: null,
-    leadSourceId: leadSourceIdValue ?? undefined,
-    utmSource: body.utmSource,
-    utmMedium: body.utmMedium,
-    utmCampaign: body.utmCampaign,
-    utmTerm: body.utmTerm,
-    utmContent: body.utmContent,
-  }
-
   let contactId: string
+  let data: ContactDedupedUpdateData
 
   if (dedupedContact) {
-    const updated = await db.contact.update({
-      where: { id: dedupedContact.id, workspaceId },
-      data: Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined)),
-    })
-    contactId = updated.id
+    // Mavjud kontakt: faqat BO'SH maydonlar to'ldiriladi — hech narsa ustidan yozilmaydi
+    // (ilgari nom '' ga, telefon/email null ga almashib ketardi)
+    data = {
+      ...(!dedupedContact.name && name ? { name } : {}),
+      ...(!dedupedContact.phone && phone ? { phone } : {}),
+      ...(!dedupedContact.email && email ? { email } : {}),
+      ...(!dedupedContact.ownerId && body.ownerId ? { ownerId: body.ownerId } : {}),
+      ...(!dedupedContact.serviceTypeId && body.serviceTypeId ? { serviceTypeId: body.serviceTypeId } : {}),
+      ...(!dedupedContact.universityId && body.universityId ? { universityId: body.universityId } : {}),
+      ...(!dedupedContact.facultyId && body.facultyId ? { facultyId: body.facultyId } : {}),
+      ...(!dedupedContact.programId && body.programId ? { programId: body.programId } : {}),
+      ...(!dedupedContact.leadSourceId && leadSourceIdValue ? { leadSourceId: leadSourceIdValue } : {}),
+      // Arxivlangan kontakt qayta "yaratilsa" — ro'yxatda ko'rinishi uchun arxivdan chiqariladi
+      ...(dedupedContact.archivedAt ? { archivedAt: null } : {}),
+    }
+    if (Object.keys(data).length > 0) {
+      await db.contact.update({
+        where: { id: dedupedContact.id, workspaceId },
+        data,
+      })
+    }
+    contactId = dedupedContact.id
   } else {
+    data = {
+      name,
+      phone,
+      email,
+      ownerId: body.ownerId ?? null,
+      serviceTypeId: body.serviceTypeId ?? undefined,
+      universityId: body.universityId ?? null,
+      facultyId: body.facultyId ?? null,
+      programId: body.programId ?? null,
+      leadSourceId: leadSourceIdValue ?? undefined,
+      utmSource: body.utmSource,
+      utmMedium: body.utmMedium,
+      utmCampaign: body.utmCampaign,
+      utmTerm: body.utmTerm,
+      utmContent: body.utmContent,
+    }
     const created = await db.contact.create({
       data: {
         workspaceId,
-        name,
+        name: name || null,
         phone,
         email,
         serviceTypeId: body.serviceTypeId ?? undefined,
@@ -329,6 +372,11 @@ async function createOrUpdateContact(
         programId: body.programId ?? undefined,
         ownerId: body.ownerId,
         leadSourceId: leadSourceIdValue ?? undefined,
+        utmSource: body.utmSource,
+        utmMedium: body.utmMedium,
+        utmCampaign: body.utmCampaign,
+        utmTerm: body.utmTerm,
+        utmContent: body.utmContent,
       },
     })
     contactId = created.id
@@ -404,11 +452,16 @@ export async function POST(req: NextRequest) {
   if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const workspaceId = auth.workspace.id
   const canEditAllContacts = await hasPermissionForAuth(auth, "contacts:edit_all")
+  // Egasiz kontakt yaratmaymiz — default: joriy foydalanuvchi
+  if (!body.ownerId) {
+    body.ownerId = auth.user.id
+  }
+  const phoneCountry = await getWorkspacePhoneCountry(workspaceId)
 
   if (!canEditAllContacts && body.ownerId && body.ownerId !== auth.user.id) {
     return NextResponse.json({ error: "Siz kontaktni boshqa xodimga biriktira olmaysiz" }, { status: 403 })
   }
-  if (body.ownerId) {
+  if (body.ownerId && body.ownerId !== auth.user.id) {
     const ownerMembership = await prisma.workspaceMember.findUnique({
       where: {
         workspaceId_userId: {
@@ -425,7 +478,10 @@ export async function POST(req: NextRequest) {
 
   try {
     const writeResult = await prisma.$transaction(async (tx: TransactionClient) => {
-      const validated = await validateContactRequest(body, workspaceId, tx)
+      const validated = await validateContactRequest(body, workspaceId, phoneCountry, tx)
+      if (validated.dedupedContact && !(await canEditExistingContact(auth, validated.dedupedContact))) {
+        throw new ContactExistsError(validated.dedupedContact.id)
+      }
       const hasServiceTypeInput = body.serviceTypeId !== undefined
       const serviceType = await resolveServiceTypeContext({
         workspaceId,
@@ -508,6 +564,12 @@ export async function POST(req: NextRequest) {
     const result = await serializeContact(workspaceId, writeResult.contactId)
     return NextResponse.json({ contact: result, deduped: writeResult.isDeduped })
   } catch (err) {
+    if (err instanceof ContactExistsError) {
+      return NextResponse.json(
+        { error: err.message, code: "CONTACT_EXISTS", existingId: err.existingId },
+        { status: 409 }
+      )
+    }
     if (err instanceof IdentityConflictError) {
       return NextResponse.json({ error: err.message }, { status: 409 })
     }

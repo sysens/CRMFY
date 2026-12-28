@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
+import { buildWorkspaceSettingsData, ensureIndustryDefaultPipeline } from "@/lib/server/workspace-provisioning"
+import { invalidateWorkspaceSettings } from "@/lib/server/workspace-settings"
 
 const workspaceSchema = z.object({
   name: z.string().trim().min(1, "Workspace nomi majburiy").max(100),
+  industry: z.string().trim().max(50).optional(),
+  defaultCurrency: z.string().trim().max(3).optional(),
+  timezone: z.string().trim().max(64).optional(),
+  locale: z.string().trim().max(5).optional(),
+  country: z.string().trim().max(2).optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -27,7 +35,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.errors[0]?.message || "Invalid body" }, { status: 400 })
   }
 
-  const { name } = parsed.data
+  const { name, ...settingsInput } = parsed.data
 
   const activeWorkspaceId = auth.membership?.workspaceId ?? auth.workspace?.id ?? null
 
@@ -45,42 +53,32 @@ export async function POST(req: NextRequest) {
       data: { name }
     })
   } else {
-    // Create new workspace
-    workspace = await prisma.workspace.create({
-      data: {
-        name,
-        trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14 days trial
-      }
-    })
-
-    // Add user as admin member
-    const adminRole = await ensureWorkspaceAdminRole(workspace.id)
-    await prisma.workspaceMember.create({
-      data: {
-        workspaceId: workspace.id,
-        userId: auth.user.id,
-        role: 'admin',
-        customRoleId: adminRole.id,
-      }
-    })
-
-    // Create default pipeline with stages
-    await prisma.pipeline.create({
-      data: {
-        name: "Sotuv voronkasi",
-        workspaceId: workspace.id,
-        stages: {
-          create: [
-            { name: "Yangi", color: "#3B82F6", order: 0, stageType: "normal" },
-            { name: "Aloqa qilindi", color: "#8B5CF6", order: 1, stageType: "normal" },
-            { name: "Taklif yuborildi", color: "#EC4899", order: 2, stageType: "normal" },
-            { name: "Muzokara", color: "#F59E0B", order: 3, stageType: "normal" },
-            { name: "Yopildi (Muvaffaqiyatli)", color: "#10B981", order: 4, stageType: "won" },
-            { name: "Yopildi (Rad etildi)", color: "#EF4444", order: 5, stageType: "lost" },
-          ]
+    // Create new workspace — sanoat presetidan modullar, lokalizatsiya va voronka bilan
+    const settingsData = buildWorkspaceSettingsData(settingsInput)
+    workspace = await prisma.$transaction(async (tx: TransactionClient) => {
+      const created = await tx.workspace.create({
+        data: {
+          name,
+          trialEndsAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14 days trial
+          ...settingsData,
         }
-      }
+      })
+
+      // Add user as admin member
+      const adminRole = await ensureWorkspaceAdminRole(created.id, tx)
+      await tx.workspaceMember.create({
+        data: {
+          workspaceId: created.id,
+          userId: auth.user.id,
+          role: 'admin',
+          customRoleId: adminRole.id,
+        }
+      })
+
+      await ensureIndustryDefaultPipeline(tx, created.id, settingsData.industry)
+      return created
     })
+    await invalidateWorkspaceSettings(workspace.id)
   }
 
   // Update current session to include this workspaceId

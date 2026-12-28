@@ -432,7 +432,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2 mb-0">
             {visibleConfig.map(c => (
               <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
-                {renderWidget(c.id, { stats, period, pipelineId, userDisplayName, navigateToDeals })}
+                {renderWidget(c.id, { stats, period, pipelineId, branchId, userDisplayName, navigateToDeals })}
               </SortableWidget>
             ))}
           </div>

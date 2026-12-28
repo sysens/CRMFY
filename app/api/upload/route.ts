@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { withAuth } from "@/lib/server/api-handler"
-import { uploadFile } from "@/lib/server/storage"
+import { generateUnguessableStorageSegment, uploadFile } from "@/lib/server/storage"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { scanFile } from "@/lib/server/scanner"
 import { logger } from "@/lib/server/logger"
@@ -94,8 +94,11 @@ export const POST = withAuth(async (req, auth) => {
       .replace(/[^a-zA-Z0-9.-]/g, "-")
       .replace(/-+/g, "-")
 
-    const filename = `uploads/${auth.workspace?.id || "public"}/${Date.now()}-${sanitizedName}`
-    const url = await uploadFile(buffer, filename, file.type)
+    // Object key'da 128-bit tasodifiy segment: public URL'larni (pasport, shartnoma) taxmin qilib
+    // yoki sanab bo'lmaydi. Fayl nomi oxirgi segmentda qoladi (UI url.split('/').pop() bilan
+    // ko'rsatadi), asl nom esa Content-Disposition/metadata'da saqlanadi.
+    const filename = `uploads/${auth.workspace?.id || "public"}/${generateUnguessableStorageSegment()}/${sanitizedName || "file"}`
+    const url = await uploadFile(buffer, filename, file.type, { originalFileName: file.name })
     const uploadCompletedAt = Date.now()
 
     logger.info(

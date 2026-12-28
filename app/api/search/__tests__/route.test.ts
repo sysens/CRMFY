@@ -16,6 +16,8 @@ let currentAuth: SearchAuthContext = {
 }
 
 const globalSearch = vi.fn()
+const ownerScope = { contacts: "user_1", deals: "user_1", tasks: "user_1", leads: "user_1" }
+const buildGlobalSearchOwnerScope = vi.fn(async () => ownerScope)
 const hasResourceActionForAuth = vi.fn()
 const canViewAnalyticsForAuth = vi.fn()
 
@@ -29,6 +31,7 @@ vi.mock("@/lib/server/api-handler", () => ({
 
 vi.mock("@/lib/server/services/search.service", () => ({
   globalSearch,
+  buildGlobalSearchOwnerScope,
 }))
 
 vi.mock("@/lib/server/permissions", () => ({
@@ -81,6 +84,7 @@ describe("GET /api/search", () => {
       tasks: false,
       leads: false,
       navigationIds: ["nav-dashboard", "nav-contacts", "nav-inbox"],
+      ownerIds: ownerScope,
     })
   })
 })

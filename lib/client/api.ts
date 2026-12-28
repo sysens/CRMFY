@@ -19,12 +19,23 @@ import type {
 import { t } from "@/lib/i18n"
 import { toast } from "sonner"
 
+type ApiErrorBody = {
+  error?: string
+  code?: string
+  issues?: Record<string, string[]>
+  [key: string]: unknown
+}
+
 class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
     public issues?: Record<string, string[]>,
-    public retryAfter?: number
+    public retryAfter?: number,
+    /** Server xato kodi, masalan "MODULE_DISABLED", "CONTACT_EXISTS" */
+    public code?: string,
+    /** To'liq xato javobi (masalan `existingId` kabi qo'shimcha maydonlar uchun) */
+    public body?: ApiErrorBody
   ) {
     super(message)
     this.name = "ApiError"
@@ -162,10 +173,7 @@ async function request<T>(
   const retryAfter = parseRetryAfterSeconds(res.headers.get("retry-after"))
 
   if (res.status === 403) {
-    const errorData = (await res.json().catch(() => ({}))) as {
-      error?: string
-      issues?: Record<string, string[]>
-    }
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorBody
     const normalizedError = normalizePermissionMessage(errorData.error, res.status)
     if (errorData.error?.toLowerCase().includes("csrf")) {
       csrfToken = null
@@ -181,10 +189,7 @@ async function request<T>(
       })
       
       if (!retryRes.ok) {
-        const retryError = (await retryRes.json().catch(() => ({}))) as {
-          error?: string
-          issues?: Record<string, string[]>
-        }
+        const retryError = (await retryRes.json().catch(() => ({}))) as ApiErrorBody
         const normalizedRetryError = normalizePermissionMessage(retryError.error, retryRes.status)
         if (retryRes.status === 401 || retryRes.status === 403) {
           toast.warning(normalizedRetryError || t("errors.forbidden"))
@@ -193,21 +198,27 @@ async function request<T>(
           normalizedRetryError || t("errors.serverError"),
           retryRes.status,
           retryError.issues,
-          parseRetryAfterSeconds(retryRes.headers.get("retry-after"))
+          parseRetryAfterSeconds(retryRes.headers.get("retry-after")),
+          retryError.code,
+          retryError
         )
       }
       
       return retryRes.json()
     }
     toast.warning(normalizedError || t("errors.forbidden"))
-    throw new ApiError(normalizedError || t("errors.forbidden"), res.status, errorData.issues, retryAfter)
+    throw new ApiError(
+      normalizedError || t("errors.forbidden"),
+      res.status,
+      errorData.issues,
+      retryAfter,
+      errorData.code,
+      errorData
+    )
   }
 
   if (!res.ok) {
-    const errorData = (await res.json().catch(() => ({}))) as {
-      error?: string
-      issues?: Record<string, string[]>
-    }
+    const errorData = (await res.json().catch(() => ({}))) as ApiErrorBody
     const normalizedError = normalizePermissionMessage(errorData.error, res.status)
     if (res.status === 401 || res.status === 403) {
       toast.warning(normalizedError || t("errors.forbidden"))
@@ -216,7 +227,9 @@ async function request<T>(
       normalizedError || t("errors.serverError"),
       res.status,
       errorData.issues,
-      retryAfter
+      retryAfter,
+      errorData.code,
+      errorData
     )
   }
 

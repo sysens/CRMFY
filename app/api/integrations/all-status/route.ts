@@ -40,6 +40,8 @@ export async function GET(req: NextRequest) {
   const accounts = (await prisma.channelAccount.findMany({
     where: {
       workspaceId: auth.workspace.id,
+      // Integrations the user intentionally disconnected are not failures.
+      disconnectedAt: null,
     },
     select: {
       id: true,

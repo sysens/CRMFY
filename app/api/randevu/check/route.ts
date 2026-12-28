@@ -75,12 +75,24 @@ export const POST = withAuth(async (req, auth) => {
       checkData.eposta = email;
     }
 
-    logger.info({ checkData, checkType }, 'Randevu check started');
+    // Pasport/hujjat raqamlari, telefon va email loglarga yozilmaydi (PII).
+    logger.info({
+      checkType,
+      userId: auth.user.id,
+      workspaceId: auth.workspace?.id,
+      registrationNumberLength: checkData.basvuruNo.length,
+      documentNumberLength: checkData.pasaportBelgeNo.length,
+    }, 'Randevu check started');
 
     const randevuService = container.resolve(RandevuService);
     const result = await randevuService.checkStatus(checkData, auth.user.id);
 
-    logger.info({ result }, 'Randevu check completed');
+    logger.info({
+      success: result.success,
+      attempts: result.attempts,
+      hasStatus: Boolean(result.status),
+      userId: auth.user.id,
+    }, 'Randevu check completed');
 
     if (auth.workspace) {
       try {
@@ -120,4 +132,4 @@ export const POST = withAuth(async (req, auth) => {
     const errorMessage = error instanceof Error ? error.message : 'Xatolik yuz berdi';
     return NextResponse.json({ error: errorMessage }, { status: 500 });
   }
-});
+}, { requiredModule: "tr_residence" });

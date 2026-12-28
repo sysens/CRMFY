@@ -36,5 +36,5 @@ export const GET = withAuth(
       })),
     })
   },
-  { requireCsrf: false }
+  { requiredModule: "tr_residence", requireCsrf: false }
 )

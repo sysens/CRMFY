@@ -62,7 +62,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   }
 
   return jsonSuccess({ university })
-})
+}, { requiredModule: "education" })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
@@ -160,7 +160,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   return jsonSuccess({ university })
-})
+}, { requiredModule: "education" })
 
 export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "delete"))) {
@@ -194,4 +194,4 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
   await invalidateUniversitiesCache(workspaceId)
 
   return jsonSuccess({ success: true })
-})
+}, { requiredModule: "education" })

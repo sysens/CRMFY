@@ -25,6 +25,7 @@ interface WebhookSubscription {
 const WebhookSubscriptionsSettings = () => {
   const [subscriptions, setSubscriptions] = useState<WebhookSubscription[]>([])
   const [allowedEvents, setAllowedEvents] = useState<string[]>([])
+  const [maxSubscriptions, setMaxSubscriptions] = useState<number | null>(null)
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -40,6 +41,12 @@ const WebhookSubscriptionsSettings = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const selectedEvents = useMemo(() => new Set(detail?.events || []), [detail])
+  const allowedEventSet = useMemo(() => new Set(allowedEvents), [allowedEvents])
+  // Eski obunalarda endi yetkazilmaydigan (qo'llab-quvvatlanmaydigan) voqealar qolgan bo'lishi mumkin.
+  const unsupportedDetailEvents = useMemo(
+    () => (allowedEvents.length > 0 ? (detail?.events || []).filter((event) => !allowedEventSet.has(event)) : []),
+    [allowedEventSet, allowedEvents.length, detail]
+  )
 
   useEffect(() => {
     void loadSubscriptions()
@@ -53,7 +60,8 @@ const WebhookSubscriptionsSettings = () => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Failed to load webhook subscriptions")
       setSubscriptions(body.webhookSubscriptions || [])
-      setAllowedEvents(body.allowedEvents || [])
+      setAllowedEvents(body.availableEvents || body.allowedEvents || [])
+      setMaxSubscriptions(typeof body.maxSubscriptions === "number" ? body.maxSubscriptions : null)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load webhook subscriptions")
     } finally {
@@ -113,8 +121,11 @@ const WebhookSubscriptionsSettings = () => {
 
   const handleSaveDetail = async () => {
     if (!detail) return
-    if (!detail.url.trim() || detail.events.length === 0) {
-      setError("URL va voqealar kiritilishi shart")
+    // Qo'llab-quvvatlanmaydigan (hech qachon yuborilmaydigan) voqealar saqlashda olib tashlanadi.
+    const eventsToSave =
+      allowedEvents.length > 0 ? detail.events.filter((event) => allowedEventSet.has(event)) : detail.events
+    if (!detail.url.trim() || eventsToSave.length === 0) {
+      setError("URL va kamida bitta qo'llab-quvvatlanadigan voqea kiritilishi shart")
       return
     }
     setSavingDetail(true)
@@ -123,7 +134,7 @@ const WebhookSubscriptionsSettings = () => {
       const body = await api.request<{ webhookSubscription: WebhookSubscription }>(`/api/webhook-subscriptions/${detail.id}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: detail.url.trim(), events: detail.events, enabled: detail.enabled }),
+        body: JSON.stringify({ url: detail.url.trim(), events: eventsToSave, enabled: detail.enabled }),
       })
       setDetail(body.webhookSubscription as WebhookSubscription)
       await loadSubscriptions()
@@ -190,6 +201,24 @@ const WebhookSubscriptionsSettings = () => {
             {error}
           </div>
         )}
+        <div className="space-y-1 rounded-lg border border-border/70 bg-neutral-50/80 px-3 py-2 text-xs text-neutral-600 dark:bg-neutral-950/80 dark:text-neutral-300">
+          <p className="font-semibold text-neutral-950 dark:text-neutral-50">Imzoni tekshirish</p>
+          <p>
+            Har bir so&apos;rov <code>POST</code> (JSON) bo&apos;lib, quyidagi sarlavhalar bilan yuboriladi:{" "}
+            <code>X-CRMFY-Timestamp</code> (unix soniya) va <code>X-CRMFY-Signature: sha256=&lt;hex&gt;</code>, bu yerda
+            imzo = <code>HMAC-SHA256(secret, `${"{"}timestamp{"}"}.${"{"}body{"}"}`)</code>.
+          </p>
+          <p>
+            Qabul qiluvchi tomonda imzoni xom (raw) body ustidan hisoblab, doimiy vaqtli taqqoslang va eskirgan
+            timestamp&apos;larni (masalan, 5 daqiqadan eski) rad eting. Eski <code>X-Webhook-Signature</code> (faqat body
+            ustidan HMAC) moslik uchun hali yuboriladi, lekin replay hujumidan himoya qilmaydi.
+          </p>
+          <p>
+            Redirect&apos;lar kuzatilmaydi (3xx — xato), ichki/xususiy IP manzillarga yuborilmaydi; faqat HTTPS manzillar qabul
+            qilinadi.
+            {maxSubscriptions !== null ? ` Bitta workspace uchun ko'pi bilan ${maxSubscriptions} ta obuna.` : ""}
+          </p>
+        </div>
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
@@ -345,6 +374,11 @@ const WebhookSubscriptionsSettings = () => {
                   </div>
                   <div className="space-y-1">
                     <Label>Voqealar</Label>
+                    {unsupportedDetailEvents.length > 0 && (
+                      <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-700 dark:text-amber-300">
+                        Quyidagi voqealar tizimda yuborilmaydi va saqlashda olib tashlanadi: {unsupportedDetailEvents.join(", ")}
+                      </p>
+                    )}
                     <div className="grid max-h-44 grid-cols-2 gap-2 overflow-y-auto rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-3 text-sm">
                       {allowedEvents.map((event) => {
                         const checked = selectedEvents.has(event)

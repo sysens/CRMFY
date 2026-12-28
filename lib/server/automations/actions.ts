@@ -18,6 +18,8 @@ import type {
 } from "./types"
 import { DELAYED_AUTOMATION_QUEUE } from "./types"
 import { renderAutomationTemplate } from "./templates"
+import { withDealTemplateVars, loadDealTemplateVars } from "./template-vars"
+import { getActiveAutomationChain, runInAutomationChain } from "./chain"
 import {
   createTaskActionSchema,
   addTagActionSchema,
@@ -227,6 +229,10 @@ function buildDealContext(deal: {
   contactId: string | null
   ownerId: string | null
   tags: string[]
+  stageChangedAt?: Date | null
+  deletedAt?: Date | null
+  status?: string | null
+  closedAt?: Date | null
 }): DealContext {
   return {
     id: deal.id,
@@ -236,6 +242,10 @@ function buildDealContext(deal: {
     contactId: deal.contactId,
     ownerId: deal.ownerId,
     tags: deal.tags ?? [],
+    stageChangedAt: deal.stageChangedAt ?? null,
+    deletedAt: deal.deletedAt ?? null,
+    status: deal.status ?? null,
+    closedAt: deal.closedAt ?? null,
   }
 }
 
@@ -309,7 +319,7 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         await handleSendEmailAction(parsedAction.data, context)
         break
       case "send_webhook":
-        await handleSendWebhookAction(parsedAction.data, context)
+        await handleSendWebhookAction(parsedAction.data, context, action.id)
         break
       case "send_message":
         await handleSendMessageAction(parsedAction.data, context)
@@ -327,7 +337,7 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         await handleSendSmsAction(parsedAction.data, context)
         break
       case "send_notification":
-        await handleSendNotificationAction(parsedAction.data, context)
+        await handleSendNotificationAction(parsedAction.data, context, action.id)
         break
       case "add_timeline_comment":
         await handleAddTimelineCommentAction(parsedAction.data, context)
@@ -655,9 +665,14 @@ export async function runAction(action: AutomationActionRecord, context: Automat
 
 export async function runActionsSequentially(
   actions: AutomationActionRecord[],
-  context: AutomationContext,
+  inputContext: AutomationContext,
   startIndex: number = 0
 ) {
+  // {{contact.name}}, {{owner.name}}, {{deal.title}} kabi tokenlar uchun qiymatlarni bir marta yuklaymiz.
+  const context = await withDealTemplateVars(
+    actions.slice(startIndex).map((action) => action.configJson),
+    inputContext
+  )
   for (let index = startIndex; index < actions.length; index += 1) {
     const action = actions[index]
     const parsedAction = validateActionConfig(action.type as ActionType, action.configJson)
@@ -689,12 +704,15 @@ async function scheduleDelayedContinuation(
 ) {
   if (resumeFromIndex < 0) return
 
+  const stageChangedAt = toIsoString(context.deal.stageChangedAt)
+  // Bosqichga qayta kirish (stageChangedAt) yangi kechikishni rejalashtirishga ruxsat beradi (S24).
   const idempotencyKey = [
     context.rule.id,
     context.deal.id,
     action.id,
     context.deal.stageId,
     resumeFromIndex,
+    ...(stageChangedAt ? [stageChangedAt] : []),
   ].join(":")
   const lockKey = `automation:wait-delay:${idempotencyKey}`
   const ttlSeconds = Math.max(3_600, config.delayMinutes * 60 + 86_400)
@@ -704,6 +722,7 @@ async function scheduleDelayedContinuation(
     return
   }
 
+  const chain = getActiveAutomationChain()
   const job: DelayedAutomationJob = {
     workspaceId: context.rule.workspaceId,
     dealId: context.deal.id,
@@ -713,6 +732,9 @@ async function scheduleDelayedContinuation(
     scheduledByActionId: action.id,
     delayMinutes: config.delayMinutes,
     idempotencyKey,
+    ...(stageChangedAt ? { expectedStageChangedAt: stageChangedAt } : {}),
+    // Zanjir chuqurligi kechikish orqali ham saqlanadi (sekin rekursiyani cheklash uchun).
+    ...(chain ? { automationDepth: Math.max(0, chain.depth - 1), originRuleId: chain.originRuleId } : {}),
   }
 
   await delayedAutomationQueue.add(idempotencyKey, job, {
@@ -760,12 +782,53 @@ export async function processDelayedAutomationJob(job: DelayedAutomationJob) {
     },
   })
   if (!deal) return
+  if (deal.deletedAt) {
+    logger.info({ dealId: deal.id, ruleId: rule.id }, "[automation] delayed continuation skipped: deal deleted")
+    return
+  }
   if (deal.stageId !== job.expectedStageId) {
     logger.info(
       { dealId: deal.id, expectedStageId: job.expectedStageId, currentStageId: deal.stageId },
       "[automation] delayed continuation skipped because stage changed"
     )
     return
+  }
+  // Bitim bosqichdan chiqib qayta kirgan bo'lsa — bu kechikish eski kirishga tegishli (S24).
+  const currentStageChangedAt = toIsoString(deal.stageChangedAt)
+  if (
+    typeof job.expectedStageChangedAt === "string" &&
+    currentStageChangedAt &&
+    currentStageChangedAt !== job.expectedStageChangedAt
+  ) {
+    logger.info(
+      { dealId: deal.id, ruleId: rule.id },
+      "[automation] delayed continuation skipped because stage was re-entered"
+    )
+    return
+  }
+
+  // Qoida tahrirlansa amallar qayta yaratiladi (yangi ID'lar) — resumeFromIndex eskirgan bo'lishi
+  // mumkin. Davom etish nuqtasini rejalashtirgan wait_delay amalining ID'si orqali aniqlaymiz.
+  const actions = rule.actions.map((action) => ({
+    ...action,
+    configJson: toSharedJsonValue(action.configJson),
+  }))
+  const scheduledIndex = job.scheduledByActionId
+    ? actions.findIndex((action) => action.id === job.scheduledByActionId)
+    : -1
+  let resumeFromIndex = job.resumeFromIndex
+  if (scheduledIndex >= 0) {
+    resumeFromIndex = scheduledIndex + 1
+  } else {
+    const legacyDelayAction = actions[job.resumeFromIndex - 1]
+    const isLegacyIndexValid = legacyDelayAction?.type === "wait_delay"
+    if (!isLegacyIndexValid) {
+      logger.info(
+        { dealId: deal.id, ruleId: rule.id, scheduledByActionId: job.scheduledByActionId },
+        "[automation] delayed continuation skipped because rule actions changed"
+      )
+      return
+    }
   }
 
   const event: AppEvent = {
@@ -775,35 +838,43 @@ export async function processDelayedAutomationJob(job: DelayedAutomationJob) {
     entityId: deal.id,
     payload: {
       ruleId: rule.id,
-      resumeFromIndex: job.resumeFromIndex,
+      resumeFromIndex,
       scheduledByActionId: job.scheduledByActionId,
+      ...(typeof job.automationDepth === "number" && job.automationDepth > 0
+        ? { automationDepth: job.automationDepth }
+        : {}),
+      ...(typeof job.originRuleId === "string" ? { originRuleId: job.originRuleId } : {}),
     },
   }
 
-  await runActionsSequentially(
-    rule.actions.map((action) => ({
-      ...action,
-      configJson: toSharedJsonValue(action.configJson),
-    })),
-    {
-      ctx: {
-        workspaceId: job.workspaceId,
-        dealId: deal.id,
-        stageId: deal.stageId,
-        event,
+  const typedRule = toAutomationRuleRecord(rule)
+  await runInAutomationChain({ triggerPayload: event.payload, ruleId: rule.id }, () =>
+    runActionsSequentially(
+      actions,
+      {
+        ctx: {
+          workspaceId: job.workspaceId,
+          dealId: deal.id,
+          stageId: deal.stageId,
+          event,
+        },
+        rule: typedRule,
+        deal: buildDealContext({
+          id: deal.id,
+          workspaceId: deal.workspaceId,
+          stageId: deal.stageId,
+          pipelineId: deal.pipelineId,
+          contactId: deal.contactId,
+          ownerId: deal.ownerId,
+          tags: deal.tags ?? [],
+          stageChangedAt: deal.stageChangedAt ?? null,
+          deletedAt: deal.deletedAt ?? null,
+          status: deal.status ?? null,
+          closedAt: deal.closedAt ?? null,
+        }),
       },
-      rule: toAutomationRuleRecord(rule),
-      deal: buildDealContext({
-        id: deal.id,
-        workspaceId: deal.workspaceId,
-        stageId: deal.stageId,
-        pipelineId: deal.pipelineId,
-        contactId: deal.contactId,
-        ownerId: deal.ownerId,
-        tags: deal.tags ?? [],
-      }),
-    },
-    job.resumeFromIndex
+      resumeFromIndex
+    )
   )
 }
 
@@ -819,7 +890,7 @@ async function handleCreateTaskAction(
     description: config.description ? renderAutomationTemplate(config.description, deal) : undefined,
     dueInMinutes: config.dueInMinutes,
     reminderInMinutes: config.reminderInMinutes,
-    ownerId: config.ownerId ?? deal.ownerId,
+    ownerId: await resolveWorkspaceOwnerId(ctx.workspaceId, config.ownerId, deal.ownerId),
   })
   if (!task) return
 
@@ -838,6 +909,35 @@ async function handleCreateTaskAction(
       ownerId: task.ownerId,
     },
   })
+}
+
+/**
+ * Konfiguratsiyadagi xodim ID workspace a'zosi bo'lishi shart (S25) — aks holda
+ * bitim mas'uliga qaytamiz (u ham a'zo bo'lmasa — null, amal o'tkazib yuboriladi).
+ */
+async function resolveWorkspaceOwnerId(
+  workspaceId: string,
+  configuredOwnerId: string | null | undefined,
+  fallbackOwnerId: string | null
+): Promise<string | null> {
+  const candidates = [configuredOwnerId, fallbackOwnerId].filter(
+    (value): value is string => typeof value === "string" && value.length > 0
+  )
+  for (const userId of candidates) {
+    const member = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      select: { userId: true },
+    })
+    if (member) return member.userId
+    logger.warn({ workspaceId, userId }, "[automation] configured user is not a workspace member, ignored")
+  }
+  return null
+}
+
+function toIsoString(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
 }
 
 function minutesFromNow(minutes: number | undefined): Date {
@@ -1063,16 +1163,16 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
 
   if (config.field === "stageId") {
     const stage = await prisma.stage.findFirst({
-      where: { id: String(config.value), workspaceId: ctx.workspaceId },
+      where: { id: String(config.value), workspaceId: ctx.workspaceId, deletedAt: null },
     })
-    if (!stage) return
+    if (!stage || stage.id === deal.stageId) return
 
     const previousStage = deal.stageId
     const previousPipeline = deal.pipelineId
 
     await prisma.deal.update({
       where: { id: deal.id, workspaceId: ctx.workspaceId },
-      data: { stageId: stage.id, pipelineId: stage.pipelineId },
+      data: { stageId: stage.id, pipelineId: stage.pipelineId, stageChangedAt: new Date() },
     })
 
     await recordTimelineEvent({
@@ -1294,7 +1394,7 @@ async function handleScheduleActivityAction(
     description: config.description ? renderAutomationTemplate(config.description, deal) : undefined,
     dueInMinutes: config.dueInMinutes,
     reminderInMinutes: config.reminderInMinutes,
-    ownerId: config.ownerId ?? deal.ownerId,
+    ownerId: await resolveWorkspaceOwnerId(ctx.workspaceId, config.ownerId, deal.ownerId),
   })
   if (!task) return
 
@@ -1318,6 +1418,8 @@ async function handleScheduleActivityAction(
 
 async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchema>, { ctx, deal }: AutomationContext) {
   const body = renderAutomationTemplate(config.body, deal)
+  // HTML versiyada mijoz kiritgan qiymatlar (ism va h.k.) escape qilinadi.
+  const htmlBody = renderAutomationTemplate(config.body, deal, { escapeHtml: true })
   const fallbackContactEmail = deal.contactId
     ? (
         await prisma.contact.findFirst({
@@ -1347,7 +1449,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
   }
 
   const trackedHtml = buildTrackedEmailHtml({
-    html: body,
+    html: htmlBody,
     workspaceId: ctx.workspaceId,
     dealId: deal.id,
     contactId: deal.contactId,
@@ -1357,7 +1459,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
   const result = await sendWorkspaceEmail({
     workspaceId: ctx.workspaceId,
     to: recipient,
-    subject: config.subject || "",
+    subject: config.subject ? renderAutomationTemplate(config.subject, deal) : "",
     text: body,
     html: trackedHtml,
   })
@@ -1393,11 +1495,15 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
   }
 }
 
-async function handleSendWebhookAction(config: z.infer<typeof sendWebhookActionSchema>, { ctx, deal, rule }: AutomationContext) {
+async function handleSendWebhookAction(
+  config: z.infer<typeof sendWebhookActionSchema>,
+  { ctx, deal, rule }: AutomationContext,
+  actionId: string
+) {
+  // Secret Redis job'iga ko'chirilmaydi (S12): yetkazish vaqtida AutomationAction.configJson'dan o'qiladi.
   const delivery = {
-    subscriptionId: `automation:${rule.id}`,
+    subscriptionId: `automation:${rule.id}:${actionId}`,
     url: config.url,
-    secret: config.secret,
     event: {
       name: ctx.event.name,
       workspaceId: ctx.workspaceId,
@@ -1535,7 +1641,7 @@ async function handleMakeCallAction(
     return
   }
 
-  const ownerId = config.ownerId ?? deal.ownerId
+  const ownerId = await resolveWorkspaceOwnerId(ctx.workspaceId, config.ownerId, deal.ownerId)
   if (!ownerId) {
     await recordTimelineEvent({
       workspaceId: ctx.workspaceId,
@@ -1600,45 +1706,52 @@ async function handleSendAdEventAction(config: z.infer<typeof sendAdEventActionS
   })
 }
 
-async function handleSendSmsAction(config: z.infer<typeof sendSmsActionSchema>, { ctx, deal }: AutomationContext) {
-  logger.info({ phone: config.phone, dealId: deal.id }, "[automation] Sending SMS")
+/**
+ * Mijozga SMS (S14): workspace'ning o'z httpSMS akkaunti orqali yuboriladi
+ * (platforma HTTPSMS_* env kalitlari ishlatilmaydi). Telefon bo'sh bo'lsa —
+ * {{contact.phone}}. Muvaffaqiyatsizlik timeline'da "automation.sms_failed" sifatida
+ * qayd etiladi va action "failed" deb audit qilinadi.
+ */
+async function handleSendSmsAction(config: z.infer<typeof sendSmsActionSchema>, { ctx, deal, rule }: AutomationContext) {
+  const { maskPhone, sendAutomationSms } = await import("./sms")
+  const templateDeal = deal.templateVars ? deal : { ...deal, templateVars: await loadDealTemplateVars(deal) }
+  const configuredPhone = config.phone?.trim() ? renderAutomationTemplate(config.phone, templateDeal) : ""
+  const rawPhone = configuredPhone || templateDeal.templateVars?.contact?.phone || null
+  const body = renderAutomationTemplate(config.body, templateDeal)
 
-  try {
-    const response = await fetch(
-      `${process.env.HTTPSMS_API_URL || "https://api.httpsms.com"}/v1/messages/send`,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": process.env.HTTPSMS_API_KEY || "",
-        },
-        body: JSON.stringify({
-          from: process.env.HTTPSMS_FROM_NUMBER || "",
-          to: config.phone,
-          content: renderAutomationTemplate(config.body, deal),
-        }),
-      }
-    )
-
-    if (!response.ok) {
-      logger.warn({ status: response.status, dealId: deal.id }, "[automation] SMS send failed")
-    }
-  } catch (error) {
-    logger.error({ error, dealId: deal.id }, "[automation] SMS send error")
-  }
+  const result = await sendAutomationSms({
+    workspaceId: ctx.workspaceId,
+    to: rawPhone,
+    body,
+    requestId: `automation-sms-${rule.id}-${deal.id}-${Date.now()}`,
+  })
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
     entityType: TIMELINE_ENTITY_TYPES.deal,
     entityId: deal.id,
-    type: "automation.sms_sent",
-    payload: { phone: config.phone, via: "automation" },
+    type: result.success ? "automation.sms_sent" : "automation.sms_failed",
+    payload: {
+      phone: maskPhone(result.to),
+      via: "automation",
+      ...(result.success ? { messageId: result.messageId } : { reason: result.error }),
+    },
   })
+
+  if (!result.success) {
+    logger.warn({ dealId: deal.id, reason: result.error }, "[automation] SMS send failed")
+    throw new Error(result.error)
+  }
 }
+
+// Bir xil xabar bir daqiqa ichida takrorlanmasin, lekin keyinroq (masalan, bitim qayta kirganda)
+// yana yuborilishi mumkin bo'lsin — dedupeKey vaqt oralig'ini (bucket) ham o'z ichiga oladi (S27).
+const NOTIFICATION_DEDUPE_BUCKET_MS = 60_000
 
 async function handleSendNotificationAction(
   config: z.infer<typeof sendNotificationActionSchema>,
-  { ctx, deal }: AutomationContext
+  { ctx, deal, rule }: AutomationContext,
+  actionId: string
 ) {
   const legacyRecipient = config.recipientId
     ? await prisma.workspaceMember.findUnique({
@@ -1658,29 +1771,35 @@ async function handleSendNotificationAction(
 
   logger.info({ recipientIds, dealId: deal.id }, "[automation] Sending notification")
 
+  const title = renderAutomationTemplate(config.title, deal)
   const message = renderAutomationTemplate(config.message, deal)
+  const link = `/deals?id=${deal.id}`
+  const bucket = Math.floor(Date.now() / NOTIFICATION_DEDUPE_BUCKET_MS)
   await prisma.notification.createMany({
     data: recipientIds.map((recipientId) => ({
       workspaceId: ctx.workspaceId,
       userId: recipientId,
-      title: config.title,
+      title,
       body: message,
       type: "AUTOMATION",
-      link: `/deals?id=${deal.id}`,
-      dedupeKey: `${deal.id}:${config.title}:${recipientId}`,
+      link,
+      dedupeKey: `automation:${rule.id}:${actionId}:${deal.id}:${recipientId}:${bucket}`,
     })),
     skipDuplicates: true,
   })
 
-  broadcastToWorkspace(ctx.workspaceId, {
-    type: "notification",
-    payload: {
-      title: config.title,
+  // Faqat qabul qiluvchilarning shaxsiy kanallariga (butun workspace'ga emas).
+  try {
+    const { broadcastToUsers } = await import("../pusher")
+    await broadcastToUsers(recipientIds, "notification", {
+      title,
       message,
       type: "info",
-      link: `/deals?id=${deal.id}`,
-    },
-  })
+      link,
+    })
+  } catch (error) {
+    logger.warn({ err: error, dealId: deal.id }, "[automation] notification realtime delivery failed")
+  }
 }
 
 async function handleAddTimelineCommentAction(
@@ -1896,6 +2015,12 @@ async function handleValidateApplicationDocumentsAction(
   config: z.infer<typeof validateApplicationDocumentsActionSchema>,
   { ctx, deal }: AutomationContext
 ) {
+  // Ta'lim moduliga xos robot (U3): modul o'chiq bo'lsa ishlamaydi.
+  const { isWorkspaceModuleEnabled } = await import("../workspace-settings")
+  if (!(await isWorkspaceModuleEnabled(ctx.workspaceId, "education"))) {
+    throw new Error("education_module_disabled")
+  }
+
   const dealRow = await prisma.deal.findFirst({
     where: { id: deal.id, workspaceId: ctx.workspaceId },
     select: { id: true, contactId: true, leadId: true, ownerId: true },
@@ -1990,18 +2115,33 @@ async function handleValidateApplicationDocumentsAction(
     return
   }
 
-  // Barcha hujjatlar mavjud — keyingi stage'ga ko'chiramiz
-  if (config.targetStageId) {
+  // Barcha hujjatlar mavjud — keyingi stage'ga ko'chiramiz.
+  // targetStageId shu workspace'dagi mavjud bosqich bo'lishi shart; bitim pipelineId ham
+  // bosqichning voronkasiga moslab yangilanadi (S25).
+  if (config.targetStageId && config.targetStageId !== deal.stageId) {
+    const targetStage = await prisma.stage.findFirst({
+      where: { id: config.targetStageId, workspaceId: ctx.workspaceId, deletedAt: null },
+      select: { id: true, pipelineId: true },
+    })
+    if (!targetStage) {
+      throw new Error("target_stage_not_found")
+    }
     await prisma.deal.update({
       where: { id: deal.id, workspaceId: ctx.workspaceId },
-      data: { stageId: config.targetStageId, stageChangedAt: new Date() },
+      data: { stageId: targetStage.id, pipelineId: targetStage.pipelineId, stageChangedAt: new Date() },
     })
     await emitEvent({
       name: "deal.stage_changed",
       workspaceId: ctx.workspaceId,
       entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: deal.id,
-      payload: { stageId: config.targetStageId, via: "validate_application_documents" },
+      payload: {
+        fromStageId: deal.stageId,
+        toStageId: targetStage.id,
+        fromPipelineId: deal.pipelineId,
+        toPipelineId: targetStage.pipelineId,
+        via: "validate_application_documents",
+      },
     })
   }
 

@@ -1,6 +1,14 @@
 import { NextRequest, NextResponse } from "next/server"
 
-import { clearSessionCookie, clearRefreshCookie, deleteSession, getSessionId, getAuth } from "@/lib/server/auth"
+import {
+  clearSessionCookie,
+  clearRefreshCookie,
+  deleteSession,
+  getSessionId,
+  getRefreshToken,
+  getAuth,
+  revokeRefreshTokenValue,
+} from "@/lib/server/auth"
 import { extractRequestContext } from "@/lib/server/auth/request-context"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { clearCsrfToken, validateCsrfToken } from "@/lib/server/csrf"
@@ -30,13 +38,28 @@ export async function POST(req: NextRequest) {
 
   const auth = await getAuth(req)
   const sessionId = getSessionId(req)
+  const refreshToken = getRefreshToken(req)
   const requestContext = extractRequestContext(req)
 
-  if (sessionId) {
+  // getAuth() sessiyani rotate qilgan yoki refresh token orqali yangi sessiya yaratgan
+  // bo'lishi mumkin — ikkalasini ham o'chiramiz.
+  const sessionIdsToDelete = new Set<string>()
+  if (sessionId) sessionIdsToDelete.add(sessionId)
+  if (auth?.session.id) sessionIdsToDelete.add(auth.session.id)
+
+  for (const id of sessionIdsToDelete) {
     try {
-      await deleteSession(sessionId)
+      await deleteSession(id)
     } catch {
       // Continue despite session deletion error
+    }
+  }
+
+  if (refreshToken) {
+    try {
+      await revokeRefreshTokenValue(refreshToken)
+    } catch (error) {
+      logger.warn({ err: error }, "Failed to revoke refresh token during logout")
     }
   }
 

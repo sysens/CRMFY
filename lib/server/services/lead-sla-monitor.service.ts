@@ -10,6 +10,11 @@
  *
  * Lead-based, automation system Deal-centric bo'lgani sabab alohida worker.
  * `workers/worker.ts` da setInterval orqali chaqiriladi.
+ *
+ * MUHIM: bu robotlar universal CRM uchun default O'CHIQ. Faqat Lead SLA yoqilgan
+ * workspace'lar (WorkspaceAutomationSettings.leadSlaEnabled = true yoki null +
+ * "education_consulting" sohasi) qayta ishlanadi — qarang:
+ * lib/server/workspace-automation-settings.ts.
  */
 
 import { emitEvent } from "@/lib/server/events"
@@ -56,8 +61,8 @@ export async function processLeadSlaMonitor(now: Date = new Date()): Promise<Pro
   let slaBreaches = 0
   let autoMoved = 0
 
-  // Workspace-larni topamiz. Har bir workspace o'z SLA konfiguratsiyasiga ega
-  // bo'lishi mumkin (kelajakda — hozircha defaults).
+  // Faqat Lead SLA yoqilgan workspace'lar (opt-in). Boshqalarida lidlar avtomatik
+  // yopilmaydi va SLA ogohlantirishlari yuborilmaydi.
   const workspaces = await repository.listLeadSlaWorkspaces()
 
   for (const workspace of workspaces) {

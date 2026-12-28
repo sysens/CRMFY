@@ -3,29 +3,33 @@ import { CustomFieldEntityType, TimelineEntityType } from "@/lib/shared/prisma-e
 
 import type { AuthenticatedContext } from "@/lib/server/api-handler"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { invalidateDealCache } from "@/lib/server/cache"
 import {
   assertRequiredCustomFields,
   type CustomFieldValueInput,
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   resolveEducationPreference,
   resolveServiceTypeContext,
 } from "@/lib/server/entity-preferences"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
+import { logger } from "@/lib/server/logger"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import * as repository from "@/lib/server/services/deal/deal.repository"
 import { ensureStageScope } from "@/lib/server/pipeline-scope"
-import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { sanitizePlainText } from "@/lib/server/sanitize"
+import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
-import { dealService } from "@/lib/server/services/deal/deal.service"
-import { DealStatus } from "@/lib/server/services/deal/deal.enums"
+import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import type { DealKanbanFilters } from "@/lib/server/services/deal/deal.types"
+import { assertMemberCanOwnEntity } from "@/lib/server/services/deal/owner-eligibility"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 import { orgStructureService } from "@/lib/server/services/org-structure"
-import { isSellerRoleName } from "@/lib/shared/business-rules"
-import { Role } from "@/lib/shared/workspace-role"
+
+export const DEAL_VERSION_CONFLICT_ERROR = "Conflict: Deal was modified by another user"
 
 export interface ManualDealCreateInput {
   title: string
@@ -63,7 +67,7 @@ export interface ManualDealUpdateInput {
   valueCents?: number
   boardOrder?: number
   currency?: string
-  status?: string
+  status?: DealStatus | "open" | "won" | "lost"
   leadSource?: string | null
   leadSourceId?: string | null
   customFields?: CustomFieldValueInput[]
@@ -74,18 +78,8 @@ type BulkDealRow = {
   ownerId: string | null
 }
 
-type DealExportFilterInput = {
-  pipelineId?: string
-  branchId?: string
-  stageId?: string
-  leadSourceId?: string
-  search?: string
-  showClosed?: boolean
-  createdAtFilter?: { gte: Date; lte: Date }
-  ownerScope?: string
-}
-
-const INSENSITIVE_MODE = "insensitive" as const
+/** Kanban bilan bir xil filtrlar (workspaceId'siz) */
+export type DealExportFilterInput = Omit<DealKanbanFilters, "workspaceId" | "cursor" | "limit">
 
 function ensureSupportedCurrency(currency: string | undefined): void {
   if (currency && !isSupportedCurrencyInput(currency)) {
@@ -101,22 +95,6 @@ async function ensureWorkspaceMemberExists(workspaceId: string, userId: string):
   }
 }
 
-async function ensureDealOwnerTargetAllowed(workspaceId: string, userId: string): Promise<void> {
-  const membership = await repository.findWorkspaceMember(workspaceId, userId)
-  if (!membership) {
-    throw new Error("Owner not in workspace")
-  }
-
-  if (membership.role === Role.admin) {
-    return
-  }
-
-  const customRoleName = membership.customRole?.name ?? ""
-  if (!isSellerRoleName(customRoleName)) {
-    throw new Error("Deal owner must be Sotuvchi")
-  }
-}
-
 async function resolveWorkspaceMemberOrgUnitId(workspaceId: string, userId: string): Promise<string | null> {
   const member = await repository.findWorkspaceMember(workspaceId, userId)
   if (member?.orgUnitId) {
@@ -126,30 +104,30 @@ async function resolveWorkspaceMemberOrgUnitId(workspaceId: string, userId: stri
   return orgStructureService.getWorkspaceRootOrgUnitId(workspaceId)
 }
 
-function buildDealExportWhere(workspaceId: string, filters: DealExportFilterInput) {
-  return {
+function capitalizeTitle(raw: string): string {
+  const title = sanitizePlainText(raw, 255)
+  return title.charAt(0).toUpperCase() + title.slice(1)
+}
+
+function resolveClosedAtTransition(
+  previousStatus: string,
+  nextStatus: string,
+  now: Date
+): { closedAt?: Date | null } {
+  if (previousStatus === nextStatus) return {}
+  if (isClosingStatus(nextStatus)) return { closedAt: now }
+  if (isClosingStatus(previousStatus)) return { closedAt: null }
+  return {}
+}
+
+async function emitTimelineRealtime(workspaceId: string, dealId: string, timelineEventId: string, type: string) {
+  await emitEvent({
+    name: "timeline_event",
     workspaceId,
-    deletedAt: null,
-    ...(filters.ownerScope ? { ownerId: filters.ownerScope } : {}),
-    ...(filters.pipelineId ? { pipelineId: filters.pipelineId } : {}),
-    ...(filters.branchId ? { branchId: filters.branchId } : {}),
-    ...(filters.stageId ? { stageId: filters.stageId } : {}),
-    ...(filters.leadSourceId ? { contact: { is: { leadSourceId: filters.leadSourceId } } } : {}),
-    ...(filters.createdAtFilter ? { createdAt: filters.createdAtFilter } : {}),
-    ...(filters.showClosed === false ? { stage: { stageType: "normal" } } : {}),
-    ...(filters.search
-      ? {
-          OR: [
-            { title: { contains: filters.search, mode: INSENSITIVE_MODE } },
-            { contact: { is: { name: { contains: filters.search, mode: INSENSITIVE_MODE } } } },
-            { contact: { is: { email: { contains: filters.search, mode: INSENSITIVE_MODE } } } },
-            { contact: { is: { phone: { contains: filters.search, mode: INSENSITIVE_MODE } } } },
-            { owner: { is: { name: { contains: filters.search, mode: INSENSITIVE_MODE } } } },
-            { owner: { is: { email: { contains: filters.search, mode: INSENSITIVE_MODE } } } },
-          ],
-        }
-      : {}),
-  } satisfies Prisma.DealWhereInput
+    entityType: TimelineEntityType.deal,
+    entityId: dealId,
+    payload: { timelineEventId, type },
+  })
 }
 
 export class DealManagementService {
@@ -181,22 +159,11 @@ export class DealManagementService {
       throw new Error("Stage not found")
     }
 
-    let contactId = input.contactId
     if (input.contactId) {
       const contact = await repository.findContact(workspaceId, input.contactId)
       if (!contact) {
         throw new Error("Contact not found")
       }
-    } else if (input.contactName?.trim()) {
-      const contact = await repository.createContact({
-        workspaceId,
-        name: input.contactName.trim(),
-        serviceTypeId: serviceType.id,
-        universityId: educationPreference.universityId,
-        facultyId: educationPreference.facultyId,
-        programId: educationPreference.programId,
-      })
-      contactId = contact.id
     }
 
     let ownerId = input.ownerId
@@ -210,11 +177,14 @@ export class DealManagementService {
     if (ownerId == null) {
       ownerId = auth.user.id
     }
-    if (input.ownerId) {
-      await ensureDealOwnerTargetAllowed(workspaceId, input.ownerId)
+    if (ownerId !== auth.user.id) {
+      // Rol NOMI emas, ruxsatlar (deals:edit/view) bo'yicha tekshiriladi
+      await assertMemberCanOwnEntity(workspaceId, ownerId, "deals")
+    } else {
+      await ensureWorkspaceMemberExists(workspaceId, ownerId)
     }
-    await ensureWorkspaceMemberExists(workspaceId, ownerId)
-    const orgUnitId = scopedStage.value.pipeline.orgUnitId ?? await resolveWorkspaceMemberOrgUnitId(workspaceId, ownerId)
+    const finalOwnerId = ownerId
+    const orgUnitId = scopedStage.value.pipeline.orgUnitId ?? await resolveWorkspaceMemberOrgUnitId(workspaceId, finalOwnerId)
 
     let leadSourceIdValue = input.leadSourceId
     let leadSourceSlug = input.leadSource ? slugifyLeadSource(input.leadSource) : undefined
@@ -238,44 +208,72 @@ export class DealManagementService {
       serviceTypeKey: serviceType.key,
     })
 
-    const initialStatus = getStatusFromStageType(stage.stageType)
+    const initialStatus = getEffectiveDealStatus(stage.stageType, stage.name)
+    const contactName = input.contactName ? sanitizePlainText(input.contactName, 255) : ""
 
-    const nextBoardOrder = (await repository.findMaxBoardOrderForStage(workspaceId, stage.id)) + 1
-    const deal = await repository.createDealSummary({
-      workspaceId,
-      pipelineId: input.pipelineId,
-      stageId: stage.id,
-      orgUnitId,
-      contactId,
-      ownerId,
-      serviceTypeId: serviceType.id,
-      universityId: educationPreference.universityId,
-      facultyId: educationPreference.facultyId,
-      programId: educationPreference.programId,
-      title: input.title.charAt(0).toUpperCase() + input.title.slice(1),
-      valueCents: input.valueCents ?? 0,
-      currency: normalizeCurrencyForStorage(input.currency),
-      leadSource: leadSourceSlug,
-      leadSourceId: leadSourceIdValue,
-      utmSource: input.utmSource,
-      utmMedium: input.utmMedium,
-      utmCampaign: input.utmCampaign,
-      utmTerm: input.utmTerm,
-      utmContent: input.utmContent,
-      status: initialStatus,
-      boardOrder: nextBoardOrder,
-      ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
+    // Kontakt + bitim + custom field'lar — bitta tranzaksiyada (yarim yaratilgan holat qolmasin)
+    const deal = await repository.runDealTransaction(async (tx: TransactionClient) => {
+      let contactId = input.contactId
+      if (!contactId && contactName) {
+        const contact = await repository.createContact(
+          {
+            workspaceId,
+            name: contactName,
+            // Egasiz kontakt yaratmaymiz — bitim egasiga biriktiriladi
+            ownerId: finalOwnerId,
+            serviceTypeId: serviceType.id,
+            universityId: educationPreference.universityId,
+            facultyId: educationPreference.facultyId,
+            programId: educationPreference.programId,
+          },
+          tx
+        )
+        contactId = contact.id
+      }
+
+      const nextBoardOrder = (await repository.findMaxBoardOrderForStage(workspaceId, stage.id, tx)) + 1
+      const created = await repository.createDealSummary(
+        {
+          workspaceId,
+          pipelineId: input.pipelineId,
+          stageId: stage.id,
+          orgUnitId,
+          contactId,
+          ownerId: finalOwnerId,
+          serviceTypeId: serviceType.id,
+          universityId: educationPreference.universityId,
+          facultyId: educationPreference.facultyId,
+          programId: educationPreference.programId,
+          title: capitalizeTitle(input.title),
+          valueCents: input.valueCents ?? 0,
+          currency: normalizeCurrencyForStorage(input.currency),
+          leadSource: leadSourceSlug,
+          leadSourceId: leadSourceIdValue,
+          utmSource: input.utmSource,
+          utmMedium: input.utmMedium,
+          utmCampaign: input.utmCampaign,
+          utmTerm: input.utmTerm,
+          utmContent: input.utmContent,
+          status: initialStatus,
+          boardOrder: nextBoardOrder,
+          ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
+        },
+        tx
+      )
+
+      if ((input.customFields?.length ?? 0) > 0) {
+        await upsertCustomFieldValues({
+          workspaceId,
+          entityType: CustomFieldEntityType.deal,
+          entityId: created.id,
+          values: input.customFields ?? [],
+          serviceTypeKey: serviceType.key,
+          db: tx,
+        })
+      }
+
+      return created
     })
-
-    if ((input.customFields?.length ?? 0) > 0) {
-      await upsertCustomFieldValues({
-        workspaceId,
-        entityType: CustomFieldEntityType.deal,
-        entityId: deal.id,
-        values: input.customFields ?? [],
-        serviceTypeKey: serviceType.key,
-      })
-    }
 
     await recordTimelineEvent({
       workspaceId,
@@ -290,10 +288,16 @@ export class DealManagementService {
       workspaceId,
       entityType: TimelineEntityType.deal,
       entityId: deal.id,
-      payload: { pipelineId: deal.pipelineId, stageId: deal.stageId, leadSourceId: deal.leadSourceId },
+      payload: {
+        dealId: deal.id,
+        pipelineId: deal.pipelineId,
+        stageId: deal.stageId,
+        leadSourceId: deal.leadSourceId,
+        actorUserId: auth.user.id,
+      },
     })
 
-    await invalidateDealCache(deal.id, workspaceId)
+    await invalidateDealCaches(workspaceId, [deal.id], [deal.pipelineId])
     return serializeDeal(workspaceId, deal.id)
   }
 
@@ -306,7 +310,7 @@ export class DealManagementService {
       throw new Error("Not found")
     }
     if (currentVersion !== 0 && currentVersion !== deal.version) {
-      throw new Error("Conflict: Deal was modified by another user")
+      throw new Error(DEAL_VERSION_CONFLICT_ERROR)
     }
 
     const serviceType = await resolveServiceTypeContext({
@@ -323,11 +327,7 @@ export class DealManagementService {
           facultyId: input.facultyId,
           programId: input.programId,
         })
-      : {
-          universityId: deal.universityId ?? null,
-          facultyId: deal.facultyId ?? null,
-          programId: deal.programId ?? null,
-        }
+      : null
 
     await assertRequiredCustomFields({
       workspaceId,
@@ -337,13 +337,14 @@ export class DealManagementService {
       serviceTypeKey: serviceType.key,
     })
 
-    const data: Prisma.DealUpdateInput = {
+    const now = new Date()
+    const data: Prisma.DealUncheckedUpdateManyInput = {
       version: { increment: 1 },
     }
 
     let targetStageId = deal.stageId
     let targetPipelineId = deal.pipelineId
-    let targetStatus = deal.status
+    let targetStageStatus: string | null = null
     let targetOrgUnitId = deal.orgUnitId ?? null
 
     if (input.stageId) {
@@ -360,39 +361,59 @@ export class DealManagementService {
       }
       targetStageId = stage.id
       targetPipelineId = stage.pipelineId
-      targetStatus = getStatusFromStageType(stage.stageType)
-      targetOrgUnitId = scopedStage.value.pipeline.orgUnitId ?? targetOrgUnitId
+      targetStageStatus = getEffectiveDealStatus(stage.stageType, stage.name)
+      if (stage.id !== deal.stageId || stage.pipelineId !== deal.pipelineId) {
+        targetOrgUnitId = scopedStage.value.pipeline.orgUnitId ?? targetOrgUnitId
+      }
     } else if (input.pipelineId && input.pipelineId !== deal.pipelineId) {
       throw new Error("Provide a stage in the target pipeline")
     }
 
+    const stageChanged = targetStageId !== deal.stageId || targetPipelineId !== deal.pipelineId
+
     if (input.contactId !== undefined) {
       if (input.contactId === null) {
-        data.contact = { disconnect: true }
+        data.contactId = null
       } else {
         const contact = await repository.findContact(workspaceId, input.contactId)
         if (!contact) {
           throw new Error("Contact not found")
         }
-        data.contact = { connect: { id: contact.id } }
+        data.contactId = contact.id
       }
     }
 
+    const isBoardOrderOnly =
+      input.boardOrder !== undefined &&
+      Object.entries(input).every(([key, value]) => key === "boardOrder" || value === undefined)
+
+    let nextOwnerId: string | null = deal.ownerId ?? null
     if (input.ownerId !== undefined) {
       const canEditAllDeals = await hasPermissionForAuth(auth, "deals:edit_all")
       if (!canEditAllDeals && input.ownerId !== auth.user.id) {
         throw new Error("Siz faqat o'zingizga biriktirilgan bitimni tanlashingiz mumkin")
       }
       if (input.ownerId === null) {
-        data.owner = { disconnect: true }
-      } else {
-        await ensureWorkspaceMemberExists(workspaceId, input.ownerId)
-        data.owner = { connect: { id: input.ownerId } }
-        targetOrgUnitId = await resolveWorkspaceMemberOrgUnitId(workspaceId, input.ownerId)
+        nextOwnerId = null
+      } else if (input.ownerId !== deal.ownerId) {
+        if (input.ownerId === auth.user.id) {
+          await ensureWorkspaceMemberExists(workspaceId, input.ownerId)
+        } else {
+          await assertMemberCanOwnEntity(workspaceId, input.ownerId, "deals")
+        }
+        nextOwnerId = input.ownerId
       }
-    } else if (deal.ownerId == null) {
-      data.owner = { connect: { id: auth.user.id } }
-      targetOrgUnitId = await resolveWorkspaceMemberOrgUnitId(workspaceId, auth.user.id)
+    } else if (deal.ownerId == null && !isBoardOrderOnly) {
+      // Egasiz bitimni haqiqiy tahrir qilgan xodim o'ziga oladi (tartiblash bunga kirmaydi)
+      nextOwnerId = auth.user.id
+    }
+
+    const ownerChanged = nextOwnerId !== (deal.ownerId ?? null)
+    if (ownerChanged) {
+      data.ownerId = nextOwnerId
+      if (nextOwnerId) {
+        targetOrgUnitId = await resolveWorkspaceMemberOrgUnitId(workspaceId, nextOwnerId)
+      }
     }
 
     if (input.leadSourceId) {
@@ -401,91 +422,162 @@ export class DealManagementService {
         throw new Error("Lead source not found")
       }
       data.leadSource = source.slug
-      data.leadSourceRef = { connect: { id: source.id } }
+      data.leadSourceId = source.id
     } else if (input.leadSource !== undefined) {
       data.leadSource = input.leadSource === null ? null : slugifyLeadSource(input.leadSource)
     }
 
-    if (input.status !== undefined && input.status !== targetStatus) {
-      data.status = input.status
-    } else if (targetStatus !== deal.status) {
-      data.status = targetStatus
-    }
-
-    if (typeof data.status === "string") {
-      data.closedAt = isClosingStatus(data.status) ? new Date() : data.status === DealStatus.OPEN ? null : undefined
-    }
-
-    let stageChanged = false
-    if (targetStageId !== deal.stageId || targetPipelineId !== deal.pipelineId) {
-      const nextBoardOrder =
-        input.boardOrder !== undefined
-          ? input.boardOrder
-          : (await repository.findMaxBoardOrderForStage(workspaceId, targetStageId)) + 1
-      data.stage = { connect: { id: targetStageId } }
-      data.pipeline = { connect: { id: targetPipelineId } }
-      data.stageChangedAt = new Date()
-      data.boardOrder = nextBoardOrder
-      stageChanged = true
-    }
-
-    if (input.boardOrder !== undefined && !stageChanged) {
-      data.boardOrder = input.boardOrder
-    }
-    if (input.serviceTypeId !== undefined) {
-      data.serviceType = { connect: { id: serviceType.id } }
-    }
-    if (hasEducationInput) {
-      data.university = educationPreference.universityId
-        ? { connect: { id: educationPreference.universityId } }
-        : { disconnect: true }
-      data.faculty = educationPreference.facultyId
-        ? { connect: { id: educationPreference.facultyId } }
-        : { disconnect: true }
-      data.program = educationPreference.programId
-        ? { connect: { id: educationPreference.programId } }
-        : { disconnect: true }
-    }
-    if (input.title) data.title = input.title
-    if (input.valueCents !== undefined) data.valueCents = input.valueCents
-    if (input.currency) data.currency = normalizeCurrencyForStorage(input.currency)
-    if (targetOrgUnitId) {
-      data.orgUnit = { connect: { id: targetOrgUnitId } }
-    } else {
-      data.orgUnit = { disconnect: true }
-    }
-
-    await repository.updateDealWithInput(deal.id, workspaceId, data)
-    await createAuditLog({
-      action: AuditAction.UPDATE,
-      entityType: "deal",
-      entityId: deal.id,
-      payload: data,
-      userId: auth.user.id,
-      workspaceId,
-    })
-
-    if ((input.customFields?.length ?? 0) > 0) {
-      await upsertCustomFieldValues({
-        workspaceId,
-        entityType: CustomFieldEntityType.deal,
-        entityId: deal.id,
-        values: input.customFields ?? [],
-        serviceTypeKey: serviceType.key,
-      })
+    // Status bosqich turidan kelib chiqadi; bosqich o'zgarmagan bo'lsa — aniq status (open/won/lost) qabul qilinadi
+    const nextStatus = stageChanged
+      ? targetStageStatus ?? deal.status
+      : input.status ?? deal.status
+    if (nextStatus !== deal.status) {
+      data.status = nextStatus
+      Object.assign(data, resolveClosedAtTransition(deal.status, nextStatus, now))
     }
 
     if (stageChanged) {
-      await recordTimelineEvent({
+      data.stageId = targetStageId
+      data.pipelineId = targetPipelineId
+      data.stageChangedAt = now
+      data.boardOrder =
+        input.boardOrder !== undefined
+          ? input.boardOrder
+          : (await repository.findMaxBoardOrderForStage(workspaceId, targetStageId)) + 1
+    } else if (input.boardOrder !== undefined) {
+      data.boardOrder = input.boardOrder
+    }
+
+    if (input.serviceTypeId !== undefined) {
+      data.serviceTypeId = serviceType.id
+    }
+    if (educationPreference) {
+      data.universityId = educationPreference.universityId
+      data.facultyId = educationPreference.facultyId
+      data.programId = educationPreference.programId
+    }
+    if (input.title) data.title = sanitizePlainText(input.title, 255) || deal.title
+    if (input.valueCents !== undefined) data.valueCents = input.valueCents
+    if (input.currency) data.currency = normalizeCurrencyForStorage(input.currency)
+    // orgUnit faqat egasi yoki voronka o'zgarganda qayta hisoblanadi
+    if ((ownerChanged || stageChanged) && targetOrgUnitId !== (deal.orgUnitId ?? null)) {
+      data.orgUnitId = targetOrgUnitId
+    }
+
+    const expectedVersion = currentVersion !== 0 ? currentVersion : deal.version
+    const stageTimelinePayload = {
+      fromStageId: deal.stageId,
+      toStageId: targetStageId,
+      fromPipelineId: deal.pipelineId,
+      toPipelineId: targetPipelineId,
+    }
+
+    // update + audit + custom fields + timeline — bitta tranzaksiyada, optimistic lock bilan
+    const timelineEvent = await repository.runDealTransaction(async (tx: TransactionClient) => {
+      const result = await tx.deal.updateMany({
+        where: { id: deal.id, workspaceId, deletedAt: null, version: expectedVersion },
+        data,
+      })
+      if (result.count !== 1) {
+        throw new Error(DEAL_VERSION_CONFLICT_ERROR)
+      }
+
+      await createAuditLog(
+        {
+          action: AuditAction.UPDATE,
+          entityType: "deal",
+          entityId: deal.id,
+          payload: data,
+          userId: auth.user.id,
+          workspaceId,
+        },
+        { db: tx, strict: true }
+      )
+
+      if ((input.customFields?.length ?? 0) > 0) {
+        await upsertCustomFieldValues({
+          workspaceId,
+          entityType: CustomFieldEntityType.deal,
+          entityId: deal.id,
+          values: input.customFields ?? [],
+          serviceTypeKey: serviceType.key,
+          db: tx,
+        })
+      }
+
+      if (!stageChanged) return null
+
+      return tx.timelineEvent.create({
+        data: {
+          workspaceId,
+          entityType: TimelineEntityType.deal,
+          entityId: deal.id,
+          type: "deal.stage_changed",
+          payloadJson: stageTimelinePayload,
+        },
+        select: { id: true },
+      })
+    })
+
+    await invalidateDealCaches(workspaceId, [deal.id], [deal.pipelineId, targetPipelineId])
+
+    if (timelineEvent) {
+      await emitTimelineRealtime(workspaceId, deal.id, timelineEvent.id, "deal.stage_changed")
+    }
+
+    if (stageChanged) {
+      await emitEvent({
+        name: "deal.stage_changed",
         workspaceId,
         entityType: TimelineEntityType.deal,
         entityId: deal.id,
-        type: "deal.stage_changed",
+        payload: { dealId: deal.id, ...stageTimelinePayload, actorUserId: auth.user.id },
+      })
+    }
+
+    // "Maydon o'zgardi" robotlari uchun (automation engine bilan bir xil payload: field/from/to)
+    const trackedFieldChanges: Array<{ field: string; from: string | number | null; to: string | number | null }> = []
+    if (typeof data.valueCents === "number" && data.valueCents !== deal.valueCents) {
+      trackedFieldChanges.push({ field: "valueCents", from: deal.valueCents, to: data.valueCents })
+    }
+    if (typeof data.currency === "string" && data.currency !== deal.currency) {
+      trackedFieldChanges.push({ field: "currency", from: deal.currency, to: data.currency })
+    }
+    if (typeof data.title === "string" && data.title !== deal.title) {
+      trackedFieldChanges.push({ field: "title", from: deal.title, to: data.title })
+    }
+    if (typeof data.status === "string" && data.status !== deal.status) {
+      trackedFieldChanges.push({ field: "status", from: deal.status, to: data.status })
+    }
+    if (data.leadSourceId !== undefined && data.leadSourceId !== deal.leadSourceId) {
+      trackedFieldChanges.push({
+        field: "leadSourceId",
+        from: deal.leadSourceId ?? null,
+        to: typeof data.leadSourceId === "string" ? data.leadSourceId : null,
+      })
+    }
+    for (const change of trackedFieldChanges) {
+      await emitEvent({
+        name: "deal.field_changed",
+        workspaceId,
+        entityType: TimelineEntityType.deal,
+        entityId: deal.id,
+        payload: { dealId: deal.id, ...change, actorUserId: auth.user.id, via: "manual" },
+      })
+    }
+
+    if (ownerChanged) {
+      await emitEvent({
+        name: "deal.owner_changed",
+        workspaceId,
+        entityType: TimelineEntityType.deal,
+        entityId: deal.id,
         payload: {
-          fromStageId: deal.stageId,
-          toStageId: targetStageId,
-          fromPipelineId: deal.pipelineId,
-          toPipelineId: targetPipelineId,
+          dealId: deal.id,
+          fromUserId: deal.ownerId ?? null,
+          toUserId: nextOwnerId,
+          actorUserId: auth.user.id,
+          via: "manual",
         },
       })
     }
@@ -517,6 +609,8 @@ export class DealManagementService {
       type: "deleted",
       payloadJson: { title: deal.title, deletedAt: now.toISOString() },
     })
+
+    await invalidateDealCaches(workspaceId, [id], [deal.pipelineId])
   }
 
   async resolveBulkAccessRows(workspaceId: string, ids: string[]): Promise<BulkDealRow[]> {
@@ -536,36 +630,139 @@ export class DealManagementService {
       payload: { ids: dealIds, count: dealIds.length },
     })
 
+    await invalidateDealCaches(workspaceId, dealIds)
+
     return { count: dealIds.length }
   }
 
+  /**
+   * Bir nechta bitimni bosqichga ko'chirish: status/closedAt bosqich turidan, stageChangedAt,
+   * boardOrder (ustun oxiriga), orgUnit, timeline — bitta tranzaksiyada; har bir bitim uchun
+   * `deal.stage_changed` eventi chiqariladi.
+   */
   async bulkMove(auth: AuthenticatedContext, dealIds: string[], stageId: string) {
-    const scopedStage = await ensureStageScope(auth, auth.workspace.id, stageId)
+    const workspaceId = auth.workspace.id
+    const scopedStage = await ensureStageScope(auth, workspaceId, stageId)
     if (scopedStage.failure) {
       throw new Error(scopedStage.failure.error)
     }
 
-    await repository.bulkUpdateDeals(auth.workspace.id, dealIds, {
-      stageId: scopedStage.value.id,
-      pipelineId: scopedStage.value.pipelineId,
-      orgUnitId: scopedStage.value.pipeline.orgUnitId ?? await orgStructureService.getWorkspaceRootOrgUnitId(auth.workspace.id),
-    })
+    const stage = await repository.findStageByWorkspace(scopedStage.value.id, workspaceId)
+    if (!stage) {
+      throw new Error("Stage not found")
+    }
 
-    await createAuditLog({
-      action: AuditAction.UPDATE,
-      entityType: "deal",
-      entityId: "bulk",
-      userId: auth.user.id,
-      workspaceId: auth.workspace.id,
-      payload: {
-        ids: dealIds,
-        action: "move",
-        stageId: scopedStage.value.id,
-        pipelineId: scopedStage.value.pipelineId,
-      },
-    })
+    const targetStatus = getEffectiveDealStatus(stage.stageType, stage.name)
+    const orgUnitId =
+      scopedStage.value.pipeline.orgUnitId ?? await orgStructureService.getWorkspaceRootOrgUnitId(workspaceId)
+    const now = new Date()
 
-    return { count: dealIds.length, stageId: scopedStage.value.id, pipelineId: scopedStage.value.pipelineId }
+    const moved = await repository.runDealTransaction(async (tx: TransactionClient) => {
+      const deals = await tx.deal.findMany({
+        where: { workspaceId, id: { in: dealIds }, deletedAt: null },
+        select: { id: true, stageId: true, pipelineId: true, status: true },
+        orderBy: [{ boardOrder: "asc" }, { id: "asc" }],
+      })
+      const toMove = deals.filter((deal) => deal.stageId !== stage.id)
+      if (toMove.length === 0) return toMove
+
+      let nextBoardOrder = (await repository.findMaxBoardOrderForStage(workspaceId, stage.id, tx)) + 1
+      for (const deal of toMove) {
+        await tx.deal.updateMany({
+          where: { id: deal.id, workspaceId, deletedAt: null },
+          data: {
+            stageId: stage.id,
+            pipelineId: stage.pipelineId,
+            orgUnitId,
+            status: targetStatus,
+            stageChangedAt: now,
+            boardOrder: nextBoardOrder,
+            version: { increment: 1 },
+            ...resolveClosedAtTransition(deal.status, targetStatus, now),
+          },
+        })
+        nextBoardOrder += 1
+      }
+
+      await tx.timelineEvent.createMany({
+        data: toMove.map((deal) => ({
+          workspaceId,
+          entityType: TimelineEntityType.deal,
+          entityId: deal.id,
+          type: "deal.stage_changed",
+          payloadJson: {
+            fromStageId: deal.stageId,
+            toStageId: stage.id,
+            fromPipelineId: deal.pipelineId,
+            toPipelineId: stage.pipelineId,
+            via: "bulk_move",
+          },
+        })),
+      })
+
+      await createAuditLog(
+        {
+          action: AuditAction.UPDATE,
+          entityType: "deal",
+          entityId: "bulk",
+          userId: auth.user.id,
+          workspaceId,
+          payload: {
+            ids: toMove.map((deal) => deal.id),
+            action: "move",
+            stageId: stage.id,
+            pipelineId: stage.pipelineId,
+            status: targetStatus,
+          },
+        },
+        { db: tx, strict: true }
+      )
+
+      return toMove
+    }, { timeout: 20_000 })
+
+    await invalidateDealCaches(
+      workspaceId,
+      moved.map((deal) => deal.id),
+      [stage.pipelineId, ...moved.map((deal) => deal.pipelineId)]
+    )
+
+    for (const deal of moved) {
+      await emitEvent({
+        name: "deal.stage_changed",
+        workspaceId,
+        entityType: TimelineEntityType.deal,
+        entityId: deal.id,
+        payload: {
+          dealId: deal.id,
+          fromStageId: deal.stageId,
+          toStageId: stage.id,
+          fromPipelineId: deal.pipelineId,
+          toPipelineId: stage.pipelineId,
+          actorUserId: auth.user.id,
+          via: "bulk_move",
+        },
+      }).catch((error: unknown) => {
+        logger.error({ err: error, dealId: deal.id, workspaceId }, "Failed to emit deal.stage_changed for bulk move")
+      })
+    }
+
+    return { count: moved.length, stageId: stage.id, pipelineId: stage.pipelineId }
+  }
+
+  /**
+   * Ustun ichidagi tartib: faqat boardOrder (egasi/orgUnit o'zgarmaydi).
+   */
+  async reorderDeals(auth: AuthenticatedContext, stageId: string, orderedIds: string[]) {
+    const workspaceId = auth.workspace.id
+    const scopedStage = await ensureStageScope(auth, workspaceId, stageId)
+    if (scopedStage.failure) {
+      throw new Error(scopedStage.failure.error)
+    }
+
+    const count = await repository.reorderDealsInStage({ workspaceId, stageId: scopedStage.value.id, orderedIds })
+    await invalidateDealCaches(workspaceId, [], [scopedStage.value.pipelineId])
+    return { count, stageId: scopedStage.value.id, pipelineId: scopedStage.value.pipelineId }
   }
 
   async getTimeline(workspaceId: string, dealId: string) {
@@ -573,7 +770,7 @@ export class DealManagementService {
   }
 
   countExportDeals(workspaceId: string, filters: DealExportFilterInput) {
-    return repository.countDealsByWhere(buildDealExportWhere(workspaceId, filters))
+    return repository.countDealsByWhere(repository.buildDealBoardWhere({ ...filters, workspaceId }))
   }
 
   findExportAdmins(workspaceId: string, excludedUserId: string) {
@@ -596,8 +793,9 @@ export class DealManagementService {
     )
   }
 
-  createExportQuery(workspaceId: string, filters: DealExportFilterInput) {
-    return buildDealExportWhere(workspaceId, filters)
+  /** Kanban bilan bir xil where-builder (pipeline/stage/owner/status/sana/manba/qidiruv) */
+  createExportQuery(workspaceId: string, filters: DealExportFilterInput): Prisma.DealWhereInput {
+    return repository.buildDealBoardWhere({ ...filters, workspaceId })
   }
 }
 

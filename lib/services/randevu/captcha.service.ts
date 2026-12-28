@@ -38,6 +38,15 @@ interface OpenRouterResponse {
   };
 }
 
+/**
+ * Captcha'ni uchinchi tomon LLM (OpenRouter) orqali yechish faqat
+ * RANDEVU_CAPTCHA_SOLVER_ENABLED=true bo'lganda ishlaydi (default: o'chirilgan).
+ * LLM'ga faqat captcha rasmi yuboriladi — ariza/pasport ma'lumotlari yuborilmaydi.
+ */
+export function isCaptchaSolverEnabled(): boolean {
+  return process.env.RANDEVU_CAPTCHA_SOLVER_ENABLED?.trim().toLowerCase() === 'true';
+}
+
 @injectable()
 export class CaptchaService {
   private readonly BASE_URL = 'https://e-ikamet.goc.gov.tr';
@@ -80,6 +89,11 @@ export class CaptchaService {
    * Captcha yechish
    */
   async solveCaptcha(session: SessionData): Promise<string | null> {
+    if (!isCaptchaSolverEnabled()) {
+      logger.warn('Captcha solver disabled (RANDEVU_CAPTCHA_SOLVER_ENABLED != true)');
+      return null;
+    }
+
     try {
       // 1. Captcha rasmini yuklash
       const captchaBuffer = await this.loadCaptcha(session);
@@ -99,6 +113,10 @@ export class CaptchaService {
    */
   private async loadCaptcha(session: SessionData): Promise<Buffer> {
     const captchaPath = session.captchaSrc.replace(this.BASE_URL, '');
+    // Faqat e-ikamet domenidagi nisbiy yo'l (session cookie'lari boshqa hostga ketmasin).
+    if (!captchaPath.startsWith('/') || captchaPath.startsWith('//') || captchaPath.includes('@')) {
+      throw new Error('Unexpected captcha image path');
+    }
 
     const response = await request(`${this.BASE_URL}${captchaPath}`, {
       method: 'GET',
@@ -203,7 +221,7 @@ export class CaptchaService {
         let result = data.choices[0].message.content.trim().replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
         if (result.length > 8) result = result.substring(0, 8);
 
-        logger.info({ captchaText: result, keyIndex }, 'Captcha solved successfully');
+        logger.info({ captchaLength: result.length, keyIndex }, 'Captcha solved successfully');
         return result;
 
       } catch (error) {
@@ -226,7 +244,7 @@ export class CaptchaService {
 
   private maskApiKey(key: string): string {
     if (key.length < 15) return '***';
-    return key.substring(0, 10) + '...' + key.substring(key.length - 4);
+    return '***' + key.substring(key.length - 4);
   }
 
   /**

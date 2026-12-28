@@ -63,22 +63,31 @@ async function resolveDocumentsPipeline(
     ),
   ])
 
-  const documentsDepartment = snapshot.flatUnits.find(
-    (unit) => unit.type === "DEPARTMENT" && isDocumentsDepartmentName(unit.name)
-  )
+  // Avval aniq belgilangan "applications" voronkasi; bo'lmasa — eski usul:
+  // nomi "Hujjatlar" bo'lgan bo'lim voronkasi (orqaga moslik uchun).
+  const explicitPipeline = pipelines.find((candidate) => candidate.entityType === "applications") ?? null
 
-  if (!documentsDepartment) {
+  const documentsDepartment = explicitPipeline
+    ? null
+    : snapshot.flatUnits.find(
+        (unit) => unit.type === "DEPARTMENT" && isDocumentsDepartmentName(unit.name)
+      )
+
+  if (!explicitPipeline && !documentsDepartment) {
     return null
   }
 
   const pipeline =
-    pipelines.find((candidate) => candidate.orgUnitId === documentsDepartment.id) ??
-    pipelines.find(
-      (candidate) =>
-        Boolean(documentsDepartment.compatibility.departmentId) &&
-        candidate.departmentId === documentsDepartment.compatibility.departmentId
-    ) ??
-    null
+    explicitPipeline ??
+    (documentsDepartment
+      ? pipelines.find((candidate) => candidate.orgUnitId === documentsDepartment.id) ??
+        pipelines.find(
+          (candidate) =>
+            Boolean(documentsDepartment.compatibility.departmentId) &&
+            candidate.departmentId === documentsDepartment.compatibility.departmentId
+        ) ??
+        null
+      : null)
 
   if (!pipeline) {
     return null
@@ -197,4 +206,4 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
       : null,
     columns,
   })
-})
+}, { requiredModule: "education" })

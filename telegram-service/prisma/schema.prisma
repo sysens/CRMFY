@@ -1,5 +1,13 @@
 // Telegram Service - Minimal Prisma Schema
-// Only includes models needed for telegram client management
+//
+// Bu fayl canonical schema (prisma/schema/*.prisma) ning QAT'IY SUBSET'i:
+// - har bir enum canonical bilan aynan bir xil qiymatlarga ega bo'lishi kerak
+//   (aks holda DB'dan kelgan yangi qiymat, masalan provider = "utel", Prisma
+//   client'da "Value not found in enum" xatosiga olib keladi);
+// - har bir model maydoni canonical modelda xuddi shu tur/optional'lik bilan
+//   mavjud bo'lishi kerak.
+// Bu yerdan migration yaratilmaydi — faqat `prisma generate` uchun.
+// Tekshiruv: `node scripts/check-telegram-prisma-schema.mjs` (CI'da ishlaydi).
 
 generator client {
   provider = "prisma-client-js"
@@ -11,7 +19,7 @@ datasource db {
 }
 
 // ============================================
-// ENUMS
+// ENUMS (canonical: prisma/schema/01_base.prisma)
 // ============================================
 
 enum Provider {
@@ -20,24 +28,28 @@ enum Provider {
   instagram
   facebook
   tiktok
+  httpsms
   amocrm
   sleekflow
   email
+  webhook
+  sip
+  utel
 }
 
 // ============================================
 // MODELS - Only what telegram-service needs
 // ============================================
 
+// canonical: prisma/schema/02_core.prisma
 model Workspace {
   id              String           @id @default(cuid())
   name            String
-  slug            String           @unique
   createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
   channelAccounts ChannelAccount[]
 }
 
+// canonical: prisma/schema/04_messaging.prisma
 model ChannelAccount {
   id                   String           @id @default(cuid())
   workspaceId          String
@@ -57,25 +69,26 @@ model ChannelAccount {
   @@index([provider, externalId])
 }
 
+// canonical: prisma/schema/04_messaging.prisma
 model TelegramSession {
-  id                  String         @id @default(cuid())
-  workspaceId         String
-  channelAccountId    String         @unique
-  phone               String
-  phoneNormalized     String?
-  apiId               String
-  apiHash             String
-  phoneCodeHash       String?
-  sessionString       String
-  status              String
-  connectedUserId     String?
-  connectedUsername   String?
-  connectedFirstName  String?
-  lastSyncAt          DateTime?
-  createdAt           DateTime       @default(now())
-  updatedAt           DateTime       @updatedAt
-  channelAccount      ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+  id                 String         @id @default(cuid())
+  workspaceId        String
+  channelAccountId   String         @unique
+  phone              String
+  phoneNormalized    String?
+  apiId              String
+  apiHash            String
+  sessionString      String
+  phoneCodeHash      String?
+  twoFactorPassword  String?
+  status             String         @default("pending")
+  connectedUserId    String?
+  connectedUsername  String?
+  connectedFirstName String?
+  lastSyncAt         DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  channelAccount     ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
-  @@index([channelAccountId])
 }

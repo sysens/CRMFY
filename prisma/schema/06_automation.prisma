@@ -292,7 +292,7 @@ model CrmPaymentLink {
   leadId          String?
   title           String
   description     String?
-  amountCents     Int          @default(0)
+  amountCents     Float          @default(0)
   currency        String       @default("USD")
   sourceType      String       @default("order")
   sourceId        String?
@@ -336,7 +336,7 @@ model CrmPayment {
   sourceType        String           @default("payment_link")
   sourceId          String?
   status            String           @default("pending")
-  amountCents       Int
+  amountCents       Float
   currency          String           @default("USD")
   provider          String?
   externalPaymentId String?
@@ -374,7 +374,7 @@ model CrmPaymentResource {
   leadId          String?
   resourceType    String       @default("invoice")
   title           String
-  amountCents     Int          @default(0)
+  amountCents     Float          @default(0)
   currency        String       @default("USD")
   status          String       @default("created")
   sourceJson      Json?
@@ -406,6 +406,12 @@ model Webform {
   stageId     String
   fieldsJson  Json
   enabled     Boolean             @default(true)
+  // Server-to-server webhook kirish nuqtasi (/api/public/webforms/[id]/webhook).
+  // Default o'chiq; yoqilganda webhookSecret (HMAC / Bearer) talab qilinadi.
+  webhookEnabled     Boolean      @default(false)
+  webhookSecret      String?
+  // `_redirect` faqat shu URL (yoki uning origin'i) bilan cheklanadi — open redirect himoyasi
+  successRedirectUrl String?
   deletedAt   DateTime?
   createdAt   DateTime            @default(now())
   pipeline    Pipeline            @relation(fields: [workspaceId, pipelineId], references: [workspaceId, id], onDelete: Cascade)
@@ -481,6 +487,16 @@ model OutboxEvent {
   @@index([status, availableAt])
   @@index([workspaceId, status])
   @@index([lockedAt])
+}
+
+// Workspace darajasidagi avtomatlashtirish sozlamalari (opt-in funksiyalar).
+// null qiymat = sanoat presetiga ko'ra default (masalan, lead SLA monitor faqat
+// "education_consulting" sanoati uchun default yoqilgan).
+model WorkspaceAutomationSettings {
+  workspaceId    String   @id
+  leadSlaEnabled Boolean?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 }
 
 model WebhookSubscription {
@@ -700,6 +716,7 @@ model WorkflowApproval {
   status          String    @default("pending")
   requestedAt     DateTime  @default(now())
   decidedAt       DateTime?
+  decidedByUserId String?
   decisionNote    String?
   decisionPayload Json?
 
@@ -730,6 +747,7 @@ model WorkflowFormRequest {
   submissionJson  Json?
   requestedAt     DateTime  @default(now())
   submittedAt     DateTime?
+  submittedByUserId String?
 
   workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   execution       WorkflowExecution @relation(fields: [executionId], references: [id], onDelete: Cascade)

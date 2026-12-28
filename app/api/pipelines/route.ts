@@ -7,48 +7,15 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { pipelineService } from "@/lib/server/services"
 import { canAccessPipelineScope } from "@/lib/server/pipeline-scope"
-import type { PipelineScopeLookup } from "@/lib/server/services/pipeline/pipeline.repository"
+import { PIPELINE_ENTITY_TYPES } from "@/lib/server/services/pipeline/pipeline.types"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
   departmentId: z.string().trim().min(1).nullable().optional(),
   orgUnitId: z.string().trim().min(1).nullable().optional(),
+  // Berilmasa — nomidan bir marta aniqlanadi va saqlanadi (keyin taxmin qilinmaydi)
+  entityType: z.enum(PIPELINE_ENTITY_TYPES).optional(),
 })
-
-type PipelinePurpose = "deals" | "applications" | "leads" | null
-type PipelineItem = Awaited<ReturnType<typeof pipelineService.listWithDefault>>[number]
-
-function normalizeScopeName(value: string | null | undefined): string {
-  return (value ?? "").trim().toLocaleLowerCase("uz-UZ")
-}
-
-function matchesScope(value: string, keywords: readonly string[]): boolean {
-  return keywords.some((keyword) => value.includes(keyword))
-}
-
-function pipelineMatchesPurpose(
-  pipeline: PipelineItem,
-  purpose: PipelinePurpose,
-  lookup: PipelineScopeLookup
-): boolean {
-  if (!purpose) return true
-
-  const scope = [
-    normalizeScopeName(pipeline.name),
-    normalizeScopeName(pipeline.departmentId ? lookup.departmentNames.get(pipeline.departmentId) : null),
-    normalizeScopeName(pipeline.orgUnitId ? lookup.orgUnitNames.get(pipeline.orgUnitId) : null),
-  ].join(" ")
-
-  if (purpose === "applications") {
-    return matchesScope(scope, ["hujjat", "document"])
-  }
-
-  if (purpose === "leads") {
-    return matchesScope(scope, ["call center", "callcenter", "lid", "lead"])
-  }
-
-  return matchesScope(scope, ["sotuv", "sales", "bitim", "deal"]) || !matchesScope(scope, ["hujjat", "document", "call center", "callcenter"])
-}
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "pipelines", "view"))) {
@@ -75,9 +42,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           })
         )).filter((pipeline): pipeline is (typeof pipelines)[number] => pipeline !== null)
 
-  const purpose = z.enum(["deals", "applications", "leads"]).nullable().catch(null).parse(req.nextUrl.searchParams.get("purpose"))
-  const scopeLookup = await pipelineService.buildScopeLookup(auth.workspace.id, visiblePipelines)
-  const scopedPipelines = visiblePipelines.filter((pipeline) => pipelineMatchesPurpose(pipeline, purpose, scopeLookup))
+  // Voronka maqsadi endi saqlangan Pipeline.entityType bo'yicha (nom kalit so'zlari bo'yicha emas)
+  const purpose = z.enum(PIPELINE_ENTITY_TYPES).nullable().catch(null).parse(req.nextUrl.searchParams.get("purpose"))
+  const scopedPipelines = purpose
+    ? visiblePipelines.filter((pipeline) => (pipeline.entityType ?? "deals") === purpose)
+    : visiblePipelines
 
   return jsonSuccess({ pipelines: scopedPipelines })
 })
@@ -111,6 +80,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     name: parsed.data.name,
     departmentId: parsed.data.departmentId ?? null,
     orgUnitId: parsed.data.orgUnitId ?? null,
+    entityType: parsed.data.entityType,
   })
 
   await createAuditLog({
@@ -123,6 +93,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       name: pipeline.name,
       departmentId: pipeline.departmentId,
       orgUnitId: pipeline.orgUnitId,
+      entityType: pipeline.entityType,
     }
   })
 
