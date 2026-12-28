@@ -515,6 +515,7 @@ async function syncCachedMembershipFromDb(
       cached.workspace.id !== workspaceInfo.id ||
       cached.workspace.name !== workspaceInfo.name ||
       cached.workspace.hasBranches !== workspaceInfo.hasBranches ||
+      cached.workspace.structureMode !== workspaceInfo.structureMode ||
       (cached.workspace.autoAssignLeads ?? false) !== workspaceInfo.autoAssignLeads ||
       cached.membership.workspaceId !== membershipInfo.workspaceId ||
       cached.membership.userId !== membershipInfo.userId ||
