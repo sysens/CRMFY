@@ -81,6 +81,12 @@ export async function generateE2EAuthState(
   try {
     // E2E schema vaqtinchalik: credential env bo'lmasa test-only email + random parol.
     const fixture = await ensureAdminFixture({ allowEphemeralDefaults: true })
+    // /university sahifasi ta'lim moduliga tegishli, yangi workspace'da u sukut bo'yicha o'chiq.
+    await prisma.workspace.update({
+      where: { id: fixture.workspaceId },
+      data: { industry: "education_consulting", enabledModules: ["education"] },
+    })
+
     const user = await prisma.user.findUnique({
       where: { id: fixture.userId },
       include: {

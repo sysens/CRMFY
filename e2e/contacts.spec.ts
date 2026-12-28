@@ -1,6 +1,20 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 import { AUTH_STATE_PATH } from './auth-state'
+
+/** Ro'yxatdan mijozni qidiradi. Sahifa hali hydrate bo'lmagan bo'lsa, qidiruvni qaytaradi. */
+async function findContactRow(page: Page, fullName: string): Promise<Locator> {
+  const searchInput = page.getByPlaceholder(/mijozlarni qidirish/i)
+  const row = page.getByRole('row').filter({ hasText: fullName })
+
+  await expect(async () => {
+    await searchInput.fill('')
+    await searchInput.fill(fullName)
+    await expect(row).toBeVisible({ timeout: 5_000 })
+  }).toPass({ timeout: 30_000 })
+
+  return row
+}
 
 test.describe('Contacts Page', () => {
   test.use({ storageState: { cookies: [], origins: [] } })
@@ -18,15 +32,15 @@ test.describe('Contacts Authenticated Flow', () => {
     await page.goto('/contacts')
 
     await expect(page).toHaveURL(/\/contacts(?:\?|$)/)
-    await expect(page.getByText('Kontaktlar').first()).toBeVisible()
-    await expect(page.getByRole('button', { name: /kontakt qo'shish/i })).toBeVisible()
-    await expect(page.getByPlaceholder(/kontaktlarni qidirish/i)).toBeVisible()
+    await expect(page.getByText('Mijozlar', { exact: true }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /mijoz qo'shish/i })).toBeVisible()
+    await expect(page.getByPlaceholder(/mijozlarni qidirish/i)).toBeVisible()
   })
 
   test('should open create contact modal', async ({ page }) => {
     await page.goto('/contacts')
 
-    await page.getByRole('button', { name: /kontakt qo'shish/i }).click()
+    await page.getByRole('button', { name: /mijoz qo'shish/i }).click()
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
@@ -39,7 +53,7 @@ test.describe('Contacts Authenticated Flow', () => {
   test('should create a new contact', async ({ page }) => {
     await page.goto('/contacts')
 
-    await page.getByRole('button', { name: /kontakt qo'shish/i }).click()
+    await page.getByRole('button', { name: /mijoz qo'shish/i }).click()
 
     const uniqueSuffix = Date.now().toString()
     const firstName = `Playwright${uniqueSuffix}`
@@ -50,7 +64,7 @@ test.describe('Contacts Authenticated Flow', () => {
     await dialog.getByPlaceholder(/^John$/).fill(firstName)
     await dialog.getByPlaceholder(/^Doe$/).fill(lastName)
     await dialog.getByPlaceholder(/^john@example\.com$/).fill(email)
-    await dialog.getByPlaceholder(/^\+1234567890$/).fill('+998901234567')
+    await dialog.getByPlaceholder(/^\+1234567890$/).fill(`+99890${uniqueSuffix.slice(-7)}`)
 
     const createResponsePromise = page.waitForResponse((response) => {
       return response.url().includes('/api/contacts') && response.request().method() === 'POST'
@@ -61,15 +75,13 @@ test.describe('Contacts Authenticated Flow', () => {
 
     await expect(dialog).not.toBeVisible({ timeout: 15_000 })
     await page.reload({ waitUntil: 'domcontentloaded' })
-    const searchInput = page.getByPlaceholder(/kontaktlarni qidirish/i)
-    await searchInput.fill(firstName)
-    await expect(page.getByText(`${firstName} ${lastName}`)).toBeVisible({ timeout: 15_000 })
+    await findContactRow(page, `${firstName} ${lastName}`)
   })
 
   test('should search contacts', async ({ page }) => {
     await page.goto('/contacts')
 
-    const searchInput = page.getByPlaceholder(/kontaktlarni qidirish/i)
+    const searchInput = page.getByPlaceholder(/mijozlarni qidirish/i)
     await searchInput.fill('playwright')
 
     await expect(searchInput).toHaveValue('playwright')
@@ -78,7 +90,7 @@ test.describe('Contacts Authenticated Flow', () => {
   test('should open contact details from the list', async ({ page }) => {
     await page.goto('/contacts')
 
-    await page.getByRole('button', { name: /kontakt qo'shish/i }).click()
+    await page.getByRole('button', { name: /mijoz qo'shish/i }).click()
 
     const uniqueSuffix = `${Date.now()}-detail`
     const firstName = `Detail${uniqueSuffix}`
@@ -95,13 +107,20 @@ test.describe('Contacts Authenticated Flow', () => {
     expect(createResponse.ok()).toBeTruthy()
 
     await page.reload({ waitUntil: 'domcontentloaded' })
-    const searchInput = page.getByPlaceholder(/kontaktlarni qidirish/i)
-    await searchInput.fill(firstName)
-    await expect(page.getByText(`${firstName} ${lastName}`)).toBeVisible({ timeout: 15_000 })
-    await page.getByText(`${firstName} ${lastName}`).click()
+    const fullName = `${firstName} ${lastName}`
+    const row = await findContactRow(page, fullName)
 
-    const detailDialog = page.getByRole('dialog', { name: new RegExp(`${firstName} ${lastName}`) })
+    // Qatorni bosish tezkor ko'rish oynasini ochadi
+    await row.getByText('Faol', { exact: true }).click()
+    const detailDialog = page.getByRole('dialog', { name: fullName })
     await expect(detailDialog).toBeVisible()
     await expect(detailDialog.getByText('Kontakt ma\'lumotlari')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(detailDialog).not.toBeVisible()
+
+    // Ismni bosish mijozning to'liq sahifasini ochadi
+    await row.getByRole('link', { name: fullName }).click()
+    await expect(page).toHaveURL(/\/contacts\/[^/?]+/, { timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: fullName })).toBeVisible({ timeout: 15_000 })
   })
 })
