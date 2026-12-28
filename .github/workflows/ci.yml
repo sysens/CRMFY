@@ -165,7 +165,8 @@ jobs:
           exit $status
 
   e2e-smoke:
-    runs-on: ubuntu-latest
+    # Playwright 1.60 ubuntu 26.04 (yangi ubuntu-latest) ni qo'llamaydi.
+    runs-on: ubuntu-24.04
     needs: verify
     timeout-minutes: 30
     steps:
@@ -209,7 +210,8 @@ jobs:
 
   e2e-full:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.run_e2e_full }}
-    runs-on: ubuntu-latest
+    # Playwright 1.60 ubuntu 26.04 (yangi ubuntu-latest) ni qo'llamaydi.
+    runs-on: ubuntu-24.04
     needs: verify
     timeout-minutes: 40
     services:
