@@ -16,7 +16,7 @@ interface CliOptions {
 
 interface InvalidLeadPreview {
   id: string
-  title: string
+  title: string | null
   status: string
   ownerId: string | null
   createdAt: Date
@@ -132,7 +132,7 @@ async function main(): Promise<void> {
 
     console.log(`Workspace ${workspaceId}: invalid owner leadlar ${invalidLeads.length}`)
     for (const lead of invalidLeads.slice(0, 20)) {
-      console.log(`- ${lead.id} | ${lead.status} | owner=${lead.ownerId ?? "-"} | ${lead.title}`)
+      console.log(`- ${lead.id} | ${lead.status} | owner=${lead.ownerId ?? "-"} | ${lead.title ?? "-"}`)
     }
 
     if (!options.apply) {
