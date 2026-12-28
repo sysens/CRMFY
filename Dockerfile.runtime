@@ -127,6 +127,10 @@ COPY --from=builder --chown=bun:bun /app/scripts/cron-runner.mjs ./scripts/cron-
 COPY --from=builder --chown=bun:bun /app/scripts/container-healthcheck.mjs ./scripts/container-healthcheck.mjs
 COPY --from=builder --chown=bun:bun /app/scripts/verify-next-externals.mjs ./scripts/verify-next-externals.mjs
 COPY --from=builder --chown=bun:bun /app/scripts/lib/heartbeat.mjs ./scripts/lib/heartbeat.mjs
+# Yangi serverda birinchi adminni yaratish: `bun run create-admin` (docs/deployment/fresh-install.md).
+COPY --from=builder --chown=bun:bun /app/scripts/create-admin.ts ./scripts/create-admin.ts
+COPY --from=builder --chown=bun:bun /app/scripts/lib/create-admin-fixture.ts ./scripts/lib/create-admin-fixture.ts
+COPY --from=builder --chown=bun:bun /app/scripts/lib/admin-credentials.ts ./scripts/lib/admin-credentials.ts
 COPY --from=builder --chown=bun:bun /app/workers ./workers
 COPY --from=builder --chown=bun:bun /app/lib ./lib
 COPY --from=builder --chown=bun:bun /app/tsconfig.json ./tsconfig.json

@@ -1,5 +1,10 @@
 # Dokploy: Self-hosted Supabase'ga ko'chirish (CRMFY)
 
+> **Bu yo'l ixtiyoriy.** Default holatda baza compose'ning o'zida (`crmfy-postgres`) —
+> yangi serverga o'rnatish: [`fresh-install.md`](fresh-install.md).
+> `crmfy-internal` tarmog'ini endi compose o'zi yaratadi, shuning uchun Supabase konteynerlarini unga ulash kerak:
+> `docker network connect <compose-nomi>_crmfy-internal <supabase-db konteyneri>` (pooler uchun ham).
+
 Bu yo'riqnoma Dokploy panelidagi real UI qadamlar + migratsiya komandalarini beradi.
 
 ## 1) Dokploy ichida Supabase service yaratish

@@ -17,7 +17,6 @@ S3-mos storage'ga (default: Cloudflare R2) yuklaydi, eski nusxalarni retention b
 
 ```env
 COMPOSE_PROFILES=backup
-BACKUP_DATABASE_URL=postgresql://postgres:<password>@supabase-db:5432/postgres?sslmode=disable   # direct, pooler emas
 BACKUP_S3_PROVIDER=Cloudflare
 BACKUP_S3_BUCKET=crmfy-backups
 BACKUP_S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com
@@ -29,7 +28,8 @@ BACKUP_HOUR_UTC=2
 BACKUP_ENCRYPTION_PASSPHRASE=<long-random-passphrase>   # tavsiya: dump'lar shifrlanadi
 ```
 
-- `BACKUP_DATABASE_URL` bo'sh bo'lsa `DIRECT_URL` ishlatiladi (Prisma-specific `schema=`, `pgbouncer=` parametrlari olib tashlanadi).
+- `BACKUP_DATABASE_URL` faqat tashqi baza uchun kerak (direct URL, pooler emas). Bo'sh bo'lsa `DIRECT_URL`, u ham
+  bo'sh bo'lsa compose ichidagi `crmfy-postgres` ishlatiladi (Prisma-specific `schema=`, `pgbouncer=` parametrlari olib tashlanadi).
 - `pg_dump` versiyasi server versiyasidan past bo'lmasligi kerak: Postgres 17 server uchun `BACKUP_POSTGRES_IMAGE=postgres:17-alpine`.
 - Shifrlash passphrase'ini parol menejerida alohida saqlang — usiz backup'ni tiklab bo'lmaydi.
 

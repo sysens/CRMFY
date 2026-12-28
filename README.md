@@ -15,7 +15,7 @@ telefoniya), vazifalar, analitika va avtomatlashtirish — har bir workspace uch
 
 - **Runtime**: Bun 1.3.9 (+ Node.js for Next.js server)
 - **Framework**: Next.js 16 (App Router), Tailwind CSS, Radix UI
-- **Database**: PostgreSQL (self-hosted Supabase) + Prisma 6.19 (modular schema: `prisma/schema/*.prisma`)
+- **Database**: PostgreSQL 16 (compose ichida `crmfy-postgres`, yoki tashqi baza) + Prisma 6.19 (modular schema: `prisma/schema/*.prisma`)
 - **Cache / queues / sessions**: Redis
 - **Realtime**: Pusher
 - **Storage**: Cloudflare R2
@@ -60,7 +60,8 @@ ishga tushishida `scripts/validate-runtime-env.ts` (web uchun `scripts/start-run
 
 | Variable | Description | Required |
 |----------|-------------|----------|
-| `DATABASE_URL` / `DIRECT_URL` | Runtime (pooler) va migration (direct) Postgres URL | Yes |
+| `POSTGRES_PASSWORD` | Compose ichidagi `crmfy-postgres` paroli (faqat harf/raqam) | Yes (compose) |
+| `DATABASE_URL` / `DIRECT_URL` | Runtime (pooler) va migration (direct) Postgres URL. Compose'da bo'sh bo'lsa `crmfy-postgres` ishlatiladi | Local dev yoki tashqi baza uchun |
 | `REDIS_URL`, `REDIS_PASSWORD` | Redis | Yes |
 | `SESSION_SECRET`, `INTERNAL_SECRET`, `CRON_SECRET` | Session / ichki servis / cron secretlari | Yes |
 | `APP_URL` | Public URL (production'da majburiy) | Yes (prod) |
@@ -95,7 +96,7 @@ Production process'lari (bitta image, turli rollar — `CRMFY_PROCESS_ROLE`):
 | `crmfy-whatsapp` | WhatsApp Web (Baileys) sessiyalari |
 | `crmfy-telegram` | Telegram userbot microservice (`telegram-service/`) |
 | `crmfy-cron` | `/api/cron/*` jadvali (`scripts/cron-runner.mjs`) |
-| `crmfy-clamav`, `crmfy-redis` | Antivirus va Redis |
+| `crmfy-postgres`, `crmfy-redis`, `crmfy-clamav` | Baza, Redis va antivirus |
 | `crmfy-backup` (profile `backup`) | Kunlik `pg_dump` → R2 |
 
 ## Development
@@ -118,7 +119,8 @@ deploy → health verification).
 - Graceful shutdown: compose servislari `init: true`, exec-form buyruqlar, `stop_grace_period`.
 - Cron jadvali: [`docs/deployment/cron.md`](docs/deployment/cron.md)
 - Backup va restore drill: [`docs/deployment/backups.md`](docs/deployment/backups.md)
-- Dokploy + self-hosted Supabase cutover: [`docs/deployment/dokploy-supabase-cutover.md`](docs/deployment/dokploy-supabase-cutover.md)
+- **Yangi serverga noldan o'rnatish**: [`docs/deployment/fresh-install.md`](docs/deployment/fresh-install.md)
+- Tashqi baza sifatida self-hosted Supabase (ixtiyoriy): [`docs/deployment/dokploy-supabase-cutover.md`](docs/deployment/dokploy-supabase-cutover.md)
 - Migration oqimi: [`prisma/MIGRATE_README.md`](prisma/MIGRATE_README.md)
 
 ## License

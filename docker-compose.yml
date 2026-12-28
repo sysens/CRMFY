@@ -13,7 +13,45 @@ x-logging: &default-logging
     max-size: "${LOG_MAX_SIZE:-20m}"
     max-file: "${LOG_MAX_FILE:-5}"
 
+# Default: shu compose'dagi crmfy-postgres. Tashqi baza (Supabase, Neon va h.k.) uchun .env'da
+# DATABASE_URL va DIRECT_URL bering. POSTGRES_PASSWORD URL ichiga qo'yiladi — faqat harf/raqam ishlating.
+# sslmode=disable: ulanish faqat ichki docker tarmog'ida (berilmasa kod production'da `require` qo'yadi).
+x-database-env: &database-env
+  DATABASE_URL: ${DATABASE_URL:-postgresql://crmfy:${POSTGRES_PASSWORD:-}@crmfy-postgres:5432/crmfy?schema=public&sslmode=disable}
+  DIRECT_URL: ${DIRECT_URL:-postgresql://crmfy:${POSTGRES_PASSWORD:-}@crmfy-postgres:5432/crmfy?schema=public&sslmode=disable}
+
 services:
+  # Asosiy ma'lumotlar bazasi. Port tashqariga ochilmaydi va dokploy-network'ga ulanmaydi.
+  # Parol faqat bo'sh volume birinchi marta yaratilganda o'rnatiladi; keyin .env'da almashtirish
+  # bazadagi parolni o'zgartirmaydi (docs/deployment/fresh-install.md).
+  # Major versiyani (16 -> 17) tag almashtirib yangilab bo'lmaydi — dump/restore kerak.
+  crmfy-postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16-bookworm}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: crmfy
+      POSTGRES_DB: crmfy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1: birinchi init paytidagi vaqtinchalik (faqat socket) server "healthy" sanalmasin.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crmfy -d crmfy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEMORY_LIMIT:-2g}
+          cpus: "${POSTGRES_CPU_LIMIT:-2}"
+    logging: *default-logging
+    networks:
+      - crmfy-internal
+
   crmfy-migrate:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     restart: "no"
@@ -25,11 +63,15 @@ services:
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-migrate
       CRMFY_SERVICE_NAME: migrate
       CRMFY_PROCESS_ROLE: migrate
       DATABASE_CONNECTION_LIMIT: "1"
+    depends_on:
+      crmfy-postgres:
+        condition: service_healthy
     healthcheck:
       disable: true
     logging: *default-logging
@@ -49,6 +91,7 @@ services:
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-web
       CRMFY_SERVICE_NAME: web
@@ -109,6 +152,7 @@ services:
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-worker
       CRMFY_SERVICE_NAME: worker
@@ -153,6 +197,7 @@ services:
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-whatsapp
       CRMFY_SERVICE_NAME: whatsapp
@@ -163,9 +208,13 @@ services:
       CRMFY_EXIT_ON_UNHANDLED_REJECTION: ${WHATSAPP_EXIT_ON_UNHANDLED_REJECTION:-false}
       DATABASE_CONNECTION_LIMIT: "3"
       PORT: 3001
+      # Socket lease va /health Redis'ga tayanadi: Redis'siz servis unhealthy bo'ladi va worker kutib qoladi.
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@crmfy-app-redis:6379
     depends_on:
       crmfy-migrate:
         condition: service_completed_successfully
+      crmfy-redis:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "scripts/container-healthcheck.mjs", "whatsapp"]
       interval: 30s
@@ -195,6 +244,7 @@ services:
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-telegram
       CRMFY_SERVICE_NAME: telegram
@@ -428,7 +478,7 @@ services:
     environment:
       # Direct Postgres URL (transaction pooler emas). Bo'sh bo'lsa DIRECT_URL ishlatiladi.
       BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-}
-      DIRECT_URL: ${DIRECT_URL:-}
+      DIRECT_URL: ${DIRECT_URL:-postgresql://crmfy:${POSTGRES_PASSWORD:-}@crmfy-postgres:5432/crmfy?schema=public&sslmode=disable}
       BACKUP_S3_PROVIDER: ${BACKUP_S3_PROVIDER:-Cloudflare}
       BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
       BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
@@ -453,12 +503,14 @@ services:
       - crmfy-internal
 
 volumes:
+  postgres_data:
   redis_data:
   clamav_db:
   backup_tmp:
 
 networks:
+  # Compose o'zi yaratadi — serverda qo'lda `docker network create` kerak emas.
   crmfy-internal:
-    external: true
+    driver: bridge
   dokploy-network:
     external: true
