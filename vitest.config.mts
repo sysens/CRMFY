@@ -77,6 +77,8 @@ export default defineConfig({
     },
   },
   resolve: {
+    // telegram-service o'z node_modules'iga ega bo'lsa ham testlar bitta `telegram` nusxasini ishlatsin.
+    dedupe: ['telegram', 'big-integer'],
     alias: {
       '@': path.resolve(__dirname, './'),
     },
