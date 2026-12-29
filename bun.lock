@@ -11,7 +11,7 @@
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
         "@neondatabase/serverless": "^1.1.0",
-        "@newrelic/browser-agent": "^1.314.0",
+        "@newrelic/browser-agent": "^1.325.0",
         "@prisma/adapter-neon": "6.19.3",
         "@prisma/client": "6.19.3",
         "@prisma/extension-optimize": "^2.0.1",
@@ -567,17 +567,17 @@
 
     "@neondatabase/serverless": ["@neondatabase/serverless@1.1.0", "", {}, "sha512-r3ZZhRjEcfEdKIZnoB1RusNgvHuaBRqfCzV4Gi+5A9yUX0S4HTws/ASWqt13wL4y4I+0rqsWGdA2w7EQXHi3+Q=="],
 
-    "@newrelic/browser-agent": ["@newrelic/browser-agent@1.314.0", "", { "dependencies": { "@newrelic/rrweb": "1.1.0", "fflate": "0.8.2", "web-vitals": "4.2.4" } }, "sha512-AlCrciOCdGwfcSChPHoHD4e+0bZmh1mozGYiFol90rW0v92YwMlkj6TVTcxebXsZXjGhxnLwM+WNYtNAl+bKsA=="],
+    "@newrelic/browser-agent": ["@newrelic/browser-agent@1.325.0", "", { "dependencies": { "@newrelic/rrweb": "^1.1.2", "fflate": "0.8.3", "web-vitals": "6.2.3" } }, "sha512-HgfDMftvg8MqvdITMMywAlExdGogbQjzkiHdZilkpo/YE5a3FHIJR/2dZouQvXbEwLfF6nFwbrhzie/4pmiAIA=="],
 
-    "@newrelic/rrdom": ["@newrelic/rrdom@1.1.0", "", { "dependencies": { "@newrelic/rrweb-snapshot": "^1.1.0" } }, "sha512-NQK9bJMdw2pGitekR44rgvILpzBpdZQrn98+5RGGh7V7+z+k+zwpdFmptHIvcY6Bxej//k7IupFyza1vidg5bw=="],
+    "@newrelic/rrdom": ["@newrelic/rrdom@1.1.2", "", { "dependencies": { "@newrelic/rrweb-snapshot": "^1.1.2" } }, "sha512-fL49rcPCxT4sgCv6xIvopsq+fVHDRbp8Hb9C7QMVvk3G94wB5UKyVDkI+ubL/5HXLqaX6D06f7SWXJcxmoPZKw=="],
 
-    "@newrelic/rrweb": ["@newrelic/rrweb@1.1.0", "", { "dependencies": { "@newrelic/rrdom": "^1.1.0", "@newrelic/rrweb-snapshot": "^1.1.0", "@newrelic/rrweb-types": "^1.1.0", "@newrelic/rrweb-utils": "^1.1.0", "@types/css-font-loading-module": "0.0.7", "@xstate/fsm": "^1.4.0", "base64-arraybuffer": "^1.0.1", "mitt": "^3.0.0" } }, "sha512-3QmDsDf0ZTi0upNiSjTKSqmPF7Y/WIm9NvfEYQnqejfowIuV4tgDBt0FePSpgkT0usFGDigXpAGE+VZQi5OqEg=="],
+    "@newrelic/rrweb": ["@newrelic/rrweb@1.1.2", "", { "dependencies": { "@newrelic/rrdom": "^1.1.2", "@newrelic/rrweb-snapshot": "^1.1.2", "@newrelic/rrweb-types": "^1.1.2", "@newrelic/rrweb-utils": "^1.1.2", "@types/css-font-loading-module": "0.0.7", "@xstate/fsm": "^1.4.0", "base64-arraybuffer": "^1.0.1", "mitt": "^3.0.0" } }, "sha512-OU66VA1PjC9UsFo7NzHgyp2OZIt4QHidbl45tAAUf+JQESwiLF6WvzJvajju7374D7TgZzV+L9cq3f+sIxKFXQ=="],
 
-    "@newrelic/rrweb-snapshot": ["@newrelic/rrweb-snapshot@1.1.0", "", { "dependencies": { "postcss": "^8.4.38" } }, "sha512-wvtz4RbTjRhLYVq/XPX9rAL6ifeCt6o3pnwUiR3SpUHBSYVGYPJuFQr3tEGh3BWYae3nfzNmOj73tGIc7SbSGQ=="],
+    "@newrelic/rrweb-snapshot": ["@newrelic/rrweb-snapshot@1.1.2", "", { "dependencies": { "postcss": "^8.4.38" } }, "sha512-iaKS4WSoDGkYdOy3GaqqYneeHz+2GcbQDEl2sR52nNkyEzt6ewiesBYcDCFkGk5QmqoYCQnokry66baJfCyUzw=="],
 
-    "@newrelic/rrweb-types": ["@newrelic/rrweb-types@1.1.0", "", {}, "sha512-R+QhmPYuZdzsYmA4A8huNm+nqWKipbySMO5tAJD/gvfi820k4CJMUYxtc7k3YVuO/DeAjmJwQ8R1KzZNnorZwA=="],
+    "@newrelic/rrweb-types": ["@newrelic/rrweb-types@1.1.2", "", {}, "sha512-OEQBcT2J4xxArFQ45EYkDVBc9NT3fS7DIgganl4mZS6mZdLnK4UVrR3iSfSiEetIqGp/q6X+hCOqcgJll7NPjQ=="],
 
-    "@newrelic/rrweb-utils": ["@newrelic/rrweb-utils@1.1.0", "", {}, "sha512-vMuhV4+8dZxXkaAQM9g0ULa0bUAkeJDMCHds8j82VChdxETJWGXBIlaj/tuQXWGp2kmY6hwhnALy7Gc+xVlHlA=="],
+    "@newrelic/rrweb-utils": ["@newrelic/rrweb-utils@1.1.2", "", {}, "sha512-L1X22OJbJCExp3IEClx6Nh1+sw3O+t79oAgGlBLlkDV/saFSbMpg09K2NLIWpkSxZs7yzouvRSeHh8QiDlA9bg=="],
 
     "@next/env": ["@next/env@16.2.6", "", {}, "sha512-gd8HoHN4ufj73WmR3JmVolrpJR47ILK6LouP5xElPglaVxir6e1a7VzvTvDWkOoPXT9rkkTzyCxBu4yeZfZwcw=="],
 
@@ -3151,7 +3151,7 @@
 
     "web-tree-sitter": ["web-tree-sitter@0.24.5", "", {}, "sha512-+J/2VSHN8J47gQUAvF8KDadrfz6uFYVjxoxbKWDoXVsH2u7yLdarCnIURnrMA6uSRkgX3SdmqM5BOoQjPdSh5w=="],
 
-    "web-vitals": ["web-vitals@4.2.4", "", {}, "sha512-r4DIlprAGwJ7YM11VZp4R884m0Vmgr6EAKe3P+kO0PPj3Unqyvv59rczf6UiGcb9Z8QxZVcqKNwv/g0WNdWwsw=="],
+    "web-vitals": ["web-vitals@6.2.3", "", {}, "sha512-Dmy+vdO1UPMqXiAtZSNayhl4f794Bxfd94W4HIj2HlYtczEQfEOon969memlcpcHrTuOKLa5baFjX7WbgmOq+A=="],
 
     "webgl-constants": ["webgl-constants@1.1.1", "", {}, "sha512-LkBXKjU5r9vAW7Gcu3T5u+5cvSvh5WwINdr0C+9jpzVB41cjQAP5ePArDtk/WHYdVj0GefCgM73BA7FlIiNtdg=="],
 
@@ -3295,7 +3295,7 @@
 
     "@mux/mux-data-google-ima/mux-embed": ["mux-embed@5.9.0", "", {}, "sha512-wmunL3uoPhma/tWy8PrDPZkvJpXvSFBwbD3KkC4PG8Ztjfb1X3hRJwGUAQyRz7z99b/ovLm2UTTitrkvStjH4w=="],
 
-    "@newrelic/rrweb-snapshot/postcss": ["postcss@8.5.6", "", { "dependencies": { "nanoid": "^3.3.11", "picocolors": "^1.1.1", "source-map-js": "^1.2.1" } }, "sha512-3Ybi1tAuwAP9s0r1UQ2J4n5Y0G05bJkpUIO0/bI9MhwmD70S5aTWbXGBwxHrelT+XM1k6dM0pk+SwNkpTRN7Pg=="],
+    "@newrelic/browser-agent/fflate": ["fflate@0.8.3", "", {}, "sha512-tbZNuJrLwGUp3zshBtdy4W+ORxZuIh8a5ilyIEQDC5rY1f3U20JMry0Ll3WBzU58EZKsEuJFXhb5gwv8CsPvgA=="],
 
     "@opentelemetry/core/@opentelemetry/semantic-conventions": ["@opentelemetry/semantic-conventions@1.28.0", "", {}, "sha512-lp4qAiMTD4sNWW4DbKLBkfiMZ4jbAboJIGOQr5DvciMRI494OapieI9qiODpOt0XBr1LjIDy1xAGAnVs5supTA=="],
 

@@ -79,7 +79,7 @@
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
     "@neondatabase/serverless": "^1.1.0",
-    "@newrelic/browser-agent": "^1.314.0",
+    "@newrelic/browser-agent": "^1.325.0",
     "@prisma/adapter-neon": "6.19.3",
     "@prisma/client": "6.19.3",
     "@prisma/extension-optimize": "^2.0.1",
