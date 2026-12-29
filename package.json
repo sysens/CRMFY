@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "bun run scripts/dev.ts",
+    "local": "bun run scripts/dev.ts --built",
     "dev:web": "bun run prisma:ensure && bun run dev:web:raw",
     "dev:web:raw": "next dev --webpack",
     "dev:web:turbopack": "next dev --turbopack",

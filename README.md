@@ -37,8 +37,23 @@ bun install
 cp .env.example .env          # qiymatlarni to'ldiring (izohlarda required/optional ko'rsatilgan)
 bun run migrate:deploy        # canonical migratsiyalar: prisma/schema/migrations
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='<strong-password>' bun run create-admin
-bun run dev                   # web + telegram-service
+bun run dev                   # web + whatsapp + telegram + worker
 ```
+
+### Windows'da lokal ishga tushirish
+
+Kerak: Bun, Node.js 20+, PowerShell 7, PostgreSQL va Redis (Windows'da Memurai) — oxirgi ikkisi ishlab turgan bo'lsin.
+
+```powershell
+bun install
+bun install --cwd telegram-service
+# .env ni joylang: DATABASE_URL, DIRECT_URL, REDIS_URL 127.0.0.1 ga qarasin
+pwsh -File scripts/local-setup.ps1   # bir marta: baza, jadvallar, birinchi admin
+bun run build                        # bir marta va har kod o'zgarishidan keyin
+bun run local                        # http://localhost:3000
+```
+
+`bun run local` yig'ilgan variantni, `bun run dev` esa kod yozish rejimini ishga tushiradi (sekinroq, xotirani ko'p oladi).
 
 - `prisma db push` ishlatilmaydi — schema o'zgarishi faqat migration orqali (`prisma/MIGRATE_README.md`).
 - Default admin akkaunt yo'q: `create-admin` uchun `ADMIN_EMAIL` va `ADMIN_PASSWORD` majburiy.

@@ -1,4 +1,4 @@
-export {}
+import { existsSync } from "node:fs"
 
 type ServiceConfig = {
   name: string
@@ -8,14 +8,27 @@ type ServiceConfig = {
 
 const bunExecutable = process.execPath
 
+/**
+ * `bun run local`: web `next dev` o'rniga oldindan yig'ilgan (`bun run build`) variantdan ishlaydi —
+ * sahifalar darhol ochiladi va bir necha GB kam xotira oladi. Kod o'zgarishi qayta build talab qiladi.
+ */
+const useBuiltWeb = process.argv.includes("--built")
+
+if (useBuiltWeb && !existsSync(".next/BUILD_ID")) {
+  process.stderr.write("[local] Build topilmadi. Avval ishga tushiring: bun run build\n")
+  process.exit(1)
+}
+
 const services: ServiceConfig[] = [
   {
     name: "web",
-    script: "dev:web:raw",
+    script: useBuiltWeb ? "start" : "dev:web:raw",
     env: {
       PORT: "3000",
-      APP_URL: "http://127.0.0.1:3000",
-      NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000",
+      ...(useBuiltWeb
+        ? // http://localhost da HTTPS yo'q, shuning uchun Secure cookie o'chiriladi.
+          { APP_URL: "http://localhost:3000", AUTH_COOKIE_SECURE: "false" }
+        : { APP_URL: "http://127.0.0.1:3000", NEXT_PUBLIC_APP_URL: "http://127.0.0.1:3000" }),
       TELEGRAM_SERVICE_URL: "http://127.0.0.1:3002",
       WHATSAPP_SERVICE_URL: "http://127.0.0.1:3001",
     },
@@ -32,6 +45,15 @@ const services: ServiceConfig[] = [
     script: "dev:telegram:raw",
     env: {
       PORT: "3002",
+    },
+  },
+  {
+    // Navbatlar, avtomatlashtirish va eslatmalar shu processda ishlaydi.
+    name: "worker",
+    script: "worker",
+    env: {
+      TELEGRAM_SERVICE_URL: "http://127.0.0.1:3002",
+      WHATSAPP_SERVICE_URL: "http://127.0.0.1:3001",
     },
   },
 ]
@@ -126,8 +148,8 @@ async function shutdown(reason: string, exitCode = 0) {
   process.exit(exitCode)
 }
 
-process.stdout.write("[dev] Starting web on http://127.0.0.1:3000, whatsapp-service on http://127.0.0.1:3001 and telegram-service on http://127.0.0.1:3002\n")
-process.stdout.write("[dev] Web service runs with webpack in development because Next.js 16.1.6 Turbopack resolves /api/auth/* GET routes as 404 in this repo. Use `bun run dev:web:turbopack` only for isolated debugging.\n")
+process.stdout.write("[dev] Starting web on http://127.0.0.1:3000, whatsapp-service on http://127.0.0.1:3001, telegram-service on http://127.0.0.1:3002 and worker\n")
+if (!useBuiltWeb) process.stdout.write("[dev] Web service runs with webpack in development because Next.js 16.1.6 Turbopack resolves /api/auth/* GET routes as 404 in this repo. Use `bun run dev:web:turbopack` only for isolated debugging.\n")
 
 for (const { service, process: child } of running) {
   void child.exited.then((code) => {
