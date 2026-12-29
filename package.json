@@ -119,7 +119,7 @@
     "ioredis": "^5.10.1",
     "jimp": "1.6.1",
     "jspdf": "^4.2.1",
-    "lenis": "^1.3.23",
+    "lenis": "^1.3.32",
     "lucide-react": "^1.14.0",
     "mailparser": "^3.9.8",
     "mathjs": "^14.9.1",
