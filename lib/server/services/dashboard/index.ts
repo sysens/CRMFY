@@ -1,7 +1,4 @@
-export { fetchPipelineStats } from "./pipeline-stats"
-export { fetchTaskStats } from "./task-stats"
 export { fetchManagerStats, fetchLeadSourceStats } from "./manager-stats"
 export { fetchBranchStats } from "./branch-stats"
-export { fetchTrendStats, type TrendStatsResult } from "./trend-stats"
 export { fetchDashboardStatsOptimized } from "./optimized-stats"
 export * from "./types"

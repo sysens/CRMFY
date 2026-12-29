@@ -1,8 +1,11 @@
+import { randomUUID } from "node:crypto"
+
+import type { Message } from "@prisma/client"
+
 import { prisma } from "./db"
 import type { TransactionClient } from "./db/transaction-client"
 import { createQueue, createWorker } from "./queue"
 import { redis } from "./redis"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { recordTimelineEvent, emitEvent } from "./events"
 import { broadcastToWorkspace } from "./realtime"
@@ -33,6 +36,9 @@ export type InboundMessageJob = {
 }
 
 const inboundQueue = createQueue<InboundMessageJob>(INBOUND_MESSAGE_QUEUE)
+
+const RELEASE_LOCK_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
 
 export async function enqueueInboundMessage(job: InboundMessageJob) {
   logger.info(
@@ -66,25 +72,47 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
   const { workspaceId, channelAccountId, provider, externalChatId, mediaGroupId, text, mediaUrl, mediaType, contactName, firstName, lastName, username, avatarUrl, timestamp } = job
 
   // Telegram uchun contactName ni firstName va lastName dan yasash
-  const effectiveContactName = contactName || 
+  const effectiveContactName = contactName ||
     (firstName && lastName ? `${firstName} ${lastName}` : firstName || lastName) ||
     (username ? `@${username}` : undefined) ||
     `${provider.charAt(0).toUpperCase() + provider.slice(1)} ${externalChatId}`
 
+  // Soft-disconnected integrations keep their history but must not receive new traffic.
+  const channelAccount = await prisma.channelAccount.findFirst({
+    where: { id: channelAccountId, workspaceId },
+    select: { status: true },
+  })
+  if (!channelAccount) {
+    logger.warn({ workspaceId, channelAccountId, provider }, "[inbound] channel account not found, dropping message")
+    return
+  }
+  if (channelAccount.status === "disconnected") {
+    logger.info({ workspaceId, channelAccountId, provider }, "[inbound] channel account disconnected, dropping message")
+    return
+  }
+
   // Use a more granular lock for media groups to allow simultaneous processing
   // while still preventing duplicate conversation creation.
-  const lockKey = mediaGroupId 
+  const lockKey = mediaGroupId
     ? `lock:inbound:${workspaceId}:${provider}:${externalChatId}:${mediaGroupId}:${job.externalMessageId}`
     : `lock:inbound:${workspaceId}:${provider}:${externalChatId}`
-    
-  const lockAcquired = await redis.set(lockKey, "processing", { ex: 10, nx: true })
-  
+  const lockToken = randomUUID()
+
+  const lockAcquired = await redis.set(lockKey, lockToken, { ex: 10, nx: true })
+
   if (!lockAcquired) {
     throw new Error(`Concurrent processing for chat ${externalChatId}. Retrying...`)
   }
 
+  let committed: { conversationId: string; savedMessage: Message } | null = null
+
   try {
-    await prisma.$transaction(async (tx: TransactionClient): Promise<void> => {
+    committed = await prisma.$transaction(async (tx: TransactionClient) => {
+      // Serializes first-contact creation for the same chat across workers and media-group
+      // messages (find identity -> create contact -> create identity is check-then-act).
+      const advisoryKey = `${workspaceId}|${provider}|${externalChatId}`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${advisoryKey}))`
+
       let existingIdentity = await tx.contactIdentity.findUnique({
         where: {
           workspaceId_provider_externalId: {
@@ -149,7 +177,7 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
       } else {
         // Agar identity mavjud bo'lsa va yangi user ma'lumotlari kelsa, contact'ni yangilaymiz
         const shouldUpdateContact = (firstName || lastName || avatarUrl)
-        
+
         if (shouldUpdateContact) {
           const contact = await tx.contact.findUnique({
             where: { id: contactId },
@@ -163,7 +191,7 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
             if ((firstName || lastName) && effectiveContactName && effectiveContactName !== `${provider.charAt(0).toUpperCase() + provider.slice(1)} ${externalChatId}`) {
               if (
                 contact.name && (
-                  contact.name.includes(externalChatId) || 
+                  contact.name.includes(externalChatId) ||
                   contact.name.startsWith('Telegram ') ||
                   contact.name.startsWith('WhatsApp ') ||
                   contact.name === 'Unknown'
@@ -189,119 +217,159 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
         }
       }
 
-        const messageAt = timestamp ? new Date(timestamp * 1000) : new Date()
-        let conversation = await tx.conversation.findUnique({
-          where: {
-            workspaceId_channelAccountId_externalChatId: {
-              workspaceId,
-              channelAccountId,
-              externalChatId,
-            },
-          },
-        })
-
-        if (!conversation) {
-          conversation = await tx.conversation.create({
-            data: {
-              workspaceId,
-              channelAccountId,
-              externalChatId,
-              contactId,
-              lastMessageAt: messageAt,
-              unreadCount: 0,
-              archivedAt: null,
-              deletedAt: null,
-            },
-          })
-        }
-
-        let savedMessage: Awaited<ReturnType<typeof tx.message.create>> | null = null
-
-        try {
-          savedMessage = await tx.message.create({
-            data: {
-              workspaceId,
-              conversationId: conversation.id,
-              direction: Direction.in,
-              externalMessageId: job.externalMessageId,
-              mediaGroupId,
-              text,
-              mediaUrl,
-              mediaType,
-              status: MessageStatus.sent,
-              createdAt: messageAt,
-            },
-          })
-        } catch (error) {
-          if (
-            error instanceof PrismaClientKnownRequestError &&
-            error.code === "P2002" &&
-            job.externalMessageId
-          ) {
-            await tx.message.findFirstOrThrow({
-              where: {
-                workspaceId,
-                conversationId: conversation.id,
-                externalMessageId: job.externalMessageId,
-              },
-            })
-            return
-          }
-          throw error
-        }
-
-        await tx.conversation.update({
-          where: { id: conversation.id },
-          data: {
-            lastMessageAt: messageAt,
-            unreadCount: { increment: 1 },
-            contactId,
+      const messageAt = timestamp ? new Date(timestamp * 1000) : new Date()
+      let conversation = await tx.conversation.findUnique({
+        where: {
+          workspaceId_channelAccountId_externalChatId: {
+            workspaceId,
             channelAccountId,
+            externalChatId,
+          },
+        },
+      })
+
+      if (!conversation) {
+        conversation = await tx.conversation.create({
+          data: {
+            workspaceId,
+            channelAccountId,
+            externalChatId,
+            contactId,
+            lastMessageAt: messageAt,
+            unreadCount: 0,
             archivedAt: null,
             deletedAt: null,
           },
         })
+      }
 
-      // Actions after DB transaction (but still inside transaction for atomicity of timeline/events)
-      await recordTimelineEvent({
+      const messageData = {
         workspaceId,
-        entityType: TimelineEntityType.conversation,
-        entityId: conversation.id,
-        type: `message.received.${provider.toLowerCase()}`,
-        payload: {
-          messageId: savedMessage.id,
-          text: savedMessage.text,
-          mediaUrl: savedMessage.mediaUrl,
-          mediaType: savedMessage.mediaType,
-          chatId: externalChatId,
-          mediaGroupId,
-        },
-      })
+        conversationId: conversation.id,
+        direction: Direction.in,
+        externalMessageId: job.externalMessageId,
+        mediaGroupId,
+        text,
+        mediaUrl,
+        mediaType,
+        status: MessageStatus.sent,
+        createdAt: messageAt,
+      }
 
-      await emitEvent({
-        name: "message.received",
-        workspaceId,
-        entityType: TimelineEntityType.conversation,
-        entityId: conversation.id,
-        payload: {
-          conversationId: conversation.id,
-          messageId: savedMessage.id,
-          channel: provider,
-        },
-      })
-
-broadcastToWorkspace(workspaceId, {
-          type: "message.received",
-          payload: {
+      let savedMessage: Message | null = null
+      if (job.externalMessageId) {
+        // ON CONFLICT DO NOTHING: a duplicate delivery must not raise P2002 inside the
+        // interactive transaction (Postgres would abort every following statement).
+        const inserted = await tx.message.createMany({
+          data: [messageData],
+          skipDuplicates: true,
+        })
+        if (inserted.count === 0) {
+          logger.debug(
+            { workspaceId, conversationId: conversation.id, externalMessageId: job.externalMessageId },
+            "[inbound] duplicate message ignored"
+          )
+          return null
+        }
+        savedMessage = await tx.message.findFirst({
+          where: {
+            workspaceId,
             conversationId: conversation.id,
-            messageId: savedMessage.id,
-            message: savedMessage,
+            externalMessageId: job.externalMessageId,
           },
         })
+      } else {
+        savedMessage = await tx.message.create({ data: messageData })
+      }
 
-        invalidateConversationsCache(workspaceId).catch(() => {})
+      if (!savedMessage) {
+        throw new Error("inbound_message_not_persisted")
+      }
+
+      // Unread counter is bumped only after the message row was actually inserted.
+      await tx.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          unreadCount: { increment: 1 },
+          contactId,
+          channelAccountId,
+          archivedAt: null,
+          deletedAt: null,
+        },
+      })
+
+      // Only move lastMessageAt forward (late / out-of-order deliveries must not rewind it).
+      await tx.conversation.updateMany({
+        where: {
+          id: conversation.id,
+          OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: messageAt } }],
+        },
+        data: { lastMessageAt: messageAt },
+      })
+
+      return { conversationId: conversation.id, savedMessage }
     })
   } finally {
-    await redis.del(lockKey)
+    await redis
+      .eval(RELEASE_LOCK_SCRIPT, [lockKey], [lockToken])
+      .catch((err: unknown) => {
+        logger.warn({ err, lockKey }, "[inbound] failed to release chat lock")
+      })
   }
+
+  if (!committed) {
+    return
+  }
+
+  // Side effects run only after the transaction committed, so consumers can read the
+  // message. Failures here must not trigger a job retry: the message is already stored.
+  const { conversationId, savedMessage } = committed
+
+  try {
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversationId,
+      type: `message.received.${provider.toLowerCase()}`,
+      payload: {
+        messageId: savedMessage.id,
+        text: savedMessage.text,
+        mediaUrl: savedMessage.mediaUrl,
+        mediaType: savedMessage.mediaType,
+        chatId: externalChatId,
+        mediaGroupId,
+      },
+    })
+  } catch (err) {
+    logger.warn({ err, conversationId, messageId: savedMessage.id }, "[inbound] failed to record timeline event")
+  }
+
+  try {
+    await emitEvent({
+      name: "message.received",
+      workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversationId,
+      payload: {
+        conversationId,
+        messageId: savedMessage.id,
+        channel: provider,
+      },
+    })
+  } catch (err) {
+    logger.warn({ err, conversationId, messageId: savedMessage.id }, "[inbound] failed to emit message.received")
+  }
+
+  void broadcastToWorkspace(workspaceId, {
+    type: "message.received",
+    payload: {
+      conversationId,
+      messageId: savedMessage.id,
+      message: savedMessage,
+    },
+  }).catch((err: unknown) => {
+    logger.warn({ err, conversationId }, "[inbound] realtime broadcast failed")
+  })
+
+  invalidateConversationsCache(workspaceId).catch(() => {})
 }

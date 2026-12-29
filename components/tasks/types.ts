@@ -21,13 +21,32 @@ export interface Task {
   description?: string | null
   dueAt: string
   isDone: boolean
-    contact?: { id: string; name: string | null; phone?: string | null; email?: string | null } | null
-    deal?: { id: string; title: string } | null
-    owner?: { id: string; name: string | null } | null
-    assignees?: { id: string; name: string | null }[]
-    reminderAt?: string | null
-    reminderSent?: boolean
-  }
+  doneAt?: string | null
+  ownerId?: string
+  sortOrder?: number
+  contact?: { id: string; name: string | null; phone?: string | null; email?: string | null } | null
+  deal?: { id: string; title: string } | null
+  owner?: { id: string; name: string | null } | null
+  assignees?: { id: string; name: string | null }[]
+  reminderAt?: string | null
+  reminderSent?: boolean
+}
+
+/** PATCH /api/tasks/:id — faqat o'zgargan maydonlar yuboriladi */
+export interface TaskUpdatePayload {
+  type?: Task["type"]
+  title?: string | null
+  description?: string | null
+  dueAt?: string
+  contactId?: string | null
+  dealId?: string | null
+  ownerId?: string
+  assigneeIds?: string[]
+  reminderAt?: string | null
+}
+
+/** Vazifalarni egalik bo'yicha filtrlash */
+export type TaskOwnershipFilter = "all" | "mine" | "assigned_to_me" | "delegated"
 
 export interface TaskColumn {
   id: TaskBucket
@@ -35,4 +54,6 @@ export interface TaskColumn {
   accentColor: string
   headerTextColor: string
   tasks: Task[]
+  /** Server limitidan ortiq vazifalar bo'lsa — to'liq son */
+  totalCount?: number
 }

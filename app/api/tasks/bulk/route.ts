@@ -6,6 +6,7 @@ import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/per
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { emitEvent } from "@/lib/server/events"
+import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 const MAX_BULK_ITEMS = 100
 
@@ -16,12 +17,22 @@ type BulkTaskRow = {
   dealId: string | null
   title: string | null
   type: string
+  isDone?: boolean
+  assignees?: { id: string }[]
 }
 
 const bulkActionSchema = z.object({
   ids: z.array(z.string()).min(1).max(MAX_BULK_ITEMS),
   done: z.boolean().optional(),
+  /** true — `ids` tartibi ustun ichidagi yangi tartib (sortOrder) sifatida saqlanadi */
+  reorder: z.boolean().optional(),
+  /** Uzun ustunlar bo'laklab yuborilganda birinchi elementning tartib raqami */
+  reorderOffset: z.number().int().min(0).max(10_000).optional(),
 })
+
+function isParticipant(task: BulkTaskRow, userId: string): boolean {
+  return task.ownerId === userId || (task.assignees ?? []).some((assignee) => assignee.id === userId)
+}
 
 export async function PATCH(req: NextRequest) {
   const auth = await getAuth(req)
@@ -42,29 +53,61 @@ export async function PATCH(req: NextRequest) {
   if (uniqueIds.length === 0) {
     return NextResponse.json({ error: "ids maydoni majburiy" }, { status: 400 })
   }
-  const { done } = parsed.data
+  const { done, reorder, reorderOffset = 0 } = parsed.data
   const workspaceId = auth.workspace.id
   const tasks = (await prisma.task.findMany({
     where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
-    select: { id: true, ownerId: true, contactId: true, dealId: true, title: true, type: true },
+    select: {
+      id: true,
+      ownerId: true,
+      contactId: true,
+      dealId: true,
+      title: true,
+      type: true,
+      isDone: true,
+      assignees: { select: { id: true } },
+    },
   })) as BulkTaskRow[]
   if (tasks.length !== uniqueIds.length) {
     return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
   }
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
   if (!canEditAllTasks) {
-    const hasForeignTask = tasks.some((task: BulkTaskRow) => task.ownerId !== auth.user.id)
+    // Mas'ul yoki ijrochi bo'lgan vazifalar bilan ishlash mumkin
+    const hasForeignTask = tasks.some((task: BulkTaskRow) => !isParticipant(task, auth.user.id))
     if (hasForeignTask) {
       return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
     }
   }
 
+  if (reorder) {
+    // Faqat tartib (sortOrder) o'zgaradi — vazifalarning muddati (dueAt) saqlanib qoladi
+    const results = await prisma.$transaction(
+      uniqueIds.map((taskId, index) =>
+        prisma.task.updateMany({
+          where: { id: taskId, workspaceId, deletedAt: null },
+          data: { sortOrder: reorderOffset + index },
+        })
+      )
+    )
+    await bumpDashboardCacheVersion(workspaceId)
+    return NextResponse.json({ count: results.reduce((sum, result) => sum + result.count, 0) })
+  }
+
   if (done !== undefined) {
+    // Holati allaqachon so'ralgan holatda bo'lgan vazifalar o'zgartirilmaydi va hodisa chiqarilmaydi
+    const changedTasks = tasks.filter((task) => task.isDone !== done)
+    const changedIds = changedTasks.map((task) => task.id)
+    if (changedIds.length === 0) {
+      return NextResponse.json({ count: 0 })
+    }
+
     const completedAt = done ? new Date() : null
     const result = await prisma.task.updateMany({
       where: {
-        id: { in: uniqueIds },
+        id: { in: changedIds },
         workspaceId,
+        isDone: !done,
       },
       data: { isDone: done, doneAt: completedAt },
     })
@@ -73,13 +116,15 @@ export async function PATCH(req: NextRequest) {
       action: AuditAction.UPDATE,
       entityType: "task",
       entityId: "bulk",
-      payload: { ids: uniqueIds, done, doneAt: completedAt?.toISOString() ?? null },
+      payload: { ids: changedIds, done, doneAt: completedAt?.toISOString() ?? null },
       userId: auth.user.id,
       workspaceId,
     })
 
+    await bumpDashboardCacheVersion(workspaceId)
+
     await Promise.all(
-      tasks.map((task) =>
+      changedTasks.map((task) =>
         emitEvent({
           name: "task.status_changed",
           workspaceId,
@@ -156,6 +201,8 @@ export async function DELETE(req: NextRequest) {
     userId: auth.user.id,
     workspaceId,
   })
+
+  await bumpDashboardCacheVersion(workspaceId)
 
   return NextResponse.json({ count: result.count })
 }

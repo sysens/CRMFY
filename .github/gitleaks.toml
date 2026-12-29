@@ -1,0 +1,34 @@
+# gitleaks config (CI: .github/workflows/ci.yml → secret-scan job).
+# Default qoidalar + loyiha uchun aniq (test/placeholder) istisnolar.
+title = "CRMFY gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Lockfiles, test fixtures and documentation placeholders"
+paths = [
+  '''(^|/)bun\.lock$''',
+  '''(^|/)__tests__/''',
+  '''\.test\.tsx?$''',
+  '''(^|/)e2e/''',
+  '''(^|/)vitest\.setup\.ts$''',
+  '''(^|/)\.env\.example$''',
+  '''(^|/)docs/audit/''',
+]
+
+[[allowlists]]
+description = "Known non-secret placeholder secret values (CI fixtures, Docker build placeholders, docs)"
+regexTarget = "secret"
+regexes = [
+  '''^(0123456789abcdef)+$''',
+  '''^(?i)(dummy|test|your|example|placeholder|generate|replace[-_]with)[-_a-z0-9]*$''',
+  '''^<[a-z0-9_-]+>$''',
+]
+
+[[allowlists]]
+description = "Ephemeral local/CI Postgres URLs"
+regexTarget = "match"
+regexes = [
+  '''postgres(ql)?://(postgres:postgres|build_user:build_password|user:password|user:pass|mock:mock)@(127\.0\.0\.1|localhost|host)''',
+]

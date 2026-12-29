@@ -1,102 +1,83 @@
 # Telegram Microservice
 
-Telegram user-to-user messaging service for CRM.
+CRMFY uchun Telegram userbot (MTProto, GramJS) xizmati. Ulangan Telegram
+akkauntlarining sessiyalarini saqlaydi, kiruvchi xabarlarni Redis pub/sub orqali
+asosiy ilovaga uzatadi va chiquvchi xabarlar / media yuklab olish so'rovlarini
+bajaradi.
 
-## Render.com Free Plan Setup
+## Production (Dokploy / Docker Compose)
 
-### 1. Create New Web Service
+Xizmat alohida deploy qilinmaydi: u asosiy ilova image'idan (`APP_IMAGE`,
+masalan `ghcr.io/sysens/crmfy:<git-sha>`) `crmfy-telegram` compose servisi
+sifatida ishga tushadi (`docker-compose.yml`). Image build vaqtida
+`telegram-service/dist` kompilyatsiya qilinadi va container ichida
+`node telegram-service/dist/server.js` ishlaydi.
 
-1. Go to https://render.com/
-2. Click "New +" → "Web Service"
-3. Connect your GitHub repo
-4. Select `telegram-service` folder (Root Directory: `telegram-service`)
+- Port: `3002` (faqat ichki tarmoq, tashqariga ochilmaydi)
+- Readiness: `GET /ready` (Redis ulanmagan bo'lsa `503`)
+- Liveness: `GET /health` (auth'siz minimal javob; `x-telegram-service-key` header bilan to'liq payload)
+- `SIGTERM` olganda barcha GramJS clientlar uziladi va Redis yopiladi
+  (compose'da `init: true` + `stop_grace_period` sozlangan).
 
-### 2. Configure Service
+Free-tier hostinglardagi "keep-alive" ping (UptimeRobot, cron-job.org va h.k.)
+endi kerak emas — container doimiy ishlaydi.
 
-**Settings:**
-- Name: `crm-telegram-service`
-- Environment: `Node`
-- Build Command: `npm install`
-- Start Command: `npm start`
-- Instance Type: **Free**
+## Environment
 
-### 3. Environment Variables
+Qiymatlarni hech qachon repo'ga yozmang. Production'da Dokploy Environment
+(yoki secret manager) orqali bering. Placeholder'lar:
 
-Add these in Render dashboard:
-
-```
-DATABASE_URL=postgresql://neondb_owner:npg_XtUro3lL1YiZ@ep-divine-mud-agjgar7u-pooler.c-2.eu-central-1.aws.neon.tech/neondb?sslmode=require
-
-REDIS_URL=redis://:your_password@127.0.0.1:6379
-
-TELEGRAM_API_ID=2309450
-TELEGRAM_API_HASH=7f7473b3cd5f85fbf5e95c61b4293a53
-
+```env
+DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>?sslmode=require
+REDIS_URL=redis://:<redis-password>@<redis-host>:6379
+TELEGRAM_API_ID=<numeric-api-id-from-my.telegram.org>
+TELEGRAM_API_HASH=<api-hash-from-my.telegram.org>
+TELEGRAM_ENCRYPTION_KEY=<64-hex-chars>
+TELEGRAM_SERVICE_API_KEY=<random-secret>
+R2_ACCOUNT_ID=<cloudflare-account-id>
+R2_ACCESS_KEY_ID=<r2-access-key-id>
+R2_SECRET_ACCESS_KEY=<r2-secret-access-key>
+R2_BUCKET_NAME=<bucket>
 PORT=3002
 ```
 
-**Important Notes:**
-- Use standard Redis URL (redis://...), NOT REST URL (https://...)
-- Get Redis URL from Redis dashboard under "Redis URL" section
-- Use the SAME database as your main app (no migrations needed)
+To'liq ro'yxat va izohlar: `telegram-service/.env.example` va ildizdagi
+`.env.example`.
 
-### 4. Deploy
-
-Click "Create Web Service" - Render will automatically deploy!
-
-### 5. Health Check
-
-After deployment, visit:
-```
-https://your-service.onrender.com/health
-```
-
-Should return: `{"status":"ok","service":"telegram"}`
-
-## Free Plan Limitations
-
-- ⚠️ **Spins down after 15 minutes of inactivity** – xizmat o‘chganda Telegram xabarlar kelmaydi va yuborilmaydi
-- ⚠️ **Cold start: 30-60 seconds**
-- ✅ 750 hours/month free
-- ✅ Automatic HTTPS
-- ✅ Automatic deploys from Git
-
-## Keep Alive (majburiy – xabarlar ishlashi uchun)
-
-Render free tier ~15 daqiqa (ba’zan tezroq) faoliyat bo‘lmasa xizmatni o‘chiradi. **Telegram xabarlar ishlashi uchun** xizmatni doim "tirik" saqlash kerak.
-
-### UptimeRobot (tavsiya etiladi, bepul)
-
-1. https://uptimerobot.com ga kiring, hisob oching.
-2. **Add New Monitor**:
-   - Monitor Type: **HTTP(s)**
-   - Friendly Name: `CRMFY Telegram Service`
-   - URL: `https://crmfy-vomi.onrender.com/health` (o‘zingizning Render URL)
-   - Monitoring Interval: **5 minutes**
-3. **Create Monitor** – har 5 daqiqada `/health` chaqiriladi, Render xizmatni o‘chirmaydi.
-
-### Yoki: asosiy ilova cron orqali
-
-Railway’dagi asosiy ilovada `TELEGRAM_SERVICE_URL` o‘rnatilgan bo‘lsa, tashqi cron (masalan cron-job.org) quyidagini har 5–10 daqiqada chaqirishi kerak:
-
-```
-GET https://YOUR-RAILWAY-APP.up.railway.app/api/cron/keep-alive
-```
-
-Bu endpoint telegram-service `/health` ni o‘zi chaqiradi.
-
-## Local Development
+Secret generatsiya qilish:
 
 ```bash
-cd telegram-service
-npm install
-cp .env.example .env
-# Edit .env with your credentials
-npm run dev
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
+
+`TELEGRAM_API_ID` / `TELEGRAM_API_HASH` https://my.telegram.org → *API development tools*
+bo'limidan olinadi.
+
+## Prisma client
+
+Xizmat o'zining minimal Prisma schema nusxasidan foydalanadi:
+`telegram-service/prisma/schema.prisma`. Bu fayl canonical schema
+(`prisma/schema/*.prisma`) ning qat'iy **subset**'i bo'lishi shart — enumlar
+(masalan `Provider`) va ishlatilayotgan model maydonlari canonical bilan bir xil
+bo'lishi kerak. CI `node scripts/check-telegram-prisma-schema.mjs` orqali buni
+tekshiradi; canonical schema o'zgarsa, shu faylni ham yangilang.
+
+`prisma` va `@prisma/client` versiyalari ildiz `package.json` bilan bir xil
+(aniq) versiyada pin qilingan.
+
+## Local development
+
+Ildiz katalogdan:
+
+```bash
+bun install
+(cd telegram-service && bun install)
+bun run dev:telegram     # yoki: bun run dev (web + telegram birga)
+```
+
+Xizmat `.env` ni joriy katalogdan yoki bir daraja yuqoridan o'qiydi.
 
 ## Monitoring
 
-Check logs in Render dashboard:
-- Dashboard → Your Service → Logs
-
+- Error/fatal loglar `TELEGRAM_ERROR_ALERT_*` sozlangan bo'lsa Telegram botga yuboriladi.
+- Container loglari: Dokploy → Compose → `crmfy-telegram` → Logs.

@@ -80,7 +80,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   })
 
   return jsonSuccess({ visaApplication })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
@@ -146,7 +146,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   })
 
   return jsonSuccess({ visaApplication }, 201)
-})
+}, { requiredModule: "education" })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
@@ -205,4 +205,4 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   })
 
   return jsonSuccess({ visaApplication })
-})
+}, { requiredModule: "education" })

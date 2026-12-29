@@ -1,3 +1,5 @@
+import { Prisma } from "@prisma/client"
+
 import { prisma } from "@/lib/server/db"
 import type {
   PresenceCurrentState,
@@ -59,6 +61,7 @@ export async function createPresenceLog(input: {
   timestamp: Date
   ipAddress: string | null
   userAgent: string | null
+  metadata?: Prisma.InputJsonValue
 }): Promise<void> {
   await prisma.presenceLog.create({
     data: {
@@ -68,6 +71,7 @@ export async function createPresenceLog(input: {
       timestamp: input.timestamp,
       ipAddress: input.ipAddress,
       userAgent: input.userAgent,
+      ...(input.metadata !== undefined ? { metadata: input.metadata } : {}),
     },
   })
 }
@@ -130,25 +134,28 @@ export async function listIntervalLogs(input: {
   })
 }
 
+/**
+ * Har bir xodimning intervaldan oldingi oxirgi logi.
+ *
+ * `distinct: ["userId"]` Prisma'da (nativeDistinct'siz) barcha tarixiy loglarni
+ * xotiraga yuklab, keyin filtrlaydi — bu 60 soniyalik header so'rovida qimmat.
+ * DISTINCT ON bilan DB tomonda har bir xodim uchun faqat bitta qator olinadi.
+ */
 export async function listPriorLogs(input: {
   workspaceId: string
   userId: string | null
   intervalStart: Date
 }): Promise<PresenceTimelineRecord[]> {
-  return prisma.presenceLog.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      ...(input.userId ? { userId: input.userId } : {}),
-      timestamp: { lt: input.intervalStart },
-    },
-    orderBy: [{ userId: "asc" }, { timestamp: "desc" }],
-    distinct: ["userId"],
-    select: {
-      userId: true,
-      action: true,
-      timestamp: true,
-    },
-  })
+  const userFilter = input.userId ? Prisma.sql`AND p."userId" = ${input.userId}` : Prisma.empty
+  // "timestamp" — TIMESTAMP(3) (UTC qiymat); parametrni UTC devor vaqtiga o'tkazib solishtiramiz
+  return prisma.$queryRaw<PresenceTimelineRecord[]>(Prisma.sql`
+    SELECT DISTINCT ON (p."userId") p."userId", p."action", p."timestamp"
+    FROM "PresenceLog" p
+    WHERE p."workspaceId" = ${input.workspaceId}
+      ${userFilter}
+      AND p."timestamp" < (${input.intervalStart.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    ORDER BY p."userId", p."timestamp" DESC
+  `)
 }
 
 function buildTimestampWhere(from?: string, to?: string): { timestamp?: { gte?: Date; lte?: Date } } {

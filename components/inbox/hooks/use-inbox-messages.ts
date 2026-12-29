@@ -16,9 +16,63 @@ interface RealtimeMessageInput {
   callDurationSeconds?: Message['callDurationSeconds']
 }
 
-const STORAGE_PREFIX = 'inbox:messages:'
+// Eski versiya to'liq xabar tarixini localStorage'da saqlardi (umumiy kompyuterlarda
+// PII logout'dan keyin ham qolardi). Endi faqat xotirada (in-memory) cheklangan kesh;
+// sahifa qayta yuklanganda (masalan, logout -> /login) avtomatik tozalanadi.
+const LEGACY_STORAGE_PREFIX = 'inbox:messages:'
+const MESSAGE_CACHE_MAX_CONVERSATIONS = 30
+const MESSAGE_CACHE_MAX_MESSAGES_PER_CONVERSATION = 200
 const REALTIME_MESSAGE_MATCH_WINDOW_MS = 2 * 60 * 1000
 const MESSAGE_PAGE_LIMIT = 50
+
+const messageCache = new Map<string, Message[]>()
+let legacyStoragePurged = false
+
+function purgeLegacyMessageStorage() {
+  if (legacyStoragePurged || typeof window === 'undefined') return
+  legacyStoragePurged = true
+  try {
+    const keysToRemove: string[] = []
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index)
+      if (key?.startsWith(LEGACY_STORAGE_PREFIX)) keysToRemove.push(key)
+    }
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key))
+  } catch {
+    // localStorage o'chirilgan bo'lishi mumkin
+  }
+}
+
+function writeMessageCache(convId: string, messages: Message[]) {
+  messageCache.delete(convId)
+  messageCache.set(
+    convId,
+    messages.length > MESSAGE_CACHE_MAX_MESSAGES_PER_CONVERSATION
+      ? messages.slice(-MESSAGE_CACHE_MAX_MESSAGES_PER_CONVERSATION)
+      : messages
+  )
+  while (messageCache.size > MESSAGE_CACHE_MAX_CONVERSATIONS) {
+    const oldestKey = messageCache.keys().next().value
+    if (oldestKey === undefined) break
+    messageCache.delete(oldestKey)
+  }
+}
+
+function readMessageCache(convId: string): Message[] | undefined {
+  const cached = messageCache.get(convId)
+  if (!cached) return undefined
+  // LRU: oxirgi foydalanilganni oxiriga suramiz
+  messageCache.delete(convId)
+  messageCache.set(convId, cached)
+  return cached
+}
+
+/** Logout yoki foydalanuvchi almashganda chaqirish uchun. */
+export function clearInboxMessageCache() {
+  messageCache.clear()
+  legacyStoragePurged = false
+  purgeLegacyMessageStorage()
+}
 
 function parseTimestampMs(value: string): number | null {
   const timestamp = Date.parse(value)
@@ -110,7 +164,6 @@ export function useInboxMessages() {
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
-  const cacheRef = useRef<Record<string, Message[]>>({})
   const messagesRef = useRef<Message[]>([])
   const activeConvIdRef = useRef<string | null>(null)
   const nextCursorRef = useRef<string | null>(null)
@@ -126,31 +179,16 @@ export function useInboxMessages() {
     dedupingInterval: 1000,
   })
 
+  useEffect(() => {
+    purgeLegacyMessageStorage()
+  }, [])
+
   const saveCache = useCallback((convId: string, dataToSave: Message[]) => {
-    cacheRef.current[convId] = dataToSave
-    if (typeof window !== 'undefined') {
-      try {
-        window.localStorage.setItem(`${STORAGE_PREFIX}${convId}`, JSON.stringify(dataToSave))
-      } catch {
-        // localStorage o'chirilgan yoki to'lgan bo'lishi mumkin
-      }
-    }
+    writeMessageCache(convId, dataToSave)
   }, [])
 
   const loadCache = useCallback((convId: string): Message[] | undefined => {
-    const inMemory = cacheRef.current[convId]
-    if (inMemory) return inMemory
-
-    if (typeof window === 'undefined') return undefined
-    try {
-      const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${convId}`)
-      if (!raw) return undefined
-      const parsed = JSON.parse(raw) as Message[]
-      cacheRef.current[convId] = parsed
-      return parsed
-    } catch {
-      return undefined
-    }
+    return readMessageCache(convId)
   }, [])
 
   const syncRemoteCache = useCallback(

@@ -12,6 +12,12 @@ import { EmployeeAlertActionFields, isEmployeeAlertAction } from "./EmployeeAler
 import { PaymentActionFields, PaymentTriggerFields, isPaymentAction } from "./PaymentAutomationFields"
 import { CrmRobotActionFields, CrmRobotTriggerFields, isCrmRobotAction } from "./CrmRobotAutomationFields"
 import { AdvancedRobotActionFields, AdvancedRobotTriggerFields, isAdvancedRobotAction } from "./AdvancedRobotAutomationFields"
+import {
+  appendTemplateToken,
+  getAutomationTemplateTokens,
+  getPrimaryTemplateField,
+  type AutomationEntityType,
+} from "./automationEntityContext"
 import type { AutomationConfigRecord, AutomationConfigValue, AutomationDraft, AutomationStage } from "./types"
 
 interface AutomationRuleFormProps {
@@ -21,6 +27,44 @@ interface AutomationRuleFormProps {
   onDraftChange: (draft: AutomationDraft) => void
   onCancel: () => void
   onSave: () => void
+  /** Qaysi CRM elementi uchun robot: shablon tokenlari ro'yxati shunga bog'liq */
+  entityType?: AutomationEntityType
+}
+
+function TemplateTokenPicker({
+  entityType,
+  fieldLabel,
+  onInsert,
+}: {
+  entityType: AutomationEntityType
+  fieldLabel: string
+  onInsert: (token: string) => void
+}) {
+  const tokens = getAutomationTemplateTokens(entityType)
+
+  return (
+    <div className="space-y-2 md:col-span-2">
+      <Label>Shablon tokenlari</Label>
+      <div className="flex flex-wrap gap-1.5">
+        {tokens.map((item) => (
+          <Button
+            key={item.token}
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 rounded-full px-2.5 font-mono text-[11px]"
+            title={item.label}
+            onClick={() => onInsert(item.token)}
+          >
+            {item.token}
+          </Button>
+        ))}
+      </div>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400">
+        Token bosilsa «{fieldLabel}» maydoniga qo‘shiladi. Robot ishlaganda token haqiqiy qiymat bilan almashtiriladi.
+      </p>
+    </div>
+  )
 }
 
 function readString(config: AutomationConfigRecord, key: string): string {
@@ -52,6 +96,7 @@ function parseCommaSeparatedList(value: string): string[] {
 
 export function AutomationRuleForm({
   draft,
+  entityType = "deal",
   onCancel,
   onDraftChange,
   onSave,
@@ -60,6 +105,7 @@ export function AutomationRuleForm({
 }: AutomationRuleFormProps) {
   const config = draft.actionConfigJson
   const triggerConfig = draft.triggerConfigJson
+  const primaryTemplateField = getPrimaryTemplateField(draft.actionType)
   const setActionConfig = (key: string, value: AutomationConfigValue) => {
     onDraftChange({ ...draft, actionConfigJson: updateConfig(config, key, value) })
   }
@@ -127,8 +173,15 @@ export function AutomationRuleForm({
         {draft.actionType === "send_sms" ? (
           <>
             <div className="space-y-2">
-              <Label>Telefon</Label>
-              <Input value={readString(config, "phone")} onChange={(event) => setActionConfig("phone", event.target.value)} />
+              <Label>Telefon (ixtiyoriy)</Label>
+              <Input
+                value={readString(config, "phone")}
+                onChange={(event) => setActionConfig("phone", event.target.value)}
+                placeholder="Bo‘sh qoldirilsa — mijoz telefoni"
+              />
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Bo‘sh qoldirilsa SMS mijoz telefoniga yuboriladi. Boshqa raqam yoki {"{{contact.phone}}"} kabi token kiritish mumkin.
+              </p>
             </div>
             <div className="space-y-2 md:col-span-2">
               <Label>SMS matni</Label>
@@ -358,6 +411,19 @@ export function AutomationRuleForm({
               <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat liniyadagi xodimlar</span>
             </div>
           </>
+        ) : null}
+
+        {primaryTemplateField ? (
+          <TemplateTokenPicker
+            entityType={entityType}
+            fieldLabel={primaryTemplateField.label}
+            onInsert={(token) =>
+              setActionConfig(
+                primaryTemplateField.key,
+                appendTemplateToken(readString(config, primaryTemplateField.key), token)
+              )
+            }
+          />
         ) : null}
 
         {draft.triggerType === "customer_message_keyword" ? (

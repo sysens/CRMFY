@@ -44,7 +44,6 @@ const nextConfig: NextConfig = {
   },
 
   allowedDevOrigins: getDevelopmentOrigins(),
-  transpilePackages: ['react-window', 'react-virtualized-auto-sizer'],
   turbopack: {
     root: path.join(__dirname)
   },
@@ -57,8 +56,12 @@ const nextConfig: NextConfig = {
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'X-XSS-Protection', value: '1; mode=block' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
-        { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains; preload' },
+        // proxy.ts bilan bir xil qiymat: softphone (SIP/Utel) uchun mikrofon faqat o'z originiga ruxsat.
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(), payment=(), usb=()' },
+        // HSTS faqat productionda (lokal http/https dev hostlarini "qulflab" qo'ymaslik uchun).
+        ...(process.env.NODE_ENV === 'production'
+          ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains; preload' }]
+          : []),
       ],
     },
     {

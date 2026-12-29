@@ -135,13 +135,7 @@ async function downloadAndStoreRecording(input: {
       token,
     })
 
-    const ext = contentType.includes("mp3")
-      ? "mp3"
-      : contentType.includes("ogg")
-        ? "ogg"
-        : contentType.includes("mpeg")
-          ? "mp3"
-          : "wav"
+    const ext = recordingFileExtension(contentType)
     const key = `utel-recordings/${input.workspaceId}/${input.callId}.${ext}`
     const publicUrl = await uploadFile(buffer, key, contentType)
 
@@ -158,6 +152,7 @@ async function downloadAndStoreRecording(input: {
       workspaceId: input.workspaceId,
       callId: input.callId,
       recordingUrl: publicUrl,
+      mediaType: contentType,
     })
 
     logger.info(
@@ -169,6 +164,16 @@ async function downloadAndStoreRecording(input: {
     await markRecordingFailure(input.callId, message)
     throw error
   }
+}
+
+function recordingFileExtension(contentType: string): string {
+  const type = contentType.toLowerCase()
+  if (type.includes("mpeg") || type.includes("mp3")) return "mp3"
+  if (type.includes("ogg") || type.includes("opus")) return "ogg"
+  if (type.includes("mp4") || type.includes("m4a")) return "m4a"
+  if (type.includes("aac")) return "aac"
+  if (type.includes("flac")) return "flac"
+  return "wav"
 }
 
 async function markRecordingFailure(callId: string, reason: string): Promise<void> {

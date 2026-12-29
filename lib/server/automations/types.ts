@@ -1,5 +1,6 @@
 import type { AppEvent } from "../events"
 import type { JsonValue } from "@/lib/shared/json"
+import type { AutomationTemplateVars } from "./templates"
 
 export const DELAYED_AUTOMATION_QUEUE = "automation-delay-actions"
 
@@ -11,6 +12,13 @@ export interface DealContext {
   contactId: string | null
   ownerId: string | null
   tags?: string[]
+  /** Bosqichga kirgan vaqt — kechiktirilgan/time-based joblarni qayta kirishdan ajratish uchun */
+  stageChangedAt?: Date | string | null
+  deletedAt?: Date | string | null
+  status?: string | null
+  closedAt?: Date | string | null
+  /** Shablon tokenlari uchun oldindan yuklangan qiymatlar (contact.name, owner.name ...) */
+  templateVars?: AutomationTemplateVars
 }
 
 export interface StageEntryContext {
@@ -86,7 +94,15 @@ export interface TimeBasedAutomationJob {
   ruleId: string
   stageId: string
   afterMinutes: number
-  [key: string]: string | number
+  /**
+   * Job rejalashtirilgandagi Deal.stageChangedAt (ISO) va AutomationRule.updatedAt (ISO).
+   * Eski (maydonsiz) joblar navbatda qolgan bo'lishi mumkin — runtime'da tekshiriladi.
+   */
+  stageChangedAt?: string
+  ruleUpdatedAt?: string
+  /** Rejalashtirgan eventning avtomatlashtirish zanjiri chuqurligi */
+  automationDepth?: number
+  [key: string]: string | number | undefined
 }
 
 export interface DelayedAutomationJob {
@@ -98,5 +114,10 @@ export interface DelayedAutomationJob {
   scheduledByActionId: string
   delayMinutes: number
   idempotencyKey: string
-  [key: string]: string | number
+  /** Rejalashtirilgandagi Deal.stageChangedAt (ISO); eski joblarda bo'lmasligi mumkin */
+  expectedStageChangedAt?: string
+  /** Kechiktirilgan davom ettirish uchun zanjir metama'lumoti (rekursiya himoyasi) */
+  automationDepth?: number
+  originRuleId?: string
+  [key: string]: string | number | undefined
 }

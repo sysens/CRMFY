@@ -29,7 +29,12 @@ vi.mock("@/lib/server/services/presence/presence.repository", () => ({
 vi.mock("@/lib/server/logger", () => ({
   logger: {
     info: vi.fn(),
+    warn: vi.fn(),
   },
+}))
+
+vi.mock("@/lib/server/services/analytics/workspace-time-zone", () => ({
+  getWorkspaceTimeZone: vi.fn(async () => "UTC"),
 }))
 
 function createPresence(overrides: Partial<PresenceRecord>): PresenceRecord {
@@ -179,5 +184,78 @@ describe("PresenceService", () => {
         lastAction: "CLOCK_OUT",
       })
     )
+  })
+
+  it("keeps the original clockedInAt on a repeated CLOCK_IN", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    const clockedInAt = new Date("2026-04-22T09:00:00.000Z")
+    findCurrentPresence.mockResolvedValue(
+      createPresence({ status: "ONLINE", clockedInAt, updatedAt: clockedInAt })
+    )
+
+    const service = new PresenceService(new TestPresenceSyncProvider())
+    const result = await service.update({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      action: "CLOCK_IN",
+      ipAddress: null,
+      userAgent: null,
+      now: new Date("2026-04-22T11:00:00.000Z"),
+    })
+
+    expect(result.clockedInAt).toEqual(clockedInAt)
+    expect(upsertPresence).not.toHaveBeenCalled()
+    expect(createPresenceLog).not.toHaveBeenCalled()
+  })
+
+  it("resets totalMinutesToday after a day rollover and counts only today's part of an overnight session", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    findCurrentPresence.mockResolvedValue(
+      createPresence({
+        status: "ONLINE",
+        clockedInAt: new Date("2026-04-22T22:00:00.000Z"),
+        totalMinutesToday: 300,
+        updatedAt: new Date("2026-04-22T22:00:00.000Z"),
+      })
+    )
+
+    const service = new PresenceService(new TestPresenceSyncProvider())
+    await service.update({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      action: "CLOCK_OUT",
+      ipAddress: null,
+      userAgent: null,
+      now: new Date("2026-04-23T01:00:00.000Z"),
+    })
+
+    // Kechagi 300 daqiqa bugunga o'tmaydi; sessiyaning faqat 00:00-01:00 qismi
+    expect(upsertPresence).toHaveBeenCalledWith(expect.objectContaining({ totalMinutesToday: 60 }))
+  })
+
+  it("auto clocks out a stale session at the last known activity", async () => {
+    const syncProvider = new TestPresenceSyncProvider()
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    const lastActivity = new Date("2026-04-22T10:00:00.000Z")
+    findCurrentPresence.mockResolvedValue(
+      createPresence({
+        status: "ONLINE",
+        clockedInAt: new Date("2026-04-22T09:00:00.000Z"),
+        totalMinutesToday: 0,
+        updatedAt: lastActivity,
+      })
+    )
+
+    const service = new PresenceService(syncProvider)
+    const state = await service.getCurrentState("ws-1", "user-1", new Date("2026-04-23T08:00:00.000Z"))
+
+    expect(createPresenceLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "CLOCK_OUT", timestamp: lastActivity })
+    )
+    expect(upsertPresence).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "OFFLINE", totalMinutesToday: 60, updatedAt: lastActivity })
+    )
+    expect(syncProvider.setOffline).toHaveBeenCalled()
+    expect(state.status).toBe("OFFLINE")
   })
 })

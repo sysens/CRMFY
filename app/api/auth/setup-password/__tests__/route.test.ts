@@ -41,6 +41,12 @@ vi.mock('@/lib/server/csrf', () => ({
   validateCsrfToken: vi.fn(async () => ({ valid: true })),
 }))
 
+vi.mock('@/lib/server/rate-limit', () => ({
+  getIP: vi.fn(() => '127.0.0.1'),
+  rateLimit: vi.fn(async () => ({ isAllowed: true, remaining: 9, resetAt: new Date(), reset: 900 })),
+  resolveRateLimitOnError: vi.fn((strategy: string) => strategy),
+}))
+
 vi.mock('@/lib/server/auth', () => ({
   hashPassword: vi.fn(async () => 'hashed-password'),
   hashToken: vi.fn(() => 'hashed-token'),
@@ -61,6 +67,8 @@ vi.mock('@/lib/server/password-policy', () => ({
 vi.mock('@/lib/server/logger', () => ({
   logger: {
     error: vi.fn(),
+    warn: vi.fn(),
+    info: vi.fn(),
   },
 }))
 
@@ -100,6 +108,10 @@ type SetupTransactionResult = {
 describe('POST /api/auth/setup-password', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
+    const { validateCsrfToken } = await import('@/lib/server/csrf')
+    vi.mocked(validateCsrfToken).mockResolvedValue({ valid: true })
+    const { rateLimit } = await import('@/lib/server/rate-limit')
+    vi.mocked(rateLimit).mockResolvedValue({ isAllowed: true, remaining: 9, resetAt: new Date(), reset: 900 })
 
     const txClient: SetupTransactionClient = {
       onboardingToken: {
@@ -198,5 +210,61 @@ describe('POST /api/auth/setup-password', () => {
     expect(res.status).toBe(200)
     expect(revokeRefreshTokenValue).toHaveBeenCalledWith('legacy-refresh-token')
     expect(clearRefreshCookie).toHaveBeenCalledOnce()
+  })
+  it.each(['missing_header', 'missing_cookie', 'token_mismatch'] as const)(
+    'rejects the request when CSRF validation fails (%s)',
+    async (reason) => {
+      const { validateCsrfToken } = await import('@/lib/server/csrf')
+      vi.mocked(validateCsrfToken).mockResolvedValueOnce({ valid: false, reason })
+
+      const req = new NextRequest('http://localhost:3000/api/auth/setup-password', {
+        method: 'POST',
+        body: JSON.stringify({ token: VALID_SETUP_TOKEN, password: 'StrongPass!123' }),
+      })
+
+      const res = await POST(req)
+      expect(res.status).toBe(403)
+      expect(transactionMock).not.toHaveBeenCalled()
+      expect(createSession).not.toHaveBeenCalled()
+    }
+  )
+
+  it('returns 429 when the IP rate limit is exceeded', async () => {
+    const { rateLimit } = await import('@/lib/server/rate-limit')
+    vi.mocked(rateLimit).mockResolvedValueOnce({ isAllowed: false, remaining: 0, resetAt: new Date(), reset: 120 })
+
+    const req = new NextRequest('http://localhost:3000/api/auth/setup-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: VALID_SETUP_TOKEN, password: 'StrongPass!123' }),
+    })
+
+    const res = await POST(req)
+    expect(res.status).toBe(429)
+    expect(res.headers.get('Retry-After')).toBe('120')
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it('creates the session via createSession (random 32-byte id + Redis) and not inside the transaction', async () => {
+    const txSessionCreate = vi.fn()
+    transactionMock.mockImplementationOnce(async (callback: (tx: unknown) => Promise<unknown>) =>
+      callback({
+        onboardingToken: { updateMany: txOnboardingUpdateMany, findUnique: txOnboardingFindUnique },
+        user: { update: txUserUpdate },
+        session: { deleteMany: txSessionDeleteMany, create: txSessionCreate },
+        workspaceMember: { findFirst: txWorkspaceMemberFindFirst, create: txWorkspaceMemberCreate, count: txWorkspaceMemberCount },
+        workspace: { create: txWorkspaceCreate },
+      })
+    )
+
+    const req = new NextRequest('http://localhost:3000/api/auth/setup-password', {
+      method: 'POST',
+      body: JSON.stringify({ token: VALID_SETUP_TOKEN, password: 'StrongPass!123' }),
+    })
+
+    const res = await POST(req)
+    expect(res.status).toBe(200)
+    expect(txSessionCreate).not.toHaveBeenCalled()
+    expect(createSession).toHaveBeenCalledWith('user-1', 'workspace-1', req, { invalidateExisting: true })
+    expect(setSessionCookie).toHaveBeenCalledWith(expect.anything(), 'session-1', expect.any(Date), req)
   })
 })

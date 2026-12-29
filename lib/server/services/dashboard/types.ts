@@ -1,3 +1,11 @@
+import {
+  addZonedDays,
+  startOfZonedDay,
+  startOfZonedMonth,
+  startOfZonedYear,
+  zonedDateKeyToUtc,
+} from "@/lib/server/services/analytics/time-zone"
+
 export interface StageStats {
   stageId: string
   stageName: string
@@ -79,6 +87,7 @@ export interface TopDeal {
   id: string
   name: string
   valueCents: number
+  currency?: string
   contactName: string
   stageName: string
   leadSourceSlug?: string | null
@@ -138,41 +147,59 @@ export interface EmployeePresenceHeatmapStats {
   employees: EmployeePresenceHeatmapEmployee[]
 }
 
+/**
+ * Dashboard statistikasi javobi.
+ *
+ * Eslatma: vazifalar kalendari (`/api/dashboard/task-calendar`) va xodimlar
+ * davomati (`/api/dashboard/presence-heatmap`) alohida, kerak bo'lganda
+ * yuklanadigan endpointlarga ko'chirilgan. Audit log va webhook xatolari
+ * (recentActivities/errorStats) UI'da ishlatilmagani va maxfiy payload'larni
+ * oshkor qilgani uchun javobdan olib tashlangan.
+ */
 export interface DashboardStatsResponse {
   pipelines: PipelineStats[]
   allPipelines: { id: string; name: string }[]
   allBranches: { id: string; name: string }[]
   tasks: TaskStats
-  taskCalendar: TaskCalendarStats
   managers: ManagerStats[]
   leadSources: SourceStats[]
   forecast: ForecastPoint[]
   branches: BranchStats[]
   priorityStats: PriorityStats[]
-  errorStats: ErrorStats
   wonCount: number
   wonCountTrend: number
+  /** Faqat workspace asosiy valyutasidagi bitimlar summasi */
   wonValueCents: number
   wonValueTrend: number
+  /** Faqat workspace asosiy valyutasidagi ochiq bitimlar summasi */
   totalOpenValueCents: number
   totalOpenCount: number
   totalOpenCountTrend: number
   winRate: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
-  employeePresenceHeatmap: EmployeePresenceHeatmapStats
   topDeals: TopDeal[]
-  recentActivities: RecentActivity[]
+  /** Pul summalari shu valyutada (workspace defaultCurrency) */
+  currency: string
+  /** Summaga qo'shilmagan (boshqa valyutadagi) ochiq/yutilgan bitimlar soni */
+  otherCurrencyDealCount: number
 }
 
 export interface DashboardFilters {
   workspaceId: string
   userId: string
   canViewAllDeals: boolean
+  /** tasks:view_all — barcha vazifalar (aks holda faqat o'zi mas'ul/ijrochi bo'lganlar) */
+  canViewAllTasks?: boolean
   pipelineIdFilter?: string
   branchIdFilter?: string
   period: string
+  /** @deprecated Kun chegaralari workspace timezone'ida hisoblanadi (`timeZone`) */
   tzOffsetMinutes: number
+  /** Workspace IANA timezone (standart: UTC) */
+  timeZone?: string
+  /** Workspace asosiy valyutasi (standart: USD) */
+  currency?: string
   customStartDate?: string
   customEndDate?: string
 }
@@ -315,6 +342,92 @@ export function getPeriodBoundaries(
       start = new Date(0)
       prevStart = new Date(0)
       prevEnd = new Date(0)
+  }
+
+  return { start, end, prevStart, prevEnd }
+}
+
+/** Davr "joriy" (hali tugamagan) bo'lsa — oldingi davr ham xuddi shuncha o'tgan vaqt bilan solishtiriladi */
+const TO_DATE_PERIODS = new Set(["today", "last7days", "thisMonth", "thisYear"])
+
+/**
+ * Davr chegaralari workspace IANA timezone'ida.
+ *
+ * Trendlar uchun oldingi davr joriy davrning o'tgan qismiga teng uzunlikda olinadi
+ * (masalan, oyning 10 kuni o'tgan bo'lsa — o'tgan oyning ham birinchi 10 kuni),
+ * aks holda yarim davr to'liq davr bilan solishtirilib, trend doim manfiy chiqadi.
+ */
+export function getZonedPeriodBoundaries(
+  period: string,
+  timeZone: string,
+  customStartDate?: string,
+  customEndDate?: string,
+  now: Date = new Date()
+): PeriodBoundaries {
+  const todayStart = startOfZonedDay(now, timeZone)
+  let start: Date = new Date(0)
+  let end: Date = new Date(now)
+  let prevStart: Date = new Date(0)
+  let prevEnd: Date = new Date(0)
+
+  switch (period) {
+    case "today":
+      start = todayStart
+      prevStart = addZonedDays(now, -1, timeZone)
+      prevEnd = start
+      break
+    case "yesterday":
+      start = addZonedDays(now, -1, timeZone)
+      end = todayStart
+      prevStart = addZonedDays(now, -2, timeZone)
+      prevEnd = start
+      break
+    case "last7days":
+      start = addZonedDays(now, -6, timeZone)
+      prevStart = addZonedDays(now, -13, timeZone)
+      prevEnd = start
+      break
+    case "thisMonth":
+      start = startOfZonedMonth(now, timeZone)
+      prevStart = startOfZonedMonth(now, timeZone, -1)
+      prevEnd = start
+      break
+    case "lastMonth":
+      start = startOfZonedMonth(now, timeZone, -1)
+      end = startOfZonedMonth(now, timeZone)
+      prevStart = startOfZonedMonth(now, timeZone, -2)
+      prevEnd = start
+      break
+    case "thisYear":
+      start = startOfZonedYear(now, timeZone)
+      prevStart = startOfZonedYear(now, timeZone, -1)
+      prevEnd = start
+      break
+    case "custom": {
+      const parsedStart = customStartDate ? zonedDateKeyToUtc(customStartDate, timeZone) : null
+      const parsedEndDay = customEndDate ? zonedDateKeyToUtc(customEndDate, timeZone) : null
+      if (!parsedStart || !parsedEndDay || parsedStart > parsedEndDay) {
+        start = addZonedDays(now, -7, timeZone)
+        prevStart = addZonedDays(now, -14, timeZone)
+        prevEnd = start
+        break
+      }
+      start = parsedStart
+      end = new Date(addZonedDays(parsedEndDay, 1, timeZone).getTime() - 1)
+      const duration = end.getTime() - start.getTime()
+      prevEnd = start
+      prevStart = new Date(start.getTime() - duration)
+      break
+    }
+    default:
+      // "all" — butun davr
+      break
+  }
+
+  if (TO_DATE_PERIODS.has(period)) {
+    const elapsedMs = Math.max(0, end.getTime() - start.getTime())
+    const equalWindowEnd = new Date(prevStart.getTime() + elapsedMs)
+    prevEnd = equalWindowEnd < start ? equalWindowEnd : start
   }
 
   return { start, end, prevStart, prevEnd }

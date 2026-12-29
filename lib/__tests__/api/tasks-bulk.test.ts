@@ -73,6 +73,10 @@ vi.mock('@/lib/server/events', () => ({
   emitEvent,
 }))
 
+vi.mock('@/lib/server/cache', () => ({
+  bumpDashboardCacheVersion: vi.fn(() => Promise.resolve()),
+}))
+
 describe('Tasks bulk API', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -157,5 +161,30 @@ describe('Tasks bulk API', () => {
         },
       })
     )
+  })
+
+  it('skips tasks that are already in the requested state', async () => {
+    taskFindMany.mockResolvedValue([
+      { id: 'task-1', ownerId: 'user-1', isDone: true },
+    ])
+
+    const req = new NextRequest('http://localhost:3000/api/tasks/bulk', {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-CSRF-Token': 'token',
+      },
+      body: JSON.stringify({
+        ids: ['task-1'],
+        done: true,
+      }),
+    })
+
+    const { PATCH } = await import('@/app/api/tasks/bulk/route')
+    const response = await PATCH(req)
+
+    expect(response.status).toBe(200)
+    expect(taskUpdateMany).not.toHaveBeenCalled()
+    expect(emitEvent).not.toHaveBeenCalled()
   })
 })

@@ -20,8 +20,9 @@ import {
   tempClientTimestamps,
   TEMP_CLIENT_TTL,
 } from './state'
-import { extractMediaInfo, extractSenderId, isAuthError } from './utils/utils'
+import { extractMediaInfo, extractSenderId, isAuthError, toTelegramTimestampMs } from './utils/utils'
 import { formatTelegramEntitiesToMarkdown } from './utils/format-entities'
+import { attachTelegramUpdatesCatchUp } from './utils/updates-catch-up'
 import type { Redis } from 'ioredis'
 
 function deriveTelegramPresence(status: Api.TypeUserStatus | undefined): { isOnline: boolean; lastSeen?: number } | null {
@@ -191,6 +192,14 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
         activeClients.set(channel.id, client)
 
+        // GramJS has no catch-up of its own: recover updates missed while disconnected / down.
+        const catchUp = attachTelegramUpdatesCatchUp({
+          client,
+          channelAccountId: channel.id,
+          publisher,
+          isActive: () => activeClients.get(channel.id) === client,
+        })
+
         const terminateSession = (reason: string) => {
           handleSessionTerminated({
             channelAccountId: channel.id,
@@ -306,6 +315,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
                 if (!currentClient.connected) {
                   logger.warn(`Client ${channel.id} disconnected, attempting reconnect...`)
+                  if (currentClient === client) catchUp.markGap('healthcheck-reconnect')
                   try {
                     await currentClient.connect()
                   } catch (error) {
@@ -324,6 +334,12 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   clearInterval(healthCheckInterval)
                   healthCheckIntervals.delete(channel.id)
                   await terminateSession('session_revoked')
+                  return
+                }
+
+                // Retry a pending catch-up or advance the committed updates state.
+                if (currentClient === client) {
+                  await catchUp.tick()
                 }
               } catch (error) {
                 logger.error(`Health check failed for ${channel.id}:`, error)
@@ -434,7 +450,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   phone = (userEntity as Api.User).phone || undefined
                 }
               }
-              await safeRedisPublish(
+              const callOutcome = await safeRedisPublish(
                 publisher,
                 telegramChannels.message,
                 JSON.stringify({
@@ -448,12 +464,13 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   lastName,
                   username,
                   phone,
-                  timestamp: Date.now(),
+                  timestamp: toTelegramTimestampMs(message.date),
                   callType,
                   callDurationSeconds: durationSec > 0 ? durationSec : undefined,
                   isOutgoing: out,
                 })
               )
+              if (callOutcome !== 'delivered') catchUp.reportUndelivered(callOutcome, message.id)
               logger.debug(`Call message published: ${callType}, duration=${durationSec}s`)
             } catch (err) {
               logger.error(`Failed to publish call message for ${channel.id}:`, err)
@@ -667,7 +684,8 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             media: mediaInfo ? true : false,
             mediaInfo,
             groupedId, // Media album uchun
-            timestamp: Date.now(),
+            // Provider vaqti (message.date – unix soniya); catch-up orqali kechikib kelgan xabarlar ham to'g'ri vaqtda
+            timestamp: toTelegramTimestampMs(message.date),
             // GramJS message.out – shu akkaunt yuborgan-xabarlari
             isOutgoing: out,
           }
@@ -683,11 +701,16 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
           })
           
-          await safeRedisPublish(
+          const publishOutcome = await safeRedisPublish(
             publisher,
             telegramChannels.message,
             JSON.stringify(messageData)
           )
+          if (publishOutcome !== 'delivered') {
+            // Bridge down / Redis xatosi – xabar yo'qolmasin, catch-up qayta yuboradi
+            catchUp.reportUndelivered(publishOutcome, message.id)
+            return
+          }
 
           logger.debug(
             `Message published to Redis: ${channel.id}, chatId: ${effectiveChatId}, text: ${text?.substring(0, 50)}`
@@ -749,7 +772,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   // ignore
                 }
               }
-              await safeRedisPublish(
+              const callOutcome = await safeRedisPublish(
                 publisher,
                 telegramChannels.message,
                 JSON.stringify({
@@ -763,12 +786,13 @@ export async function initializeTelegramClients(publisher: Redis | null) {
                   lastName,
                   username,
                   phone,
-                  timestamp: (message.date ?? Math.floor(Date.now() / 1000)) * 1000,
+                  timestamp: toTelegramTimestampMs(message.date),
                   callType,
                   callDurationSeconds: durationSec > 0 ? durationSec : undefined,
                   isOutgoing: out,
                 })
               )
+              if (callOutcome !== 'delivered') catchUp.reportUndelivered(callOutcome, message.id)
               logger.debug(`Call message published (Raw): ${callType}, duration=${durationSec}s, chatId=${chatIdStr}`)
             } catch (err) {
               logger.error(`Failed to publish call message for ${channel.id}:`, err)
@@ -776,6 +800,9 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           },
           new Raw({ types: [Api.UpdateNewMessage, Api.UpdateNewChannelMessage] })
         )
+
+        // Handlerlar ro'yxatdan o'tgach – servis o'chiq bo'lgan vaqtdagi xabarlarni tiklash (background).
+        void catchUp.run('startup')
     } catch (error) {
       logger.error(`Failed to connect ${channel.id}:`, error)
 

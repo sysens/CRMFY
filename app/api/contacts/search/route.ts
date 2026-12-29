@@ -4,10 +4,10 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 
 const SearchSchema = z.object({
-  q: z.string().optional(),
+  q: z.string().max(200).optional(),
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
 })
@@ -68,10 +68,13 @@ export async function GET(req: NextRequest) {
   const skip = (page - 1) * limit
 
   const workspaceId = auth.workspace.id
+  // list-with-metadata bilan bir xil: contacts:view_all bo'lmasa faqat o'z kontaktlari
+  const canViewAllContacts = await hasPermissionForAuth(auth, "contacts:view_all")
   const baseWhere = {
     workspaceId,
     deletedAt: null,
     archivedAt: null,
+    ...(canViewAllContacts ? {} : { ownerId: auth.user.id }),
   }
 
   if (!q || !q.trim()) {

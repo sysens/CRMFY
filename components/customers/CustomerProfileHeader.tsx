@@ -7,6 +7,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { useWorkspaceSettings } from "@/lib/client/hooks/use-workspace-settings"
 import type { CustomerProfile } from "@/lib/types/customer-profile"
 
 function initials(name: string): string {
@@ -28,7 +29,11 @@ function formatDate(value: string): string {
 }
 
 export function CustomerProfileHeader({ profile }: { profile: CustomerProfile }) {
-  const location = [profile.university?.name, profile.program?.name].filter(Boolean).join(" / ")
+  const { isEnabled } = useWorkspaceSettings()
+  // Universitet/dastur faqat ta'lim moduli yoqilgan workspace'larda ko'rsatiladi
+  const location = isEnabled("education")
+    ? [profile.university?.name, profile.program?.name].filter(Boolean).join(" / ")
+    : ""
 
   return (
     <section className="rounded-xl border border-border bg-neutral-50 p-4 shadow-sm dark:bg-neutral-900">

@@ -13,11 +13,12 @@ export function useDeleteUser(onSuccess: (userId: string) => void) {
       await api.request(`/api/admin/workspaces/${user.id}?type=user`, {
         method: 'DELETE'
       })
-      toast.success('Foydalanuvchi o\'chirildi')
+      toast.success('Foydalanuvchi workspace\'lardan chiqarildi va bloklandi')
       onSuccess(user.id)
       return true
-    } catch {
-      toast.error('O\'chirishda xatolik')
+    } catch (error) {
+      // 409: foydalanuvchi a'zolari bor workspace'ning yagona administratori
+      toast.error(error instanceof Error && error.message ? error.message : 'O\'chirishda xatolik')
       return false
     } finally {
       setIsDeleting(false)

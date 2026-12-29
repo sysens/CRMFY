@@ -30,7 +30,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
     orderBy: { name: "asc" },
   })
   return jsonSuccess({ faculties })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
@@ -79,4 +79,4 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ faculty }, 201)
-})
+}, { requiredModule: "education" })

@@ -14,7 +14,8 @@ import {
   Shield,
   Zap,
   BarChart3,
-  KeyRound
+  KeyRound,
+  Puzzle
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,7 +48,9 @@ import SalesScriptsSettings from './SalesScriptsSettings'
 import InboxRoutingSettings from './InboxRoutingSettings'
 import PenaltyRulesSettings from './PenaltyRulesSettings'
 import CustomerPortalAccessSettings from './CustomerPortalAccessSettings'
+import ModulesLocalizationSettings from './ModulesLocalizationSettings'
 import type { WorkspaceStructureMode } from '@/lib/types/api'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import {
   isDocumentRoleName,
   isManagerRoleName,
@@ -129,11 +132,12 @@ function SettingsPageSkeleton() {
   )
 }
 
-type TabType = 'workspace' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'ozpermit' | 'workflows' | 'reports' | 'others'
+type TabType = 'workspace' | 'modules' | 'pipelines' | 'reminders' | 'branches' | 'departments' | 'members' | 'integrations' | 'roles' | 'ozpermit' | 'workflows' | 'reports' | 'others'
 type PermissionMatrix = Record<string, Record<string, boolean>>
 
 const ALLOWED_TABS: TabType[] = [
   'workspace',
+  'modules',
   'pipelines',
   'reminders',
   'branches',
@@ -168,6 +172,7 @@ const SettingsPage = () => {
   const [loading, setLoading] = useState(true)
   const [bootstrapError, setBootstrapError] = useState<string | null>(null)
   const [permissionsError, setPermissionsError] = useState<string | null>(null)
+  const { isEnabled: isWorkspaceModuleEnabled, isLoading: workspaceSettingsLoading } = useWorkspaceSettings()
 
   const loadBootstrap = useCallback(async () => {
     setLoading(true)
@@ -248,9 +253,12 @@ const SettingsPage = () => {
   const canOpenWorkspaceTab = true
   const canOpenSettingsAdminTabs = isAdmin || can('settings', 'view')
   const canOpenIntegrationsTab = isAdmin || can('settings', 'view') || can('inbox', 'view')
+  // Ozpermit — Turkiya yashash ruxsatnomasi moduliga tegishli; modul o'chiq bo'lsa yashiriladi
+  const canOpenOzpermitTab = canOpenSettingsAdminTabs && isWorkspaceModuleEnabled('tr_residence')
 
   const tabs = useMemo(() => [
     { id: 'workspace', label: 'Ish maydoni', icon: Building2, visible: canOpenWorkspaceTab },
+    { id: 'modules', label: 'Modullar va lokalizatsiya', icon: Puzzle, visible: canOpenSettingsAdminTabs },
     { id: 'pipelines', label: 'Voronkalar', icon: GitFork, visible: can('pipelines', 'view') },
     { id: 'reminders', label: 'Eslatmalar', icon: Bell, visible: can('automations', 'view') },
     ...(shouldShowBranchTab ? [
@@ -261,19 +269,20 @@ const SettingsPage = () => {
     ] : []),
     { id: 'members', label: 'Xodimlar', icon: Users, visible: can('members', 'view') },
     { id: 'roles', label: 'Rollar', icon: Shield, visible: canOpenSettingsAdminTabs },
-    { id: 'ozpermit', label: 'Ozpermit', icon: KeyRound, visible: canOpenSettingsAdminTabs },
+    { id: 'ozpermit', label: 'Ozpermit', icon: KeyRound, visible: canOpenOzpermitTab },
     { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, visible: canOpenIntegrationsTab },
     { id: 'workflows', label: 'Workflow', icon: Zap, visible: can('workflows', 'view') },
     { id: 'reports', label: 'Hisobotlar', icon: BarChart3, visible: can('reports', 'view') },
     { id: 'others', label: 'Boshqalar', icon: SettingsIcon, visible: canOpenSettingsAdminTabs },
-  ] as const, [can, canOpenIntegrationsTab, canOpenSettingsAdminTabs, canOpenWorkspaceTab, shouldShowBranchTab, shouldShowDepartmentTab])
+  ] as const, [can, canOpenIntegrationsTab, canOpenOzpermitTab, canOpenSettingsAdminTabs, canOpenWorkspaceTab, shouldShowBranchTab, shouldShowDepartmentTab])
 
   const visibleTabs = tabs.filter((tab) => tab.visible)
   const effectiveActiveTab: TabType = visibleTabs.length
     ? (visibleTabs.some((tab) => tab.id === selectedTab) ? selectedTab : (visibleTabs[0].id as TabType))
     : selectedTab
 
-  if (loading) return <SettingsPageSkeleton />
+  // Modul holati aniqlanmaguncha kutamiz — aks holda ?tab=ozpermit kabi havolalar boshqa tabga sakrab ketadi
+  if (loading || workspaceSettingsLoading) return <SettingsPageSkeleton />
 
   if (bootstrapError) {
     return (
@@ -300,6 +309,7 @@ const SettingsPage = () => {
   const renderContent = () => {
     const tabVisibilityMap: Record<TabType, boolean> = {
       workspace: true,
+      modules: canOpenSettingsAdminTabs,
       pipelines: can('pipelines', 'view'),
       reminders: can('automations', 'view'),
       branches: canOpenSettingsAdminTabs,
@@ -307,7 +317,7 @@ const SettingsPage = () => {
       members: can('members', 'view'),
       integrations: canOpenIntegrationsTab,
       roles: canOpenSettingsAdminTabs,
-      ozpermit: canOpenSettingsAdminTabs,
+      ozpermit: canOpenOzpermitTab,
       workflows: can('workflows', 'view'),
       reports: can('reports', 'view'),
       others: canOpenSettingsAdminTabs,
@@ -326,6 +336,8 @@ const SettingsPage = () => {
             {isAdmin ? <PenaltyRulesSettings /> : null}
           </div>
         )
+      case 'modules':
+        return <ModulesLocalizationSettings canEdit={can('settings', 'edit')} />
       case 'pipelines':
         return <PipelinesSettings />
       case 'reminders':

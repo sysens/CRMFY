@@ -2,7 +2,15 @@ import { PrismaClient } from "@prisma/client"
 
 const prisma = new PrismaClient({ datasourceUrl: process.env.DIRECT_URL || process.env.DATABASE_URL })
 
-const ADMIN_EMAIL = "anonymed@duck.com"
+// Seed qaysi admin workspace'iga yozilishini env orqali tanlang (repo'da hardcoded email yo'q).
+function requireAdminEmail(): string {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase()
+  if (!email) {
+    throw new Error("ADMIN_EMAIL is required: set it to the admin whose workspace should receive the seed data")
+  }
+  return email
+}
+const ADMIN_EMAIL: string = requireAdminEmail()
 const UNI_NAME = "İstanbul Kent Üniversitesi"
 
 interface ProgramData {

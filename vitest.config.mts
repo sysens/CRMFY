@@ -11,7 +11,7 @@ export default defineConfig({
       ['components/**/*.test.tsx', 'jsdom'],
       ['app/**/*.test.tsx', 'jsdom'],
     ],
-    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'app/**/*.test.tsx'],
+    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'app/**/*.test.tsx', 'scripts/**/*.test.ts'],
     exclude: [
       'node_modules/**',
       '.next/**',
@@ -77,6 +77,8 @@ export default defineConfig({
     },
   },
   resolve: {
+    // telegram-service o'z node_modules'iga ega bo'lsa ham testlar bitta `telegram` nusxasini ishlatsin.
+    dedupe: ['telegram', 'big-integer'],
     alias: {
       '@': path.resolve(__dirname, './'),
     },

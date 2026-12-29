@@ -12,13 +12,18 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 
 export interface HeaderNotification {
+  key?: string
   id?: string
   message?: string
   taskId?: string
   title?: string
   ts?: string
   type?: string
+  link?: string
+  isRead?: boolean
 }
+
+const VISIBLE_NOTIFICATIONS = 8
 
 interface NotificationPopoverProps {
   notifications: HeaderNotification[]
@@ -44,26 +49,24 @@ export function NotificationPopover({
 
   const stackedNotifications = useMemo<StackedNotification[]>(
     () =>
-      notifications.slice(0, 5).map((notification, index) => ({
-        count: notification.type === "TASK_REMINDER" ? 1 : undefined,
-        id: notification.id ?? `${notification.type ?? "notification"}-${index}`,
+      notifications.slice(0, VISIBLE_NOTIFICATIONS).map((notification, index) => ({
+        id: notification.key ?? notification.id ?? `${notification.type ?? "notification"}-${index}`,
         onClick: () => {
           setIsOpen(false)
           onNotificationClick(notification)
         },
         subtitle: notification.message || "Yangi bildirishnoma",
         time: formatNotificationTime(notification.ts),
-        title: notification.title || "Bildirishnoma",
+        // O'qilmagan bildirishnomalar nuqta bilan belgilanadi
+        title: `${notification.isRead ? "" : "• "}${notification.title || "Bildirishnoma"}`,
       })),
     [notifications, onNotificationClick]
   )
 
+  // Ochish o'zi hammasini o'qilgan deb belgilamaydi — buning uchun alohida tugma bor,
+  // aks holda bildirishnomani bosish orqali o'qilgan deb belgilash ma'nosiz bo'lardi.
   const handleToggle = () => {
-    setIsOpen((current) => {
-      const next = !current
-      if (next) onMarkAllAsRead()
-      return next
-    })
+    setIsOpen((current) => !current)
   }
 
   return (
@@ -96,6 +99,7 @@ export function NotificationPopover({
               <h3 className="text-sm font-medium">Bildirishnomalar</h3>
               <Button
                 onClick={onMarkAllAsRead}
+                disabled={unreadCount === 0}
                 variant="ghost"
                 size="sm"
                 className="h-7 rounded-lg px-2 text-xs text-white/80 hover:bg-neutral-50/10 hover:text-white"

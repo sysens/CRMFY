@@ -1,12 +1,17 @@
+import { createHash } from "crypto"
+
 import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
 import type { Prisma } from "@prisma/client"
 import type { Provider } from "@/lib/shared/prisma-enums"
+import { buildConversationScopeWhere } from "@/lib/server/services/conversation-access-scope"
 
 const CACHE_PREFIX = "cache:"
 const DEFAULT_TTL = 300
 const CACHE_KEYS_SET = "cache:keys:"
+// Tag set'lar a'zolaridan biroz uzoqroq yashaydi; aks holda ular hech qachon tozalanmas edi.
+const CACHE_KEYS_SET_TTL_BUFFER_SECONDS = 60
 const CONTACT_IDENTITY_SELECT = {
   provider: true,
   username: true,
@@ -15,27 +20,40 @@ const CONTACT_IDENTITY_SELECT = {
   lastName: true,
 } as const
 
+// Circuit-breaker: har bir get/set oldidan PING yubormaymiz (round-trip ikki baravar
+// oshardi). Operatsiya xato bersa Redis'ni REDIS_RETRY_INTERVAL davomida chetlab o'tamiz.
 let redisAvailable = true
-let lastRedisCheck = 0
-const REDIS_CHECK_INTERVAL = 30000
+let lastRedisFailureAt = 0
+const REDIS_RETRY_INTERVAL = 30000
 
-async function isRedisAvailable(): Promise<boolean> {
-  const now = Date.now()
-  if (now - lastRedisCheck < REDIS_CHECK_INTERVAL && !redisAvailable) {
-    return false
-  }
-  
-  try {
-    await withRedisOperationTimeout(redis.ping(), "workspace_cache_ping")
+function isRedisAvailable(): boolean {
+  if (redisAvailable) return true
+  if (Date.now() - lastRedisFailureAt >= REDIS_RETRY_INTERVAL) {
+    // Yarim-ochiq holat: keyingi operatsiya Redis'ni qayta sinab ko'radi.
     redisAvailable = true
-    lastRedisCheck = now
     return true
-  } catch (error) {
-    redisAvailable = false
-    lastRedisCheck = now
-    logger.warn({ err: error }, "Redis unavailable, using database fallback")
-    return false
   }
+  return false
+}
+
+function markRedisUnavailable(error: unknown, context: Record<string, unknown>, message: string) {
+  if (redisAvailable) {
+    logger.warn({ err: error, ...context }, `${message}; using database fallback`)
+  }
+  redisAvailable = false
+  lastRedisFailureAt = Date.now()
+}
+
+/** Kesh kaliti uchun to'liq parametrlar to'plamining sha256 xeshi (qisqartirilmaydi). */
+function hashCacheParams(params: Record<string, unknown>): string {
+  const normalized = Object.keys(params)
+    .sort()
+    .reduce<Record<string, unknown>>((acc, key) => {
+      const value = params[key]
+      acc[key] = value === undefined ? null : value
+      return acc
+    }, {})
+  return createHash("sha256").update(JSON.stringify(normalized)).digest("hex")
 }
 
 interface CacheOptions {
@@ -44,14 +62,15 @@ interface CacheOptions {
 }
 
 async function getCached<T>(key: string): Promise<T | null> {
-  if (!await isRedisAvailable()) return null
-  
+  if (!isRedisAvailable()) return null
+
   try {
     const data = await withRedisOperationTimeout(
       redis.get(`${CACHE_PREFIX}${key}`),
       "workspace_cache_get"
     )
-    if (!data) return null
+    // `0`/`false` ham to'g'ri keshlangan qiymat (masalan, unread-count = 0).
+    if (data === null || data === undefined || data === "") return null
     if (typeof data === "object") return data as T
     if (typeof data === "string") {
       try {
@@ -62,14 +81,14 @@ async function getCached<T>(key: string): Promise<T | null> {
     }
     return data as T
   } catch (error) {
-    logger.error({ err: error, key }, "Cache get error")
+    markRedisUnavailable(error, { key }, "Cache get error")
     return null
   }
 }
 
 async function setCached<T>(key: string, data: T, options: CacheOptions = {}): Promise<void> {
-  if (!await isRedisAvailable()) return
-  
+  if (!isRedisAvailable()) return
+
   try {
     const { ttl = DEFAULT_TTL } = options
     const fullKey = `${CACHE_PREFIX}${key}`
@@ -77,35 +96,37 @@ async function setCached<T>(key: string, data: T, options: CacheOptions = {}): P
       redis.set(fullKey, JSON.stringify(data), { ex: ttl }),
       "workspace_cache_set"
     )
-    
+
     const keyPrefix = key.split(":").slice(0, 2).join(":")
+    const setKey = `${CACHE_KEYS_SET}${keyPrefix}`
     await withRedisOperationTimeout(
-      redis.sadd(`${CACHE_KEYS_SET}${keyPrefix}`, fullKey),
+      Promise.all([
+        redis.sadd(setKey, fullKey),
+        redis.expire(setKey, ttl + CACHE_KEYS_SET_TTL_BUFFER_SECONDS),
+      ]),
       "workspace_cache_sadd"
     )
   } catch (error) {
-    logger.warn({ err: error, key }, "Redis set failed")
-    redisAvailable = false
+    markRedisUnavailable(error, { key }, "Redis set failed")
   }
 }
 
 async function invalidateCache(key: string): Promise<void> {
-  if (!await isRedisAvailable()) return
-  
+  if (!isRedisAvailable()) return
+
   try {
     await withRedisOperationTimeout(redis.del(`${CACHE_PREFIX}${key}`), "workspace_cache_del")
   } catch (error) {
-    logger.warn({ err: error, key }, "Redis delete failed")
-    redisAvailable = false
+    markRedisUnavailable(error, { key }, "Redis delete failed")
   }
 }
 
 async function invalidateCachePattern(pattern: string): Promise<void> {
-  if (!await isRedisAvailable()) return
-  
+  if (!isRedisAvailable()) return
+
   const keyPrefix = pattern.replace(":*", "")
   const setKey = `${CACHE_KEYS_SET}${keyPrefix}`
-  
+
   try {
     const keys = await withRedisOperationTimeout(redis.smembers(setKey), "workspace_cache_smembers")
     if (keys && keys.length > 0) {
@@ -117,8 +138,7 @@ async function invalidateCachePattern(pattern: string): Promise<void> {
       await withRedisOperationTimeout(pipeline.exec(), "workspace_cache_pipeline_exec")
     }
   } catch (error) {
-    logger.warn({ err: error, pattern }, "Cache pattern invalidation failed")
-    redisAvailable = false
+    markRedisUnavailable(error, { pattern }, "Cache pattern invalidation failed")
   }
 }
 
@@ -238,40 +258,11 @@ interface UnreadConversationCountInput {
 }
 
 function buildUnreadConversationCountWhere(input: UnreadConversationCountInput): Prisma.ConversationWhereInput {
-  const restrictedScope =
-    input.inboxRoutingMode === "centralized"
-      ? {
-          OR: [
-            { assignedUserId: input.userId },
-            { lead: { ownerId: input.userId } },
-            { contact: { ownerId: input.userId } },
-          ],
-        }
-      : {
-          OR: [
-            { assignedUserId: input.userId },
-            {
-              AND: [
-                { assignedUserId: null },
-                {
-                  channelAccount: {
-                    OR: [
-                      { userId: input.userId },
-                      {
-                        members: {
-                          some: {
-                            workspaceId: input.workspaceId,
-                            userId: input.userId,
-                          },
-                        },
-                      },
-                    ],
-                  },
-                },
-              ],
-            },
-          ],
-        }
+  const restrictedScope = buildConversationScopeWhere({
+    workspaceId: input.workspaceId,
+    userId: input.userId,
+    inboxRoutingMode: input.inboxRoutingMode ?? "per_user",
+  })
 
   return {
     workspaceId: input.workspaceId,
@@ -345,14 +336,42 @@ interface ConversationCacheFilters {
   inboxRoutingMode?: "per_user" | "centralized"
 }
 
+/**
+ * Kesh kaliti BARCHA parametrlardan (foydalanuvchi scope'i, routing rejimi, cursor,
+ * limit, filtrlar) to'liq sha256 xesh orqali quriladi. Avval base64 40 belgiga
+ * qisqartirilardi — natijada admin va cheklangan operator, turli sahifalar bir xil
+ * kalitni bo'lishib, operator adminning to'liq inbox'ini ko'rishi mumkin edi.
+ */
+function buildConversationListCacheParams(
+  workspaceId: string,
+  filters: ConversationCacheFilters,
+  cursor: string | undefined,
+  limit: number
+): Record<string, unknown> {
+  const restricted = Boolean(filters.restrictToCurrentUser && filters.userId)
+  return {
+    workspaceId,
+    contactId: filters.contactId ?? null,
+    dealId: filters.dealId ?? null,
+    provider: filters.provider ?? null,
+    unreadOnly: Boolean(filters.unreadOnly),
+    includeArchived: Boolean(filters.includeArchived),
+    restricted,
+    userId: restricted ? filters.userId ?? null : null,
+    inboxRoutingMode: restricted ? filters.inboxRoutingMode ?? "per_user" : null,
+    cursor: cursor ?? null,
+    limit,
+  }
+}
+
 export async function getCachedConversations(
   workspaceId: string,
   filters: ConversationCacheFilters,
   cursor?: string,
   limit: number = 50
 ) {
-  const filterHash = JSON.stringify({ ...filters, cursor, limit })
-  const cacheKey = `conversations:${workspaceId}:${Buffer.from(filterHash).toString("base64").slice(0, 40)}`
+  const paramsHash = hashCacheParams(buildConversationListCacheParams(workspaceId, filters, cursor, limit))
+  const cacheKey = `conversations:${workspaceId}:list:${paramsHash}`
 
   const cached = await getCached<Awaited<ReturnType<typeof fetchConversations>>>(cacheKey)
   if (cached) return cached
@@ -361,6 +380,28 @@ export async function getCachedConversations(
   await setCached(cacheKey, conversations, { ttl: 15 })
 
   return conversations
+}
+
+/**
+ * Ro'yxat bilan birga qaytariladigan meta ma'lumotlar (sanoqlar, provayderlar) uchun
+ * qisqa muddatli kesh. `params` chaqiruvchining TO'LIQ scope'ini (userId, rejim,
+ * filtrlar) o'z ichiga olishi shart. `conversations:{ws}` tegi orqali
+ * `invalidateConversationsCache` bilan birga tozalanadi.
+ */
+export async function getCachedConversationListMeta<T>(
+  workspaceId: string,
+  params: Record<string, unknown>,
+  loader: () => Promise<T>,
+  ttlSeconds: number = 10
+): Promise<T> {
+  const cacheKey = `conversations:${workspaceId}:meta:${hashCacheParams({ workspaceId, ...params })}`
+
+  const cached = await getCached<T>(cacheKey)
+  if (cached !== null && cached !== undefined) return cached
+
+  const value = await loader()
+  await setCached(cacheKey, value, { ttl: ttlSeconds })
+  return value
 }
 
 async function fetchConversations(
@@ -381,38 +422,14 @@ async function fetchConversations(
   }
 
   if (filters.restrictToCurrentUser && filters.userId) {
-    // Centralized rejimda: faqat operator'ga biriktirilgan suhbatlar
-    if (filters.inboxRoutingMode === "centralized") {
-      where.OR = [
-        { assignedUserId: filters.userId },
-        { lead: { ownerId: filters.userId } },
-        { contact: { ownerId: filters.userId } },
-      ]
-    } else {
-      where.OR = [
-        { assignedUserId: filters.userId },
-        {
-          AND: [
-            { assignedUserId: null },
-            {
-              channelAccount: {
-                OR: [
-                  { userId: filters.userId },
-                  {
-                    members: {
-                      some: {
-                        workspaceId,
-                        userId: filters.userId,
-                      },
-                    },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      ]
-    }
+    Object.assign(
+      where,
+      buildConversationScopeWhere({
+        workspaceId,
+        userId: filters.userId,
+        inboxRoutingMode: filters.inboxRoutingMode ?? "per_user",
+      })
+    )
   }
 
   const conversations = await prisma.conversation.findMany({
@@ -437,6 +454,7 @@ async function fetchConversations(
       deal: { select: { id: true, title: true } },
       channelAccount: { select: { id: true, name: true, provider: true } },
       messages: {
+        where: { deletedAt: null },
         take: 1,
         orderBy: { createdAt: "desc" },
         select: { id: true, text: true, direction: true, createdAt: true },

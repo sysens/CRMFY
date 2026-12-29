@@ -7,11 +7,14 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { pipelineService } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { ensurePipelineScope } from "@/lib/server/pipeline-scope"
+import { PipelineDeletionBlockedError } from "@/lib/server/services/pipeline/pipeline.service"
+import { PIPELINE_ENTITY_TYPES } from "@/lib/server/services/pipeline/pipeline.types"
 
 const updateSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().trim().min(1).optional(),
   departmentId: z.string().min(1).nullable().optional(),
   orgUnitId: z.string().min(1).nullable().optional(),
+  entityType: z.enum(PIPELINE_ENTITY_TYPES).optional(),
 })
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -54,6 +57,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  if (
+    parsed.data.entityType !== undefined &&
+    parsed.data.entityType !== "deals" &&
+    (existing.entityType ?? "deals") === "deals"
+  ) {
+    const activeDealsCount = await pipelineService.countActiveDeals(id, auth.workspace.id)
+    if (activeDealsCount > 0) {
+      return NextResponse.json(
+        {
+          error: `Voronkada ${activeDealsCount} ta faol bitim bor — uning turini o'zgartirib bo'lmaydi`,
+          code: "PIPELINE_HAS_ACTIVE_DEALS",
+          activeDealsCount,
+        },
+        { status: 409 }
+      )
+    }
+  }
+
   const updated = await pipelineService.update(id, auth.workspace.id, parsed.data)
 
   await createAuditLog({
@@ -67,11 +88,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         name: existing.name,
         departmentId: existing.departmentId ?? null,
         orgUnitId: existing.orgUnitId ?? null,
+        entityType: existing.entityType,
       },
       new: {
         name: updated.name,
         departmentId: updated.departmentId ?? null,
         orgUnitId: updated.orgUnitId ?? null,
+        entityType: updated.entityType,
       },
     }
   })
@@ -120,7 +143,17 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     return NextResponse.json({ error: scopedPipeline.failure.error }, { status: scopedPipeline.failure.status })
   }
 
-  await pipelineService.delete(id, auth.workspace.id)
+  try {
+    await pipelineService.delete(id, auth.workspace.id)
+  } catch (error) {
+    if (error instanceof PipelineDeletionBlockedError) {
+      return NextResponse.json(
+        { error: error.message, code: error.code, activeDealsCount: error.activeDealsCount },
+        { status: 409 }
+      )
+    }
+    throw error
+  }
 
   await createAuditLog({
     action: AuditAction.DELETE,

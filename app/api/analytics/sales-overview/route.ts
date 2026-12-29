@@ -18,7 +18,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   const url = new URL(req.url)
   const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams))
-  if (!parsed.success) return badRequest("Invalid params")
+  if (!parsed.success) return badRequest("So'rov parametrlari noto'g'ri", parsed.error.flatten())
 
   const { period } = parsed.data
   const workspaceId = auth.workspace.id

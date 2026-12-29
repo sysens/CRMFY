@@ -6,6 +6,9 @@ import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
 import { escapeCsvCell } from "@/lib/shared/csv"
+import { sanitizeSearchQuery } from "@/lib/server/sanitize"
+import { queryBooleanSchema } from "@/lib/validations/schemas"
+import type { Prisma } from "@prisma/client"
 
 const LARGE_EXPORT_THRESHOLD = 5000
 
@@ -40,7 +43,34 @@ export async function GET(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const userId = auth.user.id
   const canViewAllContacts = await hasPermissionForAuth(auth, "contacts:view_all")
-  const ownerScope = canViewAllContacts ? undefined : userId
+  const { searchParams } = new URL(req.url)
+  const requestedOwnerId = searchParams.get("ownerId")?.trim() || undefined
+  if (!canViewAllContacts && requestedOwnerId && requestedOwnerId !== userId) {
+    return NextResponse.json({ error: "Missing permission: contacts:view_all" }, { status: 403 })
+  }
+  const ownerScope = canViewAllContacts ? requestedOwnerId : userId
+  const rawQuery = searchParams.get("q")?.trim()
+  const q = rawQuery ? sanitizeSearchQuery(rawQuery) : undefined
+  const leadSourceId = searchParams.get("leadSourceId")?.trim() || undefined
+  const includeArchived = queryBooleanSchema.catch(false).parse(searchParams.get("includeArchived") ?? "false")
+
+  // Ro'yxat (GET /api/contacts) bilan bir xil filtrlar
+  const exportWhere: Prisma.ContactWhereInput = {
+    workspaceId,
+    deletedAt: null,
+    ...(ownerScope ? { ownerId: ownerScope } : {}),
+    ...(leadSourceId ? { leadSourceId } : {}),
+    ...(includeArchived ? {} : { archivedAt: null }),
+    ...(q
+      ? {
+          OR: [
+            { name: { contains: q, mode: "insensitive" as const } },
+            { email: { contains: q, mode: "insensitive" as const } },
+            { phone: { contains: q } },
+          ],
+        }
+      : {}),
+  }
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
   if (!rateLimitResult.allowed) {
@@ -74,13 +104,7 @@ export async function GET(req: NextRequest) {
     )
   }
 
-  const totalCount = await prisma.contact.count({
-    where: {
-      workspaceId,
-      deletedAt: null,
-      ...(ownerScope ? { ownerId: ownerScope } : {}),
-    },
-  })
+  const totalCount = await prisma.contact.count({ where: exportWhere })
 
   await createAuditLog({
     action: AuditAction.READ,
@@ -160,19 +184,17 @@ export async function GET(req: NextRequest) {
           encoder.encode(headers.map((cell) => escapeCsvCell(cell)).join(",") + "\n")
         )
 
-        let skip = 0
+        let cursor: string | null = null
         const take = 1000
 
         while (true) {
+          // Keyset sahifalash (createdAt desc, id desc) — eksport paytida yangi kontakt
+          // qo'shilsa ham dublikat/tushib qolish bo'lmaydi
           const contacts = (await prisma.contact.findMany({
-            where: {
-              workspaceId,
-              deletedAt: null,
-              ...(ownerScope ? { ownerId: ownerScope } : {}),
-            },
+            where: exportWhere,
             include: { leadSource: true, owner: true },
-            orderBy: { createdAt: "desc" },
-            skip,
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
             take,
           })) as ExportContactRow[]
 
@@ -194,8 +216,9 @@ export async function GET(req: NextRequest) {
             .join("\n") + "\n"
 
           controller.enqueue(encoder.encode(chunk))
-          skip += take
+          cursor = contacts[contacts.length - 1]?.id ?? null
           exportedCount += contacts.length
+          if (contacts.length < take || !cursor) break
         }
 
         const exportDuration = Date.now() - exportStartTime

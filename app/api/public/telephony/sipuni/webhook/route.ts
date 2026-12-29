@@ -5,6 +5,9 @@ import {
   processSipWebhookEvent,
   verifySipWebhookSecret,
 } from "@/lib/server/telephony/sip.service"
+import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
+
+const SIPUNI_WEBHOOK_MAX_BODY_BYTES = 32 * 1024
 
 function getBearerSecret(req: NextRequest, url: URL): string | null {
   const authorization = req.headers.get("authorization")
@@ -16,13 +19,16 @@ function getBearerSecret(req: NextRequest, url: URL): string | null {
   return url.searchParams.get("secret")
 }
 
-async function parseSipuniBody(req: NextRequest): Promise<Record<string, unknown>> {
-  const contentType = (req.headers.get("content-type") ?? "").toLowerCase()
+function parseSipuniBody(contentTypeHeader: string | null, text: string): Record<string, unknown> {
+  const contentType = (contentTypeHeader ?? "").toLowerCase()
   if (contentType.includes("application/json")) {
-    const json = await req.json().catch(() => null)
-    return (json && typeof json === "object" ? (json as Record<string, unknown>) : {})
+    try {
+      const json: unknown = JSON.parse(text)
+      return json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
   }
-  const text = await req.text().catch(() => "")
   const params = new URLSearchParams(text)
   const result: Record<string, unknown> = {}
   for (const [key, value] of params.entries()) {
@@ -34,9 +40,19 @@ async function parseSipuniBody(req: NextRequest): Promise<Record<string, unknown
 export async function POST(req: NextRequest) {
   const url = new URL(req.url)
   const accountId = url.searchParams.get("accountId")
-  if (!accountId) {
+  if (!accountId || accountId.length > 100) {
     return NextResponse.json({ error: "accountId query param required" }, { status: 400 })
   }
+
+  // Tenant-scoped rate limit (per SIP account) + body size cap
+  const protectionResponse = await protectWebhookRequest(req, {
+    provider: "sipuni",
+    maxBodyBytes: SIPUNI_WEBHOOK_MAX_BODY_BYTES,
+    maxRequests: 300,
+    windowSeconds: 60,
+    rateLimitKey: accountId,
+  })
+  if (protectionResponse) return protectionResponse
 
   const providedSecret = getBearerSecret(req, url)
   const verification = await verifySipWebhookSecret({ accountId, providedSecret })
@@ -44,7 +60,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
 
-  const rawBody = await parseSipuniBody(req)
+  const body = await readWebhookBodyWithLimit(req, SIPUNI_WEBHOOK_MAX_BODY_BYTES)
+  if (!body.ok) return body.response
+  const rawBody = parseSipuniBody(req.headers.get("content-type"), body.text)
   const payload = normalizeSipuniWebhookEvent(rawBody, accountId)
   if (!payload) {
     return NextResponse.json({ error: "Unsupported Sipuni event" }, { status: 400 })

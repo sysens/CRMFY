@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { broadcastTypingIndicator } from "@/lib/server/pusher"
+import { canAccessConversation } from "@/lib/server/services/conversation-access"
 
 const typingSchema = z.object({
   conversationId: z.string().min(1).max(120),
@@ -31,6 +33,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid request" }, { status: 400 })
   }
   const { conversationId, isTyping } = parsed.data
+
+  // Faqat foydalanuvchi kira oladigan suhbat uchun typing yuboriladi.
+  const conversation = await prisma.conversation.findFirst({
+    where: { id: conversationId, workspaceId: auth.workspace.id, deletedAt: null },
+    select: {
+      assignedUserId: true,
+      channelAccount: {
+        select: {
+          userId: true,
+          members: {
+            where: { workspaceId: auth.workspace.id },
+            select: { userId: true },
+          },
+        },
+      },
+      lead: { select: { ownerId: true } },
+      contact: { select: { ownerId: true } },
+    },
+  })
+  if (!conversation) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 })
+  }
+  if (!(await canAccessConversation(auth, conversation, "inbox:view_all"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   await broadcastTypingIndicator(auth.workspace.id, {
     userId: auth.user.id,

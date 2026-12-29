@@ -9,7 +9,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { invalidateByTag } from "@/lib/server/cache"
+import { getIP } from "@/lib/server/rate-limit"
 import { jsonSuccess, badRequest } from "@/lib/server/responses"
 import { presenceService } from "@/lib/server/services/presence"
 import type { PresenceCurrentState } from "@/lib/server/services/presence/presence.types"
@@ -19,6 +19,11 @@ export const dynamic = "force-dynamic"
 const presenceUpdateSchema = z.object({
   action: z.enum(["CLOCK_IN", "CLOCK_OUT", "GO_AVAILABLE", "GO_AWAY"]),
 })
+
+function resolveClientIp(req: NextRequest): string | null {
+  const ip = getIP(req)
+  return ip && ip !== "unknown" && ip !== "local-dev" ? ip : null
+}
 
 async function buildPresencePayload(auth: AuthenticatedContext, presence: PresenceCurrentState) {
   const history = await presenceService.getHistory({
@@ -54,11 +59,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     workspaceId: auth.workspace.id,
     userId: auth.user.id,
     action: body.data.action,
-    ipAddress: req.headers.get("x-forwarded-for") || req.headers.get("x-real-ip") || null,
+    // Xom X-Forwarded-For/X-Real-IP mijoz tomonidan soxtalashtirilishi mumkin — ishonchli proxy
+    // zanjiridan (TRUSTED_PROXY_HOPS) aniqlangan IP saqlanadi
+    ipAddress: resolveClientIp(req),
     userAgent: req.headers.get("user-agent") || null,
   })
 
-  await invalidateByTag(`workspace:${auth.workspace.id}`)
+  // Dashboard statistikasi keshini bekor qilmaymiz: xodimlar heatmap'i alohida
+  // /api/dashboard/presence-heatmap endpointida qisqa TTL bilan keshlanadi.
 
   return jsonSuccess(await buildPresencePayload(auth, presence))
 })

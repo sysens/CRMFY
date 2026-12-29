@@ -14,10 +14,10 @@ import { analyticsApiService } from "@/lib/server/services/analytics"
 export const dynamic = "force-dynamic"
 
 const querySchema = z.object({
-  pipelineId: z.string().optional(),
+  pipelineId: z.string().max(128).optional(),
   period: z.enum(["7d", "30d", "90d", "365d", "all"]).default("30d"),
-  departmentId: z.string().optional(),
-  orgUnitId: z.string().optional(),
+  departmentId: z.string().max(128).optional(),
+  orgUnitId: z.string().max(128).optional(),
 })
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -28,7 +28,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const url = new URL(req.url)
   const parsed = querySchema.safeParse(Object.fromEntries(url.searchParams))
   if (!parsed.success) {
-    return badRequest("Invalid params", parsed.error.flatten())
+    return badRequest("So'rov parametrlari noto'g'ri", parsed.error.flatten())
   }
 
   const workspaceId = auth.workspace.id

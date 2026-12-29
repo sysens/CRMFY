@@ -28,7 +28,6 @@ test.describe('Dashboard Authenticated Flow', () => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
 
     await expect(page).toHaveURL(/\/dashboard(?:\?|$)/, { timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Galareya', exact: true })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Moslashtirish', exact: true })).toBeVisible({ timeout: 15_000 })
   })
@@ -36,20 +35,20 @@ test.describe('Dashboard Authenticated Flow', () => {
   test('should open contacts page when authenticated', async ({ page }) => {
     await page.goto('/contacts', { waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL(/\/contacts(?:\?|$)/, { timeout: 15_000 })
-    await expect(page.getByText('Kontaktlar').first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Mijozlar', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
   })
 
   test('should open deals page when authenticated', async ({ page }) => {
     await page.goto('/deals', { waitUntil: 'domcontentloaded' })
     await expect(page).toHaveURL(/\/deals(?:\?|$)/, { timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: 'Deals' })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText('Bitimlar', { exact: true }).first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Yangi bitim', exact: true })).toBeVisible({ timeout: 15_000 })
   })
 
   test('should open analytics page when authenticated', async ({ page }) => {
     await page.goto('/analytics', { waitUntil: 'domcontentloaded' })
 
     await expect(page).toHaveURL(/\/analytics(?:\?|$)/, { timeout: 15_000 })
-    await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByText('Analitika va Hisobotlar')).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: /eksport/i })).toBeVisible({ timeout: 15_000 })
   })

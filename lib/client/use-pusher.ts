@@ -64,6 +64,7 @@ const stateListeners = new Set<(state: ConnectionState) => void>()
 const seenTraceEvents = new Set<string>()
 const channelRefCounts = new Map<string, number>()
 
+const DELIVERED_TRACE_KEYS_LIMIT = 1000
 const SLOW_REALTIME_EVENT_MS = 800
 const VERY_SLOW_REALTIME_EVENT_MS = 1500
 const TRACE_DEBUG_ENABLED = process.env.NEXT_PUBLIC_REALTIME_TRACE === "1"
@@ -247,8 +248,14 @@ export function usePusher({
   const pusherRef = useRef<PusherClient | null>(null)
   const subscribedChannelsRef = useRef<Set<string>>(new Set())
   const boundHandlersRef = useRef<Map<string, BoundEventHandlers>>(new Map())
+  // Bir event ham workspace, ham private-user kanalidan kelishi mumkin (bir xil
+  // `__rt.traceId`). Shu hook instance'i doirasida ikkinchi nusxani tashlab yuboramiz.
+  const deliveredTraceKeysRef = useRef<Set<string>>(new Set())
   const [state, setState] = useState<ConnectionState>(connectionState)
 
+  // Handler'lar har renderda yangilanadigan ref'da saqlanadi — obuna effektlari ularga
+  // bog'liq emas. Aks holda inline callback'lar har renderda unsubscribe/resubscribe
+  // bo'roniga (pusher/auth so'rovlari, yo'qolgan eventlar) olib kelardi.
   const handlersRef = useRef({
     onMessage,
     onDealUpdate,
@@ -267,7 +274,13 @@ export function usePusher({
       onConversationUpdate,
       onUserStatus,
     }
-  }, [onMessage, onDealUpdate, onLeadUpdate, onNotification, onConversationUpdate, onUserStatus])
+  })
+
+  const wantsInboxScope = Boolean(onMessage || onConversationUpdate || onUserStatus)
+  const wantsDealsScope = Boolean(onDealUpdate)
+  const wantsLeadsScope = Boolean(onLeadUpdate)
+  const wantsNotificationsScope = Boolean(onNotification)
+  const scopesKey = Array.from(new Set(scopes ?? [])).sort().join(",")
 
   useEffect(() => {
     const listener = (newState: ConnectionState) => setState(newState)
@@ -412,11 +425,29 @@ export function usePusher({
       },
     }
 
+    const dedupedHandlers: BoundEventHandlers = {}
     for (const [eventName, handler] of Object.entries(boundHandlers)) {
+      dedupedHandlers[eventName] = (data: PusherEventData) => {
+        const trace = isRecord(data) ? extractTraceMeta(data) : null
+        if (trace) {
+          const deliveryKey = `${eventName}:${trace.traceId}`
+          const delivered = deliveredTraceKeysRef.current
+          if (delivered.has(deliveryKey)) return
+          delivered.add(deliveryKey)
+          if (delivered.size > DELIVERED_TRACE_KEYS_LIMIT) {
+            const oldest = delivered.values().next().value
+            if (typeof oldest === "string") delivered.delete(oldest)
+          }
+        }
+        handler(data)
+      }
+    }
+
+    for (const [eventName, handler] of Object.entries(dedupedHandlers)) {
       channel.bind(eventName, handler)
     }
 
-    boundHandlersRef.current.set(channelName, boundHandlers)
+    boundHandlersRef.current.set(channelName, dedupedHandlers)
   }, [])
 
   const unbindChannelEvents = useCallback((channel: Channel, channelName: string) => {
@@ -459,30 +490,32 @@ export function usePusher({
   }, [unbindChannelEvents])
 
   const subscribe = useCallback(() => {
-    if (!enabled || !workspaceId) return
-
     const desiredChannels: string[] = []
-    if (workspaceScopesEnabled) {
-      const desiredScopes = new Set<WorkspaceRealtimeScope>(scopes ?? [])
-      if (onMessage || onConversationUpdate || onUserStatus) {
-        desiredScopes.add("inbox")
-      }
-      if (onDealUpdate) {
-        desiredScopes.add("deals")
-      }
-      if (onLeadUpdate) {
-        desiredScopes.add("leads")
-      }
-      if (onNotification && !userId) {
-        desiredScopes.add("notifications")
-      }
+    if (enabled && workspaceId) {
+      if (workspaceScopesEnabled) {
+        const desiredScopes = new Set<WorkspaceRealtimeScope>(
+          scopesKey ? (scopesKey.split(",") as WorkspaceRealtimeScope[]) : []
+        )
+        if (wantsInboxScope) {
+          desiredScopes.add("inbox")
+        }
+        if (wantsDealsScope) {
+          desiredScopes.add("deals")
+        }
+        if (wantsLeadsScope) {
+          desiredScopes.add("leads")
+        }
+        if (wantsNotificationsScope && !userId) {
+          desiredScopes.add("notifications")
+        }
 
-      desiredChannels.push(
-        ...Array.from(desiredScopes).map((scope) => getPrivateWorkspaceChannel(workspaceId, scope))
-      )
-    }
-    if (userId) {
-      desiredChannels.push(getPrivateUserChannel(userId))
+        desiredChannels.push(
+          ...Array.from(desiredScopes).map((scope) => getPrivateWorkspaceChannel(workspaceId, scope))
+        )
+      }
+      if (userId) {
+        desiredChannels.push(getPrivateUserChannel(userId))
+      }
     }
 
     for (const existing of Array.from(subscribedChannelsRef.current)) {
@@ -498,16 +531,14 @@ export function usePusher({
     }
   }, [
     enabled,
-    onConversationUpdate,
-    onDealUpdate,
-    onLeadUpdate,
-    onMessage,
-    onNotification,
-    onUserStatus,
-    scopes,
+    scopesKey,
     subscribeToChannel,
     unsubscribeFromChannel,
     userId,
+    wantsDealsScope,
+    wantsInboxScope,
+    wantsLeadsScope,
+    wantsNotificationsScope,
     workspaceId,
     workspaceScopesEnabled,
   ])
@@ -524,10 +555,15 @@ export function usePusher({
     subscribe()
   }, [subscribe, unsubscribe])
 
+  // Obuna parametrlari o'zgarganda faqat farqni qo'llaymiz (mavjud kanallar saqlanadi);
+  // to'liq unsubscribe faqat unmount paytida.
   useEffect(() => {
     subscribe()
+  }, [subscribe])
+
+  useEffect(() => {
     return () => unsubscribe()
-  }, [subscribe, unsubscribe])
+  }, [unsubscribe])
 
   useEffect(() => {
     const handleOnline = () => {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import useSWR from 'swr'
 import { toast } from 'sonner'
 
+import { useRealtimeConnection } from '@/lib/client/use-pusher'
 import type { Conversation, ConversationsResponse } from '@/lib/types/inbox'
 
 interface UseInboxConversationsOptions {
@@ -26,6 +27,9 @@ interface ApplyRealtimeMessageInput {
 }
 
 const CONVERSATION_PAGE_LIMIT = 100
+// Realtime ulanmagan bo'lsa tez-tez, ulangan bo'lsa siyrak sinxronlaymiz (har tab uchun).
+const CONVERSATION_POLL_INTERVAL_MS = 7000
+const CONVERSATION_POLL_INTERVAL_REALTIME_MS = 30000
 
 function buildConversationsKey(
   includeArchived: boolean,
@@ -115,19 +119,61 @@ function adjustUnreadConversationCount(
   return Math.max(0, currentCount + (isUnread ? 1 : -1))
 }
 
-function mergeRefreshedFirstPage(
+function toConversationTimestamp(value: string | null | undefined): number | null {
+  if (!value) return null
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/**
+ * Yangilangan birinchi sahifani mavjud ro'yxat bilan birlashtiradi.
+ *
+ * Avval birinchi sahifada yo'q bo'lgan barcha eski qatorlar saqlanib qolardi — natijada
+ * serverda arxivlangan/o'chirilgan/qayta biriktirilgan yoki filtrga mos kelmay qolgan
+ * suhbatlar ro'yxatda "osilib" turardi. Endi yangilangan sahifa oynasi ichida bo'lishi
+ * kerak bo'lgan (vaqti sahifaning eng eski va eng yangi elementi orasida), lekin
+ * kelmagan suhbatlar olib tashlanadi. Sahifadan keyingi (eskiroq) qatorlar — keyingi
+ * sahifalarga tegishli — saqlanadi; sahifadagi eng yangi elementdan ham yangiroq
+ * qatorlar (so'rovdan keyin realtime orqali kelgan) ham saqlanadi.
+ */
+export function mergeRefreshedFirstPage(
   existing: Conversation[],
-  refreshed: Conversation[]
+  refreshed: Conversation[],
+  refreshedHasMore = true
 ): Conversation[] {
   if (existing.length === 0) {
     return refreshed
   }
 
   const refreshedIds = new Set(refreshed.map((conversation) => conversation.id))
-  return [
-    ...refreshed,
-    ...existing.filter((conversation) => !refreshedIds.has(conversation.id)),
-  ]
+  const refreshedTimestamps = refreshed
+    .map((conversation) => toConversationTimestamp(conversation.lastMessageAt))
+    .filter((value): value is number => value !== null)
+  const newestRefreshed = refreshedTimestamps.length > 0 ? Math.max(...refreshedTimestamps) : null
+  const oldestRefreshed = refreshedTimestamps.length > 0 ? Math.min(...refreshedTimestamps) : null
+
+  const remaining = existing.filter((conversation) => {
+    if (refreshedIds.has(conversation.id)) return false
+
+    const timestamp = toConversationTimestamp(conversation.lastMessageAt)
+    const isNewerThanRefreshedPage =
+      timestamp !== null && (newestRefreshed === null || timestamp > newestRefreshed)
+
+    if (!refreshedHasMore) {
+      // Yangilangan sahifa to'liq natija — undan tashqaridagi hamma narsa server
+      // tomonida chiqarib tashlangan (realtime orqali hozirgina kelganlardan tashqari).
+      return isNewerThanRefreshedPage
+    }
+
+    if (timestamp === null || oldestRefreshed === null || newestRefreshed === null) {
+      return true
+    }
+
+    const isInsideRefreshedWindow = timestamp > oldestRefreshed && timestamp <= newestRefreshed
+    return !isInsideRefreshedWindow
+  })
+
+  return [...refreshed, ...remaining]
 }
 
 function nextCursorAfterRefresh(
@@ -207,7 +253,11 @@ export function useInboxConversations({ includeArchived, unreadOnly, providerFil
       const page = await fetchConversationPage(buildPaginatedConversationsUrl(key, null))
       await mutate(
         (prev) => ({
-          conversations: mergeRefreshedFirstPage(prev?.conversations ?? [], page.conversations),
+          conversations: mergeRefreshedFirstPage(
+            prev?.conversations ?? [],
+            page.conversations,
+            page.nextCursor !== null
+          ),
           nextCursor: nextCursorAfterRefresh(prev, page),
           availableProviders: page.availableProviders,
           totalCount: page.totalCount,
@@ -228,15 +278,20 @@ export function useInboxConversations({ includeArchived, unreadOnly, providerFil
     void fetchConversations({ silent: true, includeStatus: true })
   }, [data, fetchConversations, key])
 
+  const realtimeConnection = useRealtimeConnection()
+  const pollIntervalMs = realtimeConnection.isConnected
+    ? CONVERSATION_POLL_INTERVAL_REALTIME_MS
+    : CONVERSATION_POLL_INTERVAL_MS
+
   useEffect(() => {
     const intervalId = window.setInterval(() => {
       void refreshFirstPage()
-    }, 7000)
+    }, pollIntervalMs)
 
     return () => {
       window.clearInterval(intervalId)
     }
-  }, [refreshFirstPage])
+  }, [pollIntervalMs, refreshFirstPage])
 
   const loadMoreConversations = useCallback(async () => {
     const cursor = data?.nextCursor ?? null

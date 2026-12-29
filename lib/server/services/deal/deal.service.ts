@@ -1,17 +1,18 @@
 import type { InputJsonValue } from "@prisma/client/runtime/library"
 import { CustomFieldEntityType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import * as repo from "./deal.repository"
-import { DealFilters, DealCreateInput, CachedDeal, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
+import { DealFilters, DealCreateInput, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
 import { logger } from "@/lib/server/logger"
 import { cache, invalidateDealCache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
-import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
+import { DealStatus, StageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus, getEffectiveStageType } from "@/lib/server/services/deal/stage-status"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 
-const CACHE_TTL = 300
+const KANBAN_DEFAULT_LIMIT = 50
+const KANBAN_MAX_LIMIT = 100
 
 type DealCreateMutationData = Omit<DealCreateInput, "customFields"> & {
   workspaceId: string
@@ -34,12 +35,39 @@ type DealBulkUpdateMutationData = {
   stageChangedAt?: Date
 }
 
+/**
+ * Bitim mutatsiyasidan keyin barcha tegishli keshlarni tozalash.
+ * (Eski `deal:${id}` kaliti — lib/server/cache.ts invalidateDealCache orqali ham tozalanadi.)
+ */
+export async function invalidateDealCaches(
+  workspaceId: string,
+  dealIds: readonly string[],
+  pipelineIds: readonly (string | null | undefined)[] = []
+): Promise<void> {
+  const uniquePipelineIds = [...new Set(pipelineIds.filter((id): id is string => Boolean(id)))]
+  await Promise.all([
+    invalidateEntityCache("deals", workspaceId),
+    ...dealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)),
+    ...uniquePipelineIds.map((pipelineId) => cache.del(`kanban:${workspaceId}:${pipelineId}`)),
+  ])
+}
+
+function clampKanbanLimit(limit: number | undefined): number {
+  if (typeof limit !== "number" || !Number.isFinite(limit) || limit <= 0) return KANBAN_DEFAULT_LIMIT
+  return Math.min(Math.trunc(limit), KANBAN_MAX_LIMIT)
+}
+
 export class DealService {
   async findMany(filters: DealFilters) {
-    const { workspaceId, page = 1, limit = 50, pipelineId, stageId, contactId, ownerId, status, q, cursor } = filters
+    const { workspaceId, page = 1, limit = 50, pipelineId, stageId, contactId, ownerId, status, q, cursor, leadSource, leadSourceId } = filters
 
     const shouldCache = !q && !contactId && !ownerId && !status && page === 1 && !cursor
-    const cacheKey = getCacheKey("deals", workspaceId, `list:${pipelineId || 'all'}:${stageId || 'all'}:${page}:${limit}`)
+    // Kesh kaliti BARCHA filtrlarni o'z ichiga oladi (leadSource/leadSourceId ham)
+    const cacheKey = getCacheKey(
+      "deals",
+      workspaceId,
+      `list:${pipelineId || "all"}:${stageId || "all"}:${leadSource || "all"}:${leadSourceId || "all"}:${page}:${limit}`
+    )
 
     const fetchData = async () => {
       return repo.findDeals(filters)
@@ -65,18 +93,13 @@ export class DealService {
     }
   }
 
+  /**
+   * Har doim DB'dan yangi o'qiladi (kesh yo'q): bu natija ruxsat tekshiruvlari (ownerId)
+   * va moveStage uchun ishlatiladi — eskirgan kesh noto'g'ri ruxsat qaroriga olib kelardi.
+   * Soft-delete qilingan bitimlar qaytarilmaydi.
+   */
   async findById(id: string, workspaceId: string) {
-    const cacheKey = `deal:${id}`
-    const cached = await cache.get<CachedDeal>(cacheKey)
-    if (cached) return cached
-
-    const deal = await repo.findDealById(id, workspaceId)
-
-    if (deal) {
-      await cache.set(cacheKey, deal, CACHE_TTL)
-    }
-
-    return deal
+    return repo.findDealById(id, workspaceId)
   }
 
   async create(input: DealCreateInput) {
@@ -111,9 +134,7 @@ export class DealService {
       }))
     )
 
-    await invalidateEntityCache("deals", workspaceId)
-    await cache.del(`kanban:${workspaceId}:${data.pipelineId}`)
-    await invalidateDealCache(deal.id, workspaceId)
+    await invalidateDealCaches(workspaceId, [deal.id], [data.pipelineId])
 
     logger.info({
       type: "business_event",
@@ -132,8 +153,7 @@ export class DealService {
 
     const deal = await repo.updateDeal(id, workspaceId, updateData)
 
-    await cache.del(`deal:${id}`)
-    await invalidateEntityCache("deals", workspaceId)
+    await invalidateDealCaches(workspaceId, [id], [deal.pipelineId, data.pipelineId])
 
     logger.info({
       type: "business_event",
@@ -146,7 +166,8 @@ export class DealService {
   }
 
   async moveStage(id: string, workspaceId: string, stageId: string, userId: string, position?: number) {
-    const deal = await this.findById(id, workspaceId)
+    // Har doim yangi (keshsiz) o'qish
+    const deal = await repo.findDealById(id, workspaceId)
 
     if (!deal) {
       throw new Error("Deal not found")
@@ -193,9 +214,7 @@ export class DealService {
 
     const updated = await repo.updateDeal(id, workspaceId, updateData)
 
-    await invalidateDealCache(id, workspaceId)
-    await invalidateEntityCache("deals", workspaceId)
-    await cache.del(`kanban:${workspaceId}:${deal.pipelineId}`)
+    await invalidateDealCaches(workspaceId, [id], [deal.pipelineId])
 
     logger.info({
       type: "business_event",
@@ -240,10 +259,12 @@ export class DealService {
       entityType: TimelineEntityType.deal,
       entityId: id,
       payload: {
+        dealId: id,
         fromStageId: deal.stageId,
         toStageId: stageId,
         fromPipelineId: deal.pipelineId,
         toPipelineId: stage.pipelineId,
+        actorUserId: userId,
       },
     })
 
@@ -253,11 +274,7 @@ export class DealService {
   async delete(id: string, workspaceId: string) {
     const deal = await this.findById(id, workspaceId)
     await repo.deleteDeal(id, workspaceId)
-    await cache.del(`deal:${id}`)
-    await invalidateEntityCache("deals", workspaceId)
-    if (deal) {
-      await cache.del(`kanban:${workspaceId}:${deal.pipelineId}`)
-    }
+    await invalidateDealCaches(workspaceId, [id], [deal?.pipelineId])
 
     logger.info({
       type: "business_event",
@@ -267,58 +284,95 @@ export class DealService {
     })
   }
 
+  /**
+   * Kanban: har bir ustun (bosqich) alohida sahifalanadi (`limit` — ustun boshiga).
+   * `cursor` + `stageId` berilsa — faqat shu ustunning keyingi sahifasi qaytariladi.
+   * Ustun sanog'i/summasi server tomonida (filtrlar bilan) hisoblanadi.
+   */
   async getKanbanBoard(filters: DealKanbanFilters) {
-    const { workspaceId, pipelineId, limit = 50 } = filters
+    const { workspaceId, pipelineId, stageId, cursor, showClosed, status } = filters
+    const limit = clampKanbanLimit(filters.limit)
 
     // Kanban board juda interaktiv bo'lgani uchun bu yerda cache ishlatmaymiz.
-    // Har safar eng so'nggi ma'lumotni DB dan olamiz, aks holda stage o'zgarishlari
-    // vaqtincha "orqaga qaytib ketishi" mumkin.
-    const fetchBoard = async () => {
-      const [stages, deals, aggregations] = await Promise.all([
-        pipelineId ? repo.findStages(workspaceId, pipelineId) : Promise.resolve([]),
-        repo.findKanbanDeals(filters),
-        repo.findKanbanAggregations(filters)
-      ])
-      return { stages, deals, aggregations }
-    }
+    const where = repo.buildDealBoardWhere(filters)
+    const stages = pipelineId ? await repo.findStages(workspaceId, pipelineId) : []
 
-    const { stages, deals, aggregations } = await fetchBoard()
+    const isLoadMore = Boolean(cursor && stageId)
+    const columnStages = isLoadMore ? stages.filter((stage) => stage.id === stageId) : stages
+    const closedCardsHidden = !showClosed && status !== DealStatus.WON && status !== DealStatus.LOST
 
-    const dealsByStage = new Map<string, typeof deals>()
-    for (const stage of stages) {
-      dealsByStage.set(stage.id, [])
-    }
-    for (const deal of deals) {
-      const stageDeals = dealsByStage.get(deal.stageId) || []
-      stageDeals.push(deal)
-      dealsByStage.set(deal.stageId, stageDeals)
-    }
+    const stagesToQuery = columnStages.filter((stage) => {
+      if (stageId && stage.id !== stageId) return false
+      if (closedCardsHidden) {
+        const effectiveType = getEffectiveStageType(stage.stageType, stage.name)
+        if (effectiveType === StageType.WON || effectiveType === StageType.LOST) return false
+      }
+      return true
+    })
 
-    const stageStats = new Map<string, { count: number; totalValue: number }>()
+    const [pages, aggregations] = await Promise.all([
+      Promise.all(
+        stagesToQuery.map(async (stage) => ({
+          stageId: stage.id,
+          deals: await repo.findKanbanStageDeals({
+            where,
+            workspaceId,
+            stageId: stage.id,
+            limit,
+            cursor: isLoadMore ? cursor : null,
+          }),
+        }))
+      ),
+      repo.findKanbanAggregations(where),
+    ])
+
+    const pageByStage = new Map(pages.map((page) => [page.stageId, page.deals]))
+    const visibleDealIds = pages.flatMap((page) => page.deals.slice(0, limit).map((deal) => deal.id))
+    const taskStats = await repo.findDealTaskStats(workspaceId, visibleDealIds)
+
+    const stageStats = new Map<string, { count: number; totalValue: number; totalsByCurrency: Record<string, number> }>()
     for (const agg of aggregations) {
-      stageStats.set(agg.stageId, {
-        count: agg._count.id,
-        totalValue: Number(agg._sum.valueCents) || 0,
-      })
+      const entry = stageStats.get(agg.stageId) ?? { count: 0, totalValue: 0, totalsByCurrency: {} }
+      const sum = Number(agg._sum.valueCents) || 0
+      entry.count += agg._count._all
+      entry.totalValue += sum
+      entry.totalsByCurrency[agg.currency] = (entry.totalsByCurrency[agg.currency] ?? 0) + sum
+      stageStats.set(agg.stageId, entry)
     }
 
-    const result = stages.map((stage: (typeof stages)[number]) => {
-      const stats = stageStats.get(stage.id) || { count: 0, totalValue: 0 }
+    const columns = columnStages.map((stage) => {
+      const page = pageByStage.get(stage.id) ?? []
+      const hasMore = page.length > limit
+      const deals = (hasMore ? page.slice(0, limit) : page).map((deal) => {
+        const stats = taskStats.get(deal.id) ?? { total: 0, completed: 0, overdue: 0 }
+        const { _count: counts, ...rest } = deal
+        return {
+          ...rest,
+          _count: { crmDocuments: counts.crmDocuments },
+          totalTaskCount: stats.total,
+          completedTaskCount: stats.completed,
+          overdueTaskCount: stats.overdue,
+          mentionCount: counts.internalMessages,
+          crmDocumentsCount: counts.crmDocuments,
+        }
+      })
+      const stats = stageStats.get(stage.id) ?? { count: 0, totalValue: 0, totalsByCurrency: {} }
+
       return {
         ...stage,
-        deals: dealsByStage.get(stage.id) || [],
+        deals,
         totalDeals: stats.count,
         totalValue: stats.totalValue,
+        totalsByCurrency: stats.totalsByCurrency,
+        hasMore,
+        nextCursor: hasMore ? deals[deals.length - 1]?.id ?? null : null,
       }
     })
 
-    const hasMore = deals.length > limit
-    const nextCursor = hasMore ? deals[limit - 1]?.id : null
-
-    return { 
-      columns: result,
-      hasMore,
-      nextCursor
+    return {
+      columns,
+      hasMore: columns.some((column) => column.hasMore),
+      nextCursor: null,
     }
   }
 
@@ -337,11 +391,7 @@ export class DealService {
 
     const result = await repo.bulkUpdateDeals(workspaceId, dealIds, updateData)
 
-    await invalidateEntityCache("deals", workspaceId)
-    
-    for (const dealId of dealIds) {
-      await cache.del(`deal:${dealId}`)
-    }
+    await invalidateDealCaches(workspaceId, dealIds)
 
     logger.info({
       type: "business_event",

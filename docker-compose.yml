@@ -1,7 +1,61 @@
+# CRMFY production stack (Dokploy compose).
+#
+# Graceful shutdown: har bir servis `init: true` (tini PID 1, signal forward + zombie reaping)
+# va exec-form / `sh -c '... && exec <process>'` buyruq bilan ishlaydi — SIGTERM to'g'ridan-to'g'ri
+# Node/Bun processga yetadi va workers/worker.ts, workers/whatsapp-service.ts,
+# telegram-service/server.ts dagi shutdown handlerlar ishlaydi.
+#
+# Resurs limitlari env orqali sozlanadi (*_MEMORY_LIMIT / *_CPU_LIMIT). CPU limit host'dagi
+# yadrolar sonidan oshmasligi kerak (aks holda docker deploy xato beradi).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "${LOG_MAX_SIZE:-20m}"
+    max-file: "${LOG_MAX_FILE:-5}"
+
+# Default: shu compose'dagi crmfy-postgres. Tashqi baza (Supabase, Neon va h.k.) uchun .env'da
+# DATABASE_URL va DIRECT_URL bering. POSTGRES_PASSWORD URL ichiga qo'yiladi — faqat harf/raqam ishlating.
+# sslmode=disable: ulanish faqat ichki docker tarmog'ida (berilmasa kod production'da `require` qo'yadi).
+x-database-env: &database-env
+  DATABASE_URL: ${DATABASE_URL:-postgresql://crmfy:${POSTGRES_PASSWORD:-}@crmfy-postgres:5432/crmfy?schema=public&sslmode=disable}
+  DIRECT_URL: ${DIRECT_URL:-postgresql://crmfy:${POSTGRES_PASSWORD:-}@crmfy-postgres:5432/crmfy?schema=public&sslmode=disable}
+
 services:
+  # Asosiy ma'lumotlar bazasi. Port tashqariga ochilmaydi va dokploy-network'ga ulanmaydi.
+  # Parol faqat bo'sh volume birinchi marta yaratilganda o'rnatiladi; keyin .env'da almashtirish
+  # bazadagi parolni o'zgartirmaydi (docs/deployment/fresh-install.md).
+  # Major versiyani (16 -> 17) tag almashtirib yangilab bo'lmaydi — dump/restore kerak.
+  crmfy-postgres:
+    image: ${POSTGRES_IMAGE:-postgres:16-bookworm}
+    restart: unless-stopped
+    stop_grace_period: 60s
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: crmfy
+      POSTGRES_DB: crmfy
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1: birinchi init paytidagi vaqtinchalik (faqat socket) server "healthy" sanalmasin.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U crmfy -d crmfy"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEMORY_LIMIT:-2g}
+          cpus: "${POSTGRES_CPU_LIMIT:-2}"
+    logging: *default-logging
+    networks:
+      - crmfy-internal
+
   crmfy-migrate:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     restart: "no"
+    init: true
     command:
       - bun
       - run
@@ -9,49 +63,64 @@ services:
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-migrate
       CRMFY_SERVICE_NAME: migrate
+      CRMFY_PROCESS_ROLE: migrate
       DATABASE_CONNECTION_LIMIT: "1"
+    depends_on:
+      crmfy-postgres:
+        condition: service_healthy
+    healthcheck:
+      disable: true
+    logging: *default-logging
     networks:
       - default
       - crmfy-internal
+
   crmfy-web:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: if_not_present
     restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
     command:
       - node
       - scripts/start-runtime.mjs
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-web
       CRMFY_SERVICE_NAME: web
+      CRMFY_PROCESS_ROLE: web
       DATABASE_CONNECTION_LIMIT: "8"
       TRUST_PROXY_HEADERS: "true"
       CLAMAV_URL: tcp://crmfy-clamav:3310
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@crmfy-app-redis:6379
       TELEGRAM_SERVICE_URL: http://crmfy-telegram:3002
       WHATSAPP_SERVICE_URL: http://crmfy-whatsapp:3001
-    volumes:
-      - whatsapp_sessions:/app/.whatsapp-sessions
+    # Web faqat migratsiya va Redis'ga bog'liq: telegram/whatsapp servislari nosoz bo'lsa ham
+    # web ishga tushadi (ular bilan HTTP orqali, xatoga chidamli tarzda ishlaydi).
     depends_on:
       crmfy-migrate:
         condition: service_completed_successfully
-      crmfy-telegram:
-        condition: service_healthy
-      crmfy-whatsapp:
-        condition: service_healthy
       crmfy-redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/healthz >/dev/null 2>&1 || exit 1"]
+      test: ["CMD", "node", "scripts/container-healthcheck.mjs", "web"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 45s
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${WEB_MEMORY_LIMIT:-2g}
+          cpus: "${WEB_CPU_LIMIT:-2}"
+    logging: *default-logging
     networks:
       - default
       - crmfy-internal
@@ -69,25 +138,28 @@ services:
       - traefik.http.routers.crmfy-web-elmrca-1-websecure.service=crmfy-web-elmrca-1-websecure
       - traefik.http.routers.crmfy-web-elmrca-1-websecure.tls.certresolver=letsencrypt
       - traefik.enable=true
+
   crmfy-worker:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: if_not_present
     restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
     command:
-      - bun
-      - run
-      - worker:runtime
+      - sh
+      - -c
+      - bun run scripts/validate-runtime-env.ts worker && exec bun scripts/run-worker.ts
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-worker
       CRMFY_SERVICE_NAME: worker
+      CRMFY_PROCESS_ROLE: worker
       DATABASE_CONNECTION_LIMIT: "4"
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@crmfy-app-redis:6379
       WHATSAPP_SERVICE_URL: http://crmfy-whatsapp:3001
-    volumes:
-      - whatsapp_sessions:/app/.whatsapp-sessions
     depends_on:
       crmfy-migrate:
         condition: service_completed_successfully
@@ -95,53 +167,88 @@ services:
         condition: service_healthy
       crmfy-redis:
         condition: service_healthy
+    # scripts/run-worker.ts event-loop heartbeat faylini yozadi; fayl 120s dan eski bo'lsa unhealthy.
+    healthcheck:
+      test: ["CMD", "node", "scripts/container-healthcheck.mjs", "worker"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: ${WORKER_MEMORY_LIMIT:-1536m}
+          cpus: "${WORKER_CPU_LIMIT:-1.5}"
+    logging: *default-logging
     networks:
       - default
       - crmfy-internal
+
   crmfy-whatsapp:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: if_not_present
     restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
     command:
-      - bun
-      - run
-      - whatsapp-service:runtime
+      - sh
+      - -c
+      - bun run scripts/validate-runtime-env.ts whatsapp && exec bun scripts/run-whatsapp-service.ts
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-whatsapp
       CRMFY_SERVICE_NAME: whatsapp
+      CRMFY_PROCESS_ROLE: whatsapp
+      # Baileys bir nechta sessiyani bitta processda boshqaradi; bitta sessiyadagi tasodifiy
+      # unhandled rejection barcha sessiyalarni qayta ulamasligi uchun default faqat fatal log + alert.
+      # uncaughtException har doim exit(1) qiladi.
+      CRMFY_EXIT_ON_UNHANDLED_REJECTION: ${WHATSAPP_EXIT_ON_UNHANDLED_REJECTION:-false}
       DATABASE_CONNECTION_LIMIT: "3"
       PORT: 3001
-    volumes:
-      - whatsapp_sessions:/app/.whatsapp-sessions
+      # Socket lease va /health Redis'ga tayanadi: Redis'siz servis unhealthy bo'ladi va worker kutib qoladi.
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@crmfy-app-redis:6379
     depends_on:
       crmfy-migrate:
         condition: service_completed_successfully
+      crmfy-redis:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3001/health >/dev/null 2>&1 || exit 1"]
+      test: ["CMD", "node", "scripts/container-healthcheck.mjs", "whatsapp"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 45s
+    deploy:
+      resources:
+        limits:
+          memory: ${WHATSAPP_MEMORY_LIMIT:-1g}
+          cpus: "${WHATSAPP_CPU_LIMIT:-1}"
+    logging: *default-logging
     networks:
       - default
       - crmfy-internal
+
   crmfy-telegram:
     image: ${APP_IMAGE:?APP_IMAGE is required}
     pull_policy: if_not_present
     restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
     command:
-      - bun
-      - run
-      - telegram-service:runtime
+      - sh
+      - -c
+      - bun run scripts/validate-runtime-env.ts telegram && exec node telegram-service/dist/server.js
     env_file:
       - .env
     environment:
+      <<: *database-env
       NODE_ENV: production
       SERVICE_NAME: crmfy-telegram
       CRMFY_SERVICE_NAME: telegram
+      CRMFY_PROCESS_ROLE: telegram
       DATABASE_CONNECTION_LIMIT: "3"
       PORT: 3002
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@crmfy-app-redis:6379
@@ -153,31 +260,123 @@ services:
       crmfy-redis:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3002/ready >/dev/null 2>&1 || exit 1"]
+      test: ["CMD", "node", "scripts/container-healthcheck.mjs", "telegram"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 45s
+    deploy:
+      resources:
+        limits:
+          memory: ${TELEGRAM_MEMORY_LIMIT:-1g}
+          cpus: "${TELEGRAM_CPU_LIMIT:-1}"
+    logging: *default-logging
     networks:
       - default
       - crmfy-internal
-  crmfy-clamav:
-    image: clamav/clamav:latest
+
+  # /api/cron/* endpointlarini jadval bo'yicha chaqiradi (scripts/cron-runner.mjs).
+  # Jadval: docs/deployment/cron.md. Destructive `cleanup` job faqat CRON_ENABLE_CLEANUP=true bo'lsa.
+  crmfy-cron:
+    image: ${APP_IMAGE:?APP_IMAGE is required}
+    pull_policy: if_not_present
     restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    command:
+      - node
+      - scripts/cron-runner.mjs
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      SERVICE_NAME: crmfy-cron
+      CRMFY_SERVICE_NAME: cron
+      CRMFY_PROCESS_ROLE: cron
+      CRON_TARGET_URL: ${CRON_TARGET_URL:-http://crmfy-web:3000}
+      CRON_TIMEZONE: ${CRON_TIMEZONE:-UTC}
+    depends_on:
+      crmfy-web:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "node", "scripts/container-healthcheck.mjs", "cron"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: ${CRON_MEMORY_LIMIT:-256m}
+          cpus: "${CRON_CPU_LIMIT:-0.5}"
+    logging: *default-logging
+    networks:
+      - default
+
+  crmfy-clamav:
+    # `latest` emas — aniq versiya. Yangilash: tagni o'zgartiring va deploy qiling.
+    image: ${CLAMAV_IMAGE:-clamav/clamav:1.5.4}
+    restart: unless-stopped
+    init: true
+    volumes:
+      # Signature bazasi har recreate'da qayta yuklanmasligi uchun.
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      # Birinchi ishga tushishda signature yuklash bir necha daqiqa olishi mumkin.
+      start_period: 300s
+    deploy:
+      resources:
+        limits:
+          # clamd signature reload paytida ~2x xotira ishlatadi.
+          memory: ${CLAMAV_MEMORY_LIMIT:-3g}
+          cpus: "${CLAMAV_CPU_LIMIT:-1}"
+    logging: *default-logging
     networks:
       - default
       - crmfy-internal
+
   crmfy-redis:
     image: redis:7-alpine
     restart: unless-stopped
+    # Parol command line'da (docker inspect / ps) ko'rinmasligi uchun start paytida 0600 config
+    # faylga yoziladi; keyin rasmiy entrypoint orqali `redis` user sifatida ishga tushadi.
+    # noeviction: queue/session kalitlari jim o'chirilmasin — limitga yetsa yozish xato beradi
+    # (monitoring: INFO memory). AOF yoqilgan.
     command:
-      - redis-server
-      - --appendonly
-      - "yes"
-      - --requirepass
-      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      - sh
+      - -c
+      - >-
+        umask 077;
+        printf 'requirepass "%s"\n' "$$REDIS_PASSWORD" > /tmp/redis-auth.conf;
+        chown redis:redis /tmp/redis-auth.conf;
+        exec docker-entrypoint.sh redis-server /tmp/redis-auth.conf
+        --appendonly yes
+        --maxmemory "$${REDIS_MAXMEMORY:-1gb}"
+        --maxmemory-policy noeviction
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      # redis-cli parolni shu env'dan oladi — healthcheck buyrug'ida parol yo'q.
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      REDIS_MAXMEMORY: ${REDIS_MAXMEMORY:-1gb}
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          # maxmemory + AOF rewrite (fork, copy-on-write) uchun zaxira.
+          memory: ${REDIS_MEMORY_LIMIT:-2g}
+          cpus: "${REDIS_CPU_LIMIT:-1}"
+    logging: *default-logging
     networks:
       default:
       crmfy-internal:
@@ -195,18 +394,16 @@ services:
       - traefik.tcp.routers.crmfy-redis-tls.service=crmfy-redis-tls-svc
       - traefik.tcp.middlewares.crmfy-redis-allow.ipallowlist.sourcerange=10.88.0.2/32
       - traefik.tcp.services.crmfy-redis-tls-svc.loadbalancer.server.port=6379
-    healthcheck:
-      test: ["CMD-SHELL", "REDISCLI_AUTH=${REDIS_PASSWORD:?REDIS_PASSWORD is required} redis-cli ping | grep -q PONG"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
+
   crmfy-redis-tls:
     image: haproxy:3.1-alpine
+    # root: host'dan mount qilingan TLS kalitlari (tls-proxy/certs) odatda root:root 0600.
+    # Root'siz ishlatish uchun kalitlarga haproxy (uid 99) o'qish huquqini bering va bu qatorni olib tashlang.
     user: "0:0"
     profiles:
       - redis-tls
     restart: unless-stopped
+    init: true
     depends_on:
       crmfy-redis:
         condition: service_healthy
@@ -215,13 +412,105 @@ services:
     volumes:
       - ./tls-proxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
       - ./tls-proxy/certs:/certs:ro
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          cpus: "0.5"
+    logging: *default-logging
     networks:
       - default
+
+  # Ixtiyoriy: kunlik pg_dump -> S3-mos storage (Cloudflare R2) + retention (docs/deployment/backups.md).
+  # Yoqish: COMPOSE_PROFILES=backup (yoki `docker compose --profile backup up -d crmfy-backup`).
+  # Script host fayllariga bog'liq emas (inline), rclone container ishga tushganda o'rnatiladi.
+  crmfy-backup:
+    image: ${BACKUP_POSTGRES_IMAGE:-postgres:16-alpine}
+    profiles:
+      - backup
+    restart: unless-stopped
+    init: true
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        apk add --no-cache rclone openssl >/dev/null
+        DB_URL="$${BACKUP_DATABASE_URL:-$${DIRECT_URL:-}}"
+        [ -n "$$DB_URL" ] || { echo "[backup] BACKUP_DATABASE_URL (yoki DIRECT_URL) majburiy" >&2; exit 1; }
+        [ -n "$${BACKUP_S3_BUCKET:-}" ] || { echo "[backup] BACKUP_S3_BUCKET majburiy" >&2; exit 1; }
+        # Prisma-specific query parametrlarni (libpq tushunmaydi) olib tashlash
+        DB_URL="$$(printf '%s' "$$DB_URL" | sed -E 's/(schema|pgbouncer|connection_limit|pool_timeout|statement_cache_size|socket_timeout)=[^&]*&?//g; s/[?&]$$//')"
+        export RCLONE_CONFIG_BACKUP_TYPE=s3
+        export RCLONE_CONFIG_BACKUP_PROVIDER="$${BACKUP_S3_PROVIDER:-Cloudflare}"
+        export RCLONE_CONFIG_BACKUP_ACCESS_KEY_ID="$${BACKUP_S3_ACCESS_KEY_ID:-}"
+        export RCLONE_CONFIG_BACKUP_SECRET_ACCESS_KEY="$${BACKUP_S3_SECRET_ACCESS_KEY:-}"
+        export RCLONE_CONFIG_BACKUP_ENDPOINT="$${BACKUP_S3_ENDPOINT:-}"
+        export RCLONE_CONFIG_BACKUP_REGION="$${BACKUP_S3_REGION:-auto}"
+        export RCLONE_CONFIG_BACKUP_NO_CHECK_BUCKET=true
+        DEST="backup:$${BACKUP_S3_BUCKET}/$${BACKUP_S3_PREFIX:-crmfy/postgres}"
+        WORK_DIR=/var/lib/crmfy-backup
+        run_backup() {
+          ts="$$(date -u +%Y%m%dT%H%M%SZ)"
+          file="$$WORK_DIR/crmfy-$$ts.dump"
+          echo "[backup] pg_dump started ($$ts)"
+          pg_dump --format=custom --compress=6 --no-owner --no-privileges --dbname="$$DB_URL" --file="$$file"
+          pg_restore --list "$$file" >/dev/null
+          if [ -n "$${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE -in "$$file" -out "$$file.enc"
+            rm -f "$$file"
+            file="$$file.enc"
+          fi
+          rclone copyto --s3-no-check-bucket "$$file" "$$DEST/$$(basename "$$file")"
+          rclone delete --min-age "$${BACKUP_RETENTION_DAYS:-14}d" "$$DEST"
+          rm -f "$$file"
+          echo "[backup] uploaded $$(basename "$$file") to $$DEST (retention $${BACKUP_RETENTION_DAYS:-14}d)"
+        }
+        if [ "$${BACKUP_RUN_ONCE:-false}" = "true" ]; then run_backup; exit 0; fi
+        last_day=""
+        while true; do
+          day="$$(date -u +%Y-%m-%d)"
+          hour="$$(date -u +%H)"
+          if [ "$$hour" -eq "$${BACKUP_HOUR_UTC:-2}" ] && [ "$$last_day" != "$$day" ]; then
+            if run_backup; then last_day="$$day"; else echo "[backup] FAILED, 5 daqiqadan keyin qayta urinadi" >&2; rm -f "$$WORK_DIR"/crmfy-*; fi
+          fi
+          sleep 300
+        done
+    environment:
+      # Direct Postgres URL (transaction pooler emas). Bo'sh bo'lsa DIRECT_URL ishlatiladi.
+      BACKUP_DATABASE_URL: ${BACKUP_DATABASE_URL:-}
+      DIRECT_URL: ${DIRECT_URL:-postgresql://crmfy:${POSTGRES_PASSWORD:-}@crmfy-postgres:5432/crmfy?schema=public&sslmode=disable}
+      BACKUP_S3_PROVIDER: ${BACKUP_S3_PROVIDER:-Cloudflare}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-crmfy/postgres}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-auto}
+      BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-2}
+      BACKUP_ENCRYPTION_PASSPHRASE: ${BACKUP_ENCRYPTION_PASSPHRASE:-}
+      BACKUP_RUN_ONCE: ${BACKUP_RUN_ONCE:-false}
+    volumes:
+      - backup_tmp:/var/lib/crmfy-backup
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+          cpus: "1"
+    logging: *default-logging
+    networks:
+      - default
+      - crmfy-internal
+
 volumes:
-  whatsapp_sessions:
+  postgres_data:
   redis_data:
+  clamav_db:
+  backup_tmp:
+
 networks:
+  # Compose o'zi yaratadi — serverda qo'lda `docker network create` kerak emas.
   crmfy-internal:
-    external: true
+    driver: bridge
   dokploy-network:
     external: true

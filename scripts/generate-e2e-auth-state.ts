@@ -5,14 +5,9 @@ import { pathToFileURL } from "node:url"
 import { loadEnvConfig } from "@next/env"
 import { PrismaClient } from "@prisma/client"
 
-loadEnvConfig(process.cwd())
+import { buildE2EDatabaseUrl } from "./lib/e2e-database-url.mjs"
 
-function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = "postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public"
-  const resolved = new URL(baseUrl || fallbackUrl)
-  resolved.searchParams.set("schema", "e2e")
-  return resolved.toString()
-}
+loadEnvConfig(process.cwd())
 
 const DEFAULT_OUTPUT_PATH = process.env.E2E_AUTH_STATE_PATH?.trim() || "e2e/.auth/user.json"
 const DEFAULT_APP_URL = process.env.PLAYWRIGHT_BASE_URL || "http://127.0.0.1:3000"
@@ -84,7 +79,14 @@ export async function generateE2EAuthState(
   const defaultAppUrl = options.appUrl?.trim() || DEFAULT_APP_URL
 
   try {
-    const fixture = await ensureAdminFixture()
+    // E2E schema vaqtinchalik: credential env bo'lmasa test-only email + random parol.
+    const fixture = await ensureAdminFixture({ allowEphemeralDefaults: true })
+    // /university sahifasi ta'lim moduliga tegishli, yangi workspace'da u sukut bo'yicha o'chiq.
+    await prisma.workspace.update({
+      where: { id: fixture.workspaceId },
+      data: { industry: "education_consulting", enabledModules: ["education"] },
+    })
+
     const user = await prisma.user.findUnique({
       where: { id: fixture.userId },
       include: {
@@ -137,6 +139,7 @@ export async function generateE2EAuthState(
         id: workspace.id,
         name: workspace.name,
         hasBranches: workspace.hasBranches,
+        structureMode: workspace.structureMode,
         autoAssignLeads: workspace.autoAssignLeads,
         createdAt: workspace.createdAt.toISOString(),
       },
@@ -145,6 +148,8 @@ export async function generateE2EAuthState(
         userId: membership.userId,
         role: membership.role,
         branchId: membership.branchId,
+        departmentId: membership.departmentId,
+        orgUnitId: membership.orgUnitId,
         customRoleId: membership.customRoleId,
         customRoleName: membership.customRole?.name ?? null,
       },

@@ -1,6 +1,5 @@
 import express from "express"
 import { createServer } from "http"
-import cors from "cors"
 import { z } from "zod"
 import { prisma } from "../lib/server/db"
 import {
@@ -8,10 +7,25 @@ import {
   sendWhatsAppMessage,
   disconnectClient,
   getConnectedClient,
+  getWhatsAppClientStats,
   initializeAllWhatsAppClients,
+  shutdownAllWhatsAppClients,
   simulateIncomingWhatsAppWebMessage,
 } from "../lib/server/whatsapp-client"
+import {
+  isValidInternalSecret,
+  whatsAppSendRequestSchema,
+} from "../lib/server/whatsapp/internal-request"
+import { redis } from "../lib/server/redis"
+import { disconnectRedisClient } from "../lib/server/redis/client"
 import { logger } from "../lib/server/logger"
+
+// uncaughtException / unhandledRejection handlerlari lib/server/logger.ts da ro'yxatdan o'tadi:
+// fatal log + Telegram alert flush + exit(1) (rol "whatsapp" bo'lsa). Bu yerda alohida handler
+// qo'shmaymiz — ular alert flush tugashidan oldin process.exit qilib qo'yadi. Rol odatda
+// scripts/run-whatsapp-service.ts da o'rnatiladi; worker to'g'ridan-to'g'ri ishga tushirilsa ham
+// exit xulqi saqlanishi uchun shu yerda ham default qilamiz (rol xato paytida o'qiladi).
+process.env.CRMFY_PROCESS_ROLE = process.env.CRMFY_PROCESS_ROLE || "whatsapp"
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -20,8 +34,23 @@ if (!INTERNAL_SECRET) {
   throw new Error("INTERNAL_SECRET must be set for WhatsApp service")
 }
 
-app.use(cors())
+const HEALTH_CHECK_TIMEOUT_MS = 2_000
+const SHUTDOWN_TIMEOUT_MS = 15_000
+
+// Faqat server-to-server (ichki tarmoq): CORS kerak emas — brauzerdan chaqirilmaydi.
+app.disable("x-powered-by")
 app.use(express.json())
+
+const channelAccountIdSchema = z.string().trim().min(1).max(128)
+
+const connectSchema = z.object({
+  channelAccountId: channelAccountIdSchema,
+  workspaceId: z.string().trim().min(1).max(128),
+})
+
+const disconnectSchema = z.object({
+  channelAccountId: channelAccountIdSchema,
+})
 
 const loadTestInboundSchema = z.object({
   workspaceId: z.string().min(1),
@@ -35,26 +64,68 @@ const loadTestInboundSchema = z.object({
 })
 
 function verifyInternalRequest(req: express.Request, res: express.Response, next: express.NextFunction) {
-  const secret = req.headers["x-internal-secret"]
-  if (secret !== INTERNAL_SECRET) {
+  if (!isValidInternalSecret(req.headers["x-internal-secret"], INTERNAL_SECRET)) {
     return res.status(401).json({ error: "Unauthorized" })
   }
   next()
 }
 
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() })
+async function checkDependency(check: () => Promise<void>): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await Promise.race([
+      check(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("health_check_timeout")), HEALTH_CHECK_TIMEOUT_MS)
+      }),
+    ])
+    return true
+  } catch {
+    return false
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+// Autentifikatsiyasiz, arzon: faqat agregat holat (ID/sirlar yo'q). DB yoki Redis yetib bo'lmasa — 503.
+app.get("/health", async (_req, res) => {
+  const [databaseOk, redisOk] = await Promise.all([
+    checkDependency(async () => {
+      await prisma.$queryRaw`SELECT 1`
+    }),
+    checkDependency(async () => {
+      const reply = await redis.ping()
+      if (reply !== "PONG") throw new Error("unexpected_redis_ping_reply")
+    }),
+  ])
+
+  const healthy = databaseOk && redisOk
+  res.status(healthy ? 200 : 503).json({
+    status: healthy ? "ok" : "degraded",
+    checks: {
+      database: databaseOk ? "ok" : "unreachable",
+      redis: redisOk ? "ok" : "unreachable",
+    },
+    whatsapp: getWhatsAppClientStats(),
+    timestamp: new Date().toISOString(),
+  })
 })
 
 app.post("/api/whatsapp/connect", verifyInternalRequest, async (req, res) => {
+  const parsed = connectSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Missing channelAccountId or workspaceId" })
+  }
+
   try {
-    const { channelAccountId, workspaceId } = req.body
+    const { channelAccountId, workspaceId } = parsed.data
+    const client = await createWhatsAppClient(channelAccountId, workspaceId)
 
-    if (!channelAccountId || !workspaceId) {
-      return res.status(400).json({ error: "Missing channelAccountId or workspaceId" })
+    if (!client) {
+      return res.status(409).json({
+        error: "WhatsApp client was not started (account disconnected, owned by another instance, or service is shutting down)",
+      })
     }
-
-    await createWhatsAppClient(channelAccountId, workspaceId)
 
     res.json({ success: true, message: "WhatsApp client initialized" })
   } catch (error) {
@@ -64,14 +135,14 @@ app.post("/api/whatsapp/connect", verifyInternalRequest, async (req, res) => {
 })
 
 app.post("/api/whatsapp/send", verifyInternalRequest, async (req, res) => {
+  const parsed = whatsAppSendRequestSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Invalid body", issues: parsed.error.flatten() })
+  }
+
   try {
-    const { channelAccountId, chatId, text } = req.body
-
-    if (!channelAccountId || !chatId || !text) {
-      return res.status(400).json({ error: "Missing required fields" })
-    }
-
-    const result = await sendWhatsAppMessage(channelAccountId, chatId, text)
+    const { channelAccountId, chatId, text, media } = parsed.data
+    const result = await sendWhatsAppMessage(channelAccountId, chatId, text, media ?? undefined)
     res.json({ success: true, messageId: result?.key?.id })
   } catch (error) {
     logger.error({ err: error }, "WhatsApp send error")
@@ -96,9 +167,13 @@ app.get("/api/whatsapp/status/:channelAccountId", verifyInternalRequest, async (
 })
 
 app.post("/api/whatsapp/disconnect", verifyInternalRequest, async (req, res) => {
+  const parsed = disconnectSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Missing channelAccountId" })
+  }
+
   try {
-    const { channelAccountId } = req.body
-    await disconnectClient(channelAccountId as string)
+    await disconnectClient(parsed.data.channelAccountId)
     res.json({ success: true })
   } catch (error) {
     logger.error({ err: error }, "WhatsApp disconnect error")
@@ -164,9 +239,66 @@ app.post("/api/whatsapp/load-test/inbound", verifyInternalRequest, async (req, r
   }
 })
 
-process.on("SIGTERM", async () => {
-  logger.info("Shutting down...")
-  server.close()
-  await prisma.$disconnect()
-  process.exit(0)
+function closeHttpServer(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!server.listening) {
+      resolve()
+      return
+    }
+    server.close((error) => (error ? reject(error) : resolve()))
+    // Bo'sh keep-alive ulanishlar server.close() ni cheksiz ushlab turmasin.
+    server.closeIdleConnections?.()
+  })
+}
+
+let shuttingDown = false
+
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shuttingDown) return
+  shuttingDown = true
+  logger.info({ signal }, "[whatsapp-service] shutting down...")
+
+  const forceExitTimer = setTimeout(() => {
+    logger.error({ signal }, "[whatsapp-service] graceful shutdown timed out; forcing exit")
+    process.exit(1)
+  }, SHUTDOWN_TIMEOUT_MS)
+  forceExitTimer.unref()
+
+  let exitCode = 0
+
+  try {
+    // Socketlar logout QILINMAYDI: creds va statuslar saqlanadi, keyingi boot tiklaydi.
+    await shutdownAllWhatsAppClients()
+  } catch (error) {
+    exitCode = 1
+    logger.error({ err: error }, "[whatsapp-service] failed to stop WhatsApp clients")
+  }
+
+  try {
+    await closeHttpServer()
+  } catch (error) {
+    exitCode = 1
+    logger.error({ err: error }, "[whatsapp-service] failed to close HTTP server")
+  }
+
+  try {
+    await prisma.$disconnect()
+  } catch (error) {
+    exitCode = 1
+    logger.error({ err: error }, "[whatsapp-service] failed to disconnect prisma")
+  }
+
+  await disconnectRedisClient().catch(() => {})
+
+  clearTimeout(forceExitTimer)
+  logger.info({ signal, exitCode }, "[whatsapp-service] shutdown complete")
+  process.exit(exitCode)
+}
+
+process.once("SIGTERM", () => {
+  void shutdown("SIGTERM")
+})
+
+process.once("SIGINT", () => {
+  void shutdown("SIGINT")
 })

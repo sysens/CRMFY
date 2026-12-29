@@ -10,6 +10,21 @@ import {
 let pusherInstance: Pusher | null = null
 let pusherUnavailableLogged = false
 const PUSHER_TRIGGER_RETRY_DELAY_MS = 350
+// Pusher bitta trigger chaqiruvida ko'pi bilan 100 ta kanalni qabul qiladi.
+const PUSHER_MAX_CHANNELS_PER_TRIGGER = 100
+// Public kanal autentifikatsiyasiz — unga faqat identifikator/sanoq maydonlari chiqadi.
+const PUBLIC_CHANNEL_SAFE_FIELDS = [
+  "conversationId",
+  "messageId",
+  "messageIds",
+  "status",
+  "unreadCount",
+  "totalUnread",
+  "dealId",
+  "leadId",
+  "contactId",
+  "ts",
+] as const
 
 type SanitizedPusherError = {
   name?: string
@@ -152,23 +167,68 @@ async function triggerChannels(channels: string[], event: string, data: unknown)
   }
 }
 
+function pickPublicChannelFields(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {}
+  const source = value as Record<string, unknown>
+  const picked: Record<string, unknown> = {}
+  for (const field of PUBLIC_CHANNEL_SAFE_FIELDS) {
+    const fieldValue = source[field]
+    if (typeof fieldValue === "string" || typeof fieldValue === "number" || typeof fieldValue === "boolean") {
+      picked[field] = fieldValue
+    } else if (Array.isArray(fieldValue) && fieldValue.every((item) => typeof item === "string")) {
+      picked[field] = fieldValue
+    }
+  }
+  return picked
+}
+
+/**
+ * Public (auth'siz) kanal uchun payload: xabar matni, kontakt ma'lumotlari va boshqa
+ * PII chiqmasligi uchun faqat id/sanoq maydonlari qoldiriladi.
+ */
+export function toPublicChannelPayload(data: unknown): Record<string, unknown> {
+  const picked = pickPublicChannelFields(data)
+  if (typeof data === "object" && data !== null && Array.isArray((data as { items?: unknown }).items)) {
+    picked.items = ((data as { items: unknown[] }).items).map((item) => pickPublicChannelFields(item))
+  }
+  return picked
+}
+
 export async function broadcastToWorkspace(
   workspaceId: string,
   event: string,
   data: unknown
 ) {
   const scope = getRealtimeScopeForEvent(event)
-  const channels = [getPrivateWorkspaceChannel(workspaceId, scope)]
+  const privateChannel = getPrivateWorkspaceChannel(workspaceId, scope)
 
   if (process.env.PUSHER_ENABLE_PUBLIC_WORKSPACE_CHANNEL === "true") {
-    channels.push(`workspace-${workspaceId}`)
+    await Promise.all([
+      triggerChannels([privateChannel], event, data),
+      triggerChannels([`workspace-${workspaceId}`], event, toPublicChannelPayload(data)),
+    ])
+    return
   }
 
-  await triggerChannels(channels, event, data)
+  await triggerChannels([privateChannel], event, data)
 }
 
 export async function broadcastToUser(userId: string, event: string, data: unknown) {
   await triggerChannels([getPrivateUserChannel(userId)], event, data)
+}
+
+/** Bir nechta foydalanuvchining private kanaliga (100 talik bo'laklarda) yuboradi. */
+export async function broadcastToUsers(userIds: readonly string[], event: string, data: unknown) {
+  const channels = Array.from(new Set(userIds.filter((userId) => userId.length > 0))).map(
+    (userId) => getPrivateUserChannel(userId)
+  )
+  if (channels.length === 0) return
+
+  const chunks: string[][] = []
+  for (let index = 0; index < channels.length; index += PUSHER_MAX_CHANNELS_PER_TRIGGER) {
+    chunks.push(channels.slice(index, index + PUSHER_MAX_CHANNELS_PER_TRIGGER))
+  }
+  await Promise.all(chunks.map((chunk) => triggerChannels(chunk, event, data)))
 }
 
 export async function broadcastTypingIndicator(

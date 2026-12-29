@@ -24,3 +24,15 @@ dist
 tmp
 temp
 test_res.json
+.whatsapp-sessions
+.claude
+docs
+e2e
+basvuru
+/*.pdf
+/*.txt
+k6-*.json
+scripts/load-tests
+telegram-service/dist
+scripts/__tests__
+drift.sql

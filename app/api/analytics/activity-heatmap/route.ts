@@ -3,15 +3,8 @@ import { getAuth } from "@/lib/server/auth";
 import { logger } from "@/lib/server/logger";
 import { canViewAnalyticsForAuth, hasPermissionForAuth } from "@/lib/server/permissions";
 import { analyticsApiService } from "@/lib/server/services/analytics";
-
-function createTimeZoneFormatter(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    weekday: "short",
-    hour: "2-digit",
-    hour12: false,
-  })
-}
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone";
+import { isValidTimeZone } from "@/lib/shared/workspace-modules";
 
 export async function GET(req: NextRequest) {
   try {
@@ -20,31 +13,34 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Avtorizatsiya talab qilinadi" }, { status: 401 });
     }
     if (!auth.workspace) {
-        return NextResponse.json({ error: "Workspace topilmadi" }, { status: 400 });
-      }
-      if (!auth.membership) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-      if (!(await canViewAnalyticsForAuth(auth))) {
-        return NextResponse.json({ error: "Missing permission: analytics:view" }, { status: 403 });
-      }
-      const workspaceId = auth.workspace.id;
-      const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all");
-      const requestedTimeZone = new URL(req.url).searchParams.get("timeZone")?.trim() || "UTC";
-      let formatter: Intl.DateTimeFormat;
-      try {
-        formatter = createTimeZoneFormatter(requestedTimeZone);
-      } catch {
-        return NextResponse.json({ error: "Invalid time zone" }, { status: 400 });
-      }
-      void formatter;
+      return NextResponse.json({ error: "Workspace topilmadi" }, { status: 400 });
+    }
+    if (!auth.membership) {
+      return NextResponse.json({ error: "Ruxsat berilmagan" }, { status: 403 });
+    }
+    if (!(await canViewAnalyticsForAuth(auth))) {
+      return NextResponse.json({ error: "Sizda analitikani ko'rish huquqi yo'q" }, { status: 403 });
+    }
+
+    const workspaceId = auth.workspace.id;
+    // Standart: workspace timezone'i. `timeZone` parametri faqat aniq override
+    // sifatida qabul qilinadi va IANA nomi sifatida tekshiriladi.
+    const requestedTimeZone = new URL(req.url).searchParams.get("timeZone")?.trim();
+    if (requestedTimeZone && !isValidTimeZone(requestedTimeZone)) {
+      return NextResponse.json({ error: "Vaqt mintaqasi noto'g'ri" }, { status: 400 });
+    }
+
+    const [canViewAllDeals, timeZone] = await Promise.all([
+      hasPermissionForAuth(auth, "deals:view_all"),
+      requestedTimeZone ? Promise.resolve(requestedTimeZone) : getWorkspaceTimeZone(workspaceId),
+    ]);
 
     const formattedData = await analyticsApiService.getActivityHeatmap({
       workspaceId,
       canViewAllDeals,
       userId: auth.user.id,
-      timeZone: requestedTimeZone,
-    })
+      timeZone,
+    });
 
     return NextResponse.json(formattedData);
   } catch (error) {

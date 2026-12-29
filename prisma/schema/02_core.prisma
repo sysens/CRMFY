@@ -27,6 +27,15 @@ model Workspace {
   leadDistributionRoleName       String          @default("Operator")
   // Faqat online hodimlarga tarqatish (default: true) — offline'lar o'tkazib yuboriladi
   leadDistributionRequireOnline  Boolean         @default(true)
+  // Sanoat preseti (lib/shared/workspace-modules.ts → INDUSTRY_PRESETS)
+  industry               String                  @default("general")
+  // Yoqilgan ixtiyoriy modullar (masalan: "education"). CRM yadrosi har doim yoqilgan.
+  enabledModules         String[]                @default([])
+  // Lokalizatsiya: yangi bitimlar valyutasi, hisobotlar timezone'i, interfeys tili
+  defaultCurrency        String                  @default("USD")
+  timezone               String                  @default("UTC")
+  locale                 String                  @default("uz")
+  country                String?
   automationActions      AutomationAction[]
   automationRuns         AutomationRun[]
   automationRunSteps     AutomationRunStep[]
@@ -108,7 +117,6 @@ model Workspace {
   utelAccounts           UtelAccount[]
   calls                  Call[]
 
-  @@index([id])
 }
 
 model User {
@@ -245,6 +253,7 @@ model WorkspaceMember {
   @@index([workspaceId, branchId])
   @@index([workspaceId, departmentId])
   @@index([workspaceId, orgUnitId])
+  @@index([userId])
 }
 
 model Branch {
@@ -348,6 +357,8 @@ model AuditLog {
   @@index([userId])
   @@index([action])
   @@index([createdAt])
+  @@index([workspaceId, createdAt(sort: Desc)])
+  @@index([workspaceId, entityType, entityId])
 }
 
 model Notification {

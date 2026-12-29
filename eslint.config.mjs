@@ -79,7 +79,7 @@ export default [
     },
   },
   {
-    files: ['scripts/**/*.{js,jsx,ts,tsx,mjs}', 'randevu-optimized.ts'],
+    files: ['scripts/**/*.{js,jsx,ts,tsx,mjs}'],
     rules: {
       'no-console': 'off',
     },

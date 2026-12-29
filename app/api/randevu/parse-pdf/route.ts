@@ -64,7 +64,15 @@ export const POST = withAuth(async (req, auth) => {
 
     const validation = pdfParser.validateTurkeyApplicationData(extractedData);
 
-    logger.info({ extractedData, validation }, 'PDF parsed');
+    logger.info({
+      userId: auth.user.id,
+      isValid: validation.isValid,
+      errorCount: validation.errors.length,
+      hasRegistrationNumber: Boolean(extractedData.registrationNumber),
+      hasDocumentNumber: Boolean(extractedData.documentNumber),
+      hasPhone: Boolean(extractedData.phone),
+      hasEmail: Boolean(extractedData.email),
+    }, 'PDF parsed');
 
     return NextResponse.json({
       success: validation.isValid,
@@ -81,4 +89,4 @@ export const POST = withAuth(async (req, auth) => {
     const errorMessage = error instanceof Error ? error.message : 'Xatolik yuz berdi';
     return NextResponse.json({ error: errorMessage }, { status: 500 });
   }
-});
+}, { requiredModule: "tr_residence" });

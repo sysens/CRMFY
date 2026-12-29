@@ -6,6 +6,8 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
 import { orgStructureService } from "@/lib/server/services"
 
+import { withOrgStructureErrors } from "../../_errors"
+
 const assignSchema = z.object({
   managerUserId: z.string().trim().optional().nullable(),
 })
@@ -21,15 +23,14 @@ export const POST = withAuth<{ id: string }>(
       return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
     }
 
-    const orgUnit = await orgStructureService.assignManager(
-      auth.workspace.id,
-      params.id,
-      parsed.data.managerUserId ?? null
-    )
-    if (!orgUnit) {
-      return notFound("Org unit topilmadi")
-    }
+    const managerUserId = parsed.data.managerUserId ?? null
+    return withOrgStructureErrors(async () => {
+      const orgUnit = await orgStructureService.assignManager(auth.workspace.id, params.id, managerUserId)
+      if (!orgUnit) {
+        return notFound("Org unit topilmadi")
+      }
 
-    return jsonSuccess({ orgUnit })
+      return jsonSuccess({ orgUnit })
+    })
   }
 )

@@ -1,5 +1,6 @@
 import { Redis } from 'ioredis'
 import { logger } from './logger'
+import { trackRedisPublish } from './metrics'
 
 const TELEGRAM_REDIS_PREFIX = process.env.TELEGRAM_REDIS_PREFIX ?? ''
 
@@ -176,18 +177,58 @@ export function initRedis(): RedisClients {
   return { subscriber, publisher }
 }
 
+/**
+ * - delivered: at least one subscriber received the message
+ * - no_subscribers: Redis accepted it but nobody was subscribed (Pub/Sub drops it)
+ * - failed: publisher missing or PUBLISH failed after retries
+ */
+export type RedisPublishOutcome = 'delivered' | 'no_subscribers' | 'failed'
+
+export interface SafeRedisPublishOptions {
+  /** Extra attempts after the first failed PUBLISH (default 2). */
+  retries?: number
+}
+
+const PUBLISH_RETRY_BASE_DELAY_MS = 200
+
+/**
+ * Redis Pub/Sub is fire-and-forget: a failed PUBLISH (or one with zero subscribers) loses
+ * the event. Transient failures are retried with a short backoff, every outcome is counted
+ * in metrics and returned so callers (e.g. inbound message handlers) can schedule recovery.
+ */
 export async function safeRedisPublish(
   publisher: Redis | null,
   channel: string,
-  message: string
-) {
-  if (publisher) {
-    try {
-      await publisher.publish(channel, message)
-    } catch (error) {
-      logger.error(`Failed to publish to ${channel}:`, error)
-    }
-  } else {
+  message: string,
+  options: SafeRedisPublishOptions = {}
+): Promise<RedisPublishOutcome> {
+  if (!publisher) {
     logger.warn(`Cannot publish to ${channel}: Publisher not connected`)
+    trackRedisPublish('failed')
+    return 'failed'
   }
+
+  const retries = Math.max(0, options.retries ?? 2)
+  let lastError: unknown = null
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      const receivers = await publisher.publish(channel, message)
+      const outcome: RedisPublishOutcome = receivers > 0 ? 'delivered' : 'no_subscribers'
+      trackRedisPublish(outcome)
+      if (outcome === 'no_subscribers') {
+        logger.debug(`Published to ${channel} but no subscriber received it`)
+      }
+      return outcome
+    } catch (error) {
+      lastError = error
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, PUBLISH_RETRY_BASE_DELAY_MS * 2 ** attempt))
+      }
+    }
+  }
+
+  trackRedisPublish('failed')
+  logger.error(`Failed to publish to ${channel} after ${retries + 1} attempt(s):`, lastError)
+  return 'failed'
 }

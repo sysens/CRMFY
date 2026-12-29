@@ -2,31 +2,39 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
+import { toast } from 'sonner'
 import type { Deal, DealColumn } from '../types'
 import type { DragStartEvent, DragOverEvent, DragEndEvent, DragCancelEvent } from '@dnd-kit/core'
 import { arrayMove } from '@dnd-kit/sortable'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { ERROR_MOVE_DEAL, ERROR_REORDER_DEALS } from '../constants'
 
-interface DealBoardOrderUpdate {
-  id: string
-  boardOrder: number
+/** POST /api/deals/reorder bitta so'rovda qabul qiladigan maksimal ID soni */
+const MAX_REORDER_IDS = 500
+
+async function readErrorMessage(response: Response): Promise<string | null> {
+  const payload = (await response.json().catch(() => null)) as { error?: unknown } | null
+  return payload && typeof payload.error === 'string' && payload.error.trim() ? payload.error : null
 }
 
-async function persistDealOrderUpdates(updates: DealBoardOrderUpdate[]) {
-  const responses = await Promise.all(
-    updates.map((update) =>
-      fetchWithCsrf(`/api/deals/${update.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ boardOrder: update.boardOrder }),
-      })
-    )
-  )
+/**
+ * Ustun ichidagi tartibni bitta so'rov bilan saqlaydi (faqat boardOrder o'zgaradi).
+ */
+async function persistColumnOrder(stageId: string, orderedIds: string[]): Promise<void> {
+  const response = await fetchWithCsrf('/api/deals/reorder', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ stageId, orderedIds: orderedIds.slice(0, MAX_REORDER_IDS) }),
+  })
 
-  const failedResponse = responses.find((response) => !response.ok)
-  if (failedResponse) {
-    throw new Error(`Deal reorder failed with status ${failedResponse.status}`)
+  if (!response.ok) {
+    const message = await readErrorMessage(response)
+    throw new Error(message ?? `Deal reorder failed with status ${response.status}`)
   }
+}
+
+function adjustColumnCount(total: number | undefined, delta: number): number | undefined {
+  return typeof total === 'number' ? Math.max(0, total + delta) : total
 }
 
 interface UseDealDragDropReturn {
@@ -119,17 +127,18 @@ export function useDealDragDrop(
         newIndex = overIndex >= 0 ? overIndex + modifier : overItems.length + 1
       }
 
+      const moved = activeItems[activeIndex]
+      if (!moved) return prev
+
       return prev.map((col) => {
         if (col.id === activeColumnId) {
           return {
             ...col,
             deals: col.deals.filter((item: Deal) => item.id !== activeId),
+            totalDeals: adjustColumnCount(col.totalDeals, -1),
           }
         }
         if (col.id === overColumnId) {
-          const moved = activeItems[activeIndex]
-          if (!moved) return col
-
           // When deal is moved to another column, update its stage/status locally
           const updatedMoved: Deal = {
             ...moved,
@@ -149,6 +158,7 @@ export function useDealDragDrop(
           return {
             ...col,
             deals: newDeals,
+            totalDeals: adjustColumnCount(col.totalDeals, 1),
           }
         }
         return col
@@ -211,10 +221,12 @@ export function useDealDragDrop(
           body: JSON.stringify({ stageId: overColumnId })
         })
         if (!res.ok) {
+          const message = await readErrorMessage(res)
           Sentry.captureException(new Error('Failed to move stage on server'), {
             tags: { component: 'DealsBoard', action: 'move-stage' },
             extra: { dealId: activeId, stageId: overColumnId, status: res.status },
           })
+          toast.error(message ?? ERROR_MOVE_DEAL)
           await fetchBoard()
         } else {
           await fetchBoard()
@@ -224,6 +236,7 @@ export function useDealDragDrop(
           tags: { component: 'DealsBoard', action: 'move-stage' },
           extra: { dealId: activeId, stageId: overColumnId },
         })
+        toast.error(ERROR_MOVE_DEAL)
         await fetchBoard()
       }
     } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
@@ -243,11 +256,9 @@ export function useDealDragDrop(
       if (activeIndex >= 0 && overIndex >= 0 && activeIndex !== overIndex) {
         const reorderedDeals = arrayMove(sourceColumn.deals, activeIndex, overIndex)
         try {
-          await persistDealOrderUpdates(
-            reorderedDeals.map((deal, index) => ({
-              id: deal.id,
-              boardOrder: index,
-            }))
+          await persistColumnOrder(
+            sourceColumnId,
+            reorderedDeals.map((deal) => deal.id)
           )
           await fetchBoard()
         } catch (err) {
@@ -255,6 +266,7 @@ export function useDealDragDrop(
             tags: { component: 'DealsBoard', action: 'reorder-column' },
             extra: { sourceColumnId, dealId: activeId, overId },
           })
+          toast.error(ERROR_REORDER_DEALS)
           await fetchBoard()
         }
       }

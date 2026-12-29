@@ -109,6 +109,23 @@ export function normalizePhoneNumber(value: string | number | null | undefined):
   return hasPlus ? `+${digits}` : digits
 }
 
+const UZ_COUNTRY_CODE = "998"
+const UZ_NATIONAL_NUMBER_LENGTH = 9
+
+/**
+ * Utel — O'zbekiston PBX. Softphone chiquvchi qo'ng'iroqlarda 998 prefiksini olib tashlab
+ * teradi (9 xonali milliy raqam), kiruvchi qo'ng'iroqlar esa 998XXXXXXXXX ko'rinishida keladi.
+ * Mijoz raqamini bitta kanonik ko'rinishga (998XXXXXXXXX) keltiramiz, aks holda bitta mijoz
+ * uchun ikki xil suhbat/kontakt paydo bo'ladi.
+ */
+export function canonicalUtelCustomerNumber(value: string | null): string | null {
+  if (!value) return null
+  if (/^\d+$/.test(value) && value.length === UZ_NATIONAL_NUMBER_LENGTH) {
+    return `${UZ_COUNTRY_CODE}${value}`
+  }
+  return value
+}
+
 export function phoneSearchCandidates(value: string | null): string[] {
   if (!value) return []
   const normalized = normalizePhoneNumber(value)
@@ -120,6 +137,11 @@ export function phoneSearchCandidates(value: string | null): string[] {
   }
   if (digits.length >= 12) {
     candidates.add(`+${digits}`)
+  }
+  if (digits.length === UZ_NATIONAL_NUMBER_LENGTH) {
+    // 9 xonali milliy raqam: 998 bilan saqlangan kontaktlarni ham topamiz.
+    candidates.add(`${UZ_COUNTRY_CODE}${digits}`)
+    candidates.add(`+${UZ_COUNTRY_CODE}${digits}`)
   }
   return [...candidates].filter((candidate) => candidate.length > 0)
 }
@@ -274,6 +296,15 @@ function messageText(callType: UtelMessageCallType): string {
   }
 }
 
+/** Message call type/text for a (possibly re-resolved) call status. */
+export function describeUtelCallMessage(
+  direction: CallDirection,
+  status: CallStatus,
+): { messageCallType: UtelMessageCallType; messageText: string } {
+  const callType = messageCallType(direction, status)
+  return { messageCallType: callType, messageText: messageText(callType) }
+}
+
 export function normalizeUtelWebhookPayload(payload: UtelWebhookPayload): NormalizedUtelCall {
   const data = payload.data
   const history = data.name === "call_saved" ? data.call_history ?? null : null
@@ -286,12 +317,13 @@ export function normalizeUtelWebhookPayload(payload: UtelWebhookPayload): Normal
   const status = inferStatus(data.name, data, history)
   const callerNumber = normalizePhoneNumber(src) ?? src ?? ""
   const calledNumber = normalizePhoneNumber(dst) ?? dst ?? ""
-  const customerNumber =
+  const customerNumber = canonicalUtelCustomerNumber(
     direction === CallDirection.outgoing
       ? normalizePhoneNumber(dst) ?? dst
       : direction === CallDirection.incoming
         ? normalizePhoneNumber(src) ?? src
-        : null
+        : null,
+  )
   const startedAt =
     parseDate(history?.date_time) ??
     parseDate(cdr?.started_at) ??

@@ -6,12 +6,21 @@ export interface TaskFilters {
   dealId?: string
   leadId?: string
   ownerId?: string
+  /**
+   * tasks:view_all huquqi bo'lmagan foydalanuvchi uchun: faqat u mas'ul
+   * (owner) yoki ijrochi (assignee) bo'lgan vazifalar.
+   */
+  visibleToUserId?: string
   isDone?: boolean
   preset?: "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
   from?: Date
   to?: Date
+  /** @deprecated Kun chegaralari endi workspace timezone'ida hisoblanadi */
   tzOffsetMinutes?: number
   limit?: number
+  offset?: number
+  /** "doneAt" — bajarilgan vazifalar ro'yxati uchun (eng so'nggisi birinchi) */
+  orderBy?: "dueAt" | "doneAt"
 }
 
 export interface TaskCreateInput {
@@ -31,7 +40,7 @@ export interface TaskCreateInput {
 export interface TaskUpdateInput {
   type?: TaskType
   title?: string
-  description?: string
+  description?: string | null
   dueAt?: Date
   contactId?: string | null
   dealId?: string | null
@@ -39,6 +48,8 @@ export interface TaskUpdateInput {
   ownerId?: string
   assigneeIds?: string[]
   reminderAt?: Date | null
+  reminderSent?: boolean
+  sortOrder?: number
   isDone?: boolean
 }
 
@@ -65,6 +76,9 @@ export interface TaskWhereClause {
   dueAt?: TaskDateWindow
   reminderAt?: { lte: Date }
   id?: TaskIdInFilter
+  assignees?: { some: { id: string } }
+  OR?: TaskWhereClause[]
+  AND?: TaskWhereClause[]
 }
 
 export interface TaskRelationReference {
@@ -93,13 +107,15 @@ export interface TaskCreateMutationData {
 export interface TaskUpdateMutationData {
   type?: TaskType
   title?: string
-  description?: string
+  description?: string | null
   dueAt?: Date
   contactId?: string | null
   dealId?: string | null
   leadId?: string | null
   ownerId?: string
   reminderAt?: Date | null
+  reminderSent?: boolean
+  sortOrder?: number
   assignees?: TaskAssigneesMutation
   isDone?: boolean
   doneAt?: Date | null

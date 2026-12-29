@@ -38,8 +38,9 @@ vi.mock("@whiskeysockets/baileys", () => ({
   },
 }))
 
-vi.mock("@/lib/server/db", () => ({
-  prisma: {
+vi.mock("@/lib/server/db", () => {
+  const client = {
+    $executeRaw: vi.fn(async () => 1),
     contactIdentity: {
       findUnique: contactIdentityFindUnique,
       findFirst: contactIdentityFindFirst,
@@ -58,8 +59,15 @@ vi.mock("@/lib/server/db", () => ({
       create: messageCreate,
       findUnique: messageFindUnique,
     },
-  },
-}))
+  }
+  return {
+    prisma: {
+      ...client,
+      // Interaktiv tranzaksiya: callback bir xil mock client bilan bajariladi.
+      $transaction: vi.fn(async (fn: (tx: typeof client) => Promise<unknown>) => fn(client)),
+    },
+  }
+})
 
 vi.mock("@/lib/server/lead-sources", () => ({
   ensureLeadSource,

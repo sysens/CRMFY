@@ -6,40 +6,37 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import {
+  MAX_WEBHOOK_SUBSCRIPTIONS_PER_WORKSPACE,
+  getWebhookSubscriptionAvailableEvents,
+  isSupportedWebhookEventPattern,
+  validateWebhookTargetUrl,
+} from "@/lib/server/webhooks"
 
 type WebhookSubscriptionRow = {
   id: string
   url: string
-  eventsJson: string[]
+  eventsJson: unknown
   enabled: boolean
   createdAt: Date
 }
 
-const ALLOWED_EVENTS = [
-  "*",
-  "deal.*",
-  "deal.created",
-  "deal.updated",
-  "deal.stage_changed",
-  "deal.deleted",
-  "contact.*",
-  "contact.created",
-  "contact.updated",
-  "contact.deleted",
-  "task.*",
-  "task.created",
-  "task.completed",
-  "task.deleted",
-  "message.*",
-  "message.received",
-  "message.sent",
-]
+function toEventList(eventsJson: unknown): string[] {
+  return Array.isArray(eventsJson)
+    ? eventsJson.filter((value): value is string => typeof value === "string")
+    : []
+}
 
 const createSchema = z.object({
-  url: z.string().url(),
-  events: z.array(z.string()).min(1).refine(
-    (events) => events.every((e) => ALLOWED_EVENTS.includes(e)),
-    { message: `Events must be one of: ${ALLOWED_EVENTS.join(", ")}` }
+  url: z.string().trim().url().max(2048).superRefine((url, ctx) => {
+    const validation = validateWebhookTargetUrl(url)
+    if (!validation.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: validation.error })
+    }
+  }),
+  events: z.array(z.string().trim().min(1).max(100)).min(1).max(100).refine(
+    (events) => events.every((event) => isSupportedWebhookEventPattern(event)),
+    { message: "Unsupported event. Use GET /api/webhook-subscriptions → availableEvents" }
   ),
   enabled: z.boolean().optional().default(true),
 })
@@ -66,12 +63,20 @@ export async function GET(req: NextRequest) {
   const mapped = subscriptions.map((s: WebhookSubscriptionRow) => ({
     id: s.id,
     url: s.url,
-    events: s.eventsJson as string[],
+    events: toEventList(s.eventsJson),
     enabled: s.enabled,
     createdAt: s.createdAt,
   }))
 
-  return NextResponse.json({ webhookSubscriptions: mapped, allowedEvents: ALLOWED_EVENTS })
+  const availableEvents = getWebhookSubscriptionAvailableEvents()
+
+  return NextResponse.json({
+    webhookSubscriptions: mapped,
+    availableEvents,
+    // Orqaga moslik: eski UI `allowedEvents` ni o'qiydi.
+    allowedEvents: availableEvents,
+    maxSubscriptions: MAX_WEBHOOK_SUBSCRIPTIONS_PER_WORKSPACE,
+  })
 }
 
 export async function POST(req: NextRequest) {
@@ -90,15 +95,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
+  const workspaceId = auth.workspace.id
+  const existingCount = await prisma.webhookSubscription.count({ where: { workspaceId } })
+  if (existingCount >= MAX_WEBHOOK_SUBSCRIPTIONS_PER_WORKSPACE) {
+    return NextResponse.json(
+      {
+        error: `Webhook obunalari soni chegarasiga yetildi (${MAX_WEBHOOK_SUBSCRIPTIONS_PER_WORKSPACE} ta). Keraksizlarini o'chiring.`,
+        code: "CONFLICT",
+      },
+      { status: 409 }
+    )
+  }
+
   const { url, events, enabled } = parsed.data
   const secret = crypto.randomBytes(32).toString("hex")
 
   const subscription = await prisma.webhookSubscription.create({
     data: {
-      workspaceId: auth.workspace.id,
+      workspaceId,
       url,
       secret,
-      eventsJson: events,
+      eventsJson: Array.from(new Set(events)),
       enabled,
     },
   })
@@ -108,7 +125,7 @@ export async function POST(req: NextRequest) {
       id: subscription.id,
       url: subscription.url,
       secret: subscription.secret,
-      events: subscription.eventsJson as string[],
+      events: toEventList(subscription.eventsJson),
       enabled: subscription.enabled,
       createdAt: subscription.createdAt,
     },

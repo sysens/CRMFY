@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
+import { recordAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { automationRuleService } from "@/lib/server/services/automation-rule"
@@ -92,6 +93,37 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       })),
     })
 
+    await recordAuditLog({
+      workspaceId: auth.workspace.id,
+      userId: auth.user.id,
+      action: "automation.update",
+      entityType: "automation_rule",
+      entityId: id,
+      payload: {
+        changedFields: Object.keys(parsed.data),
+        triggerType: triggerType ?? existing.triggerType,
+        enabled: enabled ?? existing.enabled,
+        ...(actions ? { actions: actions.length, actionTypes: actions.map((action) => action.type) } : {}),
+      },
+      oldData: {
+        name: existing.name,
+        enabled: existing.enabled,
+        triggerType: existing.triggerType,
+        triggerConfigJson: existing.triggerConfigJson,
+        pipelineId: existing.pipelineId,
+        stageId: existing.stageId,
+      },
+      newData: {
+        name: rule?.name ?? existing.name,
+        enabled: rule?.enabled ?? existing.enabled,
+        triggerType: rule?.triggerType ?? existing.triggerType,
+        triggerConfigJson: rule?.triggerConfigJson ?? existing.triggerConfigJson,
+        pipelineId: rule?.pipelineId ?? existing.pipelineId,
+        stageId: rule?.stageId ?? existing.stageId,
+      },
+      req,
+    })
+
     return NextResponse.json(rule)
   } catch (error) {
     return NextResponse.json(
@@ -124,6 +156,24 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   }
 
   await automationRuleService.delete(auth.workspace.id, id)
+
+  await recordAuditLog({
+    workspaceId: auth.workspace.id,
+    userId: auth.user.id,
+    action: "automation.delete",
+    entityType: "automation_rule",
+    entityId: id,
+    payload: {
+      name: existing.name,
+      kind: existing.kind,
+      triggerType: existing.triggerType,
+      triggerConfigJson: existing.triggerConfigJson,
+      pipelineId: existing.pipelineId,
+      stageId: existing.stageId,
+      actionTypes: existing.actions.map((action) => action.type),
+    },
+    req,
+  })
 
   return NextResponse.json({ success: true })
 }

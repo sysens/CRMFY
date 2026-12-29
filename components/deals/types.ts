@@ -124,6 +124,8 @@ export interface Deal {
   leadSource?: string | null
   leadSourceId?: string | null
   customFields: CustomFieldValue[]
+  /** Optimistic locking versiyasi (PATCH da `x-deal-version` header sifatida yuboriladi) */
+  version?: number
 }
 
 /**
@@ -137,6 +139,14 @@ export interface DealColumn {
   stageType?: 'normal' | 'won' | 'lost'
   borderClass?: string
   deals: Deal[]
+  /** Joriy filtrlar bo'yicha ustundagi bitimlar soni (server hisoblaydi) */
+  totalDeals?: number
+  /** Valyuta bo'yicha jami qiymat (cents), masalan { USD: 1250000, UZS: 300000000 } */
+  totalsByCurrency?: Record<string, number>
+  /** Ustunda yuklanmagan bitimlar bormi */
+  hasMore?: boolean
+  /** Keyingi sahifa uchun cursor */
+  nextCursor?: string | null
 }
 
 /**

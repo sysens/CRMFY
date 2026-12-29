@@ -1,14 +1,20 @@
 /**
  * Analytics Service
- * 
+ *
  * Bu service barcha analytics logikasini o'z ichiga oladi:
  * - Funnel analytics (pipeline stages va conversion)
  * - Manager efficiency (deals, win rate, revenue)
  * - Sales forecasting (weighted revenue prediction)
  * - Sales velocity metrics
  * - ROI calculations
+ *
+ * Yutilgan/ochiq bitim ta'rifi `deal-outcome` dagi yagona qoidadan olinadi.
+ * Pul summalari faqat workspace asosiy valyutasidagi bitimlardan jamlanadi.
  */
+import type { Prisma } from "@prisma/client"
+
 import { logger } from "@/lib/server/logger"
+import { analyticsOwnerScopeKey, withAnalyticsCache } from "./analytics-cache"
 import * as repository from "./analytics.repository"
 import {
   AnalyticsResult,
@@ -19,6 +25,13 @@ import {
   ROIMetrics,
   DEFAULT_STAGE_PROBABILITIES,
 } from "./analytics.types"
+import {
+  buildCurrencyWhere,
+  buildOpenDealWhere,
+  buildWonDealWhere,
+  isSameCurrency,
+} from "./deal-outcome"
+import { getWorkspaceDefaultCurrency } from "./workspace-time-zone"
 
 interface AnalyticsScope {
   canViewAllDeals: boolean
@@ -39,34 +52,17 @@ interface FunnelPipelineRow {
   stages: PipelineStageCountRow[]
 }
 
-interface OwnedDealValueRow {
-  status: string
-  valueCents: number
-}
-
-interface ManagerWithDealsRow {
-  id: string
-  name: string | null
-  email: string
-  ownedDeals: OwnedDealValueRow[]
-}
-
 interface WonDealCycleRow {
   id: string
   valueCents: number
+  currency: string
   createdAt: Date
   closedAt: Date | null
 }
 
-interface ForecastDealRow {
-  valueCents: number
-  stage: {
-    name: string
-  }
-}
-
 interface SourceWonDealRow {
   valueCents: number
+  currency: string
   utmSource: string | null
 }
 
@@ -75,6 +71,10 @@ interface LeadSourceWithDealsRow {
   name: string
   slug: string
   deals: SourceWonDealRow[]
+}
+
+function ownerIdForScope(scope: AnalyticsScope): string | undefined {
+  return scope.canViewAllDeals ? undefined : scope.userId
 }
 
 export class AnalyticsService {
@@ -87,19 +87,31 @@ export class AnalyticsService {
       canViewAllDeals: true,
       userId: "",
     }
-    const [funnel, efficiency, forecast] = await Promise.all([
-      this.getFunnelAnalytics(workspaceId, resolvedScope),
-      this.getManagerEfficiency(workspaceId, resolvedScope),
-      this.getSalesForecast(workspaceId, resolvedScope),
-    ])
+    const currency = await getWorkspaceDefaultCurrency(workspaceId)
 
-    logger.debug({
-      type: "analytics",
-      event: "analytics_fetched",
-      workspaceId,
-    })
+    return withAnalyticsCache(
+      {
+        kind: "overview",
+        workspaceId,
+        scopeKey: analyticsOwnerScopeKey(ownerIdForScope(resolvedScope)),
+        params: [currency],
+      },
+      async () => {
+        const [funnel, efficiency, forecast] = await Promise.all([
+          this.getFunnelAnalytics(workspaceId, resolvedScope),
+          this.getManagerEfficiency(workspaceId, resolvedScope, currency),
+          this.getSalesForecast(workspaceId, resolvedScope, currency),
+        ])
 
-    return { funnel, efficiency, forecast }
+        logger.debug({
+          type: "analytics",
+          event: "analytics_fetched",
+          workspaceId,
+        })
+
+        return { funnel, efficiency, forecast, currency }
+      }
+    )
   }
 
   /**
@@ -129,47 +141,50 @@ export class AnalyticsService {
 
   /**
    * Get manager efficiency metrics
-   * Includes deals count, win rate, and total revenue per manager
+   * Includes deals count, win rate, and total revenue per manager.
+   * Hisob SQL GROUP BY bilan (har bir menejerning barcha bitimlari yuklanmaydi).
    */
-  async getManagerEfficiency(workspaceId: string, scope: AnalyticsScope): Promise<ManagerEfficiency[]> {
-    if (!scope.canViewAllDeals) {
-      const user = (await repository.findEfficiencyUser(workspaceId, scope.userId)) as ManagerWithDealsRow | null
-      if (!user) return []
+  async getManagerEfficiency(
+    workspaceId: string,
+    scope: AnalyticsScope,
+    currency?: string
+  ): Promise<ManagerEfficiency[]> {
+    const resolvedCurrency = currency ?? (await getWorkspaceDefaultCurrency(workspaceId))
+    const ownerId = ownerIdForScope(scope)
+    const users = await repository.findEfficiencyUsers(workspaceId, ownerId)
+    if (users.length === 0) return []
 
-      const totalDeals = user.ownedDeals.length
-      const wonDeals = user.ownedDeals.filter((d: OwnedDealValueRow) => d.status === "won").length
-      const totalRevenue = user.ownedDeals
-        .filter((d: OwnedDealValueRow) => d.status === "won")
-        .reduce((sum: number, d: OwnedDealValueRow) => sum + d.valueCents, 0)
-
-      return [
-        {
-          id: user.id,
-          name: user.name ?? user.email,
-          totalDeals,
-          wonDeals,
-          winRate: totalDeals > 0 ? Math.round((wonDeals / totalDeals) * 100) : 0,
-          totalRevenue: totalRevenue / 100,
-        },
-      ]
+    const baseWhere: Prisma.DealWhereInput = {
+      workspaceId,
+      deletedAt: null,
+      ownerId: ownerId ?? { not: null },
     }
 
-    const managers = (await repository.findEfficiencyManagers(workspaceId)) as ManagerWithDealsRow[]
+    const [totalRows, wonRows, revenueRows] = await Promise.all([
+      repository.groupDealCountsByOwner(baseWhere),
+      repository.groupDealCountsByOwner({ ...baseWhere, AND: [buildWonDealWhere()] }),
+      repository.groupDealValueByOwner({
+        ...baseWhere,
+        AND: [buildWonDealWhere(), buildCurrencyWhere(resolvedCurrency)],
+      }),
+    ])
 
-    return managers.map((m: ManagerWithDealsRow) => {
-      const totalDeals = m.ownedDeals.length
-      const wonDeals = m.ownedDeals.filter((d: OwnedDealValueRow) => d.status === "won").length
-      const totalRevenue = m.ownedDeals
-        .filter((d: OwnedDealValueRow) => d.status === "won")
-        .reduce((sum: number, d: OwnedDealValueRow) => sum + d.valueCents, 0)
+    const totalByOwner = new Map(totalRows.map((row) => [row.ownerId, row._count._all]))
+    const wonByOwner = new Map(wonRows.map((row) => [row.ownerId, row._count._all]))
+    const revenueByOwner = new Map(revenueRows.map((row) => [row.ownerId, Number(row._sum.valueCents ?? 0)]))
+
+    return users.map((user) => {
+      const totalDeals = totalByOwner.get(user.id) ?? 0
+      const wonDeals = wonByOwner.get(user.id) ?? 0
+      const totalRevenueCents = revenueByOwner.get(user.id) ?? 0
 
       return {
-        id: m.id,
-        name: m.name ?? m.email,
+        id: user.id,
+        name: user.name ?? user.email,
         totalDeals,
         wonDeals,
         winRate: totalDeals > 0 ? Math.round((wonDeals / totalDeals) * 100) : 0,
-        totalRevenue: totalRevenue / 100,
+        totalRevenue: totalRevenueCents / 100,
       }
     })
   }
@@ -178,20 +193,44 @@ export class AnalyticsService {
    * Get sales forecast based on weighted probability
    * Uses stage-based probability to predict revenue
    */
-  async getSalesForecast(workspaceId: string, scope: AnalyticsScope): Promise<SalesForecast> {
-    const ownerWhere = scope.canViewAllDeals ? {} : { ownerId: scope.userId }
-    const deals = (await repository.findForecastDeals(workspaceId, ownerWhere)) as ForecastDealRow[]
+  async getSalesForecast(
+    workspaceId: string,
+    scope: AnalyticsScope,
+    currency?: string
+  ): Promise<SalesForecast> {
+    const resolvedCurrency = currency ?? (await getWorkspaceDefaultCurrency(workspaceId))
+    const ownerId = ownerIdForScope(scope)
+    const baseWhere: Prisma.DealWhereInput = {
+      workspaceId,
+      deletedAt: null,
+      ...(ownerId ? { ownerId } : {}),
+    }
+
+    const [countRows, valueRows] = await Promise.all([
+      repository.groupDealCountsByStage({ ...baseWhere, AND: [buildOpenDealWhere()] }),
+      repository.groupDealValueByStage({
+        ...baseWhere,
+        AND: [buildOpenDealWhere(), buildCurrencyWhere(resolvedCurrency)],
+      }),
+    ])
+
+    const stageIds = valueRows.map((row) => row.stageId)
+    const stages = stageIds.length > 0 ? await repository.findStageNames(workspaceId, stageIds) : []
+    const stageNameById = new Map(stages.map((stage) => [stage.id, stage.name]))
 
     let forecastedRevenue = 0
-    deals.forEach((d: ForecastDealRow) => {
-      const prob = DEFAULT_STAGE_PROBABILITIES[d.stage.name] ?? 30
-      forecastedRevenue += (d.valueCents * prob) / 100
-    })
+    let potentialRevenueCents = 0
+    for (const row of valueRows) {
+      const valueCents = Number(row._sum.valueCents ?? 0)
+      const prob = DEFAULT_STAGE_PROBABILITIES[stageNameById.get(row.stageId) ?? ""] ?? 30
+      forecastedRevenue += (valueCents * prob) / 100
+      potentialRevenueCents += valueCents
+    }
 
     return {
-      openDealsCount: deals.length,
+      openDealsCount: countRows.reduce((sum, row) => sum + row._count._all, 0),
       weightedRevenue: Math.round(forecastedRevenue) / 100,
-      potentialRevenue: deals.reduce((sum: number, d: ForecastDealRow) => sum + d.valueCents, 0) / 100,
+      potentialRevenue: potentialRevenueCents / 100,
     }
   }
 
@@ -208,9 +247,9 @@ export class AnalyticsService {
       canViewAllDeals: true,
       userId: "",
     }
+    const currency = await getWorkspaceDefaultCurrency(workspaceId)
     const ownerWhere = resolvedScope.canViewAllDeals ? {} : { ownerId: resolvedScope.userId }
-    const startDate = new Date()
-    startDate.setDate(startDate.getDate() - days)
+    const startDate = new Date(Date.now() - days * 86_400_000)
 
     const wonDeals = (await repository.findWonDealsForVelocity(workspaceId, startDate, ownerWhere)) as WonDealCycleRow[]
     const totalDeals = await repository.countClosedDealsForVelocity(workspaceId, startDate, ownerWhere)
@@ -222,11 +261,13 @@ export class AnalyticsService {
         winRate: 0,
         velocity: 0,
         trends: [],
+        currency,
       }
     }
 
-    const totalValue = wonDeals.reduce((sum: number, d: WonDealCycleRow) => sum + d.valueCents, 0)
-    const avgDealValue = totalValue / wonDeals.length / 100
+    const dealsInCurrency = wonDeals.filter((d: WonDealCycleRow) => isSameCurrency(d.currency, currency))
+    const totalValue = dealsInCurrency.reduce((sum: number, d: WonDealCycleRow) => sum + d.valueCents, 0)
+    const avgDealValue = dealsInCurrency.length > 0 ? totalValue / dealsInCurrency.length / 100 : 0
 
     const totalCycleDays = wonDeals.reduce((sum: number, d: WonDealCycleRow) => {
       if (!d.closedAt) return sum
@@ -238,8 +279,8 @@ export class AnalyticsService {
     const avgSalesCycle = totalCycleDays / wonDeals.length
 
     const winRate = totalDeals > 0 ? (wonDeals.length / totalDeals) * 100 : 0
-    const velocity = avgSalesCycle > 0 
-      ? (wonDeals.length * avgDealValue * (winRate / 100)) / avgSalesCycle 
+    const velocity = avgSalesCycle > 0
+      ? (wonDeals.length * avgDealValue * (winRate / 100)) / avgSalesCycle
       : 0
 
     return {
@@ -248,6 +289,7 @@ export class AnalyticsService {
       winRate: Math.round(winRate * 10) / 10,
       velocity: Math.round(velocity * 100) / 100,
       trends: [],
+      currency,
     }
   }
 
@@ -265,18 +307,19 @@ export class AnalyticsService {
       canViewAllDeals: true,
       userId: "",
     }
+    const currency = await getWorkspaceDefaultCurrency(workspaceId)
     const ownerWhere = resolvedScope.canViewAllDeals ? {} : { ownerId: resolvedScope.userId }
     const now = new Date()
     const defaultStart = new Date(now.getFullYear(), now.getMonth(), 1)
     const defaultEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    
+
     const start = periodStart || defaultStart
     const end = periodEnd || defaultEnd
 
     const [sources, marketingSpends] = await Promise.all([
       repository.findLeadSourcesWithWonDeals(workspaceId, start, end, ownerWhere) as Promise<LeadSourceWithDealsRow[]>,
       resolvedScope.canViewAllDeals
-        ? repository.findMarketingSpends(workspaceId, start, end)
+        ? repository.findMarketingSpends(workspaceId, start, end, currency)
         : Promise.resolve([]),
     ])
 
@@ -287,7 +330,9 @@ export class AnalyticsService {
     }
 
     const bySource = sources.map((s: LeadSourceWithDealsRow) => {
-      const revenue = s.deals.reduce((sum: number, d: SourceWonDealRow) => sum + d.valueCents, 0) / 100
+      const revenue = s.deals
+        .filter((d: SourceWonDealRow) => isSameCurrency(d.currency, currency))
+        .reduce((sum: number, d: SourceWonDealRow) => sum + d.valueCents, 0) / 100
       const investment = (spendBySource.get(s.slug) || 0) / 100
       const roi = investment > 0 ? ((revenue - investment) / investment) * 100 : 0
 
@@ -303,8 +348,8 @@ export class AnalyticsService {
 
     const totalRevenue = bySource.reduce((sum, s) => sum + s.revenue, 0)
     const totalInvestment = bySource.reduce((sum, s) => sum + s.investment, 0)
-    const roi = totalInvestment > 0 
-      ? ((totalRevenue - totalInvestment) / totalInvestment) * 100 
+    const roi = totalInvestment > 0
+      ? ((totalRevenue - totalInvestment) / totalInvestment) * 100
       : 0
 
     return {
@@ -312,6 +357,7 @@ export class AnalyticsService {
       totalRevenue,
       roi: Math.round(roi * 100) / 100,
       bySource,
+      currency,
     }
   }
 }

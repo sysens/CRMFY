@@ -129,6 +129,7 @@ interface CreatedMessageRecord {
 describe("POST /api/inbox/conversations/[id]/messages", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv("R2_PUBLIC_DOMAIN", "https://cdn.example.com")
 
     getAuth.mockResolvedValue({
       user: { id: "user-1" },
@@ -162,7 +163,7 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
         id: "msg-1",
         direction: "out",
         text: "Salom",
-        mediaUrl: "https://cdn.example.com/1.jpg",
+        mediaUrl: "https://cdn.example.com/uploads/ws-1/1.jpg",
         mediaType: "image/jpeg",
         mediaGroupId: "group-1",
         status: "pending",
@@ -175,7 +176,7 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
         id: "msg-2",
         direction: "out",
         text: "",
-        mediaUrl: "https://cdn.example.com/2.jpg",
+        mediaUrl: "https://cdn.example.com/uploads/ws-1/2.jpg",
         mediaType: "image/jpeg",
         mediaGroupId: "group-1",
         status: "pending",
@@ -213,12 +214,12 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
         text: "Salom",
         attachments: [
           {
-            url: "https://cdn.example.com/1.jpg",
+            url: "https://cdn.example.com/uploads/ws-1/1.jpg",
             mediaType: "image/jpeg",
             fileName: "1.jpg",
           },
           {
-            url: "https://cdn.example.com/2.jpg",
+            url: "https://cdn.example.com/uploads/ws-1/2.jpg",
             mediaType: "image/jpeg",
             fileName: "2.jpg",
           },
@@ -256,5 +257,26 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
       },
     })
     expect(enqueueOutboundMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ["foreign host", "https://169.254.169.254/latest/meta-data"],
+    ["internal host", "http://localhost:6379/uploads/ws-1/x.jpg"],
+    ["other workspace prefix", "https://cdn.example.com/uploads/ws-2/secret.jpg"],
+    ["path traversal", "https://cdn.example.com/uploads/ws-1/%2E%2E/ws-2/secret.jpg"],
+  ])("rejects attachment URLs outside our storage (%s)", async (_label, url) => {
+    const request = new NextRequest("http://localhost:3000/api/inbox/conversations/conv-1/messages", {
+      method: "POST",
+      body: JSON.stringify({
+        text: "Salom",
+        attachments: [{ url, mediaType: "image/jpeg", fileName: "x.jpg" }],
+      }),
+    })
+
+    const response = await POST(request, { params: Promise.resolve({ id: "conv-1" }) })
+
+    expect(response.status).toBe(400)
+    expect(txMessageCreate).not.toHaveBeenCalled()
+    expect(enqueueOutboundMessage).not.toHaveBeenCalled()
   })
 })

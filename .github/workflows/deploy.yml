@@ -12,28 +12,47 @@ permissions:
   packages: write
   attestations: write
 
+# Deploy'lar navbat bilan ishlaydi: yarim yo'lda bekor qilingan deploy (compose.update qilingan,
+# lekin verify qilinmagan) holatini oldini olish uchun cancel-in-progress o'chirilgan.
 concurrency:
   group: deploy-main
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    # Avtomatik deploy faqat: CI muvaffaqiyatli, `push` event (PR emas), shu repo'dan (fork emas), main branch.
+    # Qo'lda deploy faqat main'dan.
+    if: >-
+      ${{
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+        (github.event_name == 'workflow_run' &&
+         github.event.workflow_run.conclusion == 'success' &&
+         github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_branch == 'main' &&
+         github.event.workflow_run.head_repository.full_name == github.repository)
+      }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
+    # GitHub → Settings → Environments → `production`: deployment branch = main,
+    # (ixtiyoriy) required reviewers. Secretlarni environment darajasiga ko'chirish tavsiya etiladi.
+    environment:
+      name: production
+      url: ${{ vars.APP_URL || 'https://crmfy.uz' }}
     env:
       DOKPLOY_API_URL: ${{ secrets.DOKPLOY_API_URL }}
       DOKPLOY_API_KEY: ${{ secrets.DOKPLOY_API_KEY }}
       DOKPLOY_COMPOSE_ID: ${{ secrets.DOKPLOY_COMPOSE_ID }}
       DOKPLOY_DEPLOY_WEBHOOK_URL: ${{ secrets.DOKPLOY_DEPLOY_WEBHOOK_URL }}
+      DEPLOY_HEALTHCHECK_URL: ${{ vars.DEPLOY_HEALTHCHECK_URL || format('{0}/api/health', vars.APP_URL || 'https://crmfy.uz') }}
+      DEPLOY_HEALTHCHECK_SECRET: ${{ secrets.HEALTHCHECK_SECRET }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Set image metadata
         id: meta
@@ -49,14 +68,16 @@ jobs:
           echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
       - name: Login GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      # NEXT_PUBLIC_* build vaqtida inline qilinadi. Public qiymatlarni repository Variables
+      # (vars.*) da saqlash mumkin; eski sozlama uchun secrets.* fallback qoldirilgan.
       - name: Build & Push image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ./Dockerfile.runtime
@@ -66,14 +87,21 @@ jobs:
           provenance: true
           sbom: true
           build-args: |
-            NEXT_PUBLIC_PUSHER_KEY=${{ secrets.NEXT_PUBLIC_PUSHER_KEY }}
-            NEXT_PUBLIC_PUSHER_CLUSTER=${{ secrets.NEXT_PUBLIC_PUSHER_CLUSTER }}
-            NEXT_PUBLIC_SENTRY_DSN=${{ secrets.NEXT_PUBLIC_SENTRY_DSN }}
+            NEXT_PUBLIC_APP_URL=${{ vars.NEXT_PUBLIC_APP_URL || secrets.NEXT_PUBLIC_APP_URL }}
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || secrets.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_CONTACT_URL=${{ vars.NEXT_PUBLIC_CONTACT_URL || secrets.NEXT_PUBLIC_CONTACT_URL }}
+            NEXT_PUBLIC_ENABLE_SENTRY_REPLAY=${{ vars.NEXT_PUBLIC_ENABLE_SENTRY_REPLAY || secrets.NEXT_PUBLIC_ENABLE_SENTRY_REPLAY }}
+            NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID=${{ vars.NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID || secrets.NEXT_PUBLIC_NEW_RELIC_APPLICATION_ID }}
+            NEXT_PUBLIC_NEW_RELIC_LICENSE_KEY=${{ vars.NEXT_PUBLIC_NEW_RELIC_LICENSE_KEY || secrets.NEXT_PUBLIC_NEW_RELIC_LICENSE_KEY }}
+            NEXT_PUBLIC_PUSHER_KEY=${{ vars.NEXT_PUBLIC_PUSHER_KEY || secrets.NEXT_PUBLIC_PUSHER_KEY }}
+            NEXT_PUBLIC_PUSHER_CLUSTER=${{ vars.NEXT_PUBLIC_PUSHER_CLUSTER || secrets.NEXT_PUBLIC_PUSHER_CLUSTER }}
+            NEXT_PUBLIC_SENTRY_DSN=${{ vars.NEXT_PUBLIC_SENTRY_DSN || secrets.NEXT_PUBLIC_SENTRY_DSN }}
             NEXT_PUBLIC_SENTRY_ENVIRONMENT=production
             NEXT_PUBLIC_SENTRY_HIGH_VALUE_TRACE_SAMPLE_RATE=0.2
             NEXT_PUBLIC_SENTRY_RELEASE=${{ steps.meta.outputs.target_sha }}
             NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE=0.05
-            R2_PUBLIC_DOMAIN=${{ secrets.R2_PUBLIC_DOMAIN }}
+            NEXT_PUBLIC_TURNSTILE_SITE_KEY=${{ vars.NEXT_PUBLIC_TURNSTILE_SITE_KEY || secrets.NEXT_PUBLIC_TURNSTILE_SITE_KEY }}
+            R2_PUBLIC_DOMAIN=${{ vars.R2_PUBLIC_DOMAIN || secrets.R2_PUBLIC_DOMAIN }}
             SENTRY_ORG=${{ secrets.SENTRY_ORG }}
             SENTRY_PROJECT=${{ secrets.SENTRY_PROJECT }}
             SENTRY_RELEASE=${{ steps.meta.outputs.target_sha }}
@@ -83,27 +111,56 @@ jobs:
           tags: |
             ${{ steps.meta.outputs.image_sha }}
 
-      - name: Sync Dokploy compose and deploy
+      # compose.deploy bir marta yuboriladi (retry yo'q), so'ng Dokploy deployment holati va
+      # DEPLOY_HEALTHCHECK_URL sog'lom bo'lguncha kutiladi. Xato bo'lsa rollback ko'rsatmasi chiqadi.
+      - name: Sync Dokploy compose, deploy and verify
         id: dokploy-api-sync
         if: ${{ env.DOKPLOY_API_URL != '' && env.DOKPLOY_API_KEY != '' && env.DOKPLOY_COMPOSE_ID != '' }}
-        continue-on-error: ${{ env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' }}
+        continue-on-error: true
         env:
           TARGET_APP_IMAGE: ${{ steps.meta.outputs.image_sha }}
         run: node scripts/sync-dokploy-compose.mjs
 
+      # Webhook fallback faqat API orqali deploy umuman yuborilmagan bo'lsa ishlaydi
+      # (aks holda ikkinchi, parallel deploy boshlanib qolardi).
       - name: Trigger Dokploy webhook fallback (optional)
-        if: ${{ !cancelled() && env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' && (steps.dokploy-api-sync.outcome == 'failure' || env.DOKPLOY_API_URL == '' || env.DOKPLOY_API_KEY == '' || env.DOKPLOY_COMPOSE_ID == '') }}
-        run: curl -fsS -X POST "$DOKPLOY_DEPLOY_WEBHOOK_URL"
+        id: webhook-fallback
+        if: >-
+          ${{
+            !cancelled() && env.DOKPLOY_DEPLOY_WEBHOOK_URL != '' &&
+            steps.dokploy-api-sync.outputs.deploy_triggered != 'true' &&
+            (steps.dokploy-api-sync.outcome == 'failure' || steps.dokploy-api-sync.outcome == 'skipped')
+          }}
+        env:
+          TARGET_APP_IMAGE: ${{ steps.meta.outputs.image_sha }}
+        run: |
+          curl -fsS -X POST "$DOKPLOY_DEPLOY_WEBHOOK_URL"
+          node scripts/sync-dokploy-compose.mjs --verify-health
+
+      - name: Fail job if deploy was not verified
+        if: >-
+          ${{
+            !cancelled() &&
+            steps.dokploy-api-sync.outcome == 'failure' &&
+            steps.webhook-fallback.outcome != 'success'
+          }}
+        run: |
+          echo "Deploy failed or could not be verified. See the 'Sync Dokploy compose' step for rollback instructions." >&2
+          exit 1
 
       - name: Show image refs
+        if: ${{ !cancelled() }}
         run: |
           echo "IMAGE_SHA=${{ steps.meta.outputs.image_sha }}"
           echo "APP_IMAGE=${{ steps.meta.outputs.image_sha }}" >> $GITHUB_STEP_SUMMARY
+          if [ -n "${{ steps.dokploy-api-sync.outputs.previous_image }}" ]; then
+            echo "PREVIOUS_APP_IMAGE=${{ steps.dokploy-api-sync.outputs.previous_image }}" >> $GITHUB_STEP_SUMMARY
+          fi
           if [ "${{ steps.dokploy-api-sync.outcome }}" = "success" ]; then
             echo "DOKPLOY_DEPLOY_MODE=api-sync" >> $GITHUB_STEP_SUMMARY
             echo "DOKPLOY_COMPOSE_ID=${DOKPLOY_COMPOSE_ID}" >> $GITHUB_STEP_SUMMARY
-          elif [ -n "${DOKPLOY_DEPLOY_WEBHOOK_URL}" ]; then
+          elif [ "${{ steps.webhook-fallback.outcome }}" = "success" ]; then
             echo "DOKPLOY_DEPLOY_MODE=webhook-fallback" >> $GITHUB_STEP_SUMMARY
           else
-            echo "DOKPLOY_DEPLOY_MODE=not-configured" >> $GITHUB_STEP_SUMMARY
+            echo "DOKPLOY_DEPLOY_MODE=failed-or-not-configured" >> $GITHUB_STEP_SUMMARY
           fi

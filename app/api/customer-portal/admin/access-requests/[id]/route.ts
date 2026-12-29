@@ -63,5 +63,5 @@ export const PATCH = withAuth<RouteParams>(
         decidedAt: request.decidedAt?.toISOString() ?? null,
       },
     })
-  }
+  }, { requiredModule: "tr_residence" }
 )

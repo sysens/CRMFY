@@ -8,12 +8,13 @@ import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { decryptSecret } from "@/lib/server/crypto"
-import { verifyMetaSignature } from "@/lib/server/webhook-verification"
+import { verifyMetaSignature, verifyWebhookVerifyToken } from "@/lib/server/webhook-verification"
 import { logger } from "@/lib/server/logger"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { resolveWhatsAppCloudWebhookAccount } from "@/lib/server/whatsapp-accounts"
-import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   Direction,
   MessageStatus,
@@ -82,8 +83,45 @@ type MatchedOutgoingMessageRow = {
   status: MessageStatus
 }
 
+const MAX_BODY_BYTES = 256 * 1024
+
+const PERSIST_TRANSACTION_OPTIONS = { maxWait: 5_000, timeout: 10_000 } as const
+
+/** Global env konfiguratsiyasi bilan ulangan legacy akkauntlar belgisi. */
+const ENV_CONFIGURED_TOKEN_MARKER = "ENV_CONFIGURED"
+
 function isDuplicateError(error: unknown) {
   return error instanceof PrismaClientKnownRequestError && error.code === "P2002"
+}
+
+/** `Message (workspaceId, conversationId, externalMessageId)` unique buzilishi. */
+function isMessageAlreadyPersistedError(error: unknown): boolean {
+  if (!isDuplicateError(error)) return false
+  const meta = ((error as PrismaClientKnownRequestError).meta ?? {}) as {
+    modelName?: unknown
+    target?: unknown
+  }
+  if (meta.modelName === "Message") return true
+  const target = meta.target
+  if (Array.isArray(target)) return target.includes("externalMessageId")
+  return typeof target === "string" && target.startsWith("Message_")
+}
+
+/**
+ * Media yuklab olish uchun token: akkauntning o'z (shifrlangan) tokeni ustun,
+ * legacy (`ENV_CONFIGURED`) yoki bo'sh qatorlarda global `WHATSAPP_ACCESS_TOKEN`.
+ */
+function resolveWhatsAppCloudAccessToken(accessTokenEncrypted: string | null | undefined): string | null {
+  const envToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || null
+  const stored = accessTokenEncrypted?.trim()
+  if (!stored || stored === ENV_CONFIGURED_TOKEN_MARKER) {
+    return envToken
+  }
+  try {
+    return decryptSecret(stored) || envToken
+  } catch {
+    return envToken
+  }
 }
 
 async function recordWebhookLog(params: {
@@ -218,7 +256,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
   }
 
-  if (mode === "subscribe" && challenge && token && verifyToken && token === verifyToken) {
+  if (mode === "subscribe" && challenge && verifyWebhookVerifyToken(token, verifyToken)) {
     return new Response(challenge, { status: 200 })
   }
 
@@ -226,9 +264,10 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  // phone_number_id faqat imzo tekshirilgan body ichida — rate-limit IP bo'yicha qoladi.
   const protectionResponse = await protectWebhookRequest(req, {
     provider: "whatsapp",
-    maxBodyBytes: 256 * 1024,
+    maxBodyBytes: MAX_BODY_BYTES,
     maxRequests: 180,
     windowSeconds: 60,
   })
@@ -236,7 +275,11 @@ export async function POST(req: NextRequest) {
     return protectionResponse
   }
 
-  const rawBody = await req.text()
+  const bodyResult = await readWebhookBodyWithLimit(req, MAX_BODY_BYTES)
+  if (!bodyResult.ok) {
+    return bodyResult.response
+  }
+  const rawBody = bodyResult.text
   const signature = req.headers.get("x-hub-signature-256") || ""
   const appSecret = process.env.WHATSAPP_APP_SECRET || process.env.FACEBOOK_APP_SECRET
 
@@ -267,273 +310,348 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true })
   }
 
-  for (const entry of payload.entry) {
-    if (!entry.changes) continue
-    for (const change of entry.changes) {
-      const phoneNumberId = change.value.metadata?.phone_number_id ?? null
-      const account = await resolveWhatsAppCloudWebhookAccount(phoneNumberId)
+  // Qayta ishlashda xato bo'lgan xabarlar soni: > 0 bo'lsa 500 qaytaramiz,
+  // shunda Meta yetkazishni qayta yuboradi (shu xabarlarning idempotency
+  // qatorlari o'chirilgan; muvaffaqiyatlilari esa dedupe bo'ladi).
+  let failedMessages = 0
 
-      if (!account) {
-        logger.warn({ phoneNumberId }, "[whatsapp webhook] no unique connected Cloud API account matched phone_number_id")
-        continue
-      }
+  try {
+    for (const entry of payload.entry) {
+      if (!entry.changes) continue
+      for (const change of entry.changes) {
+        const phoneNumberId = change.value.metadata?.phone_number_id ?? null
+        const account = await resolveWhatsAppCloudWebhookAccount(phoneNumberId)
 
-      const workspaceId = account.workspaceId
-      let accessToken = process.env.WHATSAPP_ACCESS_TOKEN || account.accessTokenEncrypted
-      if (!process.env.WHATSAPP_ACCESS_TOKEN) {
-        try {
-          accessToken = decryptSecret(account.accessTokenEncrypted)
-        } catch {
-          accessToken = account.accessTokenEncrypted
+        if (!account) {
+          logger.warn({ phoneNumberId }, "[whatsapp webhook] no unique connected Cloud API account matched phone_number_id")
+          continue
         }
-      }
 
-      const messages = change.value.messages ?? []
-      const contacts = change.value.contacts ?? []
-      const statuses = change.value.statuses ?? []
+        const workspaceId = account.workspaceId
+        const accessToken = resolveWhatsAppCloudAccessToken(account.accessTokenEncrypted)
 
-      for (const statusEvent of statuses) {
-        const mappedStatus = mapWhatsAppDeliveryStatus(statusEvent.status)
-        if (!mappedStatus) continue
+        const messages = change.value.messages ?? []
+        const contacts = change.value.contacts ?? []
+        const statuses = change.value.statuses ?? []
 
-        const matchedMessages = (await prisma.message.findMany({
-          where: {
-            workspaceId,
-            externalMessageId: statusEvent.id,
-            direction: Direction.out,
-          },
-          select: {
-            id: true,
-            conversationId: true,
-            status: true,
-          },
-        })) as MatchedOutgoingMessageRow[]
-        if (matchedMessages.length === 0) continue
+        for (const statusEvent of statuses) {
+          const mappedStatus = mapWhatsAppDeliveryStatus(statusEvent.status)
+          if (!mappedStatus) continue
 
-        await prisma.message.updateMany({
-          where: {
-            id: { in: matchedMessages.map((item: MatchedOutgoingMessageRow) => item.id) },
-            status: { not: mappedStatus },
-          },
-          data: {
-            status: mappedStatus,
-          },
-        })
+          const matchedMessages = (await prisma.message.findMany({
+            where: {
+              workspaceId,
+              externalMessageId: statusEvent.id,
+              direction: Direction.out,
+            },
+            select: {
+              id: true,
+              conversationId: true,
+              status: true,
+            },
+          })) as MatchedOutgoingMessageRow[]
+          if (matchedMessages.length === 0) continue
 
-        for (const message of matchedMessages as MatchedOutgoingMessageRow[]) {
-          if (message.status === mappedStatus) continue
-          await broadcastRealtime(workspaceId, {
-            type: "message.sent",
-            payload: {
-              conversationId: message.conversationId,
-              messageId: message.id,
+          await prisma.message.updateMany({
+            where: {
+              id: { in: matchedMessages.map((item: MatchedOutgoingMessageRow) => item.id) },
+              status: { not: mappedStatus },
+            },
+            data: {
               status: mappedStatus,
             },
           })
-        }
-      }
 
-      for (const msg of messages) {
-        const externalEventId = msg.id
-        let idempotent: { id: string } | null = null
-        try {
-          idempotent = await prisma.webhookIdempotency.create({
-            data: {
-              workspaceId,
-              provider: Provider.whatsapp,
-              externalEventId,
-            },
-            select: { id: true },
-          })
-        } catch (error) {
-          if (isDuplicateError(error)) {
-            await recordWebhookLog({
-              workspaceId,
-              externalEventId,
-              status: "deduped",
-              deduped: true,
-              message: "Duplicate WhatsApp message ignored",
+          for (const message of matchedMessages as MatchedOutgoingMessageRow[]) {
+            if (message.status === mappedStatus) continue
+            await broadcastRealtime(workspaceId, {
+              type: "message.sent",
+              payload: {
+                conversationId: message.conversationId,
+                messageId: message.id,
+                status: mappedStatus,
+              },
             })
-            continue
-          }
-          await captureError(error, { workspaceId, externalEventId, stage: "idempotency" })
-          throw error
-        }
-
-        const waId = msg.from
-        const contactProfile = contacts.find((contact) => contact.wa_id === waId) ?? contacts[0]
-        const contactName = contactProfile?.profile?.name || `WhatsApp ${waId}`
-        const messageAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date()
-
-        let mediaUrl: string | null = null
-        let mediaType: string | null = null
-
-        const mediaPayload = getMessageMediaPayload(msg)
-        if (mediaPayload?.id) {
-          const media = await fetchWhatsappMedia({
-            mediaId: mediaPayload.id,
-            workspaceId,
-            channelAccountId: account.id,
-            externalMessageId: msg.id,
-            fileName: mediaPayload.filename,
-            mediaTypeHint: mediaPayload.mime_type,
-            accessToken,
-          })
-          if (media) {
-            mediaUrl = media.url
-            mediaType = media.type
           }
         }
 
-        const text = getWhatsappMessageText(msg)
+        for (const msg of messages) {
+          const externalEventId = msg.id
+          let idempotent: { id: string } | null = null
+          try {
+            idempotent = await prisma.webhookIdempotency.create({
+              data: {
+                workspaceId,
+                provider: Provider.whatsapp,
+                externalEventId,
+              },
+              select: { id: true },
+            })
+          } catch (error) {
+            if (isDuplicateError(error)) {
+              await recordWebhookLog({
+                workspaceId,
+                externalEventId,
+                status: "deduped",
+                deduped: true,
+                message: "Duplicate WhatsApp message ignored",
+              }).catch(() => {})
+              continue
+            }
+            await captureError(error, { workspaceId, externalEventId, stage: "idempotency" })
+            throw error
+          }
 
-        try {
-          let contactIdentity = await prisma.contactIdentity.findUnique({
-            where: {
+          const waId = msg.from
+          const contactProfile = contacts.find((contact) => contact.wa_id === waId) ?? contacts[0]
+          const contactName = contactProfile?.profile?.name || `WhatsApp ${waId}`
+          const messageAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date()
+
+          let mediaUrl: string | null = null
+          let mediaType: string | null = null
+
+          const mediaPayload = getMessageMediaPayload(msg)
+          if (mediaPayload?.id) {
+            const media = await fetchWhatsappMedia({
+              mediaId: mediaPayload.id,
+              workspaceId,
+              channelAccountId: account.id,
+              externalMessageId: msg.id,
+              fileName: mediaPayload.filename,
+              mediaTypeHint: mediaPayload.mime_type,
+              accessToken,
+            })
+            if (media) {
+              mediaUrl = media.url
+              mediaType = media.type
+            }
+          }
+
+          const text = getWhatsappMessageText(msg)
+
+          // 1) Kritik qism: contact + suhbat + xabar bitta tx'da. Xato bo'lsa
+          //    hammasi rollback, idempotency qatori o'chiriladi va 500 qaytadi.
+          let persisted: {
+            conversationId: string
+            savedMessage: {
+              id: string
+              externalMessageId: string | null
+              text: string
+              mediaUrl: string | null
+              mediaType: string | null
+              direction: Direction
+              createdAt: Date
+            }
+          }
+          try {
+            const identityWhere = {
               workspaceId_provider_externalId: {
                 workspaceId,
                 provider: Provider.whatsapp,
                 externalId: waId,
               },
-            },
-          })
+            }
+            const knownIdentity = await prisma.contactIdentity.findUnique({
+              where: identityWhere,
+              select: { contactId: true },
+            })
+            // ensureLeadSource o'zi P2002 ni ushlaydi — shuning uchun tx'dan tashqarida.
+            const leadSourceId = knownIdentity?.contactId
+              ? null
+              : (await ensureLeadSource(workspaceId, "whatsapp", "WhatsApp")).id
 
-            let contactId = contactIdentity?.contactId
-            if (!contactId) {
-              const leadSource = await ensureLeadSource(workspaceId, "whatsapp", "WhatsApp")
-              const contact = await prisma.contact.create({
+            persisted = await prisma.$transaction(async (tx: TransactionClient) => {
+              // Parallel birinchi xabarlar dublikat contact yaratmasligi uchun
+              // (workspace, provider, externalId) bo'yicha lock va qayta tekshiruv.
+              const identityLockKey = `${workspaceId}|${Provider.whatsapp}|${waId}`
+              await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identityLockKey}::text))`
+
+              const identity = await tx.contactIdentity.findUnique({
+                where: identityWhere,
+                select: { contactId: true },
+              })
+
+              let contactId = identity?.contactId ?? null
+              if (!contactId) {
+                const resolvedLeadSourceId =
+                  leadSourceId ?? (await ensureLeadSource(workspaceId, "whatsapp", "WhatsApp")).id
+                const contact = await tx.contact.create({
+                  data: {
+                    workspaceId,
+                    name: contactName,
+                    leadSourceId: resolvedLeadSourceId,
+                    phone: waId,
+                  },
+                  select: { id: true },
+                })
+                contactId = contact.id
+
+                await tx.contactIdentity.create({
+                  data: {
+                    workspaceId,
+                    contactId,
+                    provider: Provider.whatsapp,
+                    externalId: waId,
+                    phone: waId,
+                  },
+                })
+              }
+
+              const conversation = await tx.conversation.upsert({
+                where: {
+                  workspaceId_channelAccountId_externalChatId: {
+                    workspaceId,
+                    channelAccountId: account.id,
+                    externalChatId: waId,
+                  },
+                },
+                update: {
+                  lastMessageAt: messageAt,
+                  unreadCount: { increment: 1 },
+                  contactId,
+                  channelAccountId: account.id,
+                },
+                create: {
+                  workspaceId,
+                  channelAccountId: account.id,
+                  externalChatId: waId,
+                  contactId,
+                  lastMessageAt: messageAt,
+                  unreadCount: 1,
+                },
+                select: { id: true },
+              })
+
+              const savedMessage = await tx.message.create({
                 data: {
                   workspaceId,
-                  name: contactName,
-                  leadSourceId: leadSource.id,
-                  phone: waId,
+                  conversationId: conversation.id,
+                  direction: Direction.in,
+                  externalMessageId: msg.id,
+                  text,
+                  mediaUrl,
+                  mediaType,
+                  status: MessageStatus.sent,
+                  createdAt: messageAt,
+                },
+                select: {
+                  id: true,
+                  externalMessageId: true,
+                  text: true,
+                  mediaUrl: true,
+                  mediaType: true,
+                  direction: true,
+                  createdAt: true,
                 },
               })
-            contactId = contact.id
 
-            contactIdentity = await prisma.contactIdentity.create({
-              data: {
-                workspaceId,
-                contactId,
-                provider: Provider.whatsapp,
-                externalId: waId,
-                phone: waId,
+              return { conversationId: conversation.id, savedMessage }
+            }, PERSIST_TRANSACTION_OPTIONS)
+          } catch (err) {
+            if (isMessageAlreadyPersistedError(err)) {
+              // Xabar oldingi urinishda allaqachon saqlangan — qayta ishlamaymiz.
+              logger.warn(
+                { workspaceId, externalEventId },
+                "[whatsapp webhook] message already persisted; acknowledging redelivery"
+              )
+              continue
+            }
+
+            failedMessages += 1
+            await recordWebhookLog({
+              workspaceId,
+              externalEventId,
+              status: "error",
+              message: err instanceof Error ? err.message : "Unknown error",
+            }).catch(() => {})
+
+            if (idempotent?.id) {
+              await prisma.webhookIdempotency.delete({ where: { id: idempotent.id } }).catch(() => {})
+            }
+
+            await captureError(err, { workspaceId, externalEventId, stage: "process" })
+            continue
+          }
+
+          // 2) Ikkilamchi side-effect'lar: xabar saqlangan, shuning uchun bu
+          //    yerdagi xato retry'ga olib kelmaydi (aks holda P2002 loop).
+          const { conversationId, savedMessage } = persisted
+          try {
+            await recordWebhookLog({
+              workspaceId,
+              externalEventId,
+              status: "processed",
+              message: "Inbound WhatsApp message processed",
+              metadata: {
+                conversationId,
+                messageId: savedMessage.id,
+                chatId: waId,
+                hasMedia: Boolean(mediaUrl),
               },
             })
-          }
 
-          const conversation = await prisma.conversation.upsert({
-            where: {
-              workspaceId_channelAccountId_externalChatId: {
-                workspaceId,
-                channelAccountId: account.id,
-                externalChatId: waId,
-              },
-            },
-            update: {
-              lastMessageAt: messageAt,
-              unreadCount: { increment: 1 },
-              contactId,
-              channelAccountId: account.id,
-            },
-            create: {
+            await recordTimelineEvent({
               workspaceId,
-              channelAccountId: account.id,
-              externalChatId: waId,
-              contactId,
-              lastMessageAt: messageAt,
-              unreadCount: 1,
-            },
-          })
-
-          const savedMessage = await prisma.message.create({
-            data: {
-              workspaceId,
-              conversationId: conversation.id,
-              direction: Direction.in,
-              externalMessageId: msg.id,
-              text,
-              mediaUrl,
-              mediaType,
-              status: MessageStatus.sent,
-              createdAt: messageAt,
-            },
-          })
-
-          await recordWebhookLog({
-            workspaceId,
-            externalEventId,
-            status: "processed",
-            message: "Inbound WhatsApp message processed",
-            metadata: {
-              conversationId: conversation.id,
-              messageId: savedMessage.id,
-              chatId: waId,
-              hasMedia: Boolean(mediaUrl),
-            },
-          })
-
-          await recordTimelineEvent({
-            workspaceId,
-            entityType: TimelineEntityType.conversation,
-            entityId: conversation.id,
-            type: "message.received.whatsapp",
-            payload: {
-              messageId: savedMessage.id,
-              externalMessageId: savedMessage.externalMessageId,
-              text: savedMessage.text,
-              mediaUrl: savedMessage.mediaUrl,
-              mediaType: savedMessage.mediaType,
-              chatId: waId,
-            },
-          })
-
-          await emitEvent({
-            name: "message.received",
-            workspaceId,
-            entityType: TimelineEntityType.conversation,
-            entityId: conversation.id,
-            payload: {
-              conversationId: conversation.id,
-              messageId: savedMessage.id,
-              channel: Provider.whatsapp,
-            },
-          })
-
-          await broadcastRealtime(workspaceId, {
-            type: "message.received",
-            payload: {
-              conversationId: conversation.id,
-              messageId: savedMessage.id,
-              message: {
-                id: savedMessage.id,
+              entityType: TimelineEntityType.conversation,
+              entityId: conversationId,
+              type: "message.received.whatsapp",
+              payload: {
+                messageId: savedMessage.id,
+                externalMessageId: savedMessage.externalMessageId,
                 text: savedMessage.text,
-                mediaType: savedMessage.mediaType,
                 mediaUrl: savedMessage.mediaUrl,
-                hasMedia: Boolean(savedMessage.mediaUrl),
-                direction: savedMessage.direction,
-                createdAt: savedMessage.createdAt,
+                mediaType: savedMessage.mediaType,
+                chatId: waId,
               },
-            },
-          })
+            })
+
+            await emitEvent({
+              name: "message.received",
+              workspaceId,
+              entityType: TimelineEntityType.conversation,
+              entityId: conversationId,
+              payload: {
+                conversationId,
+                messageId: savedMessage.id,
+                channel: Provider.whatsapp,
+              },
+            })
+
+            await broadcastRealtime(workspaceId, {
+              type: "message.received",
+              payload: {
+                conversationId,
+                messageId: savedMessage.id,
+                message: {
+                  id: savedMessage.id,
+                  text: savedMessage.text,
+                  mediaType: savedMessage.mediaType,
+                  mediaUrl: savedMessage.mediaUrl,
+                  hasMedia: Boolean(savedMessage.mediaUrl),
+                  direction: savedMessage.direction,
+                  createdAt: savedMessage.createdAt,
+                },
+              },
+            })
+          } catch (err) {
+            logger.error(
+              { err, workspaceId, externalEventId, conversationId },
+              "[whatsapp webhook] post-persist side effects failed"
+            )
+            await captureError(err, { workspaceId, externalEventId, stage: "post-process" })
+          }
 
           invalidateConversationsCache(workspaceId).catch(() => {})
-        } catch (err) {
-          await recordWebhookLog({
-            workspaceId,
-            externalEventId,
-            status: "error",
-            message: err instanceof Error ? err.message : "Unknown error",
-          }).catch(() => {})
-
-          if (idempotent?.id) {
-            await prisma.webhookIdempotency.delete({ where: { id: idempotent.id } }).catch(() => {})
-          }
-
-          await captureError(err, { workspaceId, externalEventId, stage: "process" })
         }
       }
     }
+  } catch (err) {
+    logger.error({ err }, "[whatsapp webhook] processing error")
+    return NextResponse.json({ ok: false }, { status: 500 })
+  }
+
+  if (failedMessages > 0) {
+    return NextResponse.json({ ok: false, failedMessages }, { status: 500 })
   }
 
   return NextResponse.json({ ok: true })

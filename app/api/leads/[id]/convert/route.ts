@@ -2,9 +2,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
-import { canAccessEntity, hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
-import { leadManagementService } from "@/lib/server/services/lead-management.service"
+import {
+  LEAD_ALREADY_CONVERTED_ERROR,
+  leadManagementService,
+} from "@/lib/server/services/lead-management.service"
+import { canAccessLead } from "@/lib/server/services/lead-access"
 
 export const dynamic = "force-dynamic"
 
@@ -39,7 +43,7 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
   const lead = await leadService.findById(id, workspaceId)
   if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 })
 
-  if (!(await canAccessEntity(auth, lead, "leads:edit_all"))) {
+  if (!(await canAccessLead(auth, lead, "leads:edit_all"))) {
     return NextResponse.json({ error: "No permission to convert this lead" }, { status: 403 })
   }
 
@@ -49,6 +53,15 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
     return NextResponse.json({ success: true, dealId: created.id })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
+    if (message === LEAD_ALREADY_CONVERTED_ERROR) {
+      return NextResponse.json({ error: message, code: "LEAD_ALREADY_CONVERTED" }, { status: 409 })
+    }
+    if (message === "Lead not found" || message === "Stage not found") {
+      return NextResponse.json({ error: message }, { status: 404 })
+    }
+    if (message.startsWith("Forbidden")) {
+      return NextResponse.json({ error: message }, { status: 403 })
+    }
     return NextResponse.json({ error: message }, { status: 400 })
   }
 })

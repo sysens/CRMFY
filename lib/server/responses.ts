@@ -32,6 +32,7 @@ export type ApiErrorCode =
   | "VALIDATION_ERROR"
   | "DATABASE_ERROR"
   | "NO_WORKSPACE"
+  | "MODULE_DISABLED"
 
 export interface ApiErrorResponse {
   error: string
@@ -78,6 +79,14 @@ export function unauthorized(message = "Autentifikatsiya talab qilinadi"): NextR
 
 export function forbidden(message = "Ruxsat yo'q"): NextResponse<ApiErrorResponse> {
   return createErrorResponse(message, 403, "FORBIDDEN")
+}
+
+export function moduleDisabled(moduleLabel: string): NextResponse<ApiErrorResponse> {
+  return createErrorResponse(
+    `"${moduleLabel}" moduli bu workspace uchun yoqilmagan. Sozlamalar → Modullar bo'limidan yoqing.`,
+    403,
+    "MODULE_DISABLED"
+  )
 }
 
 export function notFound(message = "Topilmadi"): NextResponse<ApiErrorResponse> {

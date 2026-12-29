@@ -39,6 +39,7 @@ export const RANDEVU_MESSAGES = {
   
   // Error messages
   API_LIMIT_REACHED: 'API limit tugadi. Iltimos, keyinroq qayta urinib ko\'ring.',
+  CAPTCHA_SOLVER_DISABLED: 'Avtomatik tekshirish o\'chirilgan (captcha yechish xizmati sozlanmagan).',
   INVALID_CREDENTIALS: 'Ma\'lumotlar noto\'g\'ri yoki ariza topilmadi',
   MAX_ATTEMPTS_REACHED: (attempts: number) => `${attempts} ta urinishdan keyin muvaffaqiyatsiz`,
   UNKNOWN_ERROR: 'Noma\'lum xatolik',

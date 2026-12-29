@@ -1,7 +1,6 @@
-import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 
-import { findContactByIdentifiers, normalizeEmail, normalizePhone } from "@/lib/server/contacts"
+import { normalizeEmail, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
@@ -13,22 +12,34 @@ import {
   getTrustedWebformSubmissionContext,
 } from "@/lib/server/webforms/public-origin"
 
-type WebformField = {
-  key: string
-  label: string
-  type: string
-  required?: boolean
-}
-
-import { upsertCustomFieldValues } from "@/lib/server/custom-fields"
 import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { calculateLeadPriority } from "@/lib/server/scoring"
+import {
+  applyWebformCustomFieldValues,
+  parseWebformFields,
+  resolveWebformContact,
+  resolveWebformCustomFieldValues,
+  runWithUniqueConstraintRetry,
+} from "@/lib/server/webforms/lead-intake"
 import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 import {
   getWebformSubmissionCookieName,
   validateWebformSubmissionToken,
 } from "@/lib/server/webforms/submission-token"
 import { getTurnstileConfigError, verifyTurnstileToken } from "@/lib/server/webforms/turnstile"
+
+/** Lead/contact maydonlariga map qilingan yoki xizmat kalitlari — custom field sifatida yozilmaydi. */
+const RESERVED_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
+  "name",
+  "full_name",
+  "firstName",
+  "email",
+  "phone",
+  "tel",
+  "message",
+  "turnstileToken",
+  "_hp_",
+])
 
 export async function OPTIONS(req: NextRequest) {
   const trustedOrigin = getTrustedWebformOrigin(req)
@@ -163,7 +174,7 @@ export async function POST(
       )
     }
 
-    const fields = webform.fieldsJson as WebformField[]
+    const fields = parseWebformFields(webform.fieldsJson)
     const errors: string[] = []
 
     for (const field of fields) {
@@ -193,39 +204,26 @@ export async function POST(
           : null
     )
 
-    const result = await prisma.$transaction(async (tx: TransactionClient) => {
-      const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform", tx)
-      const existing = await findContactByIdentifiers({
-        workspaceId: webform.workspaceId,
-        email,
-        phone,
-        db: tx,
-      })
+    // Anonim kirish faqat formada sozlangan maydonlarni custom field sifatida yozishi mumkin.
+    // Faqat o'qish — transaction'dan oldin; yozish commit'dan keyin (tx abort bo'lmasligi uchun).
+    const customFieldValues = await resolveWebformCustomFieldValues({
+      workspaceId: webform.workspaceId,
+      payload: sanitizedPayload,
+      allowedKeys: new Set(fields.map((field) => field.key)),
+      reservedKeys: RESERVED_PAYLOAD_KEYS,
+    })
 
-      let contactId: string
-      if (existing) {
-        await tx.contact.update({
-          where: { id: existing.id },
-            data: {
-              name: existing.name || name,
-              email: email ?? existing.email,
-              phone: phone ?? existing.phone,
-              leadSourceId: existing.leadSourceId ?? leadSource.id,
-            },
+    const result = await runWithUniqueConstraintRetry(
+      () => prisma.$transaction(async (tx: TransactionClient) => {
+        const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform", tx)
+        // Mavjud contact'ning email/phone va to'ldirilgan maydonlari public input bilan o'zgartirilmaydi
+        const contactId = await resolveWebformContact(tx, {
+          workspaceId: webform.workspaceId,
+          name,
+          email,
+          phone,
+          leadSourceId: leadSource.id,
         })
-        contactId = existing.id
-      } else {
-        const created = await tx.contact.create({
-            data: {
-              workspaceId: webform.workspaceId,
-              name,
-              email,
-              phone,
-              leadSourceId: leadSource.id,
-            },
-        })
-        contactId = created.id
-      }
 
         const priority = calculateLeadPriority({ hasEmail: !!email, hasPhone: !!phone })
 
@@ -249,38 +247,6 @@ export async function POST(
             ...(defaultOwner ? { ownerId: defaultOwner.userId } : {}),
           },
         })
-
-        // Payload'dagi qo'shimcha fieldlarni custom field definition'larga map qilamiz
-        const STANDARD_KEYS = new Set(["name", "full_name", "firstName", "email", "phone", "tel",
-          "message", "turnstileToken", "_hp_"])
-        const extraKeys = Object.keys(sanitizedPayload).filter((k) => !STANDARD_KEYS.has(k))
-        if (extraKeys.length > 0) {
-          const cfDefs = await tx.customFieldDefinition.findMany({
-            where: {
-              workspaceId: webform.workspaceId,
-              entityType: CustomFieldEntityType.lead,
-              deletedAt: null,
-              key: { in: extraKeys },
-            },
-            select: { id: true, key: true },
-          })
-          const cfValues = cfDefs
-            .filter((d: { id: string; key: string }) => sanitizedPayload[d.key] !== null && sanitizedPayload[d.key] !== undefined)
-            .map((d: { id: string; key: string }) => ({ fieldId: d.id, value: sanitizedPayload[d.key] }))
-          if (cfValues.length > 0) {
-            try {
-              await upsertCustomFieldValues({
-                workspaceId: webform.workspaceId,
-                entityType: CustomFieldEntityType.lead,
-                entityId: lead.id,
-                values: cfValues,
-                db: tx,
-              })
-            } catch (cfErr) {
-              logger.warn({ err: cfErr, webformId: id, leadId: lead.id }, "Submit custom field mapping failed")
-            }
-          }
-        }
 
         const deal = await tx.deal.create({
           data: {
@@ -336,6 +302,15 @@ export async function POST(
         })
 
         return { contactId, leadId: lead.id, dealId: deal.id, priority }
+      }),
+      { webformId: id }
+    )
+
+      await applyWebformCustomFieldValues({
+        workspaceId: webform.workspaceId,
+        webformId: webform.id,
+        leadId: result.leadId,
+        values: customFieldValues,
       })
 
       return NextResponse.json(

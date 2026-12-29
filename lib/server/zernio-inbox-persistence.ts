@@ -1,4 +1,3 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import type { ChannelAccount } from "@prisma/client"
 
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
@@ -321,6 +320,13 @@ export async function ensureZernioContact(
   const realUsername = participantUsernameFromConversation(conversation)
 
   const identityId = firstNonEmpty(conversation.participantId, conversation.id) ?? conversation.id
+
+  // Bir workspace'dagi ikki xil kanal (yoki parallel sync) bir xil mijoz uchun
+  // bir vaqtda contact yaratmasligi uchun: tx-darajasidagi advisory lock, so'ng
+  // qayta tekshiruv. (P2002 tx ichida ushlanmaydi — tx abort bo'lardi.)
+  const identityLockKey = `${account.workspaceId}|${account.provider}|${identityId}`
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identityLockKey}::text))`
+
   const existingIdentity = await tx.contactIdentity.findUnique({
     where: {
       workspaceId_provider_externalId: {
@@ -509,43 +515,60 @@ export async function syncZernioMessage(
     return { createdIncoming: false }
   }
 
-  try {
-    const saved = await tx.message.create({
-      data: {
+  // Interaktiv tranzaksiya ichida P2002 ni ushlab bo'lmaydi: Postgres xatodan
+  // keyin tx'ni abort qiladi va keyingi har bir so'rov 25P02 bilan yiqiladi.
+  // Shuning uchun `INSERT ... ON CONFLICT DO NOTHING` (createMany skipDuplicates)
+  // ishlatamiz: parallel sync allaqachon yozgan bo'lsa count = 0 bo'ladi.
+  const inserted = await tx.message.createMany({
+    data: [
+      {
         workspaceId: account.workspaceId,
         conversationId,
         externalMessageId,
         ...data,
       },
-      select: {
-        id: true,
-        direction: true,
-        text: true,
-        mediaUrl: true,
-        mediaType: true,
-        mediaGroupId: true,
-        createdAt: true,
+    ],
+    skipDuplicates: true,
+  })
+  if (inserted.count === 0) {
+    return { createdIncoming: false }
+  }
+
+  const saved = await tx.message.findUnique({
+    where: {
+      workspaceId_conversationId_externalMessageId: {
+        workspaceId: account.workspaceId,
+        conversationId,
+        externalMessageId,
       },
-    })
-    const directionUi: "in" | "out" = saved.direction === Direction.out ? "out" : "in"
-    const hasMedia = Boolean(saved.mediaUrl || saved.mediaType || saved.mediaGroupId)
-    return {
-      createdIncoming: saved.direction === Direction.in,
-      newRealtimeMessage: {
-        id: saved.id,
-        direction: directionUi,
-        text: saved.text ?? null,
-        mediaUrl: saved.mediaUrl ?? null,
-        mediaType: saved.mediaType ?? null,
-        mediaGroupId: saved.mediaGroupId ?? null,
-        createdAt: saved.createdAt,
-        hasMedia,
-      },
-    }
-  } catch (error) {
-    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return { createdIncoming: false }
-    }
-    throw error
+    },
+    select: {
+      id: true,
+      direction: true,
+      text: true,
+      mediaUrl: true,
+      mediaType: true,
+      mediaGroupId: true,
+      createdAt: true,
+    },
+  })
+  if (!saved) {
+    return { createdIncoming: false }
+  }
+
+  const directionUi: "in" | "out" = saved.direction === Direction.out ? "out" : "in"
+  const hasMedia = Boolean(saved.mediaUrl || saved.mediaType || saved.mediaGroupId)
+  return {
+    createdIncoming: saved.direction === Direction.in,
+    newRealtimeMessage: {
+      id: saved.id,
+      direction: directionUi,
+      text: saved.text ?? null,
+      mediaUrl: saved.mediaUrl ?? null,
+      mediaType: saved.mediaType ?? null,
+      mediaGroupId: saved.mediaGroupId ?? null,
+      createdAt: saved.createdAt,
+      hasMedia,
+    },
   }
 }

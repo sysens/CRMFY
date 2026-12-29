@@ -196,6 +196,7 @@ export async function handleIncomingTelegramMessage(
         id: true,
         workspaceId: true,
         userId: true,
+        status: true,
         credentials: true,
         members: {
           orderBy: {
@@ -220,6 +221,17 @@ export async function handleIncomingTelegramMessage(
 
     if (!account) {
       logger.warn({ channelAccountId }, 'Channel account not found for telegram message')
+      return
+    }
+    if (account.status === 'disconnected') {
+      logger.info({ channelAccountId }, 'Ignoring telegram message for disconnected channel account')
+      return
+    }
+    if (account.workspaceId !== workspaceId) {
+      logger.warn(
+        { channelAccountId, payloadWorkspaceId: workspaceId },
+        'Telegram message workspace does not match channel account; ignoring'
+      )
       return
     }
     const accountUserId = resolveTelegramAccountDefaultOwnerUserId(account)
@@ -416,6 +428,10 @@ export async function handleIncomingTelegramMessage(
       }
 
       const recentWindowStart = new Date(messageAt.getTime() - 2 * 60 * 1000)
+      // messageAt is Telegram's message.date (second precision, provider clock); the CRM row was
+      // created with ms precision on our clock, so allow it to be slightly "after" messageAt
+      // (second truncation + clock skew).
+      const recentWindowEnd = new Date(messageAt.getTime() + 60 * 1000)
       const recentOutgoing = await prisma.message.findFirst({
         where: {
           workspaceId,
@@ -423,7 +439,7 @@ export async function handleIncomingTelegramMessage(
           direction: Direction.out,
           externalMessageId: null,
           deletedAt: null,
-          createdAt: { gte: recentWindowStart, lte: messageAt },
+          createdAt: { gte: recentWindowStart, lte: recentWindowEnd },
           text: outboundText,
           mediaType: outboundMediaType ?? null,
         },
@@ -734,6 +750,7 @@ export async function handleIncomingTelegramMessage(
           fileId: mediaInfo.fileId,
           fileName: mediaInfo.fileName || `${workspaceId}/telegram/${mediaInfo.fileId}`,
           mediaType: mediaInfo.mimeType || (mediaInfo.isVideoNote ? "video_note" : "application/octet-stream"),
+          ...(typeof mediaInfo.fileSize === "number" ? { fileSize: mediaInfo.fileSize } : {}),
         })
       } catch (error) {
         logger.error({ err: error, messageId: savedMessage.id, workspaceId }, "Failed to enqueue telegram media download")

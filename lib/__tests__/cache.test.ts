@@ -12,6 +12,7 @@ import {
   invalidateContactCache,
   invalidateDealCache,
   withCache,
+  getDashboardCacheVersion,
 } from '../server/cache'
 
 // Type definitions for mocks
@@ -37,6 +38,7 @@ vi.mock('../server/redis', () => ({
     scan: vi.fn(),
     sadd: vi.fn(),
     smembers: vi.fn(),
+    incr: vi.fn(),
   },
 }))
 
@@ -247,19 +249,14 @@ describe('Cache', () => {
   })
 
   describe('invalidateWorkspaceCache', () => {
-    it('should invalidate all workspace-related cache', async () => {
-      mockRedisScan
-        .mockResolvedValueOnce(['0', ['swr:dashboard:stats:v5:ws-123:1']])
-        .mockResolvedValueOnce(['0', ['swr:dashboard:stats:v6:ws-123:1']])
-        .mockResolvedValueOnce(['0', ['pipelines:ws-123:1']])
+    it('should bump the dashboard cache version and invalidate pipeline/workspace cache', async () => {
+      mockRedisScan.mockResolvedValueOnce(['0', ['pipelines:ws-123:1']])
 
       await invalidateWorkspaceCache('ws-123')
 
-      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'swr:dashboard:stats:v5:ws-123:*', count: 200 })
-      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'swr:dashboard:stats:v6:ws-123:*', count: 200 })
+      expect(redis.incr).toHaveBeenCalledWith('dashboard:ver:ws-123')
+      expect(redis.scan).toHaveBeenCalledTimes(1)
       expect(redis.scan).toHaveBeenCalledWith('0', { match: 'pipelines:ws-123:*', count: 200 })
-      expect(redis.del).toHaveBeenCalledWith('swr:dashboard:stats:v5:ws-123:1')
-      expect(redis.del).toHaveBeenCalledWith('swr:dashboard:stats:v6:ws-123:1')
       expect(redis.del).toHaveBeenCalledWith('pipelines:ws-123:1')
       expect(redis.del).toHaveBeenCalledWith('workspace:ws-123')
     })
@@ -274,18 +271,22 @@ describe('Cache', () => {
   })
 
   describe('invalidateDealCache', () => {
-    it('should invalidate deal cache and related data', async () => {
-      mockRedisScan
-        .mockResolvedValueOnce(['0', ['swr:dashboard:stats:v5:ws-456:1']])
-        .mockResolvedValueOnce(['0', ['swr:dashboard:stats:v6:ws-456:1']])
-
+    it('should invalidate deal cache and bump the dashboard version without SCAN', async () => {
       await invalidateDealCache('deal-123', 'ws-456')
 
       expect(redis.del).toHaveBeenCalledWith('deal:deal-123')
-      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'swr:dashboard:stats:v5:ws-456:*', count: 200 })
-      expect(redis.scan).toHaveBeenCalledWith('0', { match: 'swr:dashboard:stats:v6:ws-456:*', count: 200 })
-      expect(redis.del).toHaveBeenCalledWith('swr:dashboard:stats:v5:ws-456:1')
-      expect(redis.del).toHaveBeenCalledWith('swr:dashboard:stats:v6:ws-456:1')
+      expect(redis.incr).toHaveBeenCalledWith('dashboard:ver:ws-456')
+      expect(redis.scan).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('getDashboardCacheVersion', () => {
+    it('should read the numeric version and default to 0', async () => {
+      mockRedisGet.mockResolvedValueOnce('7')
+      await expect(getDashboardCacheVersion('ws-1')).resolves.toBe(7)
+
+      mockRedisGet.mockResolvedValueOnce(null)
+      await expect(getDashboardCacheVersion('ws-1')).resolves.toBe(0)
     })
   })
 

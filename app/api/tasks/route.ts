@@ -29,6 +29,16 @@ function parsePreset(value: string | null): TaskPreset | null {
   return null
 }
 
+const MAX_TASK_LIMIT = 500
+const MAX_TASK_OFFSET = 10_000
+
+function parseBoundedInt(value: string | null, fallback: number, min: number, max: number): number | null {
+  if (value === null || value.trim() === "") return fallback
+  const parsed = Number(value)
+  if (!Number.isFinite(parsed)) return null
+  return Math.min(Math.max(Math.trunc(parsed), min), max)
+}
+
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "tasks", "view"))) {
     return forbidden("Sizda vazifalarni ko'rish huquqi yo'q")
@@ -39,21 +49,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const includeDone = url.searchParams.get("includeDone") === "true"
   const doneParamRaw = url.searchParams.get("done")
   const doneParam = doneParamRaw === null ? undefined : doneParamRaw === "true" ? true : doneParamRaw === "false" ? false : null
-  const tzOffsetMinutesRaw = url.searchParams.get("tzOffsetMinutes")
-  const tzOffsetMinutes = tzOffsetMinutesRaw ? Number(tzOffsetMinutesRaw) : undefined
   const contactId = url.searchParams.get("contactId") || undefined
   const dealId = url.searchParams.get("dealId") || undefined
   const leadId = url.searchParams.get("leadId") || undefined
   const ownerId = url.searchParams.get("ownerId") || undefined
-  const limitParam = Number(url.searchParams.get("limit") || 200)
   const canViewAllTasks = await hasPermissionForAuth(auth, "tasks:view_all")
+  // tasks:view_all bo'lmasa: foydalanuvchi mas'ul YOKI ijrochi bo'lgan vazifalar
+  const visibleToUserId = canViewAllTasks ? undefined : auth.user.id
 
   if (presetParam === "all_buckets") {
-    const result = await taskService.findAllBuckets(
-      auth.workspace.id,
-      canViewAllTasks ? undefined : auth.user.id,
-      tzOffsetMinutes
-    )
+    const result = await taskService.findAllBuckets(auth.workspace.id, visibleToUserId)
     return jsonSuccess(result)
   }
 
@@ -65,8 +70,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     return badRequest("Noto'g'ri done parametri")
   }
 
-  if (Number.isNaN(tzOffsetMinutes)) {
-    return badRequest("Noto'g'ri tzOffsetMinutes qiymati")
+  const limit = parseBoundedInt(url.searchParams.get("limit"), 200, 1, MAX_TASK_LIMIT)
+  if (limit === null) {
+    return badRequest("Noto'g'ri limit qiymati")
+  }
+
+  const offset = parseBoundedInt(url.searchParams.get("offset"), 0, 0, MAX_TASK_OFFSET)
+  if (offset === null) {
+    return badRequest("Noto'g'ri offset qiymati")
   }
 
   const fromParam = url.searchParams.get("from")
@@ -76,22 +87,29 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if ((fromDate && Number.isNaN(fromDate.getTime())) || (toDate && Number.isNaN(toDate.getTime()))) {
     return badRequest("Noto'g'ri sana oralig'i")
   }
+  if (fromDate && toDate && fromDate > toDate) {
+    return badRequest("Noto'g'ri sana oralig'i")
+  }
 
+  const isDone = doneParam !== undefined ? doneParam : (includeDone ? undefined : false)
   const result = await taskService.findMany({
     workspaceId: auth.workspace.id,
     contactId,
     dealId,
     leadId,
-    ownerId: canViewAllTasks ? ownerId : auth.user.id,
-    isDone: doneParam !== undefined ? doneParam : (includeDone ? undefined : false),
+    ownerId,
+    visibleToUserId,
+    isDone,
     preset: parsePreset(presetParam) || undefined,
     from: fromDate,
     to: toDate,
-    tzOffsetMinutes,
-    limit: limitParam,
+    limit,
+    offset,
+    // Bajarilganlar ro'yxati: eng so'nggi bajarilgani birinchi
+    orderBy: isDone === true ? "doneAt" : "dueAt",
   })
 
-  return jsonSuccess({ tasks: result.data })
+  return jsonSuccess({ tasks: result.data, hasMore: result.hasMore })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {

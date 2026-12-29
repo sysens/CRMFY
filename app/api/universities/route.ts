@@ -138,7 +138,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   )
 
   return jsonSuccess({ universities: serializedUniversities })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "create"))) {
@@ -313,4 +313,4 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   return jsonSuccess({ university }, 201)
-})
+}, { requiredModule: "education" })

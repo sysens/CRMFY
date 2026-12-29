@@ -3,9 +3,9 @@ import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/server/logger';
 
 export interface TurkeyApplicationData {
-  registrationNumber?: string; // 2026-11-0040386
-  documentNumber?: string; // FA9081227
-  phone?: string; // 5010088801
+  registrationNumber?: string; // 2026-11-0000001
+  documentNumber?: string; // AB1234567
+  phone?: string; // 5000000001
   email?: string; // informer@gmail.com
 }
 
@@ -58,7 +58,8 @@ export class PDFParserService {
     try {
       const text = await extractTextFromPDF(pdfBuffer);
       
-      logger.info({ textLength: text.length, textSample: text.substring(0, 500) }, 'PDF text extracted');
+      // Matn namunasi loglanmaydi: unda pasport/shaxsiy ma'lumotlar bo'ladi.
+      logger.info({ textLength: text.length }, 'PDF text extracted');
 
       const result: TurkeyApplicationData = {};
 
@@ -68,7 +69,7 @@ export class PDFParserService {
         .replace(/[\u0130]/g, 'I') // Turkish dotted I -> I
         .replace(/\s+/g, ' ');
 
-      // 1. Registration Number (2026-11-0040386)
+      // 1. Registration Number (2026-11-0000001)
       const regNumberMatch = normalizedText.match(/Registration\s*Number[:\s)]*(\d{4}-\d{2}-\d{7})/i) ||
                              normalizedText.match(/Kayit\s*Numarasi[:\s)]*(\d{4}-\d{2}-\d{7})/i) ||
                              normalizedText.match(/(\d{4}-\d{2}-\d{7})/);
@@ -76,7 +77,7 @@ export class PDFParserService {
         result.registrationNumber = regNumberMatch[1];
       }
 
-      // 2. Number of Document / Belge No (FA9081227)
+      // 2. Number of Document / Belge No (AB1234567)
       const docNumberMatch = normalizedText.match(/Number\s+of\s+Document[:\s)]*([A-Z]{1,2}\d{6,8})/i) ||
                              normalizedText.match(/Belge\s*No[:\s)]*([A-Z]{1,2}\d{6,8})/i) ||
                              normalizedText.match(/Document[:\s)]*([A-Z]{1,2}\d{6,8})/i) ||
@@ -85,7 +86,7 @@ export class PDFParserService {
         result.documentNumber = docNumberMatch[1];
       }
 
-      // 3. Phone 1 (5010088801)
+      // 3. Phone 1 (5000000001)
       const phoneMatch = normalizedText.match(/Phone\s*1[:\s)]*(\d{10,11})/i) ||
                         normalizedText.match(/Telefon\s*1[:\s)]*(\d{10,11})/i) ||
                         normalizedText.match(/Telefon[:\s)]*(\d{10,11})/i) ||
@@ -102,7 +103,12 @@ export class PDFParserService {
         result.email = emailMatch[1].toLowerCase();
       }
 
-      logger.info({ result }, 'PDF data extracted');
+      logger.info({
+        hasRegistrationNumber: !!result.registrationNumber,
+        hasDocumentNumber: !!result.documentNumber,
+        hasPhone: !!result.phone,
+        hasEmail: !!result.email,
+      }, 'PDF data extracted');
 
       Sentry.addBreadcrumb({
         category: 'pdf.parse',

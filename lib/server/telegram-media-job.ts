@@ -20,7 +20,7 @@ const telegramChannels = {
 
 export { TELEGRAM_MEDIA_PROCESSING_TIMEOUT_MS, TELEGRAM_MEDIA_WAIT_TIMEOUT_MS }
 
-const NON_RETRYABLE_MEDIA_CODES = new Set(["FILE_REFERENCE_EXPIRED"])
+const NON_RETRYABLE_MEDIA_CODES = new Set(["FILE_REFERENCE_EXPIRED", "FILE_TOO_LARGE"])
 
 function isNonRetryableMediaResponse(result: { success: boolean; code?: string; error?: string }): boolean {
   if (result.success) return false
@@ -36,6 +36,8 @@ export type TelegramMediaJobData = {
   fileId: string
   fileName: string
   mediaType: string
+  /** Optional provider file size (bytes); telegram-service rejects oversized files before downloading. */
+  fileSize?: number
 }
 
 export async function processTelegramMediaJob(data: TelegramMediaJobData): Promise<void> {
@@ -80,6 +82,7 @@ export async function processTelegramMediaJob(data: TelegramMediaJobData): Promi
         workspaceId: data.workspaceId,
         fileId: data.fileId,
         requestId,
+        ...(typeof data.fileSize === "number" ? { fileSize: data.fileSize } : {}),
       })
     )
 
@@ -95,7 +98,7 @@ export async function processTelegramMediaJob(data: TelegramMediaJobData): Promi
             code: result.code,
             error: result.error,
           },
-          "Telegram media download skipped because the file reference is no longer reusable"
+          "Telegram media download skipped (non-retryable: expired file reference or file too large)"
         )
         return
       }

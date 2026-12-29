@@ -4,6 +4,16 @@ import { prisma } from './db';
 import { redis } from './redis';
 import { logger } from './logger';
 import { createQueue } from "./queue";
+import {
+  AUTOMATION_MAX_DEPTH,
+  applyAutomationChain,
+  readAutomationDepth,
+  readOriginRuleId,
+  type AutomationChainPayload,
+} from "./automations/chain";
+
+export { AUTOMATION_MAX_DEPTH };
+export type { AutomationChainPayload };
 
 export const EVENTS = {
   NOTIFICATION: 'notification',
@@ -25,13 +35,86 @@ export interface TimelineEventInput {
   payload?: Record<string, unknown>;
 }
 
+/*
+ * Avtomatlashtirish zanjiri metama'lumotlari (rekursiya himoyasi) — qarang:
+ * lib/server/automations/chain.ts. Robot ishlayotganda chiqarilgan har bir event
+ * payload'iga `automationDepth` (zanjir chuqurligi) va `originRuleId` (zanjirni
+ * boshlagan qoida) avtomatik qo'shiladi. Runner'lar depth >= AUTOMATION_MAX_DEPTH
+ * bo'lgan eventlarni tashlab yuboradi.
+ */
+
+/** Lid statusi o'zgarganda (lead service tomonidan) chiqariladigan event. */
+export const LEAD_STATUS_CHANGED_EVENT = "lead.status_changed" as const;
+
+export interface LeadStatusChangedEventPayload extends AutomationChainPayload {
+  workspaceId: string;
+  leadId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actorUserId: string | null;
+  [key: string]: unknown;
+}
+
+/**
+ * Tizimda ma'lum bo'lgan (navbatga qo'yiladigan) event nomlari.
+ * `AppEvent.name` orqaga moslik uchun `string` bo'lib qoladi.
+ */
+export type KnownAppEventName =
+  | "deal.created"
+  | "deal.stage_changed"
+  | "deal.field_changed"
+  | "deal.owner_changed"
+  | "lead.created"
+  | typeof LEAD_STATUS_CHANGED_EVENT
+  | "application.status_changed"
+  | "visa.status_changed"
+  | "deadline.approaching"
+  | "message.received"
+  | "message.sent"
+  | "call.inbound"
+  | "call.outbound"
+  | "call.missed"
+  | "feedback_form.submitted"
+  | "chat.accepted"
+  | "chat.accept_timeout"
+  | "email.opened"
+  | "email.link_clicked"
+  | "email.inbound"
+  | "email.outbound_sent"
+  | "task.status_changed"
+  | "document.sender_signed"
+  | "document.recipient_signed"
+  | "document.all_signed"
+  | "document.viewed"
+  | "document.created"
+  | "payment.invoice_paid"
+  | "payment.order_paid"
+  | "payment.link_paid"
+  | "delivery.status_changed"
+  | "delivery.order_delivered"
+  | "qr_code.used"
+  | "resource.reserved"
+  | "crm_form.submitted"
+  | "customer_meeting.recorded"
+  | "customer.returning";
+
 export interface AppEvent {
-  name: string;
+  name: KnownAppEventName | (string & {});
   workspaceId: string;
   entityType: TimelineEntityType;
   entityId: string;
+  /** Ixtiyoriy `automationDepth` / `originRuleId` maydonlari — qarang: AutomationChainPayload */
   payload?: Record<string, unknown>;
   timestamp?: number;
+}
+
+/** Event payload'idan avtomatlashtirish zanjiri chuqurligini o'qiydi (yo'q bo'lsa 0). */
+export function getAutomationDepth(event: Pick<AppEvent, "payload"> | null | undefined): number {
+  return readAutomationDepth(event?.payload);
+}
+
+export function getOriginRuleId(event: Pick<AppEvent, "payload"> | null | undefined): string | null {
+  return readOriginRuleId(event?.payload);
 }
 
 type QueuedAppEvent = AppEvent & {
@@ -42,16 +125,18 @@ type QueuedAppEvent = AppEvent & {
 const EVENT_CHANNEL_PREFIX = 'events:workspace:';
 const EVENT_TTL = 60;
 const appEventsQueue = createQueue<QueuedAppEvent>(APP_EVENTS_QUEUE);
-const QUEUED_APP_EVENT_NAMES = new Set([
+const QUEUED_APP_EVENT_NAMES = new Set<string>([
   "deal.created",
   "deal.stage_changed",
   "deal.field_changed",
   "deal.owner_changed",
   "lead.created",
+  LEAD_STATUS_CHANGED_EVENT,
   "application.status_changed",
   "visa.status_changed",
   "deadline.approaching",
   "message.received",
+  "message.sent",
   "call.inbound",
   "call.outbound",
   "call.missed",
@@ -84,10 +169,23 @@ function shouldQueueAppEvent(event: AppEvent): boolean {
   return QUEUED_APP_EVENT_NAMES.has(event.name);
 }
 
+/** Webhook obunalari UI'si uchun: haqiqatan navbatga qo'yiladigan (yetkaziladigan) eventlar. */
+export function isQueuedAppEventName(name: string): boolean {
+  return QUEUED_APP_EVENT_NAMES.has(name);
+}
+
+export function getQueuedAppEventNames(): string[] {
+  return [...QUEUED_APP_EVENT_NAMES];
+}
+
 type EventEmitFailureMode = "log" | "throw";
 type EventEmitTaskResult = number | string | object | null | void;
 
-async function emitEventInternal(event: AppEvent, failureMode: EventEmitFailureMode): Promise<void> {
+async function emitEventInternal(inputEvent: AppEvent, failureMode: EventEmitFailureMode): Promise<void> {
+  // Robot (avtomatlashtirish) kontekstida chiqarilgan eventlarga zanjir chuqurligini qo'shamiz.
+  const chainedPayload = applyAutomationChain(inputEvent.payload);
+  const event: AppEvent =
+    chainedPayload === inputEvent.payload ? inputEvent : { ...inputEvent, payload: chainedPayload };
   const channel = `${EVENT_CHANNEL_PREFIX}${event.workspaceId}`;
   const eventData = {
     ...event,
@@ -152,6 +250,38 @@ export async function emitEvent(event: AppEvent): Promise<void> {
 
 export async function emitEventOrThrow(event: AppEvent): Promise<void> {
   await emitEventInternal(event, "throw")
+}
+
+/**
+ * Lid statusi o'zgarganini e'lon qiladi (avtomatlashtirish, workflow va webhook'lar oladi).
+ * Lead service shu helper'ni (yoki to'g'ridan-to'g'ri `emitEvent`ni) chaqiradi.
+ */
+export async function emitLeadStatusChanged(input: {
+  workspaceId: string;
+  leadId: string;
+  fromStatus: string | null;
+  toStatus: string;
+  actorUserId: string | null;
+  automationDepth?: number;
+  originRuleId?: string;
+}): Promise<void> {
+  if (input.fromStatus !== null && input.fromStatus === input.toStatus) return;
+  const payload: LeadStatusChangedEventPayload = {
+    workspaceId: input.workspaceId,
+    leadId: input.leadId,
+    fromStatus: input.fromStatus,
+    toStatus: input.toStatus,
+    actorUserId: input.actorUserId,
+    ...(input.automationDepth !== undefined ? { automationDepth: input.automationDepth } : {}),
+    ...(input.originRuleId ? { originRuleId: input.originRuleId } : {}),
+  };
+  await emitEvent({
+    name: LEAD_STATUS_CHANGED_EVENT,
+    workspaceId: input.workspaceId,
+    entityType: TimelineEntityType.lead,
+    entityId: input.leadId,
+    payload,
+  });
 }
 
 export async function getRecentEvents(workspaceId: string, limit: number = 10): Promise<AppEvent[]> {

@@ -44,5 +44,5 @@ export const POST = withAuth(
 
       throw error
     }
-  }
+  }, { requiredModule: "education" }
 )

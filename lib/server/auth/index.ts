@@ -14,6 +14,7 @@ export {
 export {
   hashPassword,
   verifyPassword,
+  getDummyPasswordHash,
   hashToken,
   generateToken,
   createResetToken,
@@ -31,6 +32,7 @@ export {
   revokeRefreshTokenValue,
   deleteSession,
   invalidateAllUserSessions,
+  invalidateOtherUserSessions,
   getAuth,
   switchWorkspace,
   sanitizeAuth,

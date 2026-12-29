@@ -16,9 +16,11 @@ import {
 } from "@/lib/server/entity-preferences"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { ensureStageScope } from "@/lib/server/pipeline-scope"
+import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 import * as repository from "@/lib/server/services/conversation.repository"
 import { getStatusFromStageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { orgStructureService } from "@/lib/server/services/org-structure"
+import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 
 const ACTIVE_APPLICATION_EXCLUDED_STATUSES = ["REJECTED", "CANCELLED"] as const
 const LEAD_STATUSES = ["NEW", "CONTACTED", "QUALIFIED", "JUNK"] as const
@@ -49,21 +51,13 @@ async function ensureConversationEditAccess(
   auth: AuthenticatedContext,
   conversation: {
     assignedUserId: string | null
-    channelAccount: { userId: string | null } | null
+    channelAccount: { userId: string | null; members?: Array<{ userId: string }> } | null
+    lead?: { ownerId: string | null } | null
+    contact?: { ownerId: string | null } | null
   }
 ) {
-  const { hasPermissionForAuth } = await import("@/lib/server/permissions")
-  const canEditAllConversations = await hasPermissionForAuth(auth, "inbox:edit_all")
-  if (canEditAllConversations) {
-    return
-  }
-
-  const isAssignedToCurrentUser = conversation.assignedUserId === auth.user.id
-  const isOwnUnassigned =
-    !conversation.assignedUserId && conversation.channelAccount?.userId === auth.user.id
-  if (!isAssignedToCurrentUser && !isOwnUnassigned) {
-    throw new Error("Forbidden")
-  }
+  // Ro'yxat/detail bilan bir xil yagona kirish qoidasi.
+  await assertConversationAccess(auth, conversation, "inbox:edit_all")
 }
 
 async function resolveWorkspaceMemberOrgUnitId(workspaceId: string, userId: string): Promise<string | null> {
@@ -129,6 +123,9 @@ export class ConversationEntityService {
       throw new Error("Conversation not found")
     }
     await ensureConversationEditAccess(auth, conversation)
+
+    // Ariza (Application) faqat "education" moduli yoqilgan workspace'larda avtomatik yaratiladi.
+    const educationModuleEnabled = await isWorkspaceModuleEnabled(workspaceId, "education")
 
     const fallbackConversationOrgUnitId = conversation.orgUnitId ??
       await resolveWorkspaceMemberOrgUnitId(workspaceId, conversation.assignedUserId ?? auth.user.id)
@@ -295,7 +292,11 @@ export class ConversationEntityService {
           data: { contactId: contact.id, leadId: lead.id, orgUnitId: leadOrgUnitId },
         })
 
-        if (educationPreference.universityId && educationPreference.programId) {
+        if (
+          educationModuleEnabled &&
+          educationPreference.universityId &&
+          educationPreference.programId
+        ) {
           const existingApplication = await tx.application.findFirst({
             where: {
               workspaceId,
@@ -427,7 +428,11 @@ export class ConversationEntityService {
         },
       })
 
-      if (educationPreference.universityId && educationPreference.programId) {
+      if (
+        educationModuleEnabled &&
+        educationPreference.universityId &&
+        educationPreference.programId
+      ) {
         const existingApplication = await tx.application.findFirst({
           where: {
             workspaceId,

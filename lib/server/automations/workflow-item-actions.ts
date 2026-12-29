@@ -1,5 +1,6 @@
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
+import { logger } from "../logger"
 import {
   ensureWorkspaceUserIds,
   parseKeyValueText,
@@ -114,8 +115,40 @@ async function emitDealFieldChanges(input: {
   }
 }
 
+type ForeignKeyField = "leadSourceId" | "serviceTypeId" | "universityId" | "facultyId" | "programId"
+
+async function foreignKeyExists(workspaceId: string, field: ForeignKeyField, id: string): Promise<boolean> {
+  const where = { id, workspaceId }
+  switch (field) {
+    case "leadSourceId":
+      return Boolean(await prisma.leadSource.findFirst({ where: { ...where, deletedAt: null }, select: { id: true } }))
+    case "serviceTypeId":
+      return Boolean(await prisma.serviceType.findFirst({ where, select: { id: true } }))
+    case "universityId":
+      return Boolean(await prisma.university.findFirst({ where, select: { id: true } }))
+    case "facultyId":
+      return Boolean(await prisma.faculty.findFirst({ where, select: { id: true } }))
+    case "programId":
+      return Boolean(await prisma.program.findFirst({ where, select: { id: true } }))
+  }
+}
+
+/** Boshqa workspace'ga tegishli yoki mavjud bo'lmagan bog'lanish ID'larini olib tashlaydi (S25). */
+async function dropInvalidForeignKeys(workspaceId: string, data: DealAutomationUpdateData): Promise<void> {
+  const fkFields: ForeignKeyField[] = ["leadSourceId", "serviceTypeId", "universityId", "facultyId", "programId"]
+  for (const field of fkFields) {
+    const value = data[field]
+    if (typeof value !== "string" || value.length === 0) continue
+    if (!(await foreignKeyExists(workspaceId, field, value))) {
+      logger.warn({ workspaceId, field, value }, "[automation] update_crm_item: invalid reference ignored")
+      delete data[field]
+    }
+  }
+}
+
 export async function handleUpdateCrmItemAction(config: UpdateCrmItemActionConfig, { ctx, deal }: AutomationContext) {
   const data = buildDealUpdateData(config.fieldsText, deal)
+  await dropInvalidForeignKeys(ctx.workspaceId, data)
   const fields = Object.keys(data) as TrackedDealField[]
   if (fields.length === 0) return
 

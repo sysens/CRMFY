@@ -43,6 +43,7 @@ import { Timeline } from '@/components/Timeline';
 import { downloadFile, printFile } from '@/lib/client/file-actions';
 import { SipCallButton } from '@/components/telephony/SipCallButton';
 import { getContactIdentityDisplayValue } from '@/components/contacts/hooks/useContacts';
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
 
 interface ContactDetailModalProps {
   contact: Contact;
@@ -60,6 +61,8 @@ export function ContactDetailModal({
   onArchive,
 }: ContactDetailModalProps) {
   const [activeTab, setActiveTab] = useState<'info' | 'notes' | 'timeline'>('info');
+  const { isEnabled } = useWorkspaceSettings();
+  const educationEnabled = isEnabled('education');
   const isArchived = !!contact.archivedAt;
   const visibleFieldDefinitions = useMemo(() => {
     const merged = new Map<string, CustomFieldDefinition>();
@@ -295,7 +298,7 @@ export function ContactDetailModal({
                     </div>
                   ) : null}
 
-                  {contact.university ? (
+                  {educationEnabled && contact.university ? (
                     <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3">
                       <ArrowRight size={18} className="text-neutral-500 dark:text-neutral-400 mt-0.5" />
                       <div>
@@ -305,7 +308,7 @@ export function ContactDetailModal({
                     </div>
                   ) : null}
 
-                  {contact.faculty ? (
+                  {educationEnabled && contact.faculty ? (
                     <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3">
                       <ArrowRight size={18} className="text-neutral-500 dark:text-neutral-400 mt-0.5" />
                       <div>
@@ -315,7 +318,7 @@ export function ContactDetailModal({
                     </div>
                   ) : null}
 
-                  {contact.program ? (
+                  {educationEnabled && contact.program ? (
                     <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3">
                       <ArrowRight size={18} className="text-neutral-500 dark:text-neutral-400 mt-0.5" />
                       <div>

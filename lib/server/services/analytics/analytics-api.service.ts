@@ -1,20 +1,29 @@
-import { Prisma } from "@prisma/client"
+import type { Prisma } from "@prisma/client"
 
+import { logger } from "@/lib/server/logger"
+import { StageType } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveStageType } from "@/lib/server/services/deal/stage-status"
 import { orgStructureService } from "@/lib/server/services/org-structure"
-import * as repository from "./analytics.repository"
 
-const WEEKDAY_INDEX_BY_NAME: Record<string, number> = {
-  Mon: 0,
-  Tue: 1,
-  Wed: 2,
-  Thu: 3,
-  Fri: 4,
-  Sat: 5,
-  Sun: 6,
-}
+import { analyticsOwnerScopeKey, withAnalyticsCache } from "./analytics-cache"
+import { resolveAnalyticsPeriod } from "./analytics-range"
+import * as repository from "./analytics.repository"
+import {
+  buildCurrencyWhere,
+  buildLostDealWhere,
+  buildWonDealWhere,
+  isSameCurrency,
+} from "./deal-outcome"
+import { FALLBACK_TIME_ZONE, normalizeTimeZone } from "./time-zone"
+import { getWorkspaceDefaultCurrency } from "./workspace-time-zone"
 
 const DIRECT_SOURCE_KEY = "direct"
 const DIRECT_SOURCE_LABEL = "To'g'ridan-to'g'ri"
+
+const MS_PER_DAY = 86_400_000
+const SECONDS_PER_DAY = 86_400
+const HEATMAP_RANGE_DAYS = 30
+const VELOCITY_DEALS_PER_STAGE = 8
 
 type RoiProvider =
   | "telegram"
@@ -71,6 +80,20 @@ interface LeadLikeRecord {
   provider: RoiProvider | null
 }
 
+interface StageCountRow {
+  stageId: string
+  _count: { _all: number }
+}
+
+interface CallEmployeeAccumulator {
+  total: number
+  incoming: number
+  outgoing: number
+  missed: number
+  durationSum: number
+  durationCount: number
+}
+
 const PROVIDER_LABELS: Record<RoiProvider, string> = {
   telegram: "Telegram",
   whatsapp: "WhatsApp",
@@ -86,29 +109,9 @@ const PROVIDER_LABELS: Record<RoiProvider, string> = {
   utel: "Utel",
 }
 
-function createTimeZoneFormatter(timeZone: string): Intl.DateTimeFormat {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    weekday: "short",
-    hour: "2-digit",
-    hour12: false,
-  })
-}
-
-function extractHeatmapBucket(createdAt: Date, formatter: Intl.DateTimeFormat): { day: number; hour: number } {
-  const parts = formatter.formatToParts(createdAt)
-  const weekdayPart = parts.find((part) => part.type === "weekday")?.value ?? "Mon"
-  const hourPart = parts.find((part) => part.type === "hour")?.value ?? "00"
-
-  return {
-    day: WEEKDAY_INDEX_BY_NAME[weekdayPart] ?? 0,
-    hour: Number.parseInt(hourPart, 10) || 0,
-  }
-}
-
-function getPeriodDate(period: string): Date {
+function getPeriodDate(period: string, now: number): Date {
   const days = Number.parseInt(period, 10) || 30
-  return new Date(Date.now() - days * 86_400_000)
+  return new Date(now - days * MS_PER_DAY)
 }
 
 function getDateFilter(period: "7d" | "30d" | "90d" | "365d" | "all") {
@@ -119,9 +122,18 @@ function getDateFilter(period: "7d" | "30d" | "90d" | "365d" | "all") {
   const days = Number.parseInt(period, 10)
   return {
     createdAt: {
-      gte: new Date(Date.now() - days * 86_400_000),
+      gte: new Date(Date.now() - days * MS_PER_DAY),
     },
   }
+}
+
+function toStageCountMap(rows: StageCountRow[]): Map<string, number> {
+  return new Map(rows.map((row) => [row.stageId, row._count._all]))
+}
+
+function roundTo(value: number, digits: number): number {
+  const factor = 10 ** digits
+  return Math.round(value * factor) / factor
 }
 
 function normalizeSourceValue(value: string | null | undefined): string {
@@ -243,33 +255,67 @@ function resolveSource(
 }
 
 export class AnalyticsApiService {
+  /**
+   * So'nggi 30 kunlik faollik xaritasi (hafta kuni × soat).
+   * Bucket'lar SQL'da workspace (yoki tasdiqlangan override) timezone'ida
+   * guruhlanadi — xabarlar xotiraga yuklanmaydi.
+   * Natija: day 0 = Dushanba ... 6 = Yakshanba.
+   */
   async getActivityHeatmap(input: {
     workspaceId: string
     canViewAllDeals: boolean
     userId: string
     timeZone: string
   }) {
-    const formatter = createTimeZoneFormatter(input.timeZone)
-    const rangeStart = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+    const timeZone = normalizeTimeZone(input.timeZone)
+    const scopeUserId = input.canViewAllDeals ? undefined : input.userId
 
-    const messages = await repository.findHeatmapMessages({
-      workspaceId: input.workspaceId,
-      canViewAllDeals: input.canViewAllDeals,
-      userId: input.userId,
-      rangeStart,
-    })
+    return withAnalyticsCache(
+      {
+        kind: "heatmap",
+        workspaceId: input.workspaceId,
+        scopeKey: analyticsOwnerScopeKey(scopeUserId),
+        params: [timeZone, HEATMAP_RANGE_DAYS],
+      },
+      async () => {
+        try {
+          return await this.computeActivityHeatmap(input.workspaceId, scopeUserId, timeZone)
+        } catch (error) {
+          if (timeZone === FALLBACK_TIME_ZONE) {
+            throw error
+          }
+          // PostgreSQL ba'zi IANA nomlarini tanimasligi mumkin — UTC bilan qayta urinamiz.
+          logger.warn(
+            { err: error, workspaceId: input.workspaceId, timeZone },
+            "[analytics] heatmap timezone query failed, retrying with UTC"
+          )
+          return this.computeActivityHeatmap(input.workspaceId, scopeUserId, FALLBACK_TIME_ZONE)
+        }
+      }
+    )
+  }
 
-    const timelineEvents = input.canViewAllDeals
-      ? await repository.findHeatmapTimelineEvents(input.workspaceId, rangeStart)
-      : []
+  private async computeActivityHeatmap(
+    workspaceId: string,
+    scopeUserId: string | undefined,
+    timeZone: string
+  ): Promise<Array<{ day: number; hour: number; count: number }>> {
+    const rangeStart = new Date(Date.now() - HEATMAP_RANGE_DAYS * MS_PER_DAY)
 
-    const activities = [...messages, ...timelineEvents]
-    const heatmap: Record<string, number> = {}
+    const [messageBuckets, timelineBuckets] = await Promise.all([
+      repository.groupHeatmapMessageBuckets({ workspaceId, rangeStart, timeZone, scopeUserId }),
+      scopeUserId
+        ? Promise.resolve([] as repository.HeatmapBucketRow[])
+        : repository.groupHeatmapTimelineBuckets({ workspaceId, rangeStart, timeZone }),
+    ])
 
-    for (const activity of activities) {
-      const bucket = extractHeatmapBucket(new Date(activity.createdAt), formatter)
-      const key = `${bucket.day}-${bucket.hour}`
-      heatmap[key] = (heatmap[key] || 0) + 1
+    const heatmap = new Map<string, number>()
+    for (const bucket of [...messageBuckets, ...timelineBuckets]) {
+      // PostgreSQL DOW: 0 = Yakshanba → UI: 0 = Dushanba
+      const day = (Number(bucket.dow) + 6) % 7
+      const hour = Number(bucket.hour)
+      const key = `${day}-${hour}`
+      heatmap.set(key, (heatmap.get(key) ?? 0) + Number(bucket.count))
     }
 
     const formattedData: Array<{ day: number; hour: number; count: number }> = []
@@ -278,7 +324,7 @@ export class AnalyticsApiService {
         formattedData.push({
           day,
           hour,
-          count: heatmap[`${day}-${hour}`] || 0,
+          count: heatmap.get(`${day}-${hour}`) ?? 0,
         })
       }
     }
@@ -288,8 +334,8 @@ export class AnalyticsApiService {
 
   async getCallAnalytics(input: {
     workspaceId: string
-    from?: string
-    to?: string
+    from?: Date
+    to?: Date
     userId?: string
     orgUnitId?: string
     departmentId?: string
@@ -301,64 +347,91 @@ export class AnalyticsApiService {
       orgUnitId: resolvedOrgUnitId,
     })
 
-    const conversationWhere = repository.buildConversationWhere(
-      input.workspaceId,
-      input.userId,
-      {
-        orgUnitIds: scopedOrgUnitIds,
-        departmentId: input.departmentId,
-        includeLegacyUnscoped: input.includeLegacyUnscoped,
-      }
-    )
-
-    const baseWhere: Prisma.MessageWhereInput = {
-      workspaceId: input.workspaceId,
-      callType: { not: null },
-      ...repository.buildMessageDateWhere(input.from, input.to),
-      conversation: conversationWhere,
+    const orgScope: repository.AnalyticsOrgScopeInput = {
+      orgUnitIds: scopedOrgUnitIds,
+      departmentId: input.departmentId,
+      includeLegacyUnscoped: input.includeLegacyUnscoped,
     }
 
-    const summary = await repository.getCallMetrics(baseWhere)
-
-    const conversations = await repository.findAssignedConversationUsers(conversationWhere)
-
-    const employees = await Promise.all(
-      conversations
-        .filter(
-          (conversation): conversation is typeof conversation & { assignedUserId: string } =>
-            Boolean(conversation.assignedUserId)
+    return withAnalyticsCache(
+      {
+        kind: "calls",
+        workspaceId: input.workspaceId,
+        scopeKey: analyticsOwnerScopeKey(input.userId),
+        params: [
+          input.from?.toISOString(),
+          input.to?.toISOString(),
+          (scopedOrgUnitIds ?? []).join(","),
+          input.departmentId,
+          input.includeLegacyUnscoped ? 1 : 0,
+        ],
+      },
+      async () => {
+        const conversationWhere = repository.buildConversationWhere(
+          input.workspaceId,
+          input.userId,
+          orgScope
         )
-        .map(async (conversation) => {
-          const metrics = await repository.getCallMetrics({
-            workspaceId: input.workspaceId,
-            callType: { not: null },
-            ...repository.buildMessageDateWhere(input.from, input.to),
-            conversation: repository.buildConversationWhere(
-              input.workspaceId,
-              conversation.assignedUserId,
-              {
-                orgUnitIds: scopedOrgUnitIds,
-                departmentId: input.departmentId,
-                includeLegacyUnscoped: input.includeLegacyUnscoped,
-              }
-            ),
-          })
 
+        const baseWhere: Prisma.MessageWhereInput = {
+          workspaceId: input.workspaceId,
+          callType: { not: null },
+          ...repository.buildMessageDateWhere(input.from, input.to),
+          conversation: conversationWhere,
+        }
+
+        const [summary, assigneeBuckets] = await Promise.all([
+          repository.getCallMetrics(baseWhere),
+          repository.groupCallMetricsByAssignee({
+            workspaceId: input.workspaceId,
+            from: input.from,
+            to: input.to,
+            userId: input.userId,
+            scope: orgScope,
+          }),
+        ])
+
+        const byUser = new Map<string, CallEmployeeAccumulator>()
+        for (const bucket of assigneeBuckets) {
+          const current =
+            byUser.get(bucket.userId) ??
+            { total: 0, incoming: 0, outgoing: 0, missed: 0, durationSum: 0, durationCount: 0 }
+          const count = Number(bucket.count)
+          current.total += count
+          if (bucket.callType === "incoming") current.incoming += count
+          else if (bucket.callType === "outgoing") current.outgoing += count
+          else if (bucket.callType === "missed") current.missed += count
+          current.durationSum += Number(bucket.durationSum)
+          current.durationCount += Number(bucket.durationCount)
+          byUser.set(bucket.userId, current)
+        }
+
+        const userIds = [...byUser.keys()]
+        const users = userIds.length > 0 ? await repository.findUsersByIds(userIds) : []
+        const userById = new Map(users.map((user) => [user.id, user]))
+
+        const employees = userIds.map((userId) => {
+          const metrics = byUser.get(userId) as CallEmployeeAccumulator
+          const user = userById.get(userId)
           return {
-            userId: conversation.assignedUserId,
-            userName:
-              conversation.assignedUser?.name ||
-              conversation.assignedUser?.email ||
-              "Noma'lum",
-            ...metrics,
+            userId,
+            userName: user?.name || user?.email || "Noma'lum",
+            total: metrics.total,
+            incoming: metrics.incoming,
+            outgoing: metrics.outgoing,
+            missed: metrics.missed,
+            avgDurationSeconds:
+              metrics.durationCount > 0 ? Math.round(metrics.durationSum / metrics.durationCount) : 0,
+            totalDurationSeconds: metrics.durationSum,
           }
         })
-    )
 
-    return {
-      summary,
-      employees: employees.sort((left, right) => right.total - left.total),
-    }
+        return {
+          summary,
+          employees: employees.sort((left, right) => right.total - left.total),
+        }
+      }
+    )
   }
 
   async getFunnelAnalytics(input: {
@@ -376,401 +449,563 @@ export class AnalyticsApiService {
       workspaceId: input.workspaceId,
       orgUnitId: resolvedOrgUnitId,
     })
-    const ownerFilter = input.canViewAllDeals ? {} : { ownerId: input.userId }
-    const pipelines = await repository.findFunnelPipelinesWithStages({
-      workspaceId: input.workspaceId,
-      pipelineId: input.pipelineId,
-      orgUnitIds: scopedOrgUnitIds,
-      departmentId: input.departmentId,
-      includeLegacyUnscoped: input.includeLegacyUnscoped,
-    })
+    const ownerId = input.canViewAllDeals ? undefined : input.userId
+    const currency = await getWorkspaceDefaultCurrency(input.workspaceId)
 
-    const targetPipeline = input.pipelineId
-      ? pipelines.find((pipeline) => pipeline.id === input.pipelineId) ?? null
-      : pipelines[0] ?? null
-
-    if (!targetPipeline) {
-      return {
-        funnel: [],
-        pipeline: null,
-        pipelines: [],
-        totalDeals: 0,
-      }
-    }
-
-    const stageCounts = await Promise.all(
-      targetPipeline.stages.map(async (stage) => {
-        const where = {
+    return withAnalyticsCache(
+      {
+        kind: "funnel",
+        workspaceId: input.workspaceId,
+        scopeKey: analyticsOwnerScopeKey(ownerId),
+        params: [
+          currency,
+          input.pipelineId,
+          input.period,
+          (scopedOrgUnitIds ?? []).join(","),
+          input.departmentId,
+          input.includeLegacyUnscoped ? 1 : 0,
+        ],
+      },
+      async () => {
+        const pipelines = await repository.findFunnelPipelinesWithStages({
           workspaceId: input.workspaceId,
-          stageId: stage.id,
+          pipelineId: input.pipelineId,
+          orgUnitIds: scopedOrgUnitIds,
+          departmentId: input.departmentId,
+          includeLegacyUnscoped: input.includeLegacyUnscoped,
+        })
+
+        const targetPipeline = input.pipelineId
+          ? pipelines.find((pipeline) => pipeline.id === input.pipelineId) ?? null
+          : pipelines[0] ?? null
+
+        if (!targetPipeline) {
+          return {
+            funnel: [],
+            pipeline: null,
+            pipelines: [],
+            totalDeals: 0,
+            currency,
+            otherCurrencyDealCount: 0,
+          }
+        }
+
+        const stageIds = targetPipeline.stages.map((stage) => stage.id)
+        const baseWhere: Prisma.DealWhereInput = {
+          workspaceId: input.workspaceId,
+          stageId: { in: stageIds },
           deletedAt: null,
-          ...ownerFilter,
+          ...(ownerId ? { ownerId } : {}),
           ...getDateFilter(input.period),
         }
 
-        const [total, won, lost, totals] = await Promise.all([
-          repository.countDealsByStage(where),
-          repository.countDealsByStage({ ...where, status: "won" }),
-          repository.countDealsByStage({ ...where, status: "lost" }),
-          repository.aggregateDealValue(where),
+        // 4 ta GROUP BY so'rovi (bosqichlar soniga bog'liq emas). Bo'sh `in: []`
+        // Prisma tomonidan bo'sh natija sifatida qayta ishlanadi.
+        const [totalRows, wonRows, lostRows, valueRows] = await Promise.all([
+          repository.groupDealCountsByStage(baseWhere),
+          repository.groupDealCountsByStage({ ...baseWhere, AND: [buildWonDealWhere()] }),
+          repository.groupDealCountsByStage({ ...baseWhere, AND: [buildLostDealWhere()] }),
+          repository.groupDealValueByStage({ ...baseWhere, AND: [buildCurrencyWhere(currency)] }),
         ])
 
+        const totalByStage = toStageCountMap(totalRows)
+        const wonByStage = toStageCountMap(wonRows)
+        const lostByStage = toStageCountMap(lostRows)
+        const valueByStage = new Map(
+          valueRows.map((row) => [row.stageId, Number(row._sum.valueCents ?? 0)])
+        )
+        const dealsInCurrency = valueRows.reduce((sum, row) => sum + row._count._all, 0)
+
+        const stageCounts = targetPipeline.stages.map((stage) => {
+          const total = totalByStage.get(stage.id) ?? 0
+          const won = wonByStage.get(stage.id) ?? 0
+          const lost = lostByStage.get(stage.id) ?? 0
+
+          return {
+            stageId: stage.id,
+            stageName: stage.name,
+            color: stage.color || "#6366f1",
+            count: total,
+            won,
+            lost,
+            active: Math.max(0, total - won - lost),
+            valueCents: valueByStage.get(stage.id) ?? 0,
+          }
+        })
+
+        const totalDeals = stageCounts.reduce((sum, item) => sum + item.count, 0)
+
         return {
-          stageId: stage.id,
-          stageName: stage.name,
-          color: stage.color || "#6366f1",
-          count: total,
-          won,
-          lost,
-          active: total - won - lost,
-          valueCents: totals._sum.valueCents ?? 0,
+          funnel: stageCounts.map((stage) => ({
+            ...stage,
+            percentage: totalDeals > 0 ? Math.round((stage.count / totalDeals) * 10_000) / 100 : 0,
+            value: stage.valueCents / 100,
+          })),
+          pipeline: { id: targetPipeline.id, name: targetPipeline.name },
+          pipelines: pipelines.map((pipeline) => ({ id: pipeline.id, name: pipeline.name })),
+          totalDeals,
+          currency,
+          otherCurrencyDealCount: Math.max(0, totalDeals - dealsInCurrency),
         }
-      })
+      }
     )
-
-    const totalDeals = stageCounts.reduce((sum, item) => sum + item.count, 0)
-
-    return {
-      funnel: stageCounts.map((stage) => ({
-        ...stage,
-        percentage: totalDeals > 0 ? Math.round((stage.count / totalDeals) * 10_000) / 100 : 0,
-        value: stage.valueCents / 100,
-      })),
-      pipeline: { id: targetPipeline.id, name: targetPipeline.name },
-      pipelines: pipelines.map((pipeline) => ({ id: pipeline.id, name: pipeline.name })),
-      totalDeals,
-    }
   }
 
+  /**
+   * Savdo ko'rinishi. Pul summalari faqat workspace asosiy valyutasidagi
+   * bitimlardan hisoblanadi; sonlar (dealCount, konversiya) barcha bitimlarni
+   * qamraydi. Cheklangan foydalanuvchi uchun bitimlar ham, lidlar ham faqat
+   * o'ziniki — konversiya bir xil scope'da hisoblanadi.
+   */
   async getSalesOverview(input: {
     workspaceId: string
     period: "7d" | "30d" | "90d" | "365d"
     canViewAllDeals: boolean
     userId: string
   }) {
-    const periodStart = getPeriodDate(input.period)
-    const ownerFilter = input.canViewAllDeals ? {} : { ownerId: input.userId }
+    const ownerId = input.canViewAllDeals ? undefined : input.userId
+    const currency = await getWorkspaceDefaultCurrency(input.workspaceId)
 
-    const wonDeals = await repository.findWonDealsOverview(input.workspaceId, periodStart, ownerFilter)
-
-    const prevStart = new Date(periodStart.getTime() - (Date.now() - periodStart.getTime()))
-    const prevWon = await repository.aggregatePreviousWonDeals(input.workspaceId, prevStart, periodStart, ownerFilter)
-
-    const totalRevenue = wonDeals.reduce((sum, deal) => sum + (deal.valueCents || 0), 0) / 100
-    const prevRevenue = (prevWon._sum.valueCents || 0) / 100
-    const revenueGrowth = prevRevenue > 0 ? ((totalRevenue - prevRevenue) / prevRevenue) * 100 : 0
-    const avgDealValue = wonDeals.length > 0 ? totalRevenue / wonDeals.length : 0
-
-    const leaderboardMap = new Map<string, { name: string; revenue: number; deals: number }>()
-    for (const deal of wonDeals) {
-      if (!deal.ownerId) {
-        continue
-      }
-
-      const existing =
-        leaderboardMap.get(deal.ownerId) ??
-        {
-          name: deal.owner?.name || deal.owner?.email || "?",
-          revenue: 0,
-          deals: 0,
-        }
-
-      existing.revenue += (deal.valueCents || 0) / 100
-      existing.deals += 1
-      leaderboardMap.set(deal.ownerId, existing)
-    }
-
-    const leaderboard = [...leaderboardMap.entries()]
-      .map(([userId, data]) => ({ userId, ...data }))
-      .sort((left, right) => right.revenue - left.revenue)
-      .slice(0, 10)
-
-    const pipelineBreakdownMap = new Map<string, { name: string; revenue: number; deals: number }>()
-    for (const deal of wonDeals) {
-      if (!deal.pipeline) {
-        continue
-      }
-
-      const existing =
-        pipelineBreakdownMap.get(deal.pipeline.id) ??
-        {
-          name: deal.pipeline.name,
-          revenue: 0,
-          deals: 0,
-        }
-
-      existing.revenue += (deal.valueCents || 0) / 100
-      existing.deals += 1
-      pipelineBreakdownMap.set(deal.pipeline.id, existing)
-    }
-
-    const [activeDeals, newLeads] = await Promise.all([
-      repository.countOpenDeals(input.workspaceId, ownerFilter),
-      repository.countNewLeads(input.workspaceId, periodStart),
-    ])
-
-    const conversionRate = newLeads > 0 ? (wonDeals.length / newLeads) * 100 : 0
-
-    return {
-      summary: {
-        totalRevenue: Math.round(totalRevenue * 100) / 100,
-        revenueGrowth: Math.round(revenueGrowth * 10) / 10,
-        dealCount: wonDeals.length,
-        avgDealValue: Math.round(avgDealValue),
-        activeDeals,
-        newLeads,
-        conversionRate: Math.round(conversionRate * 10) / 10,
+    return withAnalyticsCache(
+      {
+        kind: "sales-overview",
+        workspaceId: input.workspaceId,
+        scopeKey: analyticsOwnerScopeKey(ownerId),
+        params: [currency, input.period],
       },
-      leaderboard,
-      pipelineBreakdown: [...pipelineBreakdownMap.values()].sort((left, right) => right.revenue - left.revenue),
-      period: input.period,
-    }
+      async () => {
+        const now = Date.now()
+        const periodStart = getPeriodDate(input.period, now)
+        const prevStart = new Date(periodStart.getTime() - (now - periodStart.getTime()))
+
+        const [wonDeals, prevWon, activeDeals, newLeads] = await Promise.all([
+          repository.findWonDealsOverview(input.workspaceId, periodStart, ownerId),
+          repository.aggregatePreviousWonDeals(input.workspaceId, prevStart, periodStart, ownerId, currency),
+          repository.countOpenDeals(input.workspaceId, ownerId),
+          repository.countNewLeads(input.workspaceId, periodStart, ownerId),
+        ])
+
+        let totalRevenueCents = 0
+        let revenueDealCount = 0
+        let otherCurrencyDealCount = 0
+
+        const leaderboardMap = new Map<string, { name: string; revenue: number; deals: number }>()
+        const pipelineBreakdownMap = new Map<string, { name: string; revenue: number; deals: number }>()
+
+        for (const deal of wonDeals) {
+          const inCurrency = isSameCurrency(deal.currency, currency)
+          const revenue = inCurrency ? (deal.valueCents || 0) / 100 : 0
+          if (inCurrency) {
+            totalRevenueCents += deal.valueCents || 0
+            revenueDealCount += 1
+          } else {
+            otherCurrencyDealCount += 1
+          }
+
+          if (deal.ownerId) {
+            const existing =
+              leaderboardMap.get(deal.ownerId) ??
+              {
+                name: deal.owner?.name || deal.owner?.email || "?",
+                revenue: 0,
+                deals: 0,
+              }
+            existing.revenue += revenue
+            existing.deals += 1
+            leaderboardMap.set(deal.ownerId, existing)
+          }
+
+          if (deal.pipeline) {
+            const existing =
+              pipelineBreakdownMap.get(deal.pipeline.id) ??
+              {
+                name: deal.pipeline.name,
+                revenue: 0,
+                deals: 0,
+              }
+            existing.revenue += revenue
+            existing.deals += 1
+            pipelineBreakdownMap.set(deal.pipeline.id, existing)
+          }
+        }
+
+        const totalRevenue = totalRevenueCents / 100
+        const prevRevenue = Number(prevWon._sum.valueCents ?? 0) / 100
+        const revenueGrowth = prevRevenue > 0 ? ((totalRevenue - prevRevenue) / prevRevenue) * 100 : 0
+        const avgDealValue = revenueDealCount > 0 ? totalRevenue / revenueDealCount : 0
+
+        const leaderboard = [...leaderboardMap.entries()]
+          .map(([userId, data]) => ({ userId, ...data, revenue: roundTo(data.revenue, 2) }))
+          .sort((left, right) => right.revenue - left.revenue)
+          .slice(0, 10)
+
+        const conversionRate = newLeads > 0 ? (wonDeals.length / newLeads) * 100 : 0
+
+        return {
+          summary: {
+            totalRevenue: roundTo(totalRevenue, 2),
+            revenueGrowth: roundTo(revenueGrowth, 1),
+            dealCount: wonDeals.length,
+            avgDealValue: Math.round(avgDealValue),
+            activeDeals,
+            newLeads,
+            conversionRate: roundTo(conversionRate, 1),
+          },
+          leaderboard,
+          pipelineBreakdown: [...pipelineBreakdownMap.values()]
+            .map((row) => ({ ...row, revenue: roundTo(row.revenue, 2) }))
+            .sort((left, right) => right.revenue - left.revenue),
+          period: input.period,
+          currency,
+          otherCurrencyDealCount,
+        }
+      }
+    )
   }
 
+  /**
+   * Savdo tezligi: yutilgan bitimlarning o'rtacha yopilish vaqti (tanlangan
+   * davr, standart — so'nggi 12 oy) va ochiq bitimlarning bosqichdagi vaqti.
+   * Hammasi SQL agregatlari bilan hisoblanadi.
+   */
   async getSalesVelocityBoard(input: {
     workspaceId: string
     canViewAllDeals: boolean
     userId: string
+    timeZone: string
+    from?: Date
+    to?: Date
   }) {
-    const ownerScope = input.canViewAllDeals ? undefined : input.userId
-    const [wonDeals, openDeals, stages] = await Promise.all([
-      repository.findVelocityWonDeals(input.workspaceId, ownerScope),
-      repository.findVelocityOpenDeals(input.workspaceId, ownerScope),
-      repository.findVelocityStages(input.workspaceId),
-    ])
+    const ownerId = input.canViewAllDeals ? undefined : input.userId
+    const period = resolveAnalyticsPeriod({ from: input.from, to: input.to }, normalizeTimeZone(input.timeZone))
 
-    let totalDays = 0
-    let closedCount = 0
-    for (const deal of wonDeals) {
-      if (!deal.closedAt) {
-        continue
+    return withAnalyticsCache(
+      {
+        kind: "velocity",
+        workspaceId: input.workspaceId,
+        scopeKey: analyticsOwnerScopeKey(ownerId),
+        params: [period.from.toISOString(), period.to?.toISOString()],
+      },
+      async () => {
+        const stages = await repository.findVelocityStages(input.workspaceId)
+
+        const wonStageIds: string[] = []
+        const openStageIds: string[] = []
+        const visibleStages: Array<{ id: string; name: string }> = []
+
+        for (const stage of stages) {
+          const effectiveType = getEffectiveStageType(stage.stageType, stage.name)
+          if (effectiveType === StageType.WON) {
+            wonStageIds.push(stage.id)
+          }
+          if (stage.deletedAt) {
+            continue
+          }
+          visibleStages.push({ id: stage.id, name: stage.name })
+          if (effectiveType === StageType.NORMAL) {
+            openStageIds.push(stage.id)
+          }
+        }
+
+        const hasOpenStages = openStageIds.length > 0
+        const [wonCycleRows, stageSummaryRows, stageDealRows] = await Promise.all([
+          repository.aggregateWonDealCycle({
+            workspaceId: input.workspaceId,
+            wonStageIds,
+            ownerId,
+            closedFrom: period.from,
+            closedTo: period.to,
+          }),
+          hasOpenStages
+            ? repository.aggregateOpenDealsByStage({ workspaceId: input.workspaceId, openStageIds, ownerId })
+            : Promise.resolve([] as repository.VelocityStageSummaryRow[]),
+          hasOpenStages
+            ? repository.findOldestOpenDealsByStage({
+                workspaceId: input.workspaceId,
+                openStageIds,
+                ownerId,
+                perStage: VELOCITY_DEALS_PER_STAGE,
+              })
+            : Promise.resolve([] as repository.VelocityStageDealRow[]),
+        ])
+
+        const wonCycle = wonCycleRows[0]
+        const averageVelocityDays =
+          wonCycle && Number(wonCycle.count) > 0 ? Number(wonCycle.avgSeconds) / SECONDS_PER_DAY : 0
+
+        const summaryByStage = new Map(stageSummaryRows.map((row) => [row.stageId, row]))
+        const dealsByStage = new Map<string, Array<{ id: string; title: string; daysInStage: number }>>()
+        for (const deal of stageDealRows) {
+          const list = dealsByStage.get(deal.stageId) ?? []
+          list.push({
+            id: deal.id,
+            title: deal.title || `Bitim ${deal.id.slice(0, 8)}`,
+            daysInStage: roundTo(Number(deal.ageSeconds) / SECONDS_PER_DAY, 1),
+          })
+          dealsByStage.set(deal.stageId, list)
+        }
+
+        const stageStats = visibleStages.map((stage) => {
+          const summary = summaryByStage.get(stage.id)
+          const dealCount = summary ? Number(summary.dealCount) : 0
+          const deals = [...(dealsByStage.get(stage.id) ?? [])]
+            .sort((left, right) => right.daysInStage - left.daysInStage)
+            .slice(0, VELOCITY_DEALS_PER_STAGE)
+
+          return {
+            stageId: stage.id,
+            stageName: stage.name,
+            avgDaysInStage: dealCount > 0 ? Number(summary?.avgSeconds ?? 0) / SECONDS_PER_DAY : 0,
+            dealCount,
+            deals,
+          }
+        })
+
+        return {
+          averageVelocityDays,
+          stageStats,
+          period: {
+            from: period.from.toISOString(),
+            to: period.to ? period.to.toISOString() : null,
+          },
+        }
       }
-      const diffDays = (deal.closedAt.getTime() - deal.createdAt.getTime()) / (1000 * 60 * 60 * 24)
-      totalDays += diffDays
-      closedCount += 1
-    }
-    const averageVelocityDays = closedCount > 0 ? totalDays / closedCount : 0
-
-    const stageVelocity: Record<string, { totalDays: number; count: number; deals: Array<{ id: string; title: string; daysInStage: number }> }> = {}
-
-    for (const deal of openDeals) {
-      const diffDays = (Date.now() - deal.stageChangedAt.getTime()) / (1000 * 60 * 60 * 24)
-      const current = stageVelocity[deal.stageId] ?? { totalDays: 0, count: 0, deals: [] }
-      current.totalDays += diffDays
-      current.count += 1
-      current.deals.push({
-        id: deal.id,
-        title: deal.title || `Bitim ${deal.id.slice(0, 8)}`,
-        daysInStage: Math.round(diffDays * 10) / 10,
-      })
-      stageVelocity[deal.stageId] = current
-    }
-
-    const stageStats = stages.map((stage) => {
-      const velocity = stageVelocity[stage.id]
-      const avgDays = velocity && velocity.count > 0 ? velocity.totalDays / velocity.count : 0
-      const deals = velocity
-        ? [...velocity.deals].sort((left, right) => right.daysInStage - left.daysInStage).slice(0, 8)
-        : []
-
-      return {
-        stageId: stage.id,
-        stageName: stage.name,
-        avgDaysInStage: avgDays,
-        dealCount: velocity?.count ?? 0,
-        deals,
-      }
-    })
-
-    return {
-      averageVelocityDays,
-      stageStats,
-    }
+    )
   }
 
+  /**
+   * ROI paneli.
+   *
+   * - Davr: berilgan from/to, aks holda so'nggi 12 oy (yutilgan bitimlar
+   *   `closedAt`, lidlar `createdAt`, xarajatlar davri kesishuvi bo'yicha).
+   * - Valyuta: daromad va xarajat faqat workspace asosiy valyutasida
+   *   jamlanadi; boshqa valyutadagi yozuvlar soni alohida qaytariladi.
+   * - Scope: cheklangan foydalanuvchi (deals:view_all yo'q) uchun xarajatga
+   *   asoslangan ko'rsatkichlar (spend/ROI/ROAS/CAC) yashiriladi — o'z
+   *   daromadini butun workspace marketing xarajati bilan solishtirish
+   *   noto'g'ri natija beradi va workspace xarajatlarini oshkor qiladi.
+   *   Konversiya (lid → yutilgan bitim) bitimlar ham, lidlar ham to'liq
+   *   ko'rinadigan bo'lsagina workspace bo'yicha, aks holda faqat o'ziniki.
+   */
   async getRoiDashboard(input: {
     workspaceId: string
     canViewAllDeals: boolean
     canViewAllLeads: boolean
     userId: string
+    timeZone: string
+    from?: Date
+    to?: Date
   }) {
-    const ownerDealScope = input.canViewAllDeals ? undefined : input.userId
-    const ownerLeadScope = input.canViewAllLeads ? undefined : input.userId
+    const dealOwnerScope = input.canViewAllDeals ? undefined : input.userId
+    const conversionOwnerScope = input.canViewAllDeals && input.canViewAllLeads ? undefined : input.userId
+    const spendVisible = input.canViewAllDeals
+    const currency = await getWorkspaceDefaultCurrency(input.workspaceId)
+    const period = resolveAnalyticsPeriod({ from: input.from, to: input.to }, normalizeTimeZone(input.timeZone))
 
-    const [leadSources, wonDeals, spendGroups, leads] = await Promise.all([
-      repository.findLeadSources(input.workspaceId),
-      repository.findWonDealsWithAttribution(input.workspaceId, ownerDealScope),
-      repository.groupMarketingSpendByUtmSource(input.workspaceId),
-      repository.findLeadsWithAttribution(input.workspaceId, ownerLeadScope),
-    ])
-
-    const sourceById = new Map<string, SourceMeta>()
-    const sourceBySlug = new Map<string, SourceMeta>()
-    const sourceByName = new Map<string, SourceMeta>()
-
-    for (const source of leadSources) {
-      sourceById.set(source.id, source)
-      sourceBySlug.set(normalizeSourceValue(source.slug), source)
-      sourceByName.set(normalizeSourceValue(source.name), source)
-    }
-
-    const roiMap = new Map<string, RoiAggregateRow>()
-    const visibleSourceKeys = new Set<string>()
-
-    const ensureRoiRow = (key: string, label: string): RoiAggregateRow => {
-      const existing = roiMap.get(key)
-      if (existing) {
-        return existing
-      }
-
-      const row: RoiAggregateRow = {
-        source: label,
-        revenue: 0,
-        spend: 0,
-        profit: 0,
-        roi: 0,
-        dealCount: 0,
-      }
-      roiMap.set(key, row)
-      return row
-    }
-
-    for (const deal of wonDeals) {
-      const resolved = resolveSource(
-        {
-          leadSourceId: deal.leadSourceId,
-          utmSource: deal.utmSource,
-          contactLeadSourceId: deal.contact?.leadSourceId ?? null,
-          provider: deal.contact?.identities[0]?.provider ?? null,
-        },
-        sourceById,
-        sourceBySlug,
-        sourceByName
-      )
-
-      const aggregate = ensureRoiRow(resolved.key, resolved.label)
-      visibleSourceKeys.add(resolved.key)
-      aggregate.revenue += (deal.valueCents || 0) / 100
-      aggregate.dealCount += 1
-    }
-
-    for (const row of spendGroups as MarketingSpendGroupRow[]) {
-      const resolved = resolveWithUtmOnly(row.utmSource, sourceBySlug, sourceByName)
-      if (!input.canViewAllDeals && !visibleSourceKeys.has(resolved.key)) {
-        continue
-      }
-
-      const aggregate = ensureRoiRow(resolved.key, resolved.label)
-      aggregate.spend += (row._sum.amountCents || 0) / 100
-    }
-
-    const roiData = Array.from(roiMap.values())
-      .map((row) => {
-        const profit = row.revenue - row.spend
-        const roi = row.spend > 0 ? (profit / row.spend) * 100 : 0
-        return {
-          ...row,
-          profit: Math.round(profit * 100) / 100,
-          roi: Math.round(roi * 100) / 100,
-          revenue: Math.round(row.revenue * 100) / 100,
-          spend: Math.round(row.spend * 100) / 100,
-        }
-      })
-      .sort((left, right) => right.revenue - left.revenue)
-
-    const leadMap = new Map<string, { source: string; leadCount: number; dealCount: number }>()
-    const ensureLeadRow = (key: string, label: string) => {
-      const existing = leadMap.get(key)
-      if (existing) {
-        return existing
-      }
-
-      const row = { source: label, leadCount: 0, dealCount: 0 }
-      leadMap.set(key, row)
-      return row
-    }
-
-    for (const lead of leads) {
-      const resolved = resolveSource(
-        {
-          leadSourceId: lead.leadSourceId,
-          utmSource: lead.utmSource,
-          contactLeadSourceId: lead.contact?.leadSourceId ?? null,
-          provider: lead.contact?.identities[0]?.provider ?? null,
-        },
-        sourceById,
-        sourceBySlug,
-        sourceByName
-      )
-      const aggregate = ensureLeadRow(resolved.key, resolved.label)
-      aggregate.leadCount += 1
-    }
-
-    for (const deal of wonDeals) {
-      const resolved = resolveSource(
-        {
-          leadSourceId: deal.leadSourceId,
-          utmSource: deal.utmSource,
-          contactLeadSourceId: deal.contact?.leadSourceId ?? null,
-          provider: deal.contact?.identities[0]?.provider ?? null,
-        },
-        sourceById,
-        sourceBySlug,
-        sourceByName
-      )
-      const aggregate = ensureLeadRow(resolved.key, resolved.label)
-      aggregate.dealCount += 1
-    }
-
-    const totalLeadCount = Array.from(leadMap.values()).reduce((sum, row) => sum + row.leadCount, 0)
-    const totalDealCount = Array.from(leadMap.values()).reduce((sum, row) => sum + row.dealCount, 0)
-    const denominator = totalLeadCount > 0 ? totalLeadCount : totalDealCount
-
-    const leadSourceData: LeadSourceAggregateRow[] = Array.from(leadMap.values())
-      .map((row) => {
-        const baseValue = totalLeadCount > 0 ? row.leadCount : row.dealCount
-        const percentage = denominator > 0 ? (baseValue / denominator) * 100 : 0
-
-        return {
-          source: row.source,
-          leadCount: row.leadCount,
-          dealCount: row.dealCount,
-          percentage: Math.round(percentage * 100) / 100,
-        }
-      })
-      .sort((left, right) => {
-        const leftValue = totalLeadCount > 0 ? left.leadCount : left.dealCount
-        const rightValue = totalLeadCount > 0 ? right.leadCount : right.dealCount
-        return rightValue - leftValue
-      })
-
-    const totalRevenue = roiData.reduce((sum, row) => sum + row.revenue, 0)
-    const totalSpend = roiData.reduce((sum, row) => sum + row.spend, 0)
-    const totalProfit = totalRevenue - totalSpend
-    const roas = totalSpend > 0 ? totalRevenue / totalSpend : 0
-    const overallRoi = totalSpend > 0 ? (totalProfit / totalSpend) * 100 : 0
-    const newCustomers = wonDeals.length
-    const cac = newCustomers > 0 ? totalSpend / newCustomers : 0
-    const avgDealValue = newCustomers > 0 ? totalRevenue / newCustomers : 0
-    const ltv = avgDealValue
-
-    return {
-      roiData,
-      leadSourceData,
-      leadSourceMode: totalLeadCount > 0 ? "lead" : "deal",
-      metrics: {
-        totalRevenue: Math.round(totalRevenue * 100) / 100,
-        totalSpend: Math.round(totalSpend * 100) / 100,
-        totalProfit: Math.round(totalProfit * 100) / 100,
-        overallRoi: Math.round(overallRoi * 100) / 100,
-        roas: Math.round(roas * 100) / 100,
-        cac: Math.round(cac * 100) / 100,
-        ltv: Math.round(ltv * 100) / 100,
-        newCustomers,
-        totalLeads: totalLeadCount,
-        conversionRate: totalLeadCount > 0 ? Math.round((totalDealCount / totalLeadCount) * 10_000) / 100 : 0,
+    return withAnalyticsCache(
+      {
+        kind: "roi",
+        workspaceId: input.workspaceId,
+        scopeKey: `deals-${analyticsOwnerScopeKey(dealOwnerScope)}|leads-${analyticsOwnerScopeKey(conversionOwnerScope)}`,
+        params: [currency, period.from.toISOString(), period.to?.toISOString()],
       },
-    }
+      async () => {
+        const spendInput = { currency, from: period.from, to: period.to }
+
+        const [leadSources, wonDeals, spendGroups, otherCurrencySpendCount, leads] = await Promise.all([
+          repository.findLeadSources(input.workspaceId),
+          repository.findWonDealsWithAttribution(input.workspaceId, {
+            ownerId: dealOwnerScope,
+            closedFrom: period.from,
+            closedTo: period.to,
+          }),
+          spendVisible
+            ? repository.groupMarketingSpendByUtmSource(input.workspaceId, spendInput)
+            : Promise.resolve([] as MarketingSpendGroupRow[]),
+          spendVisible
+            ? repository.countMarketingSpendOutsideCurrency(input.workspaceId, spendInput)
+            : Promise.resolve(0),
+          repository.findLeadsWithAttribution(input.workspaceId, {
+            ownerId: conversionOwnerScope,
+            createdFrom: period.from,
+            createdTo: period.to,
+          }),
+        ])
+
+        const sourceById = new Map<string, SourceMeta>()
+        const sourceBySlug = new Map<string, SourceMeta>()
+        const sourceByName = new Map<string, SourceMeta>()
+
+        for (const source of leadSources) {
+          sourceById.set(source.id, source)
+          sourceBySlug.set(normalizeSourceValue(source.slug), source)
+          sourceByName.set(normalizeSourceValue(source.name), source)
+        }
+
+        const resolveDealSource = (deal: (typeof wonDeals)[number]) =>
+          resolveSource(
+            {
+              leadSourceId: deal.leadSourceId,
+              utmSource: deal.utmSource,
+              contactLeadSourceId: deal.contact?.leadSourceId ?? null,
+              provider: deal.contact?.identities[0]?.provider ?? null,
+            },
+            sourceById,
+            sourceBySlug,
+            sourceByName
+          )
+
+        const roiMap = new Map<string, RoiAggregateRow>()
+        const ensureRoiRow = (key: string, label: string): RoiAggregateRow => {
+          const existing = roiMap.get(key)
+          if (existing) {
+            return existing
+          }
+
+          const row: RoiAggregateRow = {
+            source: label,
+            revenue: 0,
+            spend: 0,
+            profit: 0,
+            roi: 0,
+            dealCount: 0,
+          }
+          roiMap.set(key, row)
+          return row
+        }
+
+        let revenueDealCount = 0
+        let otherCurrencyDealCount = 0
+        for (const deal of wonDeals) {
+          const resolved = resolveDealSource(deal)
+          const aggregate = ensureRoiRow(resolved.key, resolved.label)
+          aggregate.dealCount += 1
+
+          if (isSameCurrency(deal.currency, currency)) {
+            aggregate.revenue += (deal.valueCents || 0) / 100
+            revenueDealCount += 1
+          } else {
+            otherCurrencyDealCount += 1
+          }
+        }
+
+        for (const row of spendGroups as MarketingSpendGroupRow[]) {
+          const resolved = resolveWithUtmOnly(row.utmSource, sourceBySlug, sourceByName)
+          const aggregate = ensureRoiRow(resolved.key, resolved.label)
+          aggregate.spend += (row._sum.amountCents || 0) / 100
+        }
+
+        const roiData = Array.from(roiMap.values())
+          .map((row) => {
+            const profit = row.revenue - row.spend
+            const roi = row.spend > 0 ? (profit / row.spend) * 100 : 0
+            return {
+              ...row,
+              profit: roundTo(profit, 2),
+              roi: roundTo(roi, 2),
+              revenue: roundTo(row.revenue, 2),
+              spend: roundTo(row.spend, 2),
+            }
+          })
+          .sort((left, right) => right.revenue - left.revenue)
+
+        const leadMap = new Map<string, { source: string; leadCount: number; dealCount: number }>()
+        const ensureLeadRow = (key: string, label: string) => {
+          const existing = leadMap.get(key)
+          if (existing) {
+            return existing
+          }
+
+          const row = { source: label, leadCount: 0, dealCount: 0 }
+          leadMap.set(key, row)
+          return row
+        }
+
+        for (const lead of leads) {
+          const resolved = resolveSource(
+            {
+              leadSourceId: lead.leadSourceId,
+              utmSource: lead.utmSource,
+              contactLeadSourceId: lead.contact?.leadSourceId ?? null,
+              provider: lead.contact?.identities[0]?.provider ?? null,
+            },
+            sourceById,
+            sourceBySlug,
+            sourceByName
+          )
+          const aggregate = ensureLeadRow(resolved.key, resolved.label)
+          aggregate.leadCount += 1
+        }
+
+        // Konversiya uchun bitimlar lidlar bilan bir xil scope'da olinadi.
+        for (const deal of wonDeals) {
+          if (conversionOwnerScope && deal.ownerId !== conversionOwnerScope) {
+            continue
+          }
+          const resolved = resolveDealSource(deal)
+          const aggregate = ensureLeadRow(resolved.key, resolved.label)
+          aggregate.dealCount += 1
+        }
+
+        const totalLeadCount = Array.from(leadMap.values()).reduce((sum, row) => sum + row.leadCount, 0)
+        const totalDealCount = Array.from(leadMap.values()).reduce((sum, row) => sum + row.dealCount, 0)
+        const denominator = totalLeadCount > 0 ? totalLeadCount : totalDealCount
+
+        const leadSourceData: LeadSourceAggregateRow[] = Array.from(leadMap.values())
+          .map((row) => {
+            const baseValue = totalLeadCount > 0 ? row.leadCount : row.dealCount
+            const percentage = denominator > 0 ? (baseValue / denominator) * 100 : 0
+
+            return {
+              source: row.source,
+              leadCount: row.leadCount,
+              dealCount: row.dealCount,
+              percentage: roundTo(percentage, 2),
+            }
+          })
+          .sort((left, right) => {
+            const leftValue = totalLeadCount > 0 ? left.leadCount : left.dealCount
+            const rightValue = totalLeadCount > 0 ? right.leadCount : right.dealCount
+            return rightValue - leftValue
+          })
+
+        const totalRevenue = roiData.reduce((sum, row) => sum + row.revenue, 0)
+        const totalSpend = roiData.reduce((sum, row) => sum + row.spend, 0)
+        const totalProfit = totalRevenue - totalSpend
+        const roas = totalSpend > 0 ? totalRevenue / totalSpend : 0
+        const overallRoi = totalSpend > 0 ? (totalProfit / totalSpend) * 100 : 0
+        const newCustomers = wonDeals.length
+        const cac = newCustomers > 0 ? totalSpend / newCustomers : 0
+        const avgDealValue = revenueDealCount > 0 ? totalRevenue / revenueDealCount : 0
+        const ltv = avgDealValue
+
+        return {
+          roiData,
+          leadSourceData,
+          leadSourceMode: totalLeadCount > 0 ? "lead" : "deal",
+          metrics: {
+            totalRevenue: roundTo(totalRevenue, 2),
+            totalSpend: roundTo(totalSpend, 2),
+            totalProfit: roundTo(totalProfit, 2),
+            overallRoi: roundTo(overallRoi, 2),
+            roas: roundTo(roas, 2),
+            cac: roundTo(cac, 2),
+            ltv: roundTo(ltv, 2),
+            newCustomers,
+            totalLeads: totalLeadCount,
+            conversionRate: totalLeadCount > 0 ? Math.round((totalDealCount / totalLeadCount) * 10_000) / 100 : 0,
+          },
+          currency,
+          otherCurrencyDealCount,
+          otherCurrencySpendCount,
+          spendVisible,
+          period: {
+            from: period.from.toISOString(),
+            to: period.to ? period.to.toISOString() : null,
+          },
+        }
+      }
+    )
   }
 }
 

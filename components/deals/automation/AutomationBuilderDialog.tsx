@@ -18,6 +18,11 @@ import { AutomationCatalogPanel } from "./AutomationCatalogPanel"
 import { AutomationRuleForm } from "./AutomationRuleForm"
 import { AutomationStageBoard } from "./AutomationStageBoard"
 import { AutomationTestLogs } from "./AutomationTestLogs"
+import {
+  getAutomationTemplateTokens,
+  isCatalogItemAvailable,
+  type AutomationEntityType,
+} from "./automationEntityContext"
 import type {
   AutomationCatalogGroup,
   AutomationCatalogGroupKey,
@@ -35,6 +40,8 @@ interface AutomationBuilderDialogProps {
   stages: AutomationStage[]
   initialStageId?: string | null
   onOpenChange: (open: boolean) => void
+  /** "lead" bo'lsa katalogda faqat lid robotlari uchun xavfsiz amallar ko'rsatiladi */
+  entityType?: AutomationEntityType
 }
 
 const DEFAULT_GROUP: AutomationCatalogGroupKey = "new"
@@ -47,6 +54,7 @@ function withStageTriggerConfig(item: AutomationCatalogItem, stageId: string) {
 }
 
 export function AutomationBuilderDialog({
+  entityType = "deal",
   initialStageId,
   onOpenChange,
   open,
@@ -56,6 +64,20 @@ export function AutomationBuilderDialog({
 }: AutomationBuilderDialogProps) {
   const [groups, setGroups] = useState<AutomationCatalogGroup[]>([])
   const [items, setItems] = useState<AutomationCatalogItem[]>([])
+  const templateTokens = getAutomationTemplateTokens(entityType)
+
+  // Lid boardida server faqat xavfsiz amallarni qabul qiladi — katalogni shunga moslaymiz.
+  const availableItems = useMemo(
+    () => items.filter((item) => isCatalogItemAvailable(item, entityType)),
+    [entityType, items]
+  )
+  const availableGroups = useMemo(
+    () =>
+      entityType === "lead"
+        ? groups.filter((group) => availableItems.some((item) => item.groupKey === group.key))
+        : groups,
+    [availableItems, entityType, groups]
+  )
   const [rules, setRules] = useState<AutomationRuleApi[]>([])
   const [runs, setRuns] = useState<AutomationRunApi[]>([])
   const [activeGroup, setActiveGroup] = useState<AutomationCatalogGroupKey>(DEFAULT_GROUP)
@@ -66,6 +88,9 @@ export function AutomationBuilderDialog({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testingRuleId, setTestingRuleId] = useState<string | null>(null)
+  const effectiveActiveGroup = availableGroups.some((group) => group.key === activeGroup)
+    ? activeGroup
+    : availableGroups[0]?.key ?? activeGroup
 
   const activeStage = useMemo(
     () => stages.find((stage) => stage.id === activeStageId) ?? stages[0] ?? null,
@@ -213,9 +238,9 @@ export function AutomationBuilderDialog({
             <TabsContent value="rules" className="flex min-h-0 flex-1 flex-col">
               {catalogOpen ? (
                 <AutomationCatalogPanel
-                  activeGroup={activeGroup}
-                  groups={groups}
-                  items={items}
+                  activeGroup={effectiveActiveGroup}
+                  groups={availableGroups}
+                  items={availableItems}
                   searchQuery={searchQuery}
                   onGroupChange={setActiveGroup}
                   onSearchChange={setSearchQuery}
@@ -235,8 +260,18 @@ export function AutomationBuilderDialog({
               )}
             </TabsContent>
 
-            <TabsContent value="variables" className="p-6 text-sm text-neutral-500 dark:text-neutral-400">
-              Hozircha v1 tokenlari: {"{{deal.id}}"}, {"{{deal.stageId}}"}, {"{{deal.pipelineId}}"}, {"{{deal.ownerId}}"}.
+            <TabsContent value="variables" className="space-y-3 p-6 text-sm text-neutral-500 dark:text-neutral-400">
+              <p>Robot matnlarida (xabar, SMS, izoh, vazifa tavsifi) quyidagi tokenlardan foydalanish mumkin:</p>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {templateTokens.map((item) => (
+                  <li key={item.token} className="flex items-center gap-2">
+                    <code className="rounded bg-neutral-200 px-1.5 py-0.5 font-mono text-xs text-neutral-800 dark:bg-neutral-800 dark:text-neutral-200">
+                      {item.token}
+                    </code>
+                    <span>{item.label}</span>
+                  </li>
+                ))}
+              </ul>
             </TabsContent>
             <TabsContent value="constants" className="p-6 text-sm text-neutral-500 dark:text-neutral-400">
               Doimiy qiymatlar v1’da key-value contract sifatida saqlanadi; full formula engine keyingi iteratsiyaga qoldirildi.
@@ -263,6 +298,7 @@ export function AutomationBuilderDialog({
             {draft && activeStage ? (
               <AutomationRuleForm
                 draft={draft}
+                entityType={entityType}
                 saving={saving}
                 stage={activeStage}
                 onCancel={() => setDraft(null)}

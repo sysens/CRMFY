@@ -53,6 +53,8 @@ const ALLOWED_CONTENT_TYPES = [
 ]
 
 const MAX_FILE_SIZE = 50 * 1024 * 1024
+const MAX_REDIRECTS = 3
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 function toLogSafeUrl(input: string): string {
   try {
@@ -145,6 +147,65 @@ async function isAllowedUrl(url: string): Promise<{ allowed: boolean; reason?: s
   }
 }
 
+/**
+ * Redirect'larni avtomatik kuzatmaymiz: har bir hop (ko'pi bilan MAX_REDIRECTS)
+ * allowlist + DNS-rebinding tekshiruvidan qayta o'tadi. Aks holda ruxsat etilgan
+ * hostdan ichki tarmoqqa redirect orqali SSRF qilish mumkin edi.
+ */
+async function fetchWithValidatedRedirects(
+  initialUrl: string,
+  init: { signal: AbortSignal; headers: Record<string, string> }
+): Promise<{ response: Response; finalUrl: string } | { blocked: string }> {
+  let currentUrl = initialUrl
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const response = await fetch(currentUrl, { ...init, redirect: "manual" })
+    if (!REDIRECT_STATUSES.has(response.status)) {
+      return { response, finalUrl: currentUrl }
+    }
+
+    const location = response.headers.get("location")
+    // Redirect javobining tanasini o'qimaymiz — ulanishni bo'shatamiz.
+    await response.body?.cancel().catch(() => undefined)
+    if (!location) {
+      return { blocked: "redirect_without_location" }
+    }
+
+    let nextUrl: string
+    try {
+      nextUrl = new URL(location, currentUrl).toString()
+    } catch {
+      return { blocked: "invalid_redirect_url" }
+    }
+
+    const check = await isAllowedUrl(nextUrl)
+    if (!check.allowed) {
+      return { blocked: `redirect_${check.reason ?? "blocked"}` }
+    }
+    currentUrl = nextUrl
+  }
+
+  return { blocked: "too_many_redirects" }
+}
+
+/** Javobni buferlamasdan oqim (stream) sifatida uzatadi, hajm chegarasini kuzatadi. */
+function limitStreamSize(body: ReadableStream<Uint8Array>, maxBytes: number, logUrl: string) {
+  let totalSize = 0
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        totalSize += chunk.byteLength
+        if (totalSize > maxBytes) {
+          logger.warn({ url: logUrl, totalSize }, "[Media Proxy] File size exceeded limit during streaming")
+          controller.error(new Error("File too large"))
+          return
+        }
+        controller.enqueue(chunk)
+      },
+    })
+  )
+}
+
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth) {
@@ -175,16 +236,23 @@ export async function GET(req: NextRequest) {
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), 30000)
     
-    const response = await fetch(url, {
+    const fetched = await fetchWithValidatedRedirects(url, {
       signal: controller.signal,
       headers: {
         'User-Agent': 'CRM-Media-Proxy/1.0',
         ...(range ? { Range: range } : {}),
       },
     })
-    
+
     clearTimeout(timeoutId)
-    
+
+    if ("blocked" in fetched) {
+      logger.warn({ userId: auth.user.id, url: toLogSafeUrl(url), reason: fetched.blocked }, "[Media Proxy] Blocked redirect")
+      return NextResponse.json({ error: "Invalid or blocked media URL" }, { status: 400 })
+    }
+
+    const { response } = fetched
+
     if (!response.ok) {
       const logData = { url: toLogSafeUrl(url), status: response.status, statusText: response.statusText }
       if (isExpectedRemoteMediaMiss(url, response.status)) {
@@ -262,36 +330,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Empty response" }, { status: 502 })
     }
 
-    const reader = response.body.getReader()
-    const chunks: Uint8Array[] = []
-    let totalSize = 0
-
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      
-      totalSize += value.length
-      if (totalSize > MAX_FILE_SIZE) {
-        reader.cancel()
-        logger.warn({ url: toLogSafeUrl(url), totalSize }, "[Media Proxy] File size exceeded limit during streaming")
-        return NextResponse.json({ error: "File too large" }, { status: 413 })
-      }
-      
-      chunks.push(value)
-    }
-
-    const buffer = new Uint8Array(totalSize)
-    let offset = 0
-    for (const chunk of chunks) {
-      buffer.set(chunk, offset)
-      offset += chunk.length
-    }
-
-    return new NextResponse(buffer, {
+    // 50MB gacha faylni xotiraga buferlamasdan oqim sifatida uzatamiz.
+    return new NextResponse(limitStreamSize(response.body, MAX_FILE_SIZE, toLogSafeUrl(url)), {
       headers: {
         "Content-Type": contentType || "application/octet-stream",
         "Cache-Control": "public, max-age=31536000, immutable",
-        "Content-Length": buffer.byteLength.toString(),
+        ...(contentLength ? { "Content-Length": contentLength } : {}),
         "Accept-Ranges": "bytes",
         "X-Content-Type-Options": "nosniff",
       },

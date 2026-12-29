@@ -122,6 +122,16 @@ export interface ZernioSendMessageResponse {
 
 const ZERNIO_MAX_RETRY_ATTEMPTS = 3
 const ZERNIO_MAX_RETRY_WAIT_MS = 90_000
+/** Har bir Zernio so'rovi uchun default timeout (headers + body o'qish). */
+export const ZERNIO_REQUEST_TIMEOUT_MS = 15_000
+/** Media upload kattaroq fayllar bilan ishlaydi — alohida, uzunroq timeout. */
+export const ZERNIO_UPLOAD_TIMEOUT_MS = 60_000
+/**
+ * Faqat idempotent metodlar avtomatik qayta yuboriladi. POST/PUT/PATCH/DELETE
+ * (xabar yuborish, reaction, status o'zgartirish ...) hech qachon auto-retry
+ * qilinmaydi — aks holda tarmoq xatosida xabar ikki marta ketishi mumkin.
+ */
+const ZERNIO_IDEMPOTENT_METHODS = new Set(["GET", "HEAD"])
 
 export class ZernioInboxRateLimitError extends Error {
   readonly status = 429
@@ -166,42 +176,92 @@ function parseRetryAfterMs(headerValue: string | null, body: string): number | n
   return null
 }
 
+function networkBackoffMs(attempt: number): number {
+  return Math.min(1000 * 2 ** (attempt - 1), 5000)
+}
+
+function requestSignal(callerSignal: AbortSignal | null | undefined, timeoutMs: number): AbortSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs)
+  if (!callerSignal) return timeoutSignal
+  return typeof AbortSignal.any === "function"
+    ? AbortSignal.any([callerSignal, timeoutSignal])
+    : callerSignal
+}
+
+function toZernioNetworkError(error: unknown, path: string, timeoutMs: number): Error {
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return new Error(`Zernio inbox request timed out after ${timeoutMs}ms (${path})`, { cause: error })
+  }
+  return error instanceof Error ? error : new Error("Zernio inbox network error")
+}
+
 async function zernioInboxFetch<T>(
   apiKey: string,
   path: string,
-  options?: RequestInit
+  options?: RequestInit,
+  config?: { timeoutMs?: number }
 ): Promise<T> {
   // 429 javobida server bergan retryAfterSeconds asosida back off qilamiz.
   // Bu worker tomondagi external backoff bilan birga ishlaydi: bu yerda
   // bir-ikki marta dasturiy retry, undan keyin worker o'zicha sekinlashadi.
+  // Retry faqat idempotent (GET/HEAD) so'rovlar uchun — POST/PUT/PATCH/DELETE
+  // bitta urinish bilan cheklanadi (dublikat xabar/side-effect bo'lmasligi uchun).
+  const method = (options?.method ?? "GET").toUpperCase()
+  const maxAttempts = ZERNIO_IDEMPOTENT_METHODS.has(method) ? ZERNIO_MAX_RETRY_ATTEMPTS : 1
+  const timeoutMs = config?.timeoutMs ?? ZERNIO_REQUEST_TIMEOUT_MS
+
   let lastError: Error | null = null
-  for (let attempt = 1; attempt <= ZERNIO_MAX_RETRY_ATTEMPTS; attempt += 1) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const headers = new Headers(options?.headers)
     headers.set("Authorization", `Bearer ${apiKey}`)
     if (!(options?.body instanceof FormData) && !headers.has("Content-Type")) {
       headers.set("Content-Type", "application/json")
     }
 
-    let res: Response
+    let res: Response | null = null
+    let bodyText = ""
+    let transportFailed = false
+    let transportError: unknown = null
     try {
-      res = await fetch(`${ZERNIO_BASE_URL}${path}`, { ...options, headers })
+      res = await fetch(`${ZERNIO_BASE_URL}${path}`, {
+        ...options,
+        headers,
+        signal: requestSignal(options?.signal, timeoutMs),
+      })
     } catch (networkError) {
-      // Network/DNS xatosi — kichik backoff bilan qayta urinamiz
-      lastError = networkError instanceof Error ? networkError : new Error("Zernio inbox network error")
-      if (attempt < ZERNIO_MAX_RETRY_ATTEMPTS) {
-        await delay(Math.min(1000 * 2 ** (attempt - 1), 5000))
+      transportFailed = true
+      transportError = networkError
+    }
+
+    if (res) {
+      try {
+        bodyText = await res.text()
+      } catch (readError) {
+        // 2xx'da body kerak — o'qib bo'lmasa (timeout/uzilish) tarmoq xatosi.
+        // Boshqa statuslarda status o'zi yetarli, body faqat diagnostika uchun.
+        if (res.ok) {
+          transportFailed = true
+          transportError = readError
+        }
+      }
+    }
+
+    if (transportFailed || !res) {
+      // Network/DNS/timeout xatosi — faqat idempotent so'rovlar qayta urinadi
+      lastError = toZernioNetworkError(transportError, path, timeoutMs)
+      if (attempt < maxAttempts) {
+        logger.warn({ err: lastError, path, method, attempt }, "Zernio inbox network error — retrying")
+        await delay(networkBackoffMs(attempt))
         continue
       }
       throw lastError
     }
 
-    const bodyText = await res.text().catch(() => "")
-
     if (res.status === 429) {
       const retryMs = parseRetryAfterMs(res.headers.get("retry-after"), bodyText) ?? 5000
-      if (attempt >= ZERNIO_MAX_RETRY_ATTEMPTS) {
+      if (attempt >= maxAttempts) {
         logger.warn(
-          { status: 429, path, attempt, retryMs },
+          { status: 429, path, method, attempt, retryMs },
           "Zernio rate limit exhausted — handing off to sync backoff"
         )
         throw new ZernioInboxRateLimitError(path, retryMs)
@@ -209,10 +269,17 @@ async function zernioInboxFetch<T>(
 
       const waitMs = Math.min(retryMs + 200, ZERNIO_MAX_RETRY_WAIT_MS) // 200ms jitter
       logger.warn(
-        { status: 429, path, attempt, waitMs },
+        { status: 429, path, method, attempt, waitMs },
         "Zernio rate limit hit — backing off and retrying"
       )
       await delay(waitMs)
+      continue
+    }
+
+    if (res.status >= 500 && attempt < maxAttempts) {
+      lastError = new Error(`Zernio inbox API error (${res.status}): ${bodyText || res.statusText}`)
+      logger.warn({ status: res.status, path, method, attempt }, "Zernio inbox 5xx — retrying")
+      await delay(networkBackoffMs(attempt))
       continue
     }
 
@@ -323,10 +390,15 @@ export async function uploadMediaDirect(
   formData.set("file", file, input?.fileName)
   if (input?.contentType) formData.set("contentType", input.contentType)
 
-  return zernioInboxFetch<ZernioUploadMediaResponse>(apiKey, "/media/upload-direct", {
-    method: "POST",
-    body: formData,
-  })
+  return zernioInboxFetch<ZernioUploadMediaResponse>(
+    apiKey,
+    "/media/upload-direct",
+    {
+      method: "POST",
+      body: formData,
+    },
+    { timeoutMs: ZERNIO_UPLOAD_TIMEOUT_MS }
+  )
 }
 
 export async function sendTypingIndicator(

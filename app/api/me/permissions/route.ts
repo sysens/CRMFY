@@ -5,6 +5,8 @@ import { ensureWorkspaceDefaultRoles, ROLE_ACTIONS, ROLE_RESOURCES } from "@/lib
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { jsonSuccess } from "@/lib/server/responses"
+import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
+import { getDisabledPermissionResources } from "@/lib/shared/workspace-modules"
 
 type PermissionMatrix = Record<string, Record<string, boolean>>
 type CachedPermissionMatrix = {
@@ -38,6 +40,21 @@ function clonePermissions(matrix: PermissionMatrix): PermissionMatrix {
     }
   }
   return clone
+}
+
+async function applyModuleGates(workspaceId: string, matrix: PermissionMatrix): Promise<PermissionMatrix> {
+  try {
+    const settings = await getWorkspaceSettings(workspaceId)
+    for (const resource of getDisabledPermissionResources(settings.enabledModules)) {
+      if (!matrix[resource]) continue
+      for (const action of Object.keys(matrix[resource])) {
+        matrix[resource][action] = false
+      }
+    }
+  } catch (error) {
+    logger.warn({ err: error, workspaceId }, "[me.permissions] module gate lookup failed")
+  }
+  return matrix
 }
 
 function permissionCacheKey(auth: AuthenticatedContext): string {
@@ -80,7 +97,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   const cached = permissionsByMembershipCache.get(cacheKey)
   if (cached && cached.expiresAt > Date.now()) {
     return jsonSuccess({
-      permissions: clonePermissions(cached.permissions),
+      permissions: await applyModuleGates(auth.workspace.id, clonePermissions(cached.permissions)),
     })
   }
 
@@ -135,6 +152,6 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   }
 
   return jsonSuccess({
-    permissions,
+    permissions: await applyModuleGates(auth.workspace.id, permissions),
   })
 })

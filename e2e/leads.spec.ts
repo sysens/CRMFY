@@ -10,6 +10,9 @@ test.describe('Leads Page', () => {
 
     await expect(page).toHaveURL(/\/leads(?:\?|$)/, { timeout: 15_000 })
     await expect(page.getByText('Lidlar').first()).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('button', { name: /yangi lid/i })).toBeVisible({ timeout: 15_000 })
+    // `disabled: false` — kanban'dagi "Yangi lid" nomli bosqich sarlavhasi (disabled) hisobga olinmaydi
+    await expect(
+      page.getByRole('button', { name: 'Yangi lid', exact: true, disabled: false })
+    ).toBeVisible({ timeout: 15_000 })
   })
 })

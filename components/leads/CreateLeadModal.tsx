@@ -12,6 +12,8 @@ import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldVal
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { api, ApiError } from '@/lib/client/api'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
+import { LEAD_CONVERSION_STAGE_ID } from './lead-board-state'
 import type { CustomFieldDefinition } from '@/lib/types/inbox'
 import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
 import {
@@ -53,6 +55,8 @@ function isSingleSelectCustomField(field: CustomFieldDefinition): boolean {
 
 export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId }: CreateLeadModalProps) => {
   const { confirmAsync } = useConfirmDialog()
+  const { isEnabled } = useWorkspaceSettings()
+  const isEducationEnabled = isEnabled('education')
   const [formData, setFormData] = useState({
     title: '',
     firstName: '',
@@ -85,7 +89,8 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     [serviceTypes, serviceTypeId]
   )
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
-  const isUniversityServiceType = selectedServiceTypeKey === 'university'
+  // Universitet/fakultet/dastur tanlovi faqat "education" moduli yoqilgan workspace'larda.
+  const isUniversityServiceType = isEducationEnabled && selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
   const programs = useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails])
   const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs])
@@ -227,7 +232,10 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     try {
       const params = pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : ''
       const data = await api.request<{ stages?: LeadStage[] }>(`/api/leads/stages${params}`)
-      const stages: LeadStage[] = Array.isArray(data.stages) ? data.stages : []
+      // "Bitimga o'tdi" bosqichiga lid faqat konvertatsiya (bitim yaratish) orqali tushadi.
+      const stages: LeadStage[] = (Array.isArray(data.stages) ? data.stages : []).filter(
+        (stage) => stage.id !== LEAD_CONVERSION_STAGE_ID
+      )
       setLeadStages(stages)
       setFormData((prev) => {
         // initialStageId mavjud va stages ro'yxatida bor bo'lsa — uni saqlaymiz
@@ -317,9 +325,14 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         phone: formData.phone || null,
         email: formData.email || null,
         serviceTypeId: serviceTypeId || null,
-        universityId: isUniversityServiceType ? universityId || null : null,
-        facultyId: isUniversityServiceType ? facultyId || null : null,
-        programId: isUniversityServiceType ? programId || null : null,
+        // "education" moduli o'chiq bo'lsa ta'lim maydonlarini umuman yubormaymiz.
+        ...(isEducationEnabled
+          ? {
+              universityId: isUniversityServiceType ? universityId || null : null,
+              facultyId: isUniversityServiceType ? facultyId || null : null,
+              programId: isUniversityServiceType ? programId || null : null,
+            }
+          : {}),
         pipelineId: pipelineId || null,
         leadSourceId: formData.leadSourceId.trim() ? formData.leadSourceId : (null as string | null),
         ownerId: formData.ownerId.trim() ? formData.ownerId : (null as string | null),
@@ -470,7 +483,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                 value={formData.ownerId ? { id: formData.ownerId, name: null } : null}
                 onChange={(member) => setFormData((prev) => ({ ...prev, ownerId: member?.id || '' }))}
                 placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
-                roleNames={['Operator']}
+                purpose="mentions"
               />
             </div>
             <div className="space-y-1">

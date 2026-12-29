@@ -1,8 +1,19 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import useSWR from 'swr'
+import { RefreshCcw } from 'lucide-react'
+
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  AnalyticsFetchError,
+  fetchAnalyticsJson,
+  formatAnalyticsMoney,
+  otherCurrencyNote,
+} from '@/components/analytics/analytics-client'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 
 interface FunnelStage {
   stageId: string
@@ -21,33 +32,26 @@ interface FunnelData {
   pipeline: { id: string; name: string } | null
   pipelines: { id: string; name: string }[]
   totalDeals: number
+  currency?: string
+  otherCurrencyDealCount?: number
 }
 
-function formatCurrency(value: number): string {
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`
-  if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`
-  return `$${value.toFixed(0)}`
-}
+const fetchFunnel = (url: string) => fetchAnalyticsJson<FunnelData>(url)
 
 export function SalesFunnel({ period = '30d' }: { period?: string }) {
-  const [data, setData] = useState<FunnelData | null>(null)
   const [selectedPipeline, setSelectedPipeline] = useState<string>('')
-  const [hasLoaded, setHasLoaded] = useState(false)
+  const { settings } = useWorkspaceSettings()
 
-  useEffect(() => {
-    const params = new URLSearchParams({ period })
-    if (selectedPipeline) params.set('pipelineId', selectedPipeline)
+  const params = new URLSearchParams({ period })
+  if (selectedPipeline) params.set('pipelineId', selectedPipeline)
 
-    fetch(`/api/analytics/funnel?${params}`)
-      .then(r => r.json())
-      .then(d => {
-        setData(d)
-        setHasLoaded(true)
-      })
-      .catch(() => setHasLoaded(true))
-  }, [period, selectedPipeline])
+  const { data, error, isLoading, isValidating, mutate } = useSWR<FunnelData, AnalyticsFetchError>(
+    `/api/analytics/funnel?${params.toString()}`,
+    fetchFunnel,
+    { revalidateOnFocus: false, keepPreviousData: true }
+  )
 
-  if (!hasLoaded && !data) {
+  if (isLoading && !data) {
     return (
       <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
         <div className="h-6 w-40 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800 mb-4" />
@@ -60,7 +64,27 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
     )
   }
 
-  if (!data || data.funnel.length === 0) {
+  if (!data) {
+    const isForbidden = error?.status === 401 || error?.status === 403
+    return (
+      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
+        <h3 className="text-sm font-semibold">Sotuv voronkasi</h3>
+        <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
+          {isForbidden
+            ? "Sotuv voronkasini ko'rish huquqi yo'q."
+            : error?.message || "Voronka ma'lumotlari yuklanmadi."}
+        </p>
+        {!isForbidden ? (
+          <Button variant="outline" size="sm" className="mt-3 h-7 px-2 text-xs" onClick={() => void mutate()} disabled={isValidating}>
+            <RefreshCcw className={`mr-1.5 h-3.5 w-3.5 ${isValidating ? 'animate-spin' : ''}`} />
+            Qayta urinish
+          </Button>
+        ) : null}
+      </div>
+    )
+  }
+
+  if (data.funnel.length === 0) {
     return (
       <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
         Voronka ma'lumotlari mavjud emas
@@ -68,6 +92,8 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
     )
   }
 
+  const currency = data.currency ?? settings?.defaultCurrency ?? 'USD'
+  const currencyNote = otherCurrencyNote(data.otherCurrencyDealCount)
   const maxCount = Math.max(...data.funnel.map(s => s.count), 1)
 
   return (
@@ -80,7 +106,7 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
             onValueChange={setSelectedPipeline}
           >
             <SelectTrigger className="h-7 min-w-40 rounded-md px-2 text-xs">
-              <SelectValue placeholder="Pipeline" />
+              <SelectValue placeholder="Voronka" />
             </SelectTrigger>
             <SelectContent>
             {data.pipelines.map(p => (
@@ -120,7 +146,9 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
                   </div>
                 </div>
                 <div className="w-20 shrink-0 text-right">
-                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{formatCurrency(stage.value)}</span>
+                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+                    {formatAnalyticsMoney(stage.value, currency, { compact: true })}
+                  </span>
                 </div>
               </div>
             </div>
@@ -134,6 +162,9 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
           {data.pipeline?.name}
         </span>
       </div>
+      {currencyNote ? (
+        <p className="mt-2 text-[11px] text-neutral-500 dark:text-neutral-400">{currencyNote}</p>
+      ) : null}
     </div>
   )
 }

@@ -4,12 +4,16 @@ import React from 'react'
 import { BarChart3 } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { BranchStats } from '../types'
+import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currency'
 
 interface BranchPerformanceWidgetProps {
   branches: BranchStats[]
+  /** Server javobidagi valyuta */
+  currency?: string
 }
 
-export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetProps) {
+export function BranchPerformanceWidget({ branches, currency: responseCurrency }: BranchPerformanceWidgetProps) {
+  const currency = useDashboardCurrency(responseCurrency)
   const branchWonValues = (branches ?? []).map(b => b?.wonValueCents ?? 0)
   const maxBranchWonValue = branchWonValues.length > 0 ? Math.max(...branchWonValues) : 1
 
@@ -28,7 +32,7 @@ export function BranchPerformanceWidget({ branches }: BranchPerformanceWidgetPro
               <div key={branch?.id ?? `branch-performance-${index}`} className="space-y-1">
                 <div className="flex justify-between text-xs font-bold">
                   <span>{branch?.name ?? 'Noma\'lum'}</span>
-                  <span className="text-orange-500">${(wonValueCents / 100).toLocaleString()} yutildi</span>
+                  <span className="text-orange-500">{formatMoneyFromCents(wonValueCents, currency)} yutildi</span>
                 </div>
                 <div className="w-full bg-secondary h-1.5 rounded-full overflow-hidden">
                   <div

@@ -25,6 +25,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import { formatCurrencyValue } from '@/lib/currency'
 
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
@@ -68,7 +69,17 @@ interface Application {
   }>
 }
 
+/**
+ * Arizalar (universitet hujjatlari) — "education" moduliga tegishli.
+ * Modul o'chiq bo'lsa hech narsa ko'rsatilmaydi va API so'rovi yuborilmaydi.
+ */
 export default function ApplicationsSettings() {
+  const { isEnabled, isLoading } = useWorkspaceSettings()
+  if (isLoading || !isEnabled('education')) return null
+  return <ApplicationsSettingsContent />
+}
+
+function ApplicationsSettingsContent() {
   const [applications, setApplications] = useState<Application[]>([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')

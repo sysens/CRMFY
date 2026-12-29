@@ -4,6 +4,7 @@ import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 import { prisma } from "./db"
 import { getServiceTypeById, getServiceTypeByKey } from "./service-types"
+import { isWorkspaceModuleEnabled } from "./workspace-settings"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
@@ -67,6 +68,16 @@ export async function resolveEducationPreference(params: {
   const normalizedProgramId = normalizeOptionalId(programId)
 
   if (!normalizedUniversityId && !normalizedFacultyId && !normalizedProgramId) {
+    return {
+      universityId: null,
+      facultyId: null,
+      programId: null,
+    }
+  }
+
+  // "education" moduli o'chiq workspace'da universitet/fakultet/dastur tanlovi
+  // e'tiborsiz qoldiriladi (403 emas) — universal CRM'da bu maydonlar mavjud emas.
+  if (!(await isWorkspaceModuleEnabled(workspaceId, "education"))) {
     return {
       universityId: null,
       facultyId: null,

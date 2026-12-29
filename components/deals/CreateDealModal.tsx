@@ -20,13 +20,15 @@ import { CustomFieldInput } from './components/CustomFieldInput'
 import { useCreateDealForm } from './hooks/useCreateDealForm'
 import type { EditableCustomFieldValue } from './types'
 import { api } from '@/lib/client/api'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import type { DealCreateInput } from '@/lib/validations/schemas'
 import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields'
+import { parseMoneyInputToCents } from './utils/formatters'
 import {
-  CURRENCY_TO_CENTS_MULTIPLIER,
+  VALIDATION_VALUE_NON_NEGATIVE,
   TITLE_NEW_DEAL,
   LABEL_DEAL_NAME,
   PLACEHOLDER_DEAL_NAME,
@@ -65,7 +67,12 @@ export function CreateDealModal({
   onClose,
   onCreated,
 }: CreateDealModalProps) {
-  const form = useCreateDealForm()
+  const { settings: workspaceSettings, isEnabled } = useWorkspaceSettings()
+  const educationEnabled = isEnabled('education')
+  const form = useCreateDealForm({
+    educationEnabled,
+    defaultCurrency: workspaceSettings?.defaultCurrency,
+  })
   const { stageId, setStageId } = form
   const presetStage = initialStageId
     ? stages.find((stage) => stage.id === initialStageId) ?? null
@@ -100,6 +107,13 @@ export function CreateDealModal({
       return
     }
 
+    // Pul qiymati har doim butun cents bo'lishi kerak; manfiy qiymat qabul qilinmaydi.
+    const valueCents = parseMoneyInputToCents(form.value)
+    if (valueCents === null) {
+      toast.error(VALIDATION_VALUE_NON_NEGATIVE)
+      return
+    }
+
     form.setLoading(true)
     try {
       const payload: DealCreateInput = {
@@ -108,12 +122,17 @@ export function CreateDealModal({
         stageId: form.stageId,
         ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
         ...(form.ownerId ? { ownerId: form.ownerId } : {}),
-        valueCents: Math.round(parseFloat(form.value || '0') * CURRENCY_TO_CENTS_MULTIPLIER),
+        valueCents,
         currency: form.currency,
         serviceTypeId: form.serviceTypeId || null,
-        universityId: form.isUniversityServiceType ? form.universityId || null : null,
-        facultyId: form.isUniversityServiceType ? form.facultyId || null : null,
-        programId: form.isUniversityServiceType ? form.programId || null : null,
+        // Ta'lim moduli o'chirilgan bo'lsa universitet/fakultet/dastur umuman yuborilmaydi.
+        ...(educationEnabled
+          ? {
+              universityId: form.isUniversityServiceType ? form.universityId || null : null,
+              facultyId: form.isUniversityServiceType ? form.facultyId || null : null,
+              programId: form.isUniversityServiceType ? form.programId || null : null,
+            }
+          : {}),
         customFields: buildCustomFieldPayload(scopedCustomValues),
       }
       await api.deals.create(payload)
@@ -190,6 +209,7 @@ export function CreateDealModal({
                 <Input
                   type="number"
                   step="0.01"
+                  min="0"
                   placeholder="0.00"
                   value={form.value}
                   onChange={(e) => form.setValue(e.target.value)}
@@ -209,7 +229,7 @@ export function CreateDealModal({
             </div>
           </div>
 
-          {form.isUniversityServiceType ? (
+          {educationEnabled && form.isUniversityServiceType ? (
             <div className="space-y-3 rounded-md border border-border p-3">
               <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet tanlovi</label>
               <div className="grid grid-cols-2 gap-3">
@@ -316,7 +336,7 @@ export function CreateDealModal({
               value={form.ownerId ? { id: form.ownerId, name: null } : null}
               onChange={(member) => form.setOwnerId(member?.id || '')}
               placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
-              roleNames={['Sotuvchi']}
+              purpose="mentions"
             />
           </div>
 

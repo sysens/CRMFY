@@ -11,6 +11,7 @@ import {
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { consumeZernioConnectToken } from "@/lib/server/zernio-connect-token"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
+import { finalizeZernioConnection } from "../../_lib/zernio-account"
 
 const PLATFORM_MAP: Record<string, Provider> = {
   instagram: Provider.instagram,
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest) {
       },
     })
 
-    if (!channelAccount) {
+    if (!channelAccount || !channelAccount.accessTokenEncrypted) {
       return NextResponse.redirect(
         `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent("Kanal topilmadi")}`
       )
@@ -81,37 +82,32 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    // ChannelAccount ni yangilash
-    await prisma.channelAccount.update({
-      where: { id: channelAccount.id },
-      data: {
-        status: "connected",
-        externalId: connectedAccount.accountId || connectedAccount._id,
-        name: `${platform.charAt(0).toUpperCase() + platform.slice(1)}: ${connectedAccount.username || connectedAccount.displayName || "Connected"}`,
-        credentials: {
-          ...(typeof channelAccount.credentials === "object" &&
-          channelAccount.credentials !== null
-            ? channelAccount.credentials
-            : {}),
-          zernioAccountId: connectedAccount._id,
-          zernioSocialAccountId: connectedAccount.accountId ?? null,
-          zernioUsername: connectedAccount.username,
-          zernioDisplayName: connectedAccount.displayName,
-        },
-      },
+    // ChannelAccount ni yangilash (uzilgan qatorni qayta ishlatadi — tarix saqlanadi)
+    const finalized = await finalizeZernioConnection({
+      workspaceId,
+      provider: PLATFORM_MAP[platform],
+      platform,
+      setupAccount: channelAccount,
+      connected: connectedAccount,
     })
+    if (!finalized.ok) {
+      return NextResponse.redirect(
+        `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent(finalized.error)}`
+      )
+    }
+    const connectedChannelAccount = finalized.account
 
     await prisma.channelAccountMember.upsert({
       where: {
         workspaceId_channelAccountId_userId: {
           workspaceId,
-          channelAccountId: channelAccount.id,
+          channelAccountId: connectedChannelAccount.id,
           userId,
         },
       },
       create: {
         workspaceId,
-        channelAccountId: channelAccount.id,
+        channelAccountId: connectedChannelAccount.id,
         userId,
         linkedByUserId: userId,
       },
@@ -123,14 +119,14 @@ export async function GET(req: NextRequest) {
     void notifyIntegrationActivity({
       event: "connected",
       provider: platform,
-      channelAccountId: channelAccount.id,
+      channelAccountId: connectedChannelAccount.id,
       workspaceId,
       actorUserId: userId,
       status: "connected",
       reason: `${platform}_zernio_connected`,
     }).catch((error) => {
       logger.warn(
-        { err: error, channelAccountId: channelAccount.id },
+        { err: error, channelAccountId: connectedChannelAccount.id },
         `[monitoring-bot] failed to report Zernio ${platform} connect`
       )
     })
@@ -142,7 +138,7 @@ export async function GET(req: NextRequest) {
       messageLimit: 100,
     }).catch((error) => {
       logger.warn(
-        { err: error, channelAccountId: channelAccount.id },
+        { err: error, channelAccountId: connectedChannelAccount.id },
         `[zernio] failed to run initial ${platform} inbox sync`
       )
     })

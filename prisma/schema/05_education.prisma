@@ -180,8 +180,10 @@ model Application {
 
   workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   contact            Contact     @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Cascade)
-  university         University  @relation(fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: Cascade)
-  program            Program     @relation(fields: [workspaceId, programId], references: [workspaceId, id], onDelete: Cascade)
+  // NoAction: katalogdan universitet/dastur o'chirilganda arizalar jimgina o'chib ketmasligi uchun
+  // (workspace o'chirilganda esa cascade statement oxirida tekshiriladi va ishlayveradi)
+  university         University  @relation(fields: [workspaceId, universityId], references: [workspaceId, id], onDelete: NoAction)
+  program            Program     @relation(fields: [workspaceId, programId], references: [workspaceId, id], onDelete: NoAction)
   deal               Deal?       @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
   payments           ApplicationPayment[]
   visaApplication    VisaApplication?

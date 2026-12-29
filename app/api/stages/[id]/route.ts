@@ -8,6 +8,7 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { stageService } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { StageDeletionBlockedError } from "@/lib/server/services/stage/stage.service"
+import { ensureStageScope } from "@/lib/server/pipeline-scope"
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
@@ -45,6 +46,12 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const existing = await stageService.getById(id, auth.workspace.id)
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
+  // Org-scope: boshqa bo'lim voronkasining bosqichini tahrirlab bo'lmaydi
+  const scopedStage = await ensureStageScope(auth, auth.workspace.id, id)
+  if (scopedStage.failure) {
+    return NextResponse.json({ error: scopedStage.failure.error }, { status: scopedStage.failure.status })
+  }
+
   const updated = await stageService.update(id, auth.workspace.id, {
     ...parsed.data,
     stageType: parsed.data.stageType as StageType | undefined,
@@ -80,6 +87,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
   const stage = await stageService.getById(id, auth.workspace.id)
   if (!stage) return NextResponse.json({ error: "Not found" }, { status: 404 })
+
+  const scopedStage = await ensureStageScope(auth, auth.workspace.id, id)
+  if (scopedStage.failure) {
+    return NextResponse.json({ error: scopedStage.failure.error }, { status: scopedStage.failure.status })
+  }
 
   try {
     const deletion = await stageService.delete(id, auth.workspace.id)

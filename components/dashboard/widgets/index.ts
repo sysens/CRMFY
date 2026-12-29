@@ -1,6 +1,6 @@
 // Dashboard Widgets barrel export
 export { ConversionFunnelWidget } from './ConversionFunnelWidget'
-export { EmployeePresenceHeatmapWidget } from './EmployeePresenceHeatmapWidget'
+export { DashboardEmployeePresenceHeatmap, EmployeePresenceHeatmapWidget } from './EmployeePresenceHeatmapWidget'
 export { PipelineDistributionWidget } from './PipelineDistributionWidget'
 export { LeadSourcesWidget } from './LeadSourcesWidget'
 export { SalesActivityWidget } from './SalesActivityWidget'

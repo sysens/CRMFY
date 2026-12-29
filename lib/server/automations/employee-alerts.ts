@@ -2,7 +2,7 @@ import { decryptSecret } from "@/lib/server/crypto"
 import { normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
-import { broadcastToWorkspace } from "@/lib/server/realtime"
+import { broadcastToUsers } from "@/lib/server/pusher"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { Provider } from "@/lib/shared/prisma-enums"
@@ -39,12 +39,12 @@ export type InternalChatResult = EmployeeAlertResult & {
   messageId?: string
 }
 
-type HttpsmsCredentials = {
+export type HttpsmsCredentials = {
   encrypted?: boolean
   phoneNumber?: string
 }
 
-type HttpsmsAccount = {
+export type HttpsmsAccount = {
   id: string
   accessTokenEncrypted: string
   externalId: string | null
@@ -317,15 +317,17 @@ async function createEmployeeNotifications(input: {
     skipDuplicates: true,
   })
 
-  broadcastToWorkspace(input.workspaceId, {
-    type: "notification",
-    payload: {
+  // Faqat qabul qiluvchilarning shaxsiy kanallariga (butun workspace'ga emas) — S27.
+  await broadcastToUsers(
+    input.recipients.map((recipient) => recipient.userId),
+    "notification",
+    {
       title: input.title,
       message: input.body,
       type: "info",
       link: input.link,
-    },
-  })
+    }
+  ).catch(() => undefined)
 }
 
 export async function createAutomationFeedPost(input: {
@@ -693,7 +695,7 @@ export async function sendEmployeeEmail(input: {
   }
 }
 
-async function getActiveHttpsmsAccount(workspaceId: string): Promise<HttpsmsAccount | null> {
+export async function getActiveHttpsmsAccount(workspaceId: string): Promise<HttpsmsAccount | null> {
   const account = await prisma.channelAccount.findFirst({
     where: {
       workspaceId,

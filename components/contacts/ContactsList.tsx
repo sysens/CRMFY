@@ -21,6 +21,8 @@ import {
   Calendar,
   MessageCircle,
   Send,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -175,7 +177,7 @@ export function ContactsList() {
           </Select>
         </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className="gap-2" onClick={actions.handleExport}>
+            <Button variant="outline" className="gap-2" onClick={() => actions.handleExport(contactsData.activeFilters)}>
               <Download size={16} />
               Eksport qilish
             </Button>
@@ -252,6 +254,19 @@ export function ContactsList() {
                 <Skeleton className="h-6 w-6" />
               </div>
             ))}
+          </div>
+        ) : contactsData.error && contactsData.contacts.length === 0 ? (
+          <div
+            role="alert"
+            className="flex h-64 flex-col items-center justify-center px-6 text-center text-neutral-500 dark:text-neutral-400"
+          >
+            <AlertCircle size={48} className="mb-4 text-destructive opacity-70" />
+            <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">Mijozlarni yuklab bo&apos;lmadi</p>
+            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{contactsData.error}</p>
+            <Button variant="outline" className="mt-4 gap-2" onClick={() => contactsData.fetchContacts()}>
+              <RefreshCw size={16} />
+              Qayta urinish
+            </Button>
           </div>
         ) : contactsData.contacts.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-neutral-500 dark:text-neutral-400">

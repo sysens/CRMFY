@@ -66,6 +66,15 @@ function toUserDateKey(dateLike: string | Date, tzOffsetMinutes: number): string
   return `${year}-${month}-${day}`
 }
 
+/** Ustun ichida: avval qo'lda belgilangan tartib (sortOrder), keyin muddat */
+export function sortColumnTasks(tasks: Task[]): Task[] {
+  return [...tasks].sort((a, b) => {
+    const orderDiff = (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    if (orderDiff !== 0) return orderDiff
+    return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()
+  })
+}
+
 function createColumnTitle(date: Date): string {
   return date
     .toLocaleDateString('uz-UZ', {
@@ -139,14 +148,20 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           return
         }
         
-        const data = await res.json() as { buckets?: Record<string, Task[]> }
+        const data = await res.json() as { buckets?: Record<string, Task[]>; totals?: Record<string, number> }
         if (latestRequestIdRef.current !== requestId) return
         const buckets = data.buckets || {}
+        const totals = data.totals || {}
 
-        const dayColumns: TaskColumn[] = DEFAULT_DAY_COLUMNS.map((col) => ({
-          ...col,
-          tasks: (buckets[col.id] || []) as Task[],
-        }))
+        const dayColumns: TaskColumn[] = DEFAULT_DAY_COLUMNS.map((col) => {
+          const bucketTasks = sortColumnTasks((buckets[col.id] || []) as Task[])
+          const total = totals[col.id]
+          return {
+            ...col,
+            tasks: bucketTasks,
+            ...(typeof total === 'number' && total > bucketTasks.length ? { totalCount: total } : {}),
+          }
+        })
 
         if (customStages.length === 0) {
           setColumns(dayColumns)
@@ -187,7 +202,9 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         const customTaskIds = new Set<string>()
 
         const customColumns: TaskColumn[] = sortedStages.map((stage) => {
-          const stageTasks = customTasks.filter((task) => toUserDateKey(task.dueAt, tzOffsetMinutes) === stage.date)
+          const stageTasks = sortColumnTasks(
+            customTasks.filter((task) => toUserDateKey(task.dueAt, tzOffsetMinutes) === stage.date)
+          )
           for (const task of stageTasks) {
             customTaskIds.add(task.id)
           }
@@ -212,7 +229,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         const end = new Date(start)
         end.setDate(end.getDate() + 7)
         
-        const res = await fetchWithTimeout(`/api/tasks?from=${start.toISOString()}&to=${end.toISOString()}&tzOffsetMinutes=${tzOffsetMinutes}`, {
+        const res = await fetchWithTimeout(`/api/tasks?from=${start.toISOString()}&to=${end.toISOString()}&tzOffsetMinutes=${tzOffsetMinutes}&limit=500`, {
           signal: abortController.signal,
           timeout: NETWORK_TIMEOUT_MS
         })
@@ -232,9 +249,9 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           const dateKey = formatDateKey(d)
           const dateStr = createColumnTitle(d)
           
-          const dayTasks = allTasks.filter(t => {
+          const dayTasks = sortColumnTasks(allTasks.filter(t => {
             return toUserDateKey(t.dueAt, tzOffsetMinutes) === dateKey
-          })
+          }))
           
           weekCols.push({
             id: formatDateBucketId(d),
@@ -272,7 +289,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         for (let day = 1; day <= daysInMonth; day++) {
           const currentDate = new Date(now.getFullYear(), now.getMonth(), day, 0, 0, 0, 0)
           const dateKey = formatDateKey(currentDate)
-          const dayTasks = allTasks.filter((task) => toUserDateKey(task.dueAt, tzOffsetMinutes) === dateKey)
+          const dayTasks = sortColumnTasks(allTasks.filter((task) => toUserDateKey(task.dueAt, tzOffsetMinutes) === dateKey))
 
           const isToday = dateKey === formatDateKey(startOfTodayLocal())
           monthColumns.push({

@@ -15,6 +15,7 @@ import {
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { readZernioCredentials } from "@/lib/server/zernio-inbox-config"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 const PLATFORM_MAP: Record<string, Provider> = {
   instagram: Provider.instagram,
@@ -51,6 +52,8 @@ export async function GET(req: NextRequest) {
       where: {
         workspaceId: auth.workspace.id,
         provider: PLATFORM_MAP[platform],
+        // Soft-disconnected rows only keep history; they are not an active integration.
+        status: { not: "disconnected" },
       },
       orderBy: { createdAt: "desc" },
     })
@@ -183,7 +186,9 @@ export async function DELETE(req: NextRequest) {
       where: {
         workspaceId: auth.workspace.id,
         provider: PLATFORM_MAP[platform],
+        status: { not: "disconnected" },
       },
+      orderBy: { createdAt: "desc" },
     })
 
     if (!account) {
@@ -208,8 +213,10 @@ export async function DELETE(req: NextRequest) {
       }
     }
 
-    await prisma.channelAccount.delete({
-      where: { id: account.id },
+    // Soft disconnect: keep the row so conversations/messages survive; tokens are wiped.
+    await softDisconnectChannelAccount({
+      workspaceId: auth.workspace.id,
+      channelAccountId: account.id,
     })
 
     void notifyIntegrationActivity({

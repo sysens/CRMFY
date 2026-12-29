@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SplitActionButton } from '@/components/ui/split-action-button'
-import { formatCurrencyValue } from '@/lib/currency'
+import { formatCurrencyTotals } from '../utils/formatters'
 import {
   LABEL_SELECT_PIPELINE,
   LABEL_EXPORT,
@@ -34,8 +34,10 @@ interface BoardToolbarProps {
   setShowClosedDeals: (show: boolean) => void
   dealsCount: number
   overdueCount: number
-  totalValue: number
-  currency?: string
+  /** Valyuta bo'yicha jami qiymat (cents) */
+  totalsByCurrency: Record<string, number>
+  /** Workspace asosiy valyutasi (bitimlar bo'lmasa shu valyutada 0 ko'rsatiladi) */
+  defaultCurrency?: string | null
   onCreateDeal: () => void
   onOpenAutomation?: () => void
 }
@@ -50,8 +52,8 @@ export function BoardToolbar({
   setShowClosedDeals,
   dealsCount,
   overdueCount,
-  totalValue,
-  currency = 'USD',
+  totalsByCurrency,
+  defaultCurrency,
   onCreateDeal,
   onOpenAutomation,
 }: BoardToolbarProps) {
@@ -61,11 +63,8 @@ export function BoardToolbar({
   const router = useRouter()
   const searchParams = useSearchParams()
 
-  const formattedTotalValue = formatCurrencyValue(totalValue / 100, currency, {
-    locale: 'en-US',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  })
+  // Turli valyutalar qo'shib yuborilmaydi: har bir valyuta alohida ko'rsatiladi.
+  const formattedTotalValue = formatCurrencyTotals(totalsByCurrency, defaultCurrency)
 
   const handleCreateDeal = () => {
     if (!activePipelineId) {
@@ -118,7 +117,7 @@ export function BoardToolbar({
         <div className="inline-flex h-8 items-center gap-1.5 rounded-full border border-neutral-200/70 bg-neutral-50/70 px-2.5 text-xs shadow-sm backdrop-blur dark:border-neutral-800 dark:bg-neutral-900/70">
           <span className="h-1.5 w-1.5 rounded-full bg-orange-500" />
           <span className="text-neutral-500 dark:text-neutral-400">{compactValueLabel}</span>
-          <span className="font-semibold text-neutral-950 dark:text-neutral-50">{formattedTotalValue}</span>
+          <span className="whitespace-nowrap font-semibold text-neutral-950 dark:text-neutral-50">{formattedTotalValue}</span>
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">

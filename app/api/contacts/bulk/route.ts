@@ -3,6 +3,9 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { checkPermission } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { invalidateEntityCache } from "@/lib/server/db/cache"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 const MAX_BULK_ITEMS = 100
 
 const bulkUpdateSchema = z.object({
@@ -75,9 +78,11 @@ export async function PATCH(req: NextRequest) {
     where: {
       id: { in: uniqueIds },
       workspaceId,
+      deletedAt: null,
     },
     data,
   })
+  await invalidateEntityCache("contacts", workspaceId)
 
   await createAuditLog({
     action: AuditAction.UPDATE,
@@ -113,20 +118,46 @@ export async function DELETE(req: NextRequest) {
     select: { id: true }
   })) as BulkDeleteContactRow[]
 
-  const results = await Promise.all(contacts.map((contact: BulkDeleteContactRow) =>
-    prisma.contact.delete({
-      where: { id: contact.id, workspaceId },
-    })
-  ))
+  const contactIds = contacts.map((contact: BulkDeleteContactRow) => contact.id)
+  const userId = auth.user.id
+  const deletedAt = new Date()
 
-  await createAuditLog({
-    action: AuditAction.DELETE,
-    entityType: "contact",
-    entityId: "bulk",
-    payload: { ids: uniqueIds },
-    userId: auth.user.id,
-    workspaceId,
-  })
+  // Soft delete (savatchaga) — bitta tranzaksiyada. Hard delete Restrict FK'lar (bitim, lid,
+  // vazifa, izoh, suhbat) sababli 500 va qisman o'chirishga olib kelardi.
+  const count = contactIds.length === 0
+    ? 0
+    : await prisma.$transaction(async (tx: TransactionClient) => {
+        const result = await tx.contact.updateMany({
+          where: { id: { in: contactIds }, workspaceId, deletedAt: null },
+          data: { deletedAt },
+        })
 
-  return NextResponse.json({ count: results.length })
+        await tx.timelineEvent.createMany({
+          data: contactIds.map((contactId) => ({
+            workspaceId,
+            entityType: TimelineEntityType.contact,
+            entityId: contactId,
+            type: "deleted",
+            payloadJson: { deletedAt: deletedAt.toISOString(), soft: true, via: "bulk" },
+          })),
+        })
+
+        await createAuditLog(
+          {
+            action: AuditAction.DELETE,
+            entityType: "contact",
+            entityId: "bulk",
+            payload: { ids: contactIds, soft: true },
+            userId,
+            workspaceId,
+          },
+          { db: tx, strict: true }
+        )
+
+        return result.count
+      })
+
+  await invalidateEntityCache("contacts", workspaceId)
+
+  return NextResponse.json({ count })
 }

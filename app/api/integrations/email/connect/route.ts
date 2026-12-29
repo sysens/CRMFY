@@ -69,6 +69,7 @@ export async function POST(req: NextRequest) {
           name: data.name ?? existing.name ?? data.fromEmail,
           accessTokenEncrypted,
           status: "active",
+          disconnectedAt: null,
           credentials,
         },
       })

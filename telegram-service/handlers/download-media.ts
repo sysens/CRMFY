@@ -6,9 +6,25 @@ import { withTelegramPrefix } from '../utils/redis'
 import { DownloadMediaData } from '../utils/types'
 import { isAuthError, toSafeError } from '../utils/error-handler'
 import { trackMediaDownload } from '../utils/metrics'
+import { toByteCount } from '../utils/utils'
 import type { Redis } from 'ioredis'
 
 const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
+const MAX_FILE_SIZE = 100 * 1024 * 1024
+
+function fileTooLargeError(sizeBytes: number | string): Error {
+  return new Error(`FILE_TOO_LARGE: ${sizeBytes} bytes exceeds the ${MAX_FILE_SIZE} bytes limit`)
+}
+
+/**
+ * Aborts a GramJS download as soon as more than MAX_FILE_SIZE bytes arrived, so an oversized
+ * file is never buffered completely in memory (the fileId carries no size information).
+ */
+function abortWhenTooLarge(downloaded: bigInt.BigInteger): void {
+  if (downloaded.greater(MAX_FILE_SIZE)) {
+    throw fileTooLargeError(`>${downloaded.toString()}`)
+  }
+}
 
 function buildMediaUrlCacheKey(channelAccountId: string, fileId: string): string {
   return withTelegramPrefix(`telegram:media-url:${channelAccountId}:${fileId}`)
@@ -16,9 +32,26 @@ function buildMediaUrlCacheKey(channelAccountId: string, fileId: string): string
 
 export async function handleDownloadMedia(publisher: Redis | null, data: DownloadMediaData) {
   const { channelAccountId, fileId, requestId, workspaceId } = data
+  const declaredFileSize = toByteCount(data.fileSize)
   if (!workspaceId || !/^[a-zA-Z0-9_-]{1,64}$/.test(workspaceId)) {
     const error = new Error('Invalid workspaceId')
     const safeError = toSafeError(error)
+    if (publisher) {
+      const payload = JSON.stringify({
+        success: false,
+        error: safeError.message,
+        code: safeError.code,
+      })
+      await publisher.setex(withTelegramPrefix(`telegram:media-response:${requestId}`), 120, payload)
+      await publisher.publish(withTelegramPrefix(`telegram:media-response:${requestId}`), payload)
+    }
+    return
+  }
+
+  // Provider size known up-front (document.size / largest photo size) – reject before downloading.
+  if (declaredFileSize !== undefined && declaredFileSize > MAX_FILE_SIZE) {
+    const safeError = toSafeError(fileTooLargeError(declaredFileSize))
+    trackMediaDownload(false)
     if (publisher) {
       const payload = JSON.stringify({
         success: false,
@@ -90,8 +123,6 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
         throw new Error(`Invalid fileId format: ${fileId} - ${error instanceof Error ? error.message : 'Unknown error'}`)
       }
 
-      const MAX_FILE_SIZE = 100 * 1024 * 1024
-
       if (isPhoto) {
         buffer = (await client.downloadFile(
           new Api.InputPhotoFileLocation({
@@ -100,11 +131,11 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
             fileReference,
             thumbSize: 'y',
           }),
-          { dcId: undefined }
+          { dcId: undefined, progressCallback: abortWhenTooLarge }
         )) as Buffer
 
         if (buffer.length > MAX_FILE_SIZE) {
-          throw new Error(`Photo file too large: ${buffer.length} bytes`)
+          throw fileTooLargeError(buffer.length)
         }
 
         fileName = `photo_${idStr}.jpg`
@@ -117,11 +148,11 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
             fileReference,
             thumbSize: '',
           }),
-          { dcId: undefined }
+          { dcId: undefined, progressCallback: abortWhenTooLarge }
         )) as Buffer
 
         if (buffer.length > MAX_FILE_SIZE) {
-          throw new Error(`Document file too large: ${buffer.length} bytes`)
+          throw fileTooLargeError(buffer.length)
         }
 
         fileName = `document_${idStr}`
@@ -181,6 +212,11 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
 
       if (isAuthError(lastError)) {
         logger.warn(`Auth error for ${fileId}, cannot retry`)
+        break
+      }
+
+      if (errorMessage.includes('FILE_TOO_LARGE')) {
+        logger.warn(`Telegram media ${fileId} exceeds ${MAX_FILE_SIZE} bytes; download aborted`)
         break
       }
 

@@ -72,6 +72,7 @@ vi.mock('@/lib/server/app-url', () => ({
 vi.mock('@/lib/server/logger', () => ({
   logger: {
     warn: vi.fn(),
+    error: vi.fn(),
   },
 }))
 
@@ -172,6 +173,43 @@ describe('POST /api/auth/forgot', () => {
     expect(txUpdateMany).toHaveBeenCalledOnce()
     expect(txCreate).toHaveBeenCalledOnce()
     expect(sendEmail).toHaveBeenCalledOnce()
+  })
+
+  it('does not wait for the email provider before responding (timing floor holds)', async () => {
+    const { prisma } = await import('@/lib/server/db')
+    const { sendEmail } = await import('@/lib/server/email')
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(createMockForgotUser('test@example.com'))
+    vi.mocked(sendEmail).mockImplementationOnce(() => new Promise(() => {}))
+
+    const req = new NextRequest('http://localhost:3000/api/auth/forgot', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'test@example.com' }),
+    })
+
+    const res = await POST(req)
+    const data = await res.json()
+
+    expect(res.status).toBe(200)
+    expect(data.ok).toBe(true)
+    expect(sendEmail).toHaveBeenCalledOnce()
+  })
+
+  it('still returns the generic response when email dispatch fails', async () => {
+    const { prisma } = await import('@/lib/server/db')
+    const { sendEmail } = await import('@/lib/server/email')
+
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(createMockForgotUser('test@example.com'))
+    vi.mocked(sendEmail).mockRejectedValueOnce(new Error('smtp down'))
+
+    const req = new NextRequest('http://localhost:3000/api/auth/forgot', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'test@example.com' }),
+    })
+
+    const res = await POST(req)
+    expect(res.status).toBe(200)
+    expect((await res.json()).ok).toBe(true)
   })
 
   it('returns reset token only in local development when explicitly enabled', async () => {

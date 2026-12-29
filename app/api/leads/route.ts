@@ -4,7 +4,7 @@ import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { IdentityConflictError } from "@/lib/server/contacts"
-import { leadManagementService } from "@/lib/server/services/lead-management.service"
+import { LEAD_CONVERSION_REQUIRED_ERROR, leadManagementService } from "@/lib/server/services/lead-management.service"
 import { leadService } from "@/lib/server/services/lead.service"
 import { customFieldValueSchema, leadSearchSchema } from "@/lib/validations/schemas"
 import { logger } from "@/lib/server/logger"
@@ -97,7 +97,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     if (err instanceof Error) {
       if (
         err.message === "Owner not in workspace" ||
-        err.message === "Lead owner must be Operator" ||
+        err.name === "OwnerNotEligibleError" ||
+        err.message === LEAD_CONVERSION_REQUIRED_ERROR ||
         err.message === "Lead source not found" ||
         err.message === "Lead bosqichi topilmadi"
       ) {

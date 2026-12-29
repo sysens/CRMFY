@@ -32,6 +32,7 @@ export async function sendHttpsmsMessage(params: HttpSmsSendParams): Promise<Htt
       "x-api-key": params.apiKey,
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(20_000),
   })
 
   const body = await res.json().catch(() => ({}))

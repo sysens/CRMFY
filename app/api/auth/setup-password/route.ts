@@ -6,7 +6,6 @@ import {
   createSession,
   hashPassword,
   hashToken,
-  sessionExpiry,
   setSessionCookie,
   clearRefreshCookie,
   revokeRefreshTokenValue,
@@ -14,21 +13,48 @@ import {
 import { validatePassword } from "@/lib/server/password-policy"
 import { logger } from "@/lib/server/logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { getIP, rateLimit, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 
 const setupPasswordSchema = z.object({
   token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Kirish uchun havola noto'g'ri yoki yo'q."),
   password: z.string().min(1, "Parol majburiy").max(128),
 })
 
-function resolveIpAddress(req: NextRequest): string {
-  const forwardedFor = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
-  const realIp = req.headers.get("x-real-ip")?.trim()
-  return forwardedFor || realIp || "unknown"
+const SETUP_PASSWORD_RATE_LIMIT = 10
+const SETUP_PASSWORD_RATE_WINDOW_SECONDS = 15 * 60
+
+interface SetupPasswordResult {
+  userId: string
+  workspaceId: string | null
+  isInvited: boolean
+  requiresWorkspace: boolean
 }
 
 export async function POST(req: NextRequest) {
+  // Client (SetupPasswordClient) fetchWithCsrf orqali yuboradi — u /api/auth/csrf dan
+  // token oladi va cookie o'rnatadi, shuning uchun CSRF boshqa auth route'lardagidek majburiy.
+  const csrf = await validateCsrfToken(req)
+  if (!csrf.valid) {
+    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+  }
+
+  const ip = getIP(req)
+  const limiter = await rateLimit({
+    key: `setup-password:${ip}`,
+    limit: SETUP_PASSWORD_RATE_LIMIT,
+    windowSeconds: SETUP_PASSWORD_RATE_WINDOW_SECONDS,
+    onError: resolveRateLimitOnError("memory-fallback"),
+  })
+  if (!limiter.isAllowed) {
+    const retryAfter = Math.max(1, limiter.reset)
+    return NextResponse.json(
+      { error: `Juda ko'p urinish. ${retryAfter} soniyadan keyin qayta urinib ko'ring.`, retryAfter },
+      { status: 429, headers: { "Retry-After": String(retryAfter) } }
+    )
+  }
+
   const body = await req.json().catch(() => null)
-  
+
   const parsed = setupPasswordSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.errors[0]?.message || "Invalid body" }, { status: 400 })
@@ -36,13 +62,6 @@ export async function POST(req: NextRequest) {
 
   const { token, password } = parsed.data
   const existingRefreshToken = req.cookies.get("rid")?.value
-
-  // Magic link orqali keladigan so'rovda CSRF cookie bo'lmasligi mumkin.
-  // Token borligi endpointni himoya qiladi, shuning uchun CSRF bo'lmasa bloklamaymiz.
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid && csrf.reason !== 'missing_header' && csrf.reason !== 'missing_cookie') {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
 
   const passwordValidation = validatePassword(password)
   if (!passwordValidation.valid) {
@@ -52,23 +71,6 @@ export async function POST(req: NextRequest) {
   const tokenHash = hashToken(token)
   const passwordHash = await hashPassword(password)
   const claimedAt = new Date()
-  const ipAddress = resolveIpAddress(req)
-  const userAgent = req.headers.get("user-agent")
-
-interface SetupPasswordResult {
-  userId: string
-  isInvited: boolean
-  requiresWorkspace: boolean
-  sessionId: string
-  sessionExpiresAt: Date
-}
-
-interface SessionCreationFallbackResult {
-  session: {
-    id: string
-    expiresAt: Date
-  }
-}
 
   let setupResult: SetupPasswordResult
 
@@ -116,33 +118,11 @@ interface SessionCreationFallbackResult {
           })
         : 0
 
-      const session = typeof tx.session.create === "function"
-        ? await tx.session.create({
-            data: {
-              userId: onboardingToken.userId,
-              workspaceId,
-              expiresAt: sessionExpiry(),
-              ipAddress,
-              userAgent,
-            },
-            select: {
-              id: true,
-              expiresAt: true,
-            },
-          })
-        : await createSession(onboardingToken.userId, workspaceId, req, {
-            invalidateExisting: true,
-          }).then((result: SessionCreationFallbackResult) => ({
-            id: result.session.id,
-            expiresAt: result.session.expiresAt,
-          }))
-
       return {
         userId: onboardingToken.userId,
+        workspaceId,
         isInvited: memberCount > 1,
         requiresWorkspace: !workspaceId,
-        sessionId: session.id,
-        sessionExpiresAt: session.expiresAt,
       }
     })
   } catch (error) {
@@ -152,6 +132,22 @@ interface SessionCreationFallbackResult {
 
     logger.error({ err: error }, "Failed to finalize setup-password")
     return NextResponse.json({ error: "Parolni o'rnatishda xatolik yuz berdi" }, { status: 500 })
+  }
+
+  // Sessiya tranzaksiyadan tashqarida, umumiy createSession() orqali yaratiladi:
+  // 32-baytli tasodifiy ID, Redis + DB, va eski sessiyalar/refresh tokenlar bekor qilinadi.
+  let session: { id: string; expiresAt: Date }
+  try {
+    const sessionResult = await createSession(setupResult.userId, setupResult.workspaceId, req, {
+      invalidateExisting: true,
+    })
+    session = sessionResult.session
+  } catch (error) {
+    logger.error({ err: error, userId: setupResult.userId }, "Failed to create session after setup-password")
+    return NextResponse.json(
+      { error: "Parol o'rnatildi, lekin sessiya yaratilmadi. Iltimos, tizimga qayta kiring." },
+      { status: 500 }
+    )
   }
 
   const res = NextResponse.json({
@@ -167,7 +163,7 @@ interface SessionCreationFallbackResult {
     logger.warn({ err, userId: setupResult.userId }, "Failed to revoke stale refresh token during setup-password")
   }
 
-  setSessionCookie(res, setupResult.sessionId, setupResult.sessionExpiresAt, req)
+  setSessionCookie(res, session.id, session.expiresAt, req)
   clearRefreshCookie(res, req)
   return res
 }

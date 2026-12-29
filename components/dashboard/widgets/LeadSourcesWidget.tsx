@@ -108,7 +108,7 @@ export function LeadSourcesWidget({ className, compact = false, data }: LeadSour
     <Card className={cn('h-full overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm', className)}>
       <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'px-2.5' : 'px-4')}>
         <div className="mb-1.5 min-w-0">
-          <h3 className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">Talaba manbalari</h3>
+          <h3 className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">Lid manbalari</h3>
           <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
             Manbalar bo'yicha
           </p>

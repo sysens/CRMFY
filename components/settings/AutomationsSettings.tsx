@@ -961,6 +961,14 @@ const AutomationsSettings = () => {
 
                 {newRule.triggerType === 'lead_created' && (
                   <>
+                    {/*
+                      TODO(pipeline-entity-type): bu picker hozircha barcha voronkalarni ko'rsatadi, lid
+                      voronkalari esa boshqa joylarda (`/api/pipelines?purpose=leads` — WebformsSettings,
+                      LeadsBoard) server tomonidagi nom bo'yicha kalit so'z filtri ("lid", "lead", "call center")
+                      bilan ajratiladi (app/api/pipelines/route.ts → pipelineMatchesPurpose). Pipeline.entityType
+                      paydo bo'lgach, bu yerda ham, o'sha endpointda ham nom o'rniga entityType === 'lead' bo'yicha
+                      filtrlash kerak. Hozircha xatti-harakat ataylab o'zgartirilmagan.
+                    */}
                     <div className="space-y-1">
                       <Label>Voronka (Pipeline - ixtiyoriy)</Label>
                       <Select 

@@ -312,7 +312,8 @@ export const sendAdEventActionSchema = z.object({
 })
 
 export const sendSmsActionSchema = z.object({
-  phone: z.string().min(1),
+  // Bo'sh qoldirilsa mijoz telefoni ({{contact.phone}}) ishlatiladi. Shablon tokenlari qo'llab-quvvatlanadi.
+  phone: z.string().trim().max(64).optional(),
   body: z.string().min(1),
 })
 
@@ -461,7 +462,7 @@ export const getEntityDetailsValuesActionSchema = z.object({
 export const createPaymentLinkActionSchema = z.object({
   titleTemplate: z.string().trim().min(1),
   descriptionTemplate: z.string().trim().optional(),
-  amountCents: z.number().int().min(0),
+  amountCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   currency: z.string().trim().min(1).max(8).default("USD"),
   sourceType: z.enum(PAYMENT_LINK_SOURCE_TYPES).default("order"),
   sourceId: optionalTrimmedStringSchema,
@@ -472,7 +473,7 @@ export const createPaymentLinkActionSchema = z.object({
 })
 
 export const processAutoPaymentActionSchema = z.object({
-  amountCents: z.number().int().min(0),
+  amountCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   currency: z.string().trim().min(1).max(8).default("USD"),
   provider: optionalTrimmedStringSchema,
   paymentMethodToken: optionalTrimmedStringSchema,
@@ -490,7 +491,7 @@ export const getPaymentInformationActionSchema = z.object({
 export const createPaymentResourceActionSchema = z.object({
   resourceType: z.enum(PAYMENT_RESOURCE_TYPES).default("invoice"),
   titleTemplate: z.string().trim().min(1),
-  amountCents: z.number().int().min(0),
+  amountCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   currency: z.string().trim().min(1).max(8).default("USD"),
   sourceFieldsText: z.string().trim().optional(),
 })

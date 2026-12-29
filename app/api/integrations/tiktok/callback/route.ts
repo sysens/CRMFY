@@ -105,6 +105,7 @@ export async function GET(req: NextRequest) {
           update: {
             accessTokenEncrypted: encryptSecret(accessToken),
             status: "connected",
+            disconnectedAt: null,
             name: accountName,
             userId,
             credentials: {
@@ -256,6 +257,7 @@ export async function GET(req: NextRequest) {
       update: {
         accessTokenEncrypted: encryptSecret(access_token),
         status: "connected",
+        disconnectedAt: null,
         name: displayName,
         userId,
       },

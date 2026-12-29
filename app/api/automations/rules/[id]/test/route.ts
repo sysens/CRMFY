@@ -29,8 +29,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   if (!auth.membership) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
-  if (!(await hasResourceActionForAuth(auth, "automations", "view"))) {
-    return NextResponse.json({ error: "Missing permission: automations:view" }, { status: 403 })
+  // Test-run AutomationRun yozuvlarini yaratadi — tahrirlash huquqi talab qilinadi (S29).
+  if (!(await hasResourceActionForAuth(auth, "automations", "edit"))) {
+    return NextResponse.json({ error: "Missing permission: automations:edit" }, { status: 403 })
   }
 
   const { id } = await params

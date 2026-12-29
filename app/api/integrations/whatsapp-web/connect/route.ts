@@ -24,7 +24,8 @@ const connectSchema = z.object({
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
+  // Personal integration: the caller only manages their own WhatsApp Web session.
+  if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit", { personalAccount: true }))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
@@ -68,6 +69,8 @@ export async function POST(req: NextRequest) {
           userId: auth.user.id,
           name: name ?? account.name,
           status: "connecting",
+          // Re-pairing reuses a soft-disconnected row so the chat history stays attached.
+          disconnectedAt: null,
           credentials: {
             integrationType: "whatsapp_web",
           },

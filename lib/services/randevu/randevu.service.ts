@@ -5,11 +5,12 @@
  * Clean Architecture tamoyillariga rioya qilgan holda
  */
 
+import { createHash } from 'crypto';
 import { injectable, inject } from 'tsyringe';
 import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/server/logger';
 import { SessionService } from './session.service';
-import { CaptchaService } from './captcha.service';
+import { CaptchaService, isCaptchaSolverEnabled } from './captcha.service';
 import { RandevuCacheService } from './cache.service';
 import { RANDEVU_CONFIG, RANDEVU_MESSAGES } from './constants';
 
@@ -31,6 +32,25 @@ export interface RandevuStatus {
   attempts?: number;
 }
 
+/**
+ * Natija keshi kaliti: ariza raqami + pasport/hujjat raqami + kontakt (telefon/email) hash'i.
+ * Faqat ariza raqami bo'yicha keshlash boshqa foydalanuvchiga pasport raqamini bilmasdan
+ * natijani olish imkonini berardi. Hash ishlatiladi — Redis kalitlarida PII saqlanmaydi.
+ */
+function buildResultCacheIdentity(data: RandevuCheckData): string {
+  return createHash('sha256')
+    .update(
+      [
+        data.basvuruNo.trim(),
+        data.pasaportBelgeNo.trim().toUpperCase(),
+        (data.cepTelefonu ?? '').trim(),
+        (data.eposta ?? '').trim().toLowerCase(),
+        (data.yabanciKimlikNo ?? '').trim(),
+      ].join('|')
+    )
+    .digest('hex');
+}
+
 @injectable()
 export class RandevuService {
   constructor(
@@ -46,13 +66,25 @@ export class RandevuService {
     let attempt = 0;
     const maxAttempts = RANDEVU_CONFIG.MAX_ATTEMPTS;
 
+    // Captcha uchinchi tomon LLM (OpenRouter) orqali yechiladi — faqat aniq yoqilganda.
+    // LLM'ga faqat captcha rasmi yuboriladi, pasport/ariza ma'lumotlari hech qachon yuborilmaydi.
+    if (!isCaptchaSolverEnabled()) {
+      logger.warn('Randevu check skipped: RANDEVU_CAPTCHA_SOLVER_ENABLED is not true');
+      return {
+        success: false,
+        error: RANDEVU_MESSAGES.CAPTCHA_SOLVER_DISABLED,
+        attempts: 0
+      };
+    }
+
     try {
       // 1. Cache'dan tekshirish
       const checkType = data.cepTelefonu ? 'phone' : 'email';
-      const cachedResult = await this.cacheService.getResult(data.basvuruNo, checkType);
-      
+      const cacheIdentity = buildResultCacheIdentity(data);
+      const cachedResult = await this.cacheService.getResult(cacheIdentity, checkType);
+
       if (cachedResult) {
-        logger.info({ basvuruNo: data.basvuruNo }, 'Returning cached result');
+        logger.info({ checkType }, 'Returning cached result');
         return cachedResult;
       }
 
@@ -61,7 +93,6 @@ export class RandevuService {
         message: 'Starting randevu check',
         level: 'info',
         data: {
-          basvuruNo: data.basvuruNo,
           hasPhone: !!data.cepTelefonu,
           hasEmail: !!data.eposta
         }
@@ -121,18 +152,21 @@ export class RandevuService {
             };
             
             // 6. Natijani cache'ga saqlash
-            await this.cacheService.cacheResult(data.basvuruNo, checkType, result);
+            await this.cacheService.cacheResult(cacheIdentity, checkType, result);
             
             Sentry.addBreadcrumb({
               category: 'randevu',
               message: 'Randevu check successful',
               level: 'info',
-              data: { attempts: attempt, ...status }
+              data: { attempts: attempt, hasStatus: Boolean(status.status) }
             });
             
             return result;
           } else {
-            logger.warn({ loginResult }, 'Login failed - invalid credentials');
+            logger.warn({
+              hasErrors: Boolean(loginResult.errors),
+              errorFields: loginResult.errors ? Object.keys(loginResult.errors) : [],
+            }, 'Login failed - invalid credentials');
             
             return {
               success: false,

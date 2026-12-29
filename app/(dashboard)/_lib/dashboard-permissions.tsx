@@ -5,8 +5,10 @@ import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/ca
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from "@/lib/server/auth"
 import { extractRequestContext } from "@/lib/server/auth/request-context"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
+import { WORKSPACE_MODULES, type WorkspaceModuleKey } from "@/lib/shared/workspace-modules"
 
-export async function canOpenDashboardResource(resource: string, action = "view"): Promise<boolean> {
+async function resolveDashboardAuth() {
   const cookieStore = await cookies()
   const requestHeaders = await headers()
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
@@ -28,7 +30,34 @@ export async function canOpenDashboardResource(resource: string, action = "view"
     redirect("/onboarding/workspace")
   }
 
+  return { ...auth, workspace: auth.workspace }
+}
+
+export async function canOpenDashboardResource(resource: string, action = "view"): Promise<boolean> {
+  const auth = await resolveDashboardAuth()
   return hasResourceActionForAuth(auth, resource, action)
+}
+
+export async function isDashboardModuleEnabled(module: WorkspaceModuleKey): Promise<boolean> {
+  const auth = await resolveDashboardAuth()
+  return isWorkspaceModuleEnabled(auth.workspace.id, module)
+}
+
+export function ModuleDisabledCard({ module }: { module: WorkspaceModuleKey }) {
+  const definition = WORKSPACE_MODULES[module]
+  return (
+    <div className="mx-auto max-w-3xl px-4 py-8">
+      <Card className="border-border/70 shadow-sm">
+        <CardHeader>
+          <CardTitle>{definition.label}</CardTitle>
+          <CardDescription>
+            Bu bo&apos;lim &quot;{definition.label}&quot; moduliga tegishli va workspace uchun yoqilmagan.
+            Administrator uni Sozlamalar → Modullar bo&apos;limidan yoqishi mumkin.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    </div>
+  )
 }
 
 export function PermissionDeniedCard({ title }: { title: string }) {

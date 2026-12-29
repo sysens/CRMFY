@@ -43,6 +43,7 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { api } from '@/lib/client/api'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
+import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import { WorkflowExecutionPanel } from './workflows/WorkflowExecutionPanel'
 
 interface WorkflowListResponse {
@@ -88,18 +89,18 @@ type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string
 type JsonObject = { [key: string]: JsonValue }
 
 const TRIGGER_TYPES = [
-  { value: 'deal_created', label: 'Ariza yaratilganda', icon: Zap },
-  { value: 'deal_stage_changed', label: 'Ariza bosqichi o\'zgarganda', icon: GitBranch },
-  { value: 'lead_created', label: 'Talaba qo\'shilganda', icon: User },
-  { value: 'application_status_changed', label: 'Ariza statusi o\'zgarganda', icon: GitBranch },
+  { value: 'deal_created', label: 'Bitim yaratilganda', icon: Zap },
+  { value: 'deal_stage_changed', label: 'Bitim bosqichi o\'zgarganda', icon: GitBranch },
+  { value: 'lead_created', label: 'Lid qo\'shilganda', icon: User },
+  { value: 'application_status_changed', label: 'Ariza (hujjat) statusi o\'zgarganda', icon: GitBranch },
   { value: 'visa_status_changed', label: 'Viza statusi o\'zgarganda', icon: GitBranch },
-  { value: 'deadline_approaching', label: 'Deadline yaqinlashganda', icon: Clock },
+  { value: 'deadline_approaching', label: 'Ariza deadline\'i yaqinlashganda', icon: Clock },
 ] as const
 
 const NODE_TYPES = [
   { value: 'send_email', label: 'Email yuborish', icon: Mail, color: 'bg-orange-500/90' },
   { value: 'send_notification', label: 'Bildirishnoma', icon: Bell, color: 'bg-amber-500/90' },
-  { value: 'send_telegram', label: 'Telegram xabar', icon: MessageSquare, color: 'bg-orange-500/90' },
+  { value: 'send_telegram', label: 'Telegram xabar (eskirgan)', icon: MessageSquare, color: 'bg-orange-500/90' },
   { value: 'wait', label: 'Kutish', icon: Clock, color: 'bg-slate-500/90' },
   { value: 'condition', label: 'Shart', icon: GitBranch, color: 'bg-violet-500/90' },
   { value: 'assign_user', label: 'Xodimga biriktirish', icon: User, color: 'bg-emerald-500/90' },
@@ -110,6 +111,23 @@ const NODE_TYPES = [
   { value: 'approval', label: 'Approval', icon: ClipboardCheck, color: 'bg-lime-500/90' },
   { value: 'request_form', label: 'Form request', icon: FileSignature, color: 'bg-fuchsia-500/90' },
 ] as const
+
+/**
+ * Faqat "education" (Ta'lim) moduli yoqilganda ishlaydigan trigger'lar.
+ * Server tomoni ham shu ro'yxatni tekshiradi (lib/server/services/workflow/workflow.types.ts).
+ */
+const EDUCATION_TRIGGER_TYPES: ReadonlySet<TriggerType> = new Set<TriggerType>([
+  'application_status_changed',
+  'visa_status_changed',
+  'deadline_approaching',
+])
+
+/**
+ * Palitradan yashirilgan (legacy) qadam turlari — executor'da bajaruvchisi yo'q.
+ * Mavjud workflow'lardagi shunday qadamlar ko'rsatiladi va saqlanadi, lekin yangisi qo'shilmaydi.
+ */
+const PALETTE_HIDDEN_NODE_TYPES: ReadonlySet<WorkflowNodeType> = new Set<WorkflowNodeType>(['send_telegram'])
+const PALETTE_NODE_TYPES = NODE_TYPES.filter((nodeType) => !PALETTE_HIDDEN_NODE_TYPES.has(nodeType.value))
 
 function synchronizeNextNodes(nodes: WorkflowNode[]): WorkflowNode[] {
   const nodeIds = new Set(nodes.map((node) => node.id))
@@ -226,6 +244,8 @@ function getNodeFlowLabel(node: WorkflowNode, nodes: WorkflowNode[]): string {
 
 export default function WorkflowBuilder() {
   const { confirmAsync } = useConfirmDialog()
+  const { isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings()
+  const educationEnabled = isWorkspaceModuleEnabled('education')
   const {
     data,
     error,
@@ -374,6 +394,14 @@ export default function WorkflowBuilder() {
 
   const workflows: Workflow[] = data?.workflows || []
 
+  // Ta'limga xos trigger'lar faqat modul yoqilganda tanlanadi. Mavjud workflow shunday trigger'ni
+  // ishlatsa, tahrirlashda u jimgina boshqasiga almashib ketmasligi uchun ro'yxatda qoldiriladi.
+  const triggerOptions = TRIGGER_TYPES.filter(
+    (trigger) =>
+      educationEnabled || !EDUCATION_TRIGGER_TYPES.has(trigger.value) || trigger.value === form.triggerType
+  )
+  const isSelectedTriggerUnavailable = !educationEnabled && EDUCATION_TRIGGER_TYPES.has(form.triggerType)
+
   const selectedNodeData = nodes.find(n => n.id === selectedNode)
   const selectedNodeType = NODE_TYPES.find(t => t.value === selectedNodeData?.type)
 
@@ -500,7 +528,7 @@ export default function WorkflowBuilder() {
                   <Input
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="Yangi talaba kelib tushganda..."
+                    placeholder="Yangi lid kelib tushganda..."
                   />
                 </div>
                 <div className="space-y-2">
@@ -510,7 +538,7 @@ export default function WorkflowBuilder() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {TRIGGER_TYPES.map(t => (
+                      {triggerOptions.map(t => (
                         <SelectItem key={t.value} value={t.value}>
                           <div className="flex items-center gap-2">
                             <t.icon className="w-4 h-4" />
@@ -520,6 +548,13 @@ export default function WorkflowBuilder() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {isSelectedTriggerUnavailable ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      Bu trigger &quot;Ta&apos;lim va xorijda o&apos;qish&quot; moduliga tegishli va modul o&apos;chiq
+                      bo&apos;lgani uchun ishlamaydi. Sozlamalar → Modullar va lokalizatsiya bo&apos;limidan yoqing yoki
+                      boshqa trigger tanlang.
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -537,7 +572,7 @@ export default function WorkflowBuilder() {
                 <div className="flex items-center justify-between mb-4">
                   <Label className="text-base">Qadamlar (Nodes)</Label>
                   <div className="flex flex-wrap gap-2">
-                    {NODE_TYPES.map(nodeType => (
+                    {PALETTE_NODE_TYPES.map(nodeType => (
                       <Button
                         key={nodeType.value}
                         variant="outline"
@@ -700,6 +735,10 @@ export default function WorkflowBuilder() {
 
                         {selectedNodeData.type === 'send_telegram' && (
                           <div className="space-y-1">
+                            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+                              Bu qadam endi qo&apos;llab-quvvatlanmaydi va bajarilishda o&apos;tkazib yuboriladi.
+                              Uning o&apos;rniga &quot;Bildirishnoma&quot; yoki &quot;Email&quot; qadamidan foydalaning.
+                            </p>
                             <Label className="text-xs">Xabar matni</Label>
                             <Textarea
                               value={String(selectedNodeData.config.message || '')}

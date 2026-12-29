@@ -19,7 +19,6 @@ import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import {
   distributeUnassignedLead,
-  isEligibleLeadDistributionOwner,
   requeueLeadForDistribution,
 } from "@/lib/server/services/lead-distribution.service"
 
@@ -52,12 +51,20 @@ async function reconcileExistingOpenLead(params: {
   lead: OpenLeadForBridge
 }): Promise<void> {
   if (params.lead.ownerId) {
-    const ownerEligible = await isEligibleLeadDistributionOwner({
-      workspaceId: params.workspaceId,
-      userId: params.lead.ownerId,
+    // An assigned open lead keeps its owner. Re-running distribution on every inbound
+    // message (e.g. because the owner is momentarily offline) reassigned leads constantly.
+    // Only a lead whose owner is no longer a member of the workspace is re-queued.
+    const ownerMembership = await prisma.workspaceMember.findUnique({
+      where: {
+        workspaceId_userId: {
+          workspaceId: params.workspaceId,
+          userId: params.lead.ownerId,
+        },
+      },
+      select: { id: true },
     })
 
-    if (ownerEligible) {
+    if (ownerMembership) {
       return
     }
 
@@ -87,6 +94,44 @@ async function reconcileExistingOpenLead(params: {
   })
 }
 
+async function findOpenLeadForConversation(
+  client: Pick<Prisma.TransactionClient, "conversation" | "lead">,
+  params: EnsureLeadParams
+): Promise<{ lead: OpenLeadForBridge; linkConversation: boolean } | null> {
+  const conversation = await client.conversation.findUnique({
+    where: { id: params.conversationId },
+    select: { leadId: true },
+  })
+
+  if (conversation?.leadId) {
+    const existingLead = await client.lead.findFirst({
+      where: {
+        id: conversation.leadId,
+        workspaceId: params.workspaceId,
+        deletedAt: null,
+        status: { in: OPEN_LEAD_STATUSES },
+      },
+      select: { id: true, status: true, ownerId: true },
+    })
+    if (existingLead) {
+      return { lead: existingLead, linkConversation: false }
+    }
+  }
+
+  const openLeadForContact = await client.lead.findFirst({
+    where: {
+      workspaceId: params.workspaceId,
+      contactId: params.contactId,
+      deletedAt: null,
+      status: { in: OPEN_LEAD_STATUSES },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, ownerId: true },
+  })
+
+  return openLeadForContact ? { lead: openLeadForContact, linkConversation: true } : null
+}
+
 /**
  * Centralized mode'da yangi conversation uchun Lead yaratadi (yoki mavjudni qaytaradi).
  * Per-user mode'da hech qanday Lead yaratmaydi va `skipped: "per_user_mode"` qaytaradi.
@@ -102,54 +147,17 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
       return { leadId: null, created: false, skipped: "per_user_mode" }
     }
 
-    // Conversation'ga allaqachon ochiq Lead biriktirilganmi?
-    const conversation = await prisma.conversation.findUnique({
-      where: { id: params.conversationId },
-      select: { leadId: true, contactId: true },
-    })
-
-    if (conversation?.leadId) {
-      const existingLead = await prisma.lead.findFirst({
-        where: {
-          id: conversation.leadId,
-          workspaceId: params.workspaceId,
-          deletedAt: null,
-          status: { in: OPEN_LEAD_STATUSES },
-        },
-        select: { id: true, status: true, ownerId: true },
-      })
-      if (existingLead) {
-        await reconcileExistingOpenLead({
-          workspaceId: params.workspaceId,
-          lead: existingLead,
+    // Fast path (no lock): conversation/contact already has an open lead.
+    const existing = await findOpenLeadForConversation(prisma, params)
+    if (existing) {
+      if (existing.linkConversation) {
+        await prisma.conversation.update({
+          where: { id: params.conversationId },
+          data: { leadId: existing.lead.id },
         })
-        return { leadId: existingLead.id, created: false, skipped: "lead_exists" }
       }
-    }
-
-    // Contact uchun ochiq Lead bormi?
-    const openLeadForContact = await prisma.lead.findFirst({
-      where: {
-        workspaceId: params.workspaceId,
-        contactId: params.contactId,
-        deletedAt: null,
-        status: { in: OPEN_LEAD_STATUSES },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { id: true, status: true, ownerId: true },
-    })
-
-    if (openLeadForContact) {
-      // Conversation'ni shu Lead'ga bog'laymiz
-      await prisma.conversation.update({
-        where: { id: params.conversationId },
-        data: { leadId: openLeadForContact.id },
-      })
-      await reconcileExistingOpenLead({
-        workspaceId: params.workspaceId,
-        lead: openLeadForContact,
-      })
-      return { leadId: openLeadForContact.id, created: false, skipped: "lead_exists" }
+      await reconcileExistingOpenLead({ workspaceId: params.workspaceId, lead: existing.lead })
+      return { leadId: existing.lead.id, created: false, skipped: "lead_exists" }
     }
 
     // Lead source'ni topamiz/yaratamiz
@@ -169,7 +177,23 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
       contact?.email ||
       `${label} mijozi`
 
-    const lead = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    // Check-then-create under a per-contact advisory lock: concurrent first messages
+    // (several workers / channels) must not create duplicate UNASSIGNED leads.
+    const outcome = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+      const lockKey = `${params.workspaceId}|inbox-lead|${params.contactId}`
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`
+
+      const concurrent = await findOpenLeadForConversation(tx, params)
+      if (concurrent) {
+        if (concurrent.linkConversation) {
+          await tx.conversation.update({
+            where: { id: params.conversationId },
+            data: { leadId: concurrent.lead.id },
+          })
+        }
+        return { created: false as const, lead: concurrent.lead }
+      }
+
       const createdLead = await tx.lead.create({
         data: {
           workspaceId: params.workspaceId,
@@ -179,7 +203,7 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
           status: "UNASSIGNED",
           leadSourceId: leadSource.id,
         },
-        select: { id: true },
+        select: { id: true, status: true, ownerId: true },
       })
 
       await tx.conversation.update({
@@ -187,8 +211,15 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
         data: { leadId: createdLead.id },
       })
 
-      return createdLead
+      return { created: true as const, lead: createdLead }
     })
+
+    if (!outcome.created) {
+      await reconcileExistingOpenLead({ workspaceId: params.workspaceId, lead: outcome.lead })
+      return { leadId: outcome.lead.id, created: false, skipped: "lead_exists" }
+    }
+
+    const lead = outcome.lead
 
     // `lead.created` event emit qilamiz — automation/round-robin robot triggerlangani uchun
     await emitEvent({

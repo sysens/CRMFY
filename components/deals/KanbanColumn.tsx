@@ -24,11 +24,16 @@ import {
   ARIA_SAVE_STAGE,
   ARIA_CANCEL_EDIT,
   ARIA_CATEGORY_SELECT,
+  LABEL_LOAD_MORE,
 } from './constants'
 
 interface KanbanColumnProps {
   column: DealColumn
   collapsed: boolean
+  /** Ta'lim moduli yoqilgan bo'lsa universitet/fakultet/dastur badge'lari ko'rsatiladi */
+  showEducationBadges?: boolean
+  isLoadingMore?: boolean
+  onLoadMore?: (stageId: string) => void
   selectedDeals: Set<string>
   canSelectDeals: boolean
   dragHandleProps?: HTMLAttributes<HTMLDivElement>
@@ -108,6 +113,9 @@ function StageEditPanel({
 export const KanbanColumn = React.memo(function KanbanColumn({
   column,
   collapsed,
+  showEducationBadges = true,
+  isLoadingMore = false,
+  onLoadMore,
   selectedDeals,
   canSelectDeals,
   dragHandleProps,
@@ -128,8 +136,10 @@ export const KanbanColumn = React.memo(function KanbanColumn({
   onAddDeal,
   onToggleCollapsed,
 }: KanbanColumnProps) {
-  const count = column.deals.length
+  // Sarlavhadagi son — server hisoblagan jami (faqat yuklangan kartalar emas).
+  const count = typeof column.totalDeals === 'number' ? column.totalDeals : column.deals.length
   const isEditing = editingStageId === column.id
+  const canLoadMore = Boolean(onLoadMore && column.hasMore && column.nextCursor)
 
   return (
     <WorkflowKanbanColumnShell
@@ -199,12 +209,26 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                   deal={deal}
                   isSelected={selectedDeals.has(deal.id)}
                   onSelect={canSelectDeals ? onSelectDeal : undefined}
+                  showEducationBadges={showEducationBadges}
                 />
               </div>
             ))}
           </div>
         </SortableContext>
       </DroppableColumnBody>
+      {canLoadMore ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-9 w-full rounded-xl border border-dashed border-neutral-300/70 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-orange-400/25 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+          onClick={() => onLoadMore?.(column.id)}
+          disabled={isLoadingMore}
+          aria-busy={isLoadingMore}
+        >
+          {isLoadingMore ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+          {LABEL_LOAD_MORE}
+        </Button>
+      ) : null}
     </WorkflowKanbanColumnShell>
   )
 })

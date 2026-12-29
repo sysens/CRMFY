@@ -1,6 +1,8 @@
 import { redis, withRedisOperationTimeout } from "../redis"
 import { prisma } from "../db"
 import { logger } from "../logger"
+import { getWorkspaceTimeZone } from "../services/analytics/workspace-time-zone"
+import { DEFAULT_WORKSPACE_LOCALIZATION } from "@/lib/shared/workspace-modules"
 import type { InputJsonValue } from "@prisma/client/runtime/library"
 
 const USER_CACHE_PREFIX = "user:"
@@ -223,7 +225,9 @@ export async function getCachedUserPreferences(userId: string): Promise<UserPref
     const prefs: UserPreferences = {
       theme: "system",
       language: "uz",
-      timezone: "Asia/Tashkent",
+      // Foydalanuvchi darajasidagi standart; workspace konteksida getUserSessionData
+      // uni workspace IANA timezone'i bilan almashtiradi
+      timezone: DEFAULT_WORKSPACE_LOCALIZATION.timezone,
       emailNotifications: true,
       pushNotifications: true,
       sidebarCollapsed: false,
@@ -291,15 +295,21 @@ export async function getUserSessionData(userId: string, workspaceId: string): P
   preferences: UserPreferences | null
   workspaceRole: string | null
 }> {
-  const [settings, preferences] = await Promise.all([
+  const [settings, preferences, workspaceTimeZone] = await Promise.all([
     getCachedUserSettings(userId),
     getCachedUserPreferences(userId),
+    getWorkspaceTimeZone(workspaceId),
   ])
   
   const workspaceRole =
     settings?.workspaces.find((w) => w.workspaceId === workspaceId)?.role || null
   
-  return { settings, preferences, workspaceRole }
+  return {
+    settings,
+    // Vaqt hisob-kitoblari workspace timezone'ida bo'lishi kerak (qat'iy Asia/Tashkent emas)
+    preferences: preferences ? { ...preferences, timezone: workspaceTimeZone } : null,
+    workspaceRole,
+  }
 }
 
 export async function preloadUserCache(userId: string): Promise<void> {

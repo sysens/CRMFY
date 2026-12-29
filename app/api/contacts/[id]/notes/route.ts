@@ -8,7 +8,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { noteService } from "@/lib/server/services"
 
 const createSchema = z.object({
-  body: z.string().trim().min(1),
+  body: z.string().trim().min(1).max(10000),
 })
 
 type RouteParams = { params: Promise<{ id: string }> }
@@ -22,10 +22,14 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   }
 
   const { id } = await params
-  const contact = await prisma.contact.findUnique({
-    where: { id, workspaceId: auth.workspace.id },
+  const contact = await prisma.contact.findFirst({
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
+    select: { id: true, ownerId: true },
   })
   if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   const notes = await noteService.list({
     workspaceId: auth.workspace.id,
@@ -51,8 +55,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const contact = await prisma.contact.findUnique({
-    where: { id, workspaceId: auth.workspace.id },
+  const contact = await prisma.contact.findFirst({
+    where: { id, workspaceId: auth.workspace.id, deletedAt: null },
+    select: { id: true, ownerId: true },
   })
   if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
   if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {

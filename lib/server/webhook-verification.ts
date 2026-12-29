@@ -1,19 +1,38 @@
 import crypto from "crypto"
 
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i
+
 export function verifyMetaSignature(payload: string, signature: string, secret: string): boolean {
   if (!signature) return false
-  
+
   const [algo, sig] = signature.split("=")
   if (algo !== "sha256" || !sig) return false
+  // Buffer.from(hex) noto'g'ri belgida jimgina kesib qo'yadi — formatni qat'iy tekshiramiz.
+  if (!SHA256_HEX_PATTERN.test(sig)) return false
 
   const hmac = crypto.createHmac("sha256", secret)
-  const digest = hmac.update(payload).digest("hex")
-  
+  const digest = hmac.update(payload).digest()
+
   try {
-    return crypto.timingSafeEqual(Buffer.from(sig, "hex"), Buffer.from(digest, "hex"))
+    return crypto.timingSafeEqual(Buffer.from(sig, "hex"), digest)
   } catch {
     return false
   }
+}
+
+/**
+ * Meta `hub.verify_token` handshake uchun constant-time taqqoslash.
+ * Ikkala tomonning sha256 digest'lari taqqoslanadi — uzunlik farqi ham
+ * timing orqali sizib chiqmaydi.
+ */
+export function verifyWebhookVerifyToken(
+  provided: string | null | undefined,
+  expected: string | null | undefined
+): boolean {
+  if (!provided || !expected) return false
+  const providedDigest = crypto.createHash("sha256").update(provided, "utf8").digest()
+  const expectedDigest = crypto.createHash("sha256").update(expected, "utf8").digest()
+  return crypto.timingSafeEqual(providedDigest, expectedDigest)
 }
 
 export function verifyTikTokSignature(payload: string, signature: string, secret: string): boolean {

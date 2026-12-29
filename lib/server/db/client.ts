@@ -617,7 +617,9 @@ if (typeof process !== "undefined") {
       await Promise.all(clients.map((client) => client!.$disconnect()))
     }
 
-    process.on("beforeExit", cleanup)
+    // `once`: async cleanup event loop'ni qayta uyg'otadi va beforeExit yana chaqiriladi,
+    // `on` bilan skriptlar hech qachon tugamaydi.
+    process.once("beforeExit", cleanup)
     process.on("SIGINT", async () => {
       await cleanup()
       process.exit(0)

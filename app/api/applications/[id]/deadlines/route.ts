@@ -42,7 +42,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   })
 
   return jsonSuccess({ deadlines })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
@@ -74,7 +74,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   })
 
   return jsonSuccess({ deadline }, 201)
-})
+}, { requiredModule: "education" })
 
 export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "edit"))) {
@@ -125,7 +125,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   })
 
   return jsonSuccess({ deadline })
-})
+}, { requiredModule: "education" })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "applications", "delete"))) {
@@ -150,4 +150,4 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   })
 
   return jsonSuccess({ success: true })
-})
+}, { requiredModule: "education" })

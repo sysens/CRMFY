@@ -1,3 +1,4 @@
+import crypto from "crypto"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -6,13 +7,21 @@ import {
   createSession,
   setSessionCookie,
   verifyPassword,
+  getDummyPasswordHash,
   createRefreshToken,
   setRefreshCookie,
   clearRefreshCookie,
   revokeRefreshTokenValue,
 } from "@/lib/server/auth"
 import { authMembershipSelect } from "@/lib/server/auth/workspace-membership-select"
-import { rateLimit, getIP, resolveRateLimitOnError } from "@/lib/server/rate-limit"
+import {
+  rateLimit,
+  getIP,
+  resolveRateLimitOnError,
+  checkRateLimit,
+  peekRateLimit,
+  resetRateLimit,
+} from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { notifyAuthActivity } from "@/lib/server/monitoring/activity-alerts"
 import { generateCsrfToken, setCsrfCookieOnResponse, validateCsrfToken } from "@/lib/server/csrf"
@@ -30,6 +39,38 @@ const schema = z.object({
 })
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
+
+// Per-account brute-force himoyasi (IP limitiga qo'shimcha): bitta email uchun
+// 15 daqiqada 10 ta muvaffaqiyatsiz urinishdan keyin 429.
+const LOGIN_ACCOUNT_MAX_FAILURES = 10
+const LOGIN_ACCOUNT_WINDOW_MS = 15 * 60 * 1000
+const LOGIN_ACCOUNT_KEY_PREFIX = "ratelimit:login:account"
+
+function getLoginAccountLimiterConfig() {
+  return {
+    windowMs: LOGIN_ACCOUNT_WINDOW_MS,
+    maxRequests: LOGIN_ACCOUNT_MAX_FAILURES,
+    keyPrefix: LOGIN_ACCOUNT_KEY_PREFIX,
+    onError: resolveRateLimitOnError("memory-fallback"),
+  }
+}
+
+function getLoginAccountRateLimitId(normalizedEmail: string): string {
+  return crypto.createHash("sha256").update(`login-account:${normalizedEmail}`).digest("hex")
+}
+
+async function recordFailedLoginAttempt(accountRateLimitId: string): Promise<void> {
+  try {
+    await checkRateLimit(accountRateLimitId, getLoginAccountLimiterConfig())
+  } catch (error) {
+    logger.warn({ err: error }, "Failed to record failed login attempt")
+  }
+}
+
+// Dummy hash'ni oldindan hisoblab qo'yamiz, birinchi so'rov sekinroq bo'lib qolmasin.
+void Promise.resolve()
+  .then(() => getDummyPasswordHash())
+  .catch(() => undefined)
 
 type LoginMembership = {
   workspaceId: string
@@ -84,17 +125,30 @@ export async function POST(req: NextRequest) {
   const { email, password, workspaceId, rememberMe } = parsed.data
   const normalizedEmail = email.toLowerCase()
   const existingRefreshToken = req.cookies.get("rid")?.value
+  const accountRateLimitId = getLoginAccountRateLimitId(normalizedEmail)
+
+  const accountLimiter = await peekRateLimit(accountRateLimitId, getLoginAccountLimiterConfig())
+  if (!accountLimiter.allowed) {
+    const retryAfter = accountLimiter.retryAfter ?? Math.ceil(LOGIN_ACCOUNT_WINDOW_MS / 1000)
+    return NextResponse.json(
+      { error: `Too many login attempts. Please try again in ${retryAfter} seconds.`, retryAfter },
+      { status: 429, headers: { "Retry-After": String(retryAfter) } }
+    )
+  }
 
   try {
     const user = await prisma.user.findUnique({ where: { email: normalizedEmail } })
-    
-    const dummyHash = "$2a$10$dummyhashtopreventtimingattacksdummyhash"
-    const passwordToVerify = user?.passwordHash ?? dummyHash
+
+    // Foydalanuvchi bo'lmasa ham haqiqiy bcrypt hash bilan solishtiramiz (timing bir xil).
+    const passwordToVerify = user?.passwordHash || (await getDummyPasswordHash())
     const ok = await verifyPassword(password, passwordToVerify)
-    
+
     if (!user || !ok) {
+      await recordFailedLoginAttempt(accountRateLimitId)
       return NextResponse.json({ error: "Invalid credentials" }, { status: 401 })
     }
+
+    await resetRateLimit(accountRateLimitId, LOGIN_ACCOUNT_KEY_PREFIX)
 
     const memberships = (await prisma.workspaceMember.findMany({
       where: { userId: user.id },

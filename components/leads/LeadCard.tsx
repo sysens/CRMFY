@@ -46,6 +46,8 @@ interface LeadCardLead {
 
 interface LeadCardProps {
   lead: LeadCardLead
+  /** Universitet/fakultet/dastur badge'lari faqat "education" moduli yoqilganda ko'rsatiladi */
+  showEducationDetails?: boolean
 }
 
 function formatLeadDate(value: string): string {
@@ -84,13 +86,13 @@ function renderLeadTitle(title: string) {
   )
 }
 
-export const LeadCard = ({ lead }: LeadCardProps) => {
+export const LeadCard = ({ lead, showEducationDetails = false }: LeadCardProps) => {
   const title = lead.title || lead.name || 'Nomsiz lid'
   const preferenceBadges = buildPreferenceBadges({
-    faculty: lead.faculty,
-    program: lead.program,
+    faculty: showEducationDetails ? lead.faculty : null,
+    program: showEducationDetails ? lead.program : null,
     serviceType: lead.serviceType,
-    university: lead.university,
+    university: showEducationDetails ? lead.university : null,
   })
   const customer = toWorkflowCustomer(
     lead.contact ?? {

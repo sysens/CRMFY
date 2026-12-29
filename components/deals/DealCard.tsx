@@ -39,11 +39,14 @@ async function prefetchDealDetails(dealId: string): Promise<void> {
 export const DealCard = ({
   deal,
   isSelected,
-  onSelect
+  onSelect,
+  showEducationBadges = true,
 }: {
   deal: Deal
   isSelected?: boolean
   onSelect?: (id: string, selected: boolean) => void
+  /** Ta'lim moduli o'chirilgan bo'lsa universitet/fakultet/dastur badge'lari yashiriladi */
+  showEducationBadges?: boolean
 }) => {
   const [isHovering, setIsHovering] = React.useState(false)
 
@@ -67,10 +70,10 @@ export const DealCard = ({
         })
       : null
   const badges = buildPreferenceBadges({
-    faculty: deal.faculty,
-    program: deal.program,
+    faculty: showEducationBadges ? deal.faculty : null,
+    program: showEducationBadges ? deal.program : null,
     serviceType: deal.serviceType,
-    university: deal.university,
+    university: showEducationBadges ? deal.university : null,
   })
   const owner = toWorkflowPerson(deal.owner ?? {}, "Mas'ul belgilanmagan", "Xodim")
   const customer = toWorkflowCustomer(deal.contact, "Mijoz biriktirilmagan")

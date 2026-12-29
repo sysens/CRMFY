@@ -8,6 +8,7 @@ import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
 import { decryptSecret } from "@/lib/server/crypto"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { MetaMessageAttachment } from "./meta.types"
 
 interface MetaWebhookEntry {
@@ -72,7 +73,8 @@ async function getChannelAccessToken(channelAccountId: string): Promise<string |
   try {
     return decryptSecret(account.accessTokenEncrypted)
   } catch {
-    return account.accessTokenEncrypted
+    // Ochib bo'lmagan ciphertext'ni token sifatida qaytarmaymiz — kalitsiz deb hisoblaymiz
+    return null
   }
 }
 
@@ -107,6 +109,64 @@ async function uploadMetaAttachment(params: {
     mediaUrl: uploaded.url,
     mediaType: uploaded.mediaType,
   }
+}
+
+/**
+ * Meta (Instagram/Facebook) jo'natuvchisi uchun kontaktni topadi yoki yaratadi.
+ * Bir vaqtda kelgan birinchi xabarlar dublikat kontakt yaratmasligi uchun
+ * (workspace, provider, externalId) bo'yicha tranzaksiya darajasidagi advisory lock ishlatiladi.
+ */
+async function resolveMetaContactId(params: {
+  workspaceId: string
+  provider: typeof Provider.instagram | typeof Provider.facebook
+  senderId: string
+  leadSourceSlug: string
+  leadSourceName: string
+}): Promise<string> {
+  const identityWhere = {
+    workspaceId_provider_externalId: {
+      workspaceId: params.workspaceId,
+      provider: params.provider,
+      externalId: params.senderId,
+    },
+  }
+
+  const existingIdentity = await prisma.contactIdentity.findUnique({
+    where: identityWhere,
+    select: { contactId: true },
+  })
+  if (existingIdentity?.contactId) return existingIdentity.contactId
+
+  const leadSource = await ensureLeadSource(params.workspaceId, params.leadSourceSlug, params.leadSourceName)
+
+  return prisma.$transaction(async (tx: TransactionClient) => {
+    const lockKey = `${params.workspaceId}|${params.provider}|${params.senderId}`
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}::text))`
+
+    const identityInTransaction = await tx.contactIdentity.findUnique({
+      where: identityWhere,
+      select: { contactId: true },
+    })
+    if (identityInTransaction?.contactId) return identityInTransaction.contactId
+
+    const contact = await tx.contact.create({
+      data: {
+        workspaceId: params.workspaceId,
+        name: null,
+        leadSourceId: leadSource.id,
+      },
+      select: { id: true },
+    })
+    await tx.contactIdentity.create({
+      data: {
+        workspaceId: params.workspaceId,
+        contactId: contact.id,
+        provider: params.provider,
+        externalId: params.senderId,
+      },
+    })
+    return contact.id
+  })
 }
 
 export async function processInstagramMessage(
@@ -144,36 +204,13 @@ export async function processInstagramMessage(
 
       logger.info({ workspaceId, senderId, messageId }, "[instagram] webhook message")
 
-      const existingIdentity = await prisma.contactIdentity.findUnique({
-        where: {
-          workspaceId_provider_externalId: {
-            workspaceId,
-            provider: Provider.instagram,
-            externalId: senderId,
-          },
-        },
+      const contactId = await resolveMetaContactId({
+        workspaceId,
+        provider: Provider.instagram,
+        senderId,
+        leadSourceSlug: "instagram",
+        leadSourceName: "Instagram",
       })
-
-      let contactId = existingIdentity?.contactId
-      if (!contactId) {
-        const leadSource = await ensureLeadSource(workspaceId, "instagram", "Instagram")
-        const contact = await prisma.contact.create({
-          data: {
-            workspaceId,
-            name: null,
-            leadSourceId: leadSource.id,
-          },
-        })
-        contactId = contact.id
-        await prisma.contactIdentity.create({
-          data: {
-            workspaceId,
-            contactId,
-            provider: Provider.instagram,
-            externalId: senderId,
-          },
-        })
-      }
 
       const conversation = await prisma.conversation.upsert({
         where: {
@@ -323,36 +360,13 @@ export async function processFacebookMessage(
 
       logger.info({ workspaceId, senderId, messageId }, "[facebook] webhook message")
 
-      const existingIdentity = await prisma.contactIdentity.findUnique({
-        where: {
-          workspaceId_provider_externalId: {
-            workspaceId,
-            provider: Provider.facebook,
-            externalId: senderId,
-          },
-        },
+      const contactId = await resolveMetaContactId({
+        workspaceId,
+        provider: Provider.facebook,
+        senderId,
+        leadSourceSlug: "facebook",
+        leadSourceName: "Facebook Messenger",
       })
-
-      let contactId = existingIdentity?.contactId
-      if (!contactId) {
-        const leadSource = await ensureLeadSource(workspaceId, "facebook", "Facebook Messenger")
-        const contact = await prisma.contact.create({
-          data: {
-            workspaceId,
-            name: null,
-            leadSourceId: leadSource.id,
-          },
-        })
-        contactId = contact.id
-        await prisma.contactIdentity.create({
-          data: {
-            workspaceId,
-            contactId,
-            provider: Provider.facebook,
-            externalId: senderId,
-          },
-        })
-      }
 
       const conversation = await prisma.conversation.upsert({
         where: {

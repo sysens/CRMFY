@@ -77,7 +77,11 @@ export function sanitizeHtml(dirty: string): string {
 }
 
 /**
- * Escape special HTML characters to prevent XSS
+ * Escape special HTML characters to prevent XSS.
+ *
+ * FAQAT HTML matn ichiga qo'lda joylashtirish (email shablon, server-rendered HTML) uchun.
+ * Bazaga saqlanadigan matnlar uchun ishlatmang — React o'zi escape qiladi, aks holda
+ * "O'g'il" → "O&#x27;g&#x27;il" bo'lib saqlanadi. Saqlash uchun `sanitizePlainText`.
  */
 export function sanitizeText(text: string): string {
   return text
@@ -86,6 +90,25 @@ export function sanitizeText(text: string): string {
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#x27;')
     .replace(/\//g, '&#x2F;')
+}
+
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
+// eslint-disable-next-line no-control-regex
+const SINGLE_LINE_BREAKS_PATTERN = /[\r\n\t\u2028\u2029]+/g
+
+/**
+ * Bazaga xom (raw) holda saqlanadigan qisqa matnlar (ism, sarlavha) uchun:
+ * boshqaruv belgilarini olib tashlaydi, qator uzilishlarini bitta bo'shliqqa almashtiradi,
+ * trim qiladi va uzunlikni cheklaydi. HTML-encode QILMAYDI.
+ */
+export function sanitizePlainText(text: string, maxLength = 255): string {
+  return text
+    .replace(CONTROL_CHARS_PATTERN, '')
+    .replace(SINGLE_LINE_BREAKS_PATTERN, ' ')
+    .trim()
+    .slice(0, maxLength)
+    .trim()
 }
 
 /**
@@ -197,9 +220,13 @@ export function isValidUuid(value: string): boolean {
 /**
  * Sanitize search query to prevent injection attacks
  */
+// Unicode harflar (kirill, turk, o'zbek ʻ/ʼ) ham qidiruvda qolishi kerak — `\w` faqat ASCII.
+// RegExp konstruktori: tsconfig target ES2017 literal `\p{..}` ni rad etmasligi uchun.
+const SEARCH_QUERY_DISALLOWED_PATTERN = new RegExp("[^\\p{L}\\p{M}\\p{N}_\\s@.+'-]", "gu")
+
 export function sanitizeSearchQuery(query: string, maxLength = 100): string {
   return query
-    .replace(/[^\w\s@.+-]/g, '')
+    .replace(SEARCH_QUERY_DISALLOWED_PATTERN, '')
     .slice(0, maxLength)
     .trim()
 }

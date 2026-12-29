@@ -69,14 +69,31 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
     type: defaultView === "departments" ? "DEPARTMENT" : "BRANCH",
   })
   const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const response = await fetch("/api/org-structure", { credentials: "include", cache: "no-store" })
-      const payload = (await response.json()) as OrgStructureResponse
+      const payload = (await response.json().catch(() => null)) as (OrgStructureResponse & { error?: string }) | null
+
+      // Xato javobi ({ error }) ni OrgStructureResponse sifatida saqlab qo'ymaslik kerak — aks holda render yiqiladi.
+      if (!response.ok || !payload || !Array.isArray(payload.flatUnits) || !Array.isArray(payload.units)) {
+        const message =
+          response.status === 401 || response.status === 403
+            ? "Bu bo'limni ko'rish uchun ruxsatingiz yo'q"
+            : (payload && typeof payload.error === "string" && payload.error) || `${viewCopy.title} yuklanmadi`
+        setData(null)
+        setLoadError(message)
+        toast.error(message)
+        return
+      }
+
       setData(payload)
     } catch {
+      setData(null)
+      setLoadError(`${viewCopy.title} yuklanmadi`)
       toast.error(`${viewCopy.title} yuklanmadi`)
     } finally {
       setLoading(false)
@@ -168,8 +185,8 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
     }
   }
 
-  const branchCount = data?.flatUnits.filter((unit) => unit.type === "BRANCH").length ?? 0
-  const departmentCount = data?.flatUnits.filter((unit) => unit.type === "DEPARTMENT").length ?? 0
+  const branchCount = data?.flatUnits?.filter((unit) => unit.type === "BRANCH").length ?? 0
+  const departmentCount = data?.flatUnits?.filter((unit) => unit.type === "DEPARTMENT").length ?? 0
 
   return (
     <Card>
@@ -186,7 +203,7 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
         <div className="flex items-center gap-2">
           <Badge variant="outline">{branchCount} filial</Badge>
           <Badge variant="outline">{departmentCount} bo'lim</Badge>
-          <Button onClick={openCreate}>
+          <Button onClick={openCreate} disabled={!data}>
             <Plus className="mr-2 h-4 w-4" />
             {viewCopy.createLabel}
           </Button>
@@ -198,6 +215,13 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
             {Array.from({ length: 4 }).map((_, index) => (
               <Skeleton key={index} className="h-16 w-full rounded-xl" />
             ))}
+          </div>
+        ) : loadError ? (
+          <div className="flex flex-col items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+            <span>{loadError}</span>
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              Qayta urinish
+            </Button>
           </div>
         ) : (
           <OrgUnitTree units={data?.units ?? []} onEdit={openEdit} onDelete={handleDelete} />

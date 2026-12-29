@@ -2,6 +2,7 @@
 
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { useWorkspaceSettings } from "@/lib/client/hooks/use-workspace-settings"
 import type {
   CustomerProfile,
   CustomerProfileApplication,
@@ -93,6 +94,11 @@ function applicationTitle(application: CustomerProfileApplication): string {
 }
 
 export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
+  const { isEnabled } = useWorkspaceSettings()
+  // Ta'lim moduli (universitet/fakultet/dastur, arizalar) o'chiq bo'lsa ko'rsatilmaydi
+  const educationEnabled = isEnabled("education")
+  const visibleApplications = educationEnabled ? profile.applications : []
+
   const personalRows = [
     { label: "Ism", value: profile.name },
     { label: "Telefon", value: text(profile.phone) },
@@ -125,14 +131,16 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
           </CardContent>
         </Card>
 
-        <Card className="rounded-xl border-border bg-neutral-50 shadow-sm dark:bg-neutral-900">
-          <CardHeader>
-            <CardTitle className="text-base">Ta'lim ma'lumotlari</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <InfoGrid rows={educationRows} />
-          </CardContent>
-        </Card>
+        {educationEnabled ? (
+          <Card className="rounded-xl border-border bg-neutral-50 shadow-sm dark:bg-neutral-900">
+            <CardHeader>
+              <CardTitle className="text-base">Ta'lim ma'lumotlari</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <InfoGrid rows={educationRows} />
+            </CardContent>
+          </Card>
+        ) : null}
 
         {customRows.length ? (
           <Card className="rounded-xl border-border bg-neutral-50 shadow-sm dark:bg-neutral-900">
@@ -156,7 +164,7 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
               rows={[
                 { label: "Lidlar", value: String(profile.stats.leads) },
                 { label: "Deal", value: String(profile.stats.deals) },
-                { label: "Arizalar", value: String(profile.stats.applications) },
+                ...(educationEnabled ? [{ label: "Arizalar", value: String(profile.stats.applications) }] : []),
                 { label: "Hujjatlar", value: String(profile.stats.documents + profile.stats.files) },
               ]}
             />
@@ -171,13 +179,13 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
             {profile.deals.slice(0, 4).map((deal) => (
               <TimelineRow key={deal.id} title={dealTitle(deal)} meta={deal.pipeline.name || "Pipeline"} badge={deal.stage.name || "Bosqich"} />
             ))}
-            {profile.applications.slice(0, 4).map((application) => (
+            {visibleApplications.slice(0, 4).map((application) => (
               <TimelineRow key={application.id} title={applicationTitle(application)} meta={formatDate(application.createdAt)} badge={application.status} />
             ))}
             {profile.leads.slice(0, 4).map((lead) => (
               <TimelineRow key={lead.id} title={leadTitle(lead)} meta={formatDate(lead.createdAt)} badge={lead.status} />
             ))}
-            {!profile.deals.length && !profile.applications.length && !profile.leads.length ? (
+            {!profile.deals.length && !visibleApplications.length && !profile.leads.length ? (
               <div className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
                 Jarayonlar yo'q
               </div>

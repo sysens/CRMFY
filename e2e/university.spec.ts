@@ -9,7 +9,7 @@ test.describe('University Page', () => {
     await page.goto('/university', { waitUntil: 'domcontentloaded' })
 
     await expect(page).toHaveURL(/\/university(?:\?|$)/, { timeout: 15_000 })
-    await expect(page.getByText(/universitet/i).first()).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByRole('button', { name: /universitet/i }).first()).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('heading', { name: 'Universitetlar', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: /universitet qo'shish/i })).toBeVisible({ timeout: 15_000 })
   })
 })

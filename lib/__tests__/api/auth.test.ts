@@ -65,8 +65,10 @@ vi.mock('@/lib/server/auth', () => ({
   revokeRefreshTokenValue: vi.fn(),
   deleteSession: vi.fn(),
   getSessionId: vi.fn(),
+  getRefreshToken: vi.fn(),
   hashPassword: vi.fn(),
   verifyPassword: vi.fn().mockImplementation((pw, hash) => Promise.resolve(hash === `hashed_${pw}`)),
+  getDummyPasswordHash: vi.fn(async () => '$2a$10$abcdefghijklmnopqrstuuabcdefghijklmnopqrstuvwxyz01234'),
 }))
 
 vi.mock('@/lib/server/auth/password', () => ({
@@ -102,6 +104,9 @@ vi.mock('@/lib/server/rate-limit', () => ({
   rateLimit: vi.fn(),
   getIP: vi.fn(() => '127.0.0.1'),
   resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
+  checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 9, resetAt: new Date() })),
+  peekRateLimit: vi.fn(async () => ({ allowed: true, remaining: 10, resetAt: new Date() })),
+  resetRateLimit: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/lib/server/logger', () => ({
@@ -123,8 +128,14 @@ vi.mock('@/lib/server/email-validation', () => ({
   validateEmailDomain: vi.fn(() => ({ valid: true })),
 }))
 
+vi.mock('@/lib/server/workspace-provisioning', () => ({
+  buildWorkspaceSettingsData: vi.fn(() => ({})),
+  ensureIndustryDefaultPipeline: vi.fn(async () => null),
+}))
+
 vi.mock('@/lib/email-validation', () => ({
   isAllowedEmailDomain: vi.fn(() => true),
+  EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE: "Bu email domeni qabul qilinmaydi.",
 }))
 
 vi.mock('@/lib/server/password-policy', () => ({

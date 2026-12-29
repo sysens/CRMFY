@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth, AuthContext } from "./auth"
 import { logger } from "./logger"
 import { ZodSchema, ZodError } from "zod"
-import { prisma } from "./db"
+import { prisma, runWithDbRequestScope } from "./db"
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { isMutatingMethod, validateCsrfToken } from "./csrf"
 
 export interface ApiContext {
   auth: NonNullable<AuthContext>
@@ -19,6 +20,8 @@ interface ControllerOptions {
   requireAuth?: boolean
   requireWorkspace?: boolean
   requireAdmin?: boolean
+  /** Mutating metodlar (POST/PUT/PATCH/DELETE) uchun CSRF tekshiruvi. Default: true. */
+  requireCsrf?: boolean
   rateLimit?: {
     requests: number
     windowMs: number
@@ -53,7 +56,22 @@ export function createHandler<T = unknown>(
         return NextResponse.json({ error: "Admin huquqi talab qilinadi" }, { status: 403 })
       }
 
+      // withAuth bilan bir xil: cookie-asosli sessiya bilan ishlovchi mutating so'rovlar CSRF talab qiladi.
+      if (opts.requireCsrf !== false && isMutatingMethod(req.method)) {
+        const csrf = await validateCsrfToken(req)
+        if (!csrf.valid) {
+          logger.warn({ userId: auth?.user?.id, path: req.nextUrl.pathname }, "CSRF validation failed")
+          return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+        }
+      }
+
       const params = context?.params ? await context.params : undefined
+
+      const workspaceId = auth?.workspace?.id
+      if (workspaceId) {
+        // Workspace-scoped Prisma himoyasi uchun so'rov doirasini o'rnatamiz (withAuth'dagi kabi).
+        return await runWithDbRequestScope({ workspaceId }, () => handler(req, { auth: auth!, params }))
+      }
 
       return await handler(req, { auth: auth!, params })
     } catch (error) {

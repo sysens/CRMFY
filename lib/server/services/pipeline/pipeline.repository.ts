@@ -57,6 +57,7 @@ export async function createPipeline(data: PipelineCreateInput) {
       departmentId: data.departmentId,
       orgUnitId: data.orgUnitId,
       name: data.name,
+      ...(data.entityType ? { entityType: data.entityType } : {}),
     },
     include: {
       department: { select: { id: true, name: true, branchId: true } },
@@ -78,6 +79,7 @@ export async function createPipelineWithStages(
       departmentId: data.departmentId,
       orgUnitId: data.orgUnitId,
       name: data.name,
+      ...(data.entityType ? { entityType: data.entityType } : {}),
       stages: {
         create: stages.map((s, i) => ({
           name: s.name,
@@ -116,6 +118,13 @@ export async function softDeletePipeline(id: string, workspaceId: string) {
   return prisma.pipeline.update({
     where: { id, workspaceId },
     data: { deletedAt: new Date() },
+  })
+}
+
+/** Voronkadagi faol (o'chirilmagan) bitimlar soni */
+export async function countActiveDealsInPipeline(id: string, workspaceId: string): Promise<number> {
+  return prisma.deal.count({
+    where: { workspaceId, pipelineId: id, deletedAt: null },
   })
 }
 

@@ -35,8 +35,9 @@ export function inferStageTypeFromName(name: string | null | undefined): StageTy
   const normalized = normalizeStageName(name)
 
   if (!normalized) return StageType.NORMAL
-  if (includesAnyPart(normalized, WON_STAGE_NAME_PARTS)) return StageType.WON
+  // LOST birinchi: "muvaffaqiyatsiz" tarkibida "muvaffaq" (won) ham bor
   if (includesAnyPart(normalized, LOST_STAGE_NAME_PARTS)) return StageType.LOST
+  if (includesAnyPart(normalized, WON_STAGE_NAME_PARTS)) return StageType.WON
 
   return StageType.NORMAL
 }
@@ -63,11 +64,21 @@ function buildStageNameContainsFilters(parts: string[]): StageWhereClause[] {
   }))
 }
 
+/**
+ * Aniq stageType ustun turadi; nom bo'yicha taxmin faqat stageType "normal" bo'lganda.
+ * Won nomi lost nomlariga ("muvaffaqiyatsiz", "yutqaz", "lost") mos kelsa — won emas.
+ */
 export function buildWonStageWhere(): StageWhereClause {
   return {
     OR: [
       { stageType: StageType.WON },
-      ...buildStageNameContainsFilters(WON_STAGE_NAME_PARTS),
+      {
+        AND: [
+          { stageType: StageType.NORMAL },
+          { OR: buildStageNameContainsFilters(WON_STAGE_NAME_PARTS) },
+          { NOT: { OR: buildStageNameContainsFilters(LOST_STAGE_NAME_PARTS) } },
+        ],
+      },
     ],
   }
 }
@@ -76,7 +87,12 @@ export function buildLostStageWhere(): StageWhereClause {
   return {
     OR: [
       { stageType: StageType.LOST },
-      ...buildStageNameContainsFilters(LOST_STAGE_NAME_PARTS),
+      {
+        AND: [
+          { stageType: StageType.NORMAL },
+          { OR: buildStageNameContainsFilters(LOST_STAGE_NAME_PARTS) },
+        ],
+      },
     ],
   }
 }

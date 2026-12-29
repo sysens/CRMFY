@@ -5,12 +5,14 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import type { Task, TaskColumn } from '../types'
+import type { Task, TaskColumn, TaskOwnershipFilter } from '../types'
 import { FILTER_DEBOUNCE_DELAY_MS } from '../constants'
 
 interface UseTaskFiltersReturn {
   filterText: string
   setFilterText: (text: string) => void
+  ownershipFilter: TaskOwnershipFilter
+  setOwnershipFilter: (filter: TaskOwnershipFilter) => void
   debouncedFilter: string
   filteredColumns: TaskColumn[]
   filteredDoneTasks: Task[]
@@ -41,12 +43,29 @@ function filterTask(task: TaskWithSearchText, lowerFilter: string): boolean {
   return task._searchText.includes(lowerFilter)
 }
 
+/** Egalik filtri: mas'ul (owner) va ijrochilar (assignees) bo'yicha */
+export function matchesOwnershipFilter(
+  task: Task,
+  filter: TaskOwnershipFilter,
+  currentUserId: string | null
+): boolean {
+  if (filter === 'all' || !currentUserId) return true
+  const ownerId = task.owner?.id ?? task.ownerId ?? null
+  const assigneeIds = (task.assignees ?? []).map((assignee) => assignee.id)
+  if (filter === 'mine') return ownerId === currentUserId
+  if (filter === 'assigned_to_me') return assigneeIds.includes(currentUserId) && ownerId !== currentUserId
+  // delegated: men mas'ulman va boshqa xodimlarga biriktirganman
+  return ownerId === currentUserId && assigneeIds.some((id) => id !== currentUserId)
+}
+
 export function useTaskFilters(
   columns: TaskColumn[],
-  doneTasks: Task[]
+  doneTasks: Task[],
+  currentUserId: string | null = null
 ): UseTaskFiltersReturn {
   const [filterText, setFilterText] = useState('')
   const [debouncedFilter, setDebouncedFilter] = useState('')
+  const [ownershipFilter, setOwnershipFilter] = useState<TaskOwnershipFilter>('all')
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -71,25 +90,37 @@ export function useTaskFilters(
   )
 
   const filteredColumns = useMemo(() => {
-    if (!debouncedFilter.trim()) return columns
-    
     const lowerFilter = debouncedFilter.toLowerCase().trim()
+    if (!lowerFilter && ownershipFilter === 'all') return columns
+    
     return searchableColumns.map((col) => ({
       ...col,
-      tasks: col.tasks.filter((task) => filterTask(task, lowerFilter)),
+      // Filtr qo'llanganda server bo'yicha to'liq son ma'nosini yo'qotadi
+      totalCount: undefined,
+      tasks: col.tasks.filter(
+        (task) =>
+          (!lowerFilter || filterTask(task, lowerFilter)) &&
+          matchesOwnershipFilter(task, ownershipFilter, currentUserId)
+      ),
     }))
-  }, [searchableColumns, debouncedFilter, columns])
+  }, [searchableColumns, debouncedFilter, columns, ownershipFilter, currentUserId])
 
   const filteredDoneTasks = useMemo(() => {
-    if (!debouncedFilter.trim()) return doneTasks
-    
     const lowerFilter = debouncedFilter.toLowerCase().trim()
-    return searchableDoneTasks.filter((task) => filterTask(task, lowerFilter))
-  }, [searchableDoneTasks, debouncedFilter, doneTasks])
+    if (!lowerFilter && ownershipFilter === 'all') return doneTasks
+    
+    return searchableDoneTasks.filter(
+      (task) =>
+        (!lowerFilter || filterTask(task, lowerFilter)) &&
+        matchesOwnershipFilter(task, ownershipFilter, currentUserId)
+    )
+  }, [searchableDoneTasks, debouncedFilter, doneTasks, ownershipFilter, currentUserId])
 
   return {
     filterText,
     setFilterText,
+    ownershipFilter,
+    setOwnershipFilter,
     debouncedFilter,
     filteredColumns,
     filteredDoneTasks,

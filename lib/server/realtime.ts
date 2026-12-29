@@ -1,6 +1,11 @@
 import { redis } from "./redis"
 import { logger } from "./logger"
-import { broadcastToWorkspace as pusherBroadcast } from "./pusher"
+import { broadcastToWorkspace as pusherBroadcast, broadcastToUsers as pusherBroadcastToUsers } from "./pusher"
+import {
+  extractRealtimeConversationIds,
+  resolveConversationAudienceUserIds,
+  shouldFanOutInboxEventToUsers,
+} from "./inbox/realtime-recipients"
 
 export type RealtimeEventType = 
   | 'new_message'
@@ -101,6 +106,30 @@ function withTracePayload(
   }
 }
 
+/**
+ * Inbox eventlari faqat workspace kanaliga borardi — u kanalga esa faqat
+ * `inbox:view_all` egalari obuna bo'la oladi. Natijada operatorlar (biriktirilgan,
+ * kanal egasi/a'zosi, centralized rejimda lid/kontakt egasi) realtime olmasdi.
+ * Endi eventni suhbat auditoriyasining private-user kanallariga ham yuboramiz.
+ * Bir xil `__rt.traceId` bilan yuboriladi — mijoz ikki kanaldan kelgan nusxani
+ * dedupe qiladi.
+ */
+async function fanOutInboxEventToUsers(
+  workspaceId: string,
+  eventType: string,
+  payloadWithTrace: RealtimePayloadWithTrace
+): Promise<void> {
+  if (!shouldFanOutInboxEventToUsers(eventType)) return
+
+  const conversationIds = extractRealtimeConversationIds(payloadWithTrace)
+  if (conversationIds.length === 0) return
+
+  const userIds = await resolveConversationAudienceUserIds(workspaceId, conversationIds)
+  if (userIds.length === 0) return
+
+  await pusherBroadcastToUsers(userIds, eventType, payloadWithTrace)
+}
+
 export async function broadcastToWorkspace(
   workspaceId: string,
   event: RealtimeEvent
@@ -123,11 +152,12 @@ export async function broadcastToWorkspace(
     // Ilgari sequential bo'lib ~3 ta network round-trip qo'shar edi; endi bitta
     // eng sekin bog'liqlikga bog'liq.
     const pusherStartedAt = Date.now()
-    const [pusherResult] = await Promise.allSettled([
+    const [pusherResult, , , , userFanOutResult] = await Promise.allSettled([
       pusherBroadcast(workspaceId, event.type, payloadWithTrace),
       redis.lpush(recentKey, serialized),
       redis.ltrim(recentKey, 0, 99),
       redis.expire(recentKey, RECENT_EVENTS_TTL),
+      fanOutInboxEventToUsers(workspaceId, event.type, payloadWithTrace),
     ])
     const pusherLatencyMs = Date.now() - pusherStartedAt
 
@@ -135,6 +165,12 @@ export async function broadcastToWorkspace(
       logger.error(
         { err: pusherResult.reason, workspaceId, event: event.type },
         "Pusher broadcast failed"
+      )
+    }
+    if (userFanOutResult?.status === "rejected") {
+      logger.warn(
+        { err: userFanOutResult.reason, workspaceId, event: event.type },
+        "Inbox user-channel fan-out failed"
       )
     }
 

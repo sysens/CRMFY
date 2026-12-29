@@ -1,26 +1,46 @@
 import { createQueue } from "@/lib/server/queue"
 import type { AppEvent } from "@/lib/server/events"
-import { emitEvent } from "@/lib/server/events"
+import { AUTOMATION_MAX_DEPTH, emitEvent, getAutomationDepth } from "@/lib/server/events"
 import { sendEmail } from "@/lib/server/email"
+import { logger } from "@/lib/server/logger"
 import { enqueueWebhookDelivery } from "@/lib/server/webhooks"
+import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import { WORKSPACE_MODULES } from "@/lib/shared/workspace-modules"
+import { WorkflowNodeSkippedError, WorkflowServiceError } from "./workflow.errors"
 import * as repository from "./workflow.repository"
 import type {
+  WorkflowActor,
   WorkflowCreateInput,
   WorkflowExecutionDetails,
   WorkflowExecutionRecord,
   WorkflowNodeInput,
+  WorkflowNodeType,
   WorkflowRecord,
   WorkflowResumeJob,
   WorkflowRuntimeContext,
+  WorkflowTriggerType,
   WorkflowUpdateInput,
   WorkflowEntitySnapshot,
 } from "./workflow.types"
 import { WORKFLOW_EXECUTION_QUEUE } from "./workflow.types"
-import { validateWorkflowNodes } from "./workflow.validation"
+import {
+  collectWorkflowNodeReferences,
+  isEducationTriggerType,
+  validateNoNewUnsupportedNodes,
+  validateWorkflowNodes,
+} from "./workflow.validation"
 
 const workflowExecutionQueue = createQueue<WorkflowResumeJob>(WORKFLOW_EXECUTION_QUEUE)
+
+/**
+ * Bu node turlarida "skip" (o'tkazib yuborish) xavfli: approval/forma o'tkazib yuborilsa
+ * workflow tasdiqsiz davom etadi. Shuning uchun ular uchun skip xatosi execution'ni to'xtatadi.
+ */
+const NON_SKIPPABLE_NODE_TYPES: ReadonlySet<WorkflowNodeType> = new Set<WorkflowNodeType>(["approval", "request_form"])
+
+const DECISION_ALREADY_RESOLVED_MESSAGE = "Bu so'rov allaqachon hal qilingan"
 
 function getEntryNode(workflow: WorkflowRecord): WorkflowNodeInput | null {
   if (workflow.nodes.length === 0) {
@@ -151,23 +171,38 @@ function matchesWorkflowTrigger(workflow: WorkflowRecord, snapshot: WorkflowEnti
   return true
 }
 
-async function resolveTargetUserId(
+interface ResolvedWorkflowTarget {
+  userId: string | null
+  orgUnitId: string | null
+}
+
+function getTrimmedConfigString(config: JsonObject, key: string): string | null {
+  const value = config[key]
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : null
+}
+
+async function resolveTarget(
   workspaceId: string,
   snapshot: WorkflowEntitySnapshot,
   config: JsonObject
-): Promise<string | null> {
-  const explicitUserId = typeof config.userId === "string" ? config.userId : null
+): Promise<ResolvedWorkflowTarget> {
+  const explicitOrgUnitId = getTrimmedConfigString(config, "orgUnitId")
+  const explicitUserId = getTrimmedConfigString(config, "userId")
   if (explicitUserId) {
-    return explicitUserId
+    // Saqlangandan keyin xodim workspace'dan chiqarilgan bo'lishi mumkin — begona userga
+    // vazifa/approval/egalik berilmasligi uchun runtime'da qayta tekshiramiz.
+    if (!(await repository.isWorkspaceMember(workspaceId, explicitUserId))) {
+      throw new WorkflowNodeSkippedError("Ko'rsatilgan xodim bu workspace a'zosi emas")
+    }
+    return { userId: explicitUserId, orgUnitId: explicitOrgUnitId }
   }
 
   const targetType = typeof config.targetType === "string" ? config.targetType : "owner"
   if (targetType === "owner") {
-    return snapshot.ownerId
+    return { userId: snapshot.ownerId, orgUnitId: explicitOrgUnitId }
   }
 
   if (targetType === "org_manager") {
-    const explicitOrgUnitId = typeof config.orgUnitId === "string" ? config.orgUnitId : null
     const orgUnitId =
       explicitOrgUnitId ??
       snapshot.orgUnitId ??
@@ -177,10 +212,82 @@ async function resolveTargetUserId(
         snapshot.departmentId
       ))
 
-    return orgStructureService.resolveManagerUserId(workspaceId, orgUnitId)
+    return {
+      userId: await orgStructureService.resolveManagerUserId(workspaceId, orgUnitId),
+      orgUnitId,
+    }
   }
 
-  return null
+  return { userId: null, orgUnitId: explicitOrgUnitId }
+}
+
+async function resolveTargetUserId(
+  workspaceId: string,
+  snapshot: WorkflowEntitySnapshot,
+  config: JsonObject
+): Promise<string | null> {
+  return (await resolveTarget(workspaceId, snapshot, config)).userId
+}
+
+/**
+ * Approval / form so'rovini kim hal qila oladi:
+ *  - workspace root admin;
+ *  - so'rov biriktirilgan foydalanuvchi (targetUserId);
+ *  - so'rov biriktirilgan org unit'ning hozirgi rahbari (ierarxiya bo'yicha yuqoriga qarab).
+ */
+async function canActorDecide(
+  workspaceId: string,
+  target: { targetUserId: string | null; targetOrgUnitId: string | null },
+  actor: WorkflowActor
+): Promise<boolean> {
+  if (actor.isWorkspaceAdmin) {
+    return true
+  }
+  if (target.targetUserId && target.targetUserId === actor.userId) {
+    return true
+  }
+  if (target.targetOrgUnitId) {
+    const managerUserId = await orgStructureService.resolveManagerUserId(workspaceId, target.targetOrgUnitId)
+    if (managerUserId && managerUserId === actor.userId) {
+      return true
+    }
+  }
+  return false
+}
+
+async function assertTriggerAllowed(workspaceId: string, triggerType: WorkflowTriggerType): Promise<void> {
+  if (!isEducationTriggerType(triggerType)) {
+    return
+  }
+  if (!(await isWorkspaceModuleEnabled(workspaceId, "education"))) {
+    throw new WorkflowServiceError(
+      400,
+      `Bu trigger faqat "${WORKSPACE_MODULES.education.label}" moduli yoqilgan workspace'da ishlaydi. Sozlamalar → Modullar bo'limidan yoqing.`
+    )
+  }
+}
+
+async function assertNodeReferencesInWorkspace(workspaceId: string, nodes: WorkflowNodeInput[]): Promise<void> {
+  const references = collectWorkflowNodeReferences(nodes)
+  if (references.userIds.size === 0 && references.orgUnitIds.size === 0) {
+    return
+  }
+
+  const [memberUserIds, workspaceOrgUnitIds] = await Promise.all([
+    repository.findWorkspaceMemberUserIds(workspaceId, [...references.userIds.keys()]),
+    repository.findWorkspaceOrgUnitIds(workspaceId, [...references.orgUnitIds.keys()]),
+  ])
+
+  for (const [userId, nodeId] of references.userIds) {
+    if (!memberUserIds.has(userId)) {
+      throw new WorkflowServiceError(400, `"${nodeId}" qadamida ko'rsatilgan xodim bu workspace a'zosi emas`)
+    }
+  }
+  for (const [orgUnitId, nodeId] of references.orgUnitIds) {
+    if (!workspaceOrgUnitIds.has(orgUnitId)) {
+      throw new WorkflowServiceError(400, `"${nodeId}" qadamida ko'rsatilgan bo'lim bu workspace'ga tegishli emas`)
+    }
+  }
 }
 
 async function resolveEmailRecipient(
@@ -294,8 +401,7 @@ async function continueFromNode(
       }
 
       if (node.type === "approval") {
-        const targetUserId = await resolveTargetUserId(execution.workspaceId, snapshot, node.config)
-        const targetOrgUnitId = typeof node.config.orgUnitId === "string" ? node.config.orgUnitId : null
+        const target = await resolveTarget(execution.workspaceId, snapshot, node.config)
         const step = await repository.createExecutionStep({
           workspaceId: execution.workspaceId,
           workflowId: workflow.id,
@@ -310,8 +416,8 @@ async function continueFromNode(
           executionId: execution.id,
           stepId: step.id,
           targetType: typeof node.config.targetType === "string" ? node.config.targetType : "owner",
-          targetUserId,
-          targetOrgUnitId,
+          targetUserId: target.userId,
+          targetOrgUnitId: target.orgUnitId,
           title: typeof node.config.title === "string" ? node.config.title : "Tasdiq talab qilinadi",
           description: typeof node.config.description === "string" ? node.config.description : null,
         })
@@ -324,8 +430,7 @@ async function continueFromNode(
       }
 
       if (node.type === "request_form") {
-        const targetUserId = await resolveTargetUserId(execution.workspaceId, snapshot, node.config)
-        const targetOrgUnitId = typeof node.config.orgUnitId === "string" ? node.config.orgUnitId : null
+        const target = await resolveTarget(execution.workspaceId, snapshot, node.config)
         const step = await repository.createExecutionStep({
           workspaceId: execution.workspaceId,
           workflowId: workflow.id,
@@ -340,8 +445,8 @@ async function continueFromNode(
           executionId: execution.id,
           stepId: step.id,
           targetType: typeof node.config.targetType === "string" ? node.config.targetType : "owner",
-          targetUserId,
-          targetOrgUnitId,
+          targetUserId: target.userId,
+          targetOrgUnitId: target.orgUnitId,
           title: typeof node.config.title === "string" ? node.config.title : "Forma talab qilinadi",
           description: typeof node.config.description === "string" ? node.config.description : null,
           formSchema: node.config.formSchema ?? {},
@@ -381,19 +486,9 @@ async function continueFromNode(
       }
 
       if (node.type === "send_telegram") {
-        const targetUserId = await resolveTargetUserId(execution.workspaceId, snapshot, node.config)
-        await emitEvent({
-          name: "workflow.telegram.requested",
-          workspaceId: execution.workspaceId,
-          entityType: runtimeContext.event.entityType,
-          entityId: runtimeContext.event.entityId,
-          payload: {
-            targetUserId,
-            message: typeof node.config.message === "string" ? node.config.message : "",
-            workflowId: workflow.id,
-            executionId: execution.id,
-          },
-        })
+        // Legacy node: avval hech kim tinglamaydigan "workflow.telegram.requested" eventini
+        // chiqarardi (amalda no-op). Endi yangi qo'shish taqiqlangan; mavjudlari o'tkaziladi.
+        throw new WorkflowNodeSkippedError("Telegram xabar qadami qo'llab-quvvatlanmaydi — qadam o'tkazib yuborildi")
       }
 
       if (node.type === "assign_user") {
@@ -410,7 +505,29 @@ async function continueFromNode(
 
       if (node.type === "update_status") {
         const status = typeof node.config.status === "string" ? node.config.status : ""
+        const previousStatus = typeof snapshot.values.status === "string" ? snapshot.values.status : null
         await repository.updateEntityStatus(snapshot, status)
+        // Lid statusi o'zgarishi lid robotlari/webhook'lariga ham yetib borishi uchun
+        // "lead.status_changed" chiqaramiz (zanjir chuqurligi +1 — rekursiya himoyasi).
+        if (snapshot.type === "lead" && status && previousStatus !== status) {
+          await emitEvent({
+            name: "lead.status_changed",
+            workspaceId: execution.workspaceId,
+            entityType: "lead",
+            entityId: snapshot.id,
+            payload: {
+              workspaceId: execution.workspaceId,
+              leadId: snapshot.id,
+              fromStatus: previousStatus,
+              toStatus: status,
+              actorUserId: null,
+              via: "workflow",
+              workflowId: workflow.id,
+              automationDepth: getAutomationDepth(runtimeContext.event) + 1,
+              originRuleId: `workflow:${workflow.id}`,
+            },
+          })
+        }
         snapshot = {
           ...snapshot,
           values: {
@@ -453,9 +570,9 @@ async function continueFromNode(
       if (node.type === "webhook") {
         const url = typeof node.config.url === "string" ? node.config.url : ""
         await enqueueWebhookDelivery({
+          // Secret Redis job'iga ko'chirilmaydi — yetkazish vaqtida WorkflowNode.config'dan o'qiladi (S12).
           subscriptionId: `workflow:${workflow.id}:${node.id}`,
           url,
-          secret: typeof node.config.secret === "string" ? node.config.secret : undefined,
           event: {
             name: "workflow.webhook",
             workspaceId: execution.workspaceId,
@@ -487,6 +604,33 @@ async function continueFromNode(
       cursor = node.nextNodes[0] ?? null
     } catch (error) {
       const message = error instanceof Error ? error.message : "Workflow execution failed"
+      if (error instanceof WorkflowNodeSkippedError && !NON_SKIPPABLE_NODE_TYPES.has(node.type)) {
+        logger.warn(
+          {
+            workspaceId: execution.workspaceId,
+            workflowId: workflow.id,
+            executionId: execution.id,
+            nodeId: node.id,
+            nodeType: node.type,
+            reason: message,
+          },
+          "[workflow] node skipped"
+        )
+        await repository.createExecutionStep({
+          workspaceId: execution.workspaceId,
+          workflowId: workflow.id,
+          executionId: execution.id,
+          nodeId: node.id,
+          nodeType: node.type,
+          status: "skipped",
+          input: node.config,
+          output: { skipped: true, nextNodeId: node.nextNodes[0] ?? null },
+          error: message,
+          completedAt: new Date(),
+        })
+        cursor = node.nextNodes[0] ?? null
+        continue
+      }
       await repository.createExecutionStep({
         workspaceId: execution.workspaceId,
         workflowId: workflow.id,
@@ -517,10 +661,12 @@ export class WorkflowService {
 
   async create(input: WorkflowCreateInput): Promise<WorkflowRecord> {
     const nodes = input.nodes ?? []
-    const error = validateWorkflowNodes(nodes, input.isActive ?? true)
+    const error = validateWorkflowNodes(nodes, input.isActive ?? true) ?? validateNoNewUnsupportedNodes(nodes)
     if (error) {
-      throw new Error(error)
+      throw new WorkflowServiceError(400, error)
     }
+    await assertTriggerAllowed(input.workspaceId, input.trigger.type)
+    await assertNodeReferencesInWorkspace(input.workspaceId, nodes)
     return repository.createWorkflow(input)
   }
 
@@ -532,9 +678,19 @@ export class WorkflowService {
 
     const nodes = input.nodes ?? existing.nodes
     const isActive = input.isActive ?? existing.isActive
-    const error = validateWorkflowNodes(nodes, isActive)
+    const error =
+      validateWorkflowNodes(nodes, isActive) ??
+      (input.nodes !== undefined ? validateNoNewUnsupportedNodes(input.nodes, existing.nodes) : null)
     if (error) {
-      throw new Error(error)
+      throw new WorkflowServiceError(400, error)
+    }
+    // Trigger o'zgarmagan bo'lsa (eski workflow'ni tahrirlash) bloklamaymiz — runtime'da
+    // modul o'chiq bo'lsa ta'lim trigger'lari baribir ishga tushmaydi (handleEvent).
+    if (input.trigger !== undefined && input.trigger.type !== existing.trigger.type) {
+      await assertTriggerAllowed(workspaceId, input.trigger.type)
+    }
+    if (input.nodes !== undefined) {
+      await assertNodeReferencesInWorkspace(workspaceId, input.nodes)
     }
 
     return repository.updateWorkflow(workspaceId, workflowId, input)
@@ -555,6 +711,21 @@ export class WorkflowService {
   async handleEvent(event: AppEvent): Promise<void> {
     const mapped = mapEventToTrigger(event)
     if (!mapped) {
+      return
+    }
+
+    // Rekursiya himoyasi: avtomatlashtirish zanjiri chuqur bo'lsa (workflow ↔ automation
+    // ping-pong) workflow'larni ishga tushirmaymiz.
+    const automationDepth = getAutomationDepth(event)
+    if (automationDepth >= AUTOMATION_MAX_DEPTH) {
+      logger.warn(
+        { workspaceId: event.workspaceId, event: event.name, automationDepth },
+        "[workflow] event ignored: automation depth limit reached"
+      )
+      return
+    }
+
+    if (isEducationTriggerType(mapped.triggerType) && !(await isWorkspaceModuleEnabled(event.workspaceId, "education"))) {
       return
     }
 
@@ -636,170 +807,168 @@ export class WorkflowService {
     }, nextNodeId)
   }
 
-  async approve(workspaceId: string, workflowId: string, approvalId: string, note: string | null): Promise<WorkflowExecutionDetails | null> {
-    const approval = await repository.findPendingApproval(workspaceId, workflowId, approvalId)
-    if (!approval) {
-      return null
-    }
-
-    await repository.updateApproval(approval.id, {
-      status: "approved",
-      decisionNote: note,
-      decidedAt: new Date(),
-      decisionPayload: { decision: "approved" },
-    })
-    await repository.updateExecutionStep(approval.stepId, {
-      status: "completed",
-      output: { decision: "approved" },
-      completedAt: new Date(),
-    })
-
-    const execution = await repository.findExecutionRecord(workspaceId, approval.executionId)
-    if (!execution || !execution.currentNodeId) {
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-    const workflow = await repository.findWorkflowById(workspaceId, execution.workflowId)
-    if (!workflow) {
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-    const node = getNodeMap(workflow).get(execution.currentNodeId)
-    const nextNodeId = node?.nextNodes[0] ?? null
-    if (!node || !nextNodeId) {
-      await finalizeExecution(execution.id)
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-    const snapshot = await repository.resolveEntitySnapshot(execution.entityType ?? "", workspaceId, execution.entityId ?? "")
-    if (!snapshot) {
-      await finalizeExecution(execution.id, "Workflow entity topilmadi")
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-
-    await continueFromNode(workflow, execution, {
-      event: {
-        name: "workflow.approval.approved",
-        workspaceId,
-        entityType: "deal",
-        entityId: snapshot.id,
-        payload: {
-          approvalId: approval.id,
-        },
-      },
-      snapshot,
-    }, nextNodeId)
-
-    return repository.findExecutionById(workspaceId, approval.executionId)
+  async approve(
+    workspaceId: string,
+    workflowId: string,
+    approvalId: string,
+    note: string | null,
+    actor: WorkflowActor
+  ): Promise<WorkflowExecutionDetails | null> {
+    return this.decideApproval(workspaceId, workflowId, approvalId, note, actor, "approved")
   }
 
-  async reject(workspaceId: string, workflowId: string, approvalId: string, note: string | null): Promise<WorkflowExecutionDetails | null> {
-    const approval = await repository.findPendingApproval(workspaceId, workflowId, approvalId)
-    if (!approval) {
-      return null
-    }
-
-    await repository.updateApproval(approval.id, {
-      status: "rejected",
-      decisionNote: note,
-      decidedAt: new Date(),
-      decisionPayload: { decision: "rejected" },
-    })
-    await repository.updateExecutionStep(approval.stepId, {
-      status: "failed",
-      output: { decision: "rejected" },
-      completedAt: new Date(),
-    })
-
-    const execution = await repository.findExecutionRecord(workspaceId, approval.executionId)
-    if (!execution || !execution.currentNodeId) {
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-    const workflow = await repository.findWorkflowById(workspaceId, execution.workflowId)
-    if (!workflow) {
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-    const node = getNodeMap(workflow).get(execution.currentNodeId)
-    const nextNodeId = node?.nextNodes[1] ?? null
-    if (!node || !nextNodeId) {
-      await finalizeExecution(execution.id, note ?? "Approval rad etildi")
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-    const snapshot = await repository.resolveEntitySnapshot(execution.entityType ?? "", workspaceId, execution.entityId ?? "")
-    if (!snapshot) {
-      await finalizeExecution(execution.id, "Workflow entity topilmadi")
-      return repository.findExecutionById(workspaceId, approval.executionId)
-    }
-
-    await continueFromNode(workflow, execution, {
-      event: {
-        name: "workflow.approval.rejected",
-        workspaceId,
-        entityType: "deal",
-        entityId: snapshot.id,
-        payload: {
-          approvalId: approval.id,
-        },
-      },
-      snapshot,
-    }, nextNodeId)
-
-    return repository.findExecutionById(workspaceId, approval.executionId)
+  async reject(
+    workspaceId: string,
+    workflowId: string,
+    approvalId: string,
+    note: string | null,
+    actor: WorkflowActor
+  ): Promise<WorkflowExecutionDetails | null> {
+    return this.decideApproval(workspaceId, workflowId, approvalId, note, actor, "rejected")
   }
 
   async submitForm(
     workspaceId: string,
     workflowId: string,
     formRequestId: string,
-    submission: JsonObject
+    submission: JsonObject,
+    actor: WorkflowActor
   ): Promise<WorkflowExecutionDetails | null> {
-    const formRequest = await repository.findPendingFormRequest(workspaceId, workflowId, formRequestId)
+    const formRequest = await repository.findFormRequestForWorkflow(workspaceId, workflowId, formRequestId)
     if (!formRequest) {
-      return null
+      throw new WorkflowServiceError(404, "Form so'rovi topilmadi")
+    }
+    if (!(await canActorDecide(workspaceId, formRequest, actor))) {
+      throw new WorkflowServiceError(403, "Bu formani to'ldirishga ruxsatingiz yo'q")
+    }
+    if (formRequest.status !== "pending") {
+      throw new WorkflowServiceError(409, DECISION_ALREADY_RESOLVED_MESSAGE)
     }
 
-    await repository.updateFormRequest(formRequest.id, {
-      status: "submitted",
+    const submittedAt = new Date()
+    // Shartli (pending → submitted) yangilash: takroriy/parallel so'rov execution'ni ikki marta davom ettirmaydi.
+    const claimed = await repository.submitFormRequest(workspaceId, formRequest.id, {
       submissionJson: submission,
-      submittedAt: new Date(),
+      submittedAt,
+      submittedByUserId: actor.userId,
     })
+    if (!claimed) {
+      throw new WorkflowServiceError(409, DECISION_ALREADY_RESOLVED_MESSAGE)
+    }
+
     await repository.updateExecutionStep(formRequest.stepId, {
       status: "completed",
       output: submission,
-      completedAt: new Date(),
+      completedAt: submittedAt,
     })
 
-    const execution = await repository.findExecutionRecord(workspaceId, formRequest.executionId)
-    if (!execution || !execution.currentNodeId) {
-      return repository.findExecutionById(workspaceId, formRequest.executionId)
+    return this.resumeAfterDecision({
+      workspaceId,
+      executionId: formRequest.executionId,
+      waitingFor: "form_request",
+      branchIndex: 0,
+      eventName: "workflow.form.submitted",
+      eventPayload: { formRequestId: formRequest.id },
+      missingBranchError: null,
+      extras: { formSubmission: submission },
+    })
+  }
+
+  private async decideApproval(
+    workspaceId: string,
+    workflowId: string,
+    approvalId: string,
+    note: string | null,
+    actor: WorkflowActor,
+    decision: "approved" | "rejected"
+  ): Promise<WorkflowExecutionDetails | null> {
+    const approval = await repository.findApprovalForWorkflow(workspaceId, workflowId, approvalId)
+    if (!approval) {
+      throw new WorkflowServiceError(404, "Approval topilmadi")
+    }
+    if (!(await canActorDecide(workspaceId, approval, actor))) {
+      throw new WorkflowServiceError(403, "Bu approval bo'yicha qaror qabul qilishga ruxsatingiz yo'q")
+    }
+    if (approval.status !== "pending") {
+      throw new WorkflowServiceError(409, DECISION_ALREADY_RESOLVED_MESSAGE)
+    }
+
+    const decidedAt = new Date()
+    // Shartli (faqat pending bo'lsa) yangilash: ikki marta bosish yoki parallel so'rovda
+    // faqat bittasi o'tadi va execution bir marta davom etadi.
+    const claimed = await repository.decideApproval(workspaceId, approval.id, {
+      status: decision,
+      decisionNote: note,
+      decidedAt,
+      decidedByUserId: actor.userId,
+      decisionPayload: { decision },
+    })
+    if (!claimed) {
+      throw new WorkflowServiceError(409, DECISION_ALREADY_RESOLVED_MESSAGE)
+    }
+
+    await repository.updateExecutionStep(approval.stepId, {
+      status: decision === "approved" ? "completed" : "failed",
+      output: { decision },
+      completedAt: decidedAt,
+    })
+
+    return this.resumeAfterDecision({
+      workspaceId,
+      executionId: approval.executionId,
+      waitingFor: "approval",
+      branchIndex: decision === "approved" ? 0 : 1,
+      eventName: decision === "approved" ? "workflow.approval.approved" : "workflow.approval.rejected",
+      eventPayload: { approvalId: approval.id },
+      missingBranchError: decision === "approved" ? null : (note ?? "Approval rad etildi"),
+    })
+  }
+
+  private async resumeAfterDecision(params: {
+    workspaceId: string
+    executionId: string
+    waitingFor: "approval" | "form_request"
+    branchIndex: 0 | 1
+    eventName: string
+    eventPayload: Record<string, unknown>
+    /** Keyingi branch yo'q bo'lsa execution shu xato bilan yakunlanadi (null — muvaffaqiyatli) */
+    missingBranchError: string | null
+    extras?: { formSubmission?: JsonObject }
+  }): Promise<WorkflowExecutionDetails | null> {
+    const { workspaceId, executionId } = params
+    const execution = await repository.findExecutionRecord(workspaceId, executionId)
+    // Execution aynan shu so'rovni kutmayotgan bo'lsa (yakunlangan / boshqa qadamda) davom ettirmaymiz.
+    if (!execution || execution.waitingFor !== params.waitingFor || !execution.currentNodeId) {
+      return repository.findExecutionById(workspaceId, executionId)
     }
     const workflow = await repository.findWorkflowById(workspaceId, execution.workflowId)
     if (!workflow) {
-      return repository.findExecutionById(workspaceId, formRequest.executionId)
+      return repository.findExecutionById(workspaceId, executionId)
     }
     const node = getNodeMap(workflow).get(execution.currentNodeId)
-    const nextNodeId = node?.nextNodes[0] ?? null
+    const nextNodeId = node?.nextNodes[params.branchIndex] ?? null
     if (!node || !nextNodeId) {
-      await finalizeExecution(execution.id)
-      return repository.findExecutionById(workspaceId, formRequest.executionId)
+      await finalizeExecution(execution.id, params.missingBranchError ?? undefined)
+      return repository.findExecutionById(workspaceId, executionId)
     }
     const snapshot = await repository.resolveEntitySnapshot(execution.entityType ?? "", workspaceId, execution.entityId ?? "")
     if (!snapshot) {
       await finalizeExecution(execution.id, "Workflow entity topilmadi")
-      return repository.findExecutionById(workspaceId, formRequest.executionId)
+      return repository.findExecutionById(workspaceId, executionId)
     }
 
     await continueFromNode(workflow, execution, {
       event: {
-        name: "workflow.form.submitted",
+        name: params.eventName,
         workspaceId,
         entityType: "deal",
         entityId: snapshot.id,
-        payload: {
-          formRequestId: formRequest.id,
-        },
+        payload: params.eventPayload,
       },
       snapshot,
-    }, nextNodeId, { formSubmission: submission })
+    }, nextNodeId, params.extras)
 
-    return repository.findExecutionById(workspaceId, formRequest.executionId)
+    return repository.findExecutionById(workspaceId, executionId)
   }
 }
 

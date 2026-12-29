@@ -24,6 +24,8 @@ import { logger } from "@/lib/server/logger"
 import { cache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 import { prisma } from "@/lib/server/db"
+import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
+import { normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 
 const CACHE_TTL = 300
 type DbClient = Prisma.TransactionClient | typeof prisma
@@ -31,7 +33,8 @@ type ContactIdentityWhereClause =
   | { provider: Provider; externalId: string }
   | { provider: Provider; username: string }
   | { provider: Provider; phone: string }
-type ContactWhereClause = { email: string } | { phone: string }
+  | { provider: Provider; phone: { in: string[] } }
+type ContactWhereClause = { email: string } | { phone: { in: string[] } }
 
 interface ContactUpdateData {
   name?: string | null
@@ -53,11 +56,23 @@ export function normalizeEmail(email?: string | null): string | null {
   return email.trim().toLowerCase()
 }
 
-export function normalizePhone(phone?: string | null): string | null {
-  if (!phone) return null
-  const digits = phone.replace(/\D/g, "")
-  if (!digits) return null
-  return `+${digits}`
+/**
+ * Telefonni yagona formatga ("+<raqamlar>") keltiradi. `defaultCountry` (workspace
+ * settings.country) berilsa — mamlakat kodisiz mahalliy raqamga shu mamlakat kodi qo'shiladi.
+ * Yagona normalizator: lib/shared/phone.ts
+ */
+export function normalizePhone(phone?: string | null, defaultCountry?: string | null): string | null {
+  return normalizePhoneNumber(phone, { defaultCountry })
+}
+
+/** Workspace mamlakati (telefon normalizatsiyasi uchun); o'qib bo'lmasa — null */
+export async function getWorkspacePhoneCountry(workspaceId: string): Promise<string | null> {
+  try {
+    const settings = await getWorkspaceSettings(workspaceId)
+    return settings.country ?? null
+  } catch {
+    return null
+  }
 }
 
 export function formatName(name?: string | null): string | null {
@@ -84,7 +99,12 @@ export class ContactService {
     } = filters
 
     const shouldCache = !q && !leadSourceId && !ownerId && !cursor && page === 1
-    const cacheKey = getCacheKey("contacts", workspaceId, `list:${page}:${limit}`)
+    // Kesh kaliti barcha filtrlarni o'z ichiga oladi (includeArchived ham)
+    const cacheKey = getCacheKey(
+      "contacts",
+      workspaceId,
+      `list:${page}:${limit}:archived=${filters.includeArchived ? 1 : 0}:all=${filters.canViewAll === false ? 0 : 1}`
+    )
 
     const fetchData = async () => {
       const { contacts, total, take } = await repo.findContacts(filters)
@@ -348,6 +368,7 @@ export async function assertNoIdentifierConflicts(params: {
   phone?: string | null
   identities?: ContactIdentityInput[]
   db?: DbClient
+  defaultCountry?: string | null
 }) {
   const db = params.db ?? prisma
   const normalizedEmail = normalizeEmail(params.email ?? null)
@@ -358,9 +379,9 @@ export async function assertNoIdentifierConflicts(params: {
     }
   }
 
-  const normalizedPhone = normalizePhone(params.phone ?? null)
-  if (normalizedPhone) {
-    const conflict = await repo.findContactByPhone(params.workspaceId, normalizedPhone, params.contactId, db)
+  const phoneCandidates = phoneLookupCandidates(params.phone ?? null, { defaultCountry: params.defaultCountry })
+  if (phoneCandidates.length > 0) {
+    const conflict = await repo.findContactByPhoneCandidates(params.workspaceId, phoneCandidates, params.contactId, db)
     if (conflict) {
       throw new IdentityConflictError("Phone already used by another contact")
     }
@@ -370,9 +391,9 @@ export async function assertNoIdentifierConflicts(params: {
   for (const ident of params.identities ?? []) {
     identityFilters.push({ provider: ident.provider, externalId: ident.externalId })
     if (ident.username) identityFilters.push({ provider: ident.provider, username: ident.username })
-    const normalizedIdentityPhone = normalizePhone(ident.phone ?? null)
-    if (normalizedIdentityPhone) {
-      identityFilters.push({ provider: ident.provider, phone: normalizedIdentityPhone })
+    const identityPhoneCandidates = phoneLookupCandidates(ident.phone ?? null, { defaultCountry: params.defaultCountry })
+    if (identityPhoneCandidates.length > 0) {
+      identityFilters.push({ provider: ident.provider, phone: { in: identityPhoneCandidates } })
     }
   }
 
@@ -390,10 +411,13 @@ export async function findContactByIdentifiers(params: {
   phone?: string | null
   identities?: ContactIdentityInput[]
   db?: DbClient
+  /** Workspace mamlakati — mahalliy raqamlarni to'g'ri normallashtirish uchun */
+  defaultCountry?: string | null
 }): Promise<ContactRecord | null> {
   const db = params.db ?? prisma
   const email = normalizeEmail(params.email)
-  const phone = normalizePhone(params.phone)
+  // Eski formatlar ("+"siz, mamlakat kodisiz) bilan saqlangan yozuvlar ham topilishi uchun nomzodlar
+  const phoneCandidates = phoneLookupCandidates(params.phone, { defaultCountry: params.defaultCountry })
 
   const identityFilters = (params.identities ?? []).flatMap((ident) => {
     const filters: ContactIdentityWhereClause[] = [
@@ -402,9 +426,9 @@ export async function findContactByIdentifiers(params: {
     if (ident.username) {
       filters.push({ provider: ident.provider, username: ident.username })
     }
-    const normalizedIdentityPhone = normalizePhone(ident.phone)
-    if (normalizedIdentityPhone) {
-      filters.push({ provider: ident.provider, phone: normalizedIdentityPhone })
+    const identityPhoneCandidates = phoneLookupCandidates(ident.phone, { defaultCountry: params.defaultCountry })
+    if (identityPhoneCandidates.length > 0) {
+      filters.push({ provider: ident.provider, phone: { in: identityPhoneCandidates } })
     }
     return filters
   })
@@ -418,7 +442,7 @@ export async function findContactByIdentifiers(params: {
 
   const orFilters: ContactWhereClause[] = []
   if (email) orFilters.push({ email })
-  if (phone) orFilters.push({ phone })
+  if (phoneCandidates.length > 0) orFilters.push({ phone: { in: phoneCandidates } })
 
   if (orFilters.length === 0) {
     return null

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/chart'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { ForecastPoint } from '../types'
+import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currency'
 import { LeadSourcesWidget } from './LeadSourcesWidget'
 import { PipelineDistributionWidget } from './PipelineDistributionWidget'
 
@@ -36,6 +37,8 @@ interface SalesActivityWidgetProps {
   leadSourcesData: SegmentChartData[]
   pipelineDistributionData: SegmentChartData[]
   totalDealsValue: number
+  /** Server javobidagi valyuta (summa shu valyutada hisoblangan) */
+  currency?: string
 }
 
 const chartConfig = {
@@ -54,7 +57,9 @@ export function SalesActivityWidget({
   leadSourcesData,
   pipelineDistributionData,
   totalDealsValue,
+  currency: responseCurrency,
 }: SalesActivityWidgetProps) {
+  const currency = useDashboardCurrency(responseCurrency)
   const [timeRange, setTimeRange] = React.useState<TimeRange>('90d')
   const chartData = React.useMemo(() => buildActivityChartData(forecast), [forecast])
   const filteredData = React.useMemo(() => filterByTimeRange(chartData, timeRange), [chartData, timeRange])
@@ -66,7 +71,7 @@ export function SalesActivityWidget({
           <div className="grid min-w-0 flex-1 gap-0.5">
             <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Bitimlar faolligi</CardTitle>
             <CardDescription className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
-              Jami voronka: {formatCurrency(totalDealsValue)}
+              Jami voronka: {formatMoneyFromCents(totalDealsValue, currency)}
             </CardDescription>
           </div>
           <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
@@ -108,7 +113,7 @@ export function SalesActivityWidget({
                   <ChartTooltipContent
                     indicator="dot"
                     labelFormatter={(value) => formatChartTick(String(value))}
-                    valueFormatter={(value) => `${Number(value).toLocaleString('en-US')} ta`}
+                    valueFormatter={(value) => `${Number(value).toLocaleString('uz-UZ')} ta`}
                   />
                 }
               />
@@ -151,12 +156,20 @@ function filterByTimeRange(data: ActivityChartPoint[], timeRange: TimeRange): Ac
   return data.filter((item) => new Date(item.date) >= startDate)
 }
 
+const UZ_MONTH_SHORT_LABELS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn', 'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'] as const
+
+/**
+ * Kun kaliti (YYYY-MM-DD, server workspace timezone'ida hisoblagan) to'g'ridan-to'g'ri
+ * o'qiladi — `new Date()` orqali brauzer timezone'iga o'tkazilmaydi (aks holda UTC−
+ * mintaqalarda bir kun siljiydi).
+ */
 function formatChartTick(value: string): string {
   if (!isIsoDate(value)) {
     return value
   }
 
-  return new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(new Date(value))
+  const [, month, day] = value.split('-').map(Number)
+  return `${day} ${UZ_MONTH_SHORT_LABELS[month - 1] ?? ''}`.trim()
 }
 
 function isIsoDate(value: string): boolean {
@@ -167,10 +180,3 @@ function isTimeRange(value: string): value is TimeRange {
   return value === '90d' || value === '30d' || value === '7d'
 }
 
-function formatCurrency(cents: number): string {
-  return new Intl.NumberFormat('en-US', {
-    currency: 'USD',
-    maximumFractionDigits: 0,
-    style: 'currency',
-  }).format(cents / 100)
-}

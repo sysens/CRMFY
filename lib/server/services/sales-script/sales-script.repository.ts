@@ -69,14 +69,20 @@ export async function updateSalesScript(workspaceId: string, id: string, input: 
   const { name, description, isActive, nodes } = input
 
   return prisma.$transaction(async (tx) => {
-    await tx.salesScript.update({
-      where: { id },
+    // Defense in depth: yangilash har doim workspace bilan cheklanadi.
+    const updated = await tx.salesScript.updateMany({
+      where: { id, workspaceId },
       data: {
         ...(name !== undefined ? { name } : {}),
         ...(description !== undefined ? { description } : {}),
         ...(isActive !== undefined ? { isActive } : {}),
+        // Faqat tugunlar o'zgarganda ham data bo'sh bo'lmasligi uchun
+        updatedAt: new Date(),
       },
     })
+    if (updated.count === 0) {
+      return null
+    }
 
     if (nodes !== undefined) {
       await tx.scriptNode.deleteMany({ where: { scriptId: id } })
@@ -94,6 +100,7 @@ export async function updateSalesScript(workspaceId: string, id: string, input: 
   })
 }
 
-export function deleteSalesScript(id: string) {
-  return prisma.salesScript.delete({ where: { id } })
+export async function deleteSalesScript(workspaceId: string, id: string): Promise<number> {
+  const result = await prisma.salesScript.deleteMany({ where: { id, workspaceId } })
+  return result.count
 }

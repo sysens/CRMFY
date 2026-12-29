@@ -154,13 +154,42 @@ export async function invalidateByTag(tag: string): Promise<number> {
   }
 }
 
+/**
+ * Dashboard/analitika keshining workspace darajasidagi versiyasi.
+ *
+ * Kesh kalitlari shu versiyani o'z ichiga oladi; ma'lumot o'zgarganda
+ * SCAN MATCH bilan kalitlarni qidirish o'rniga versiya INCR qilinadi —
+ * eski yozuvlar o'z TTL'i bilan tabiiy ravishda tugaydi.
+ */
+export function dashboardCacheVersionKey(workspaceId: string): string {
+  return `dashboard:ver:${workspaceId}`
+}
+
+export async function getDashboardCacheVersion(workspaceId: string): Promise<number> {
+  try {
+    const raw = await withRedisTimeout(
+      redis.get<string | number>(dashboardCacheVersionKey(workspaceId)),
+      "dashboard_version_get"
+    )
+    const parsed = Number(raw ?? 0)
+    return Number.isFinite(parsed) ? parsed : 0
+  } catch (e) {
+    logger.error({ err: e, workspaceId }, "Dashboard cache version read error")
+    return 0
+  }
+}
+
+export async function bumpDashboardCacheVersion(workspaceId: string): Promise<void> {
+  try {
+    await withRedisTimeout(redis.incr(dashboardCacheVersionKey(workspaceId)), "dashboard_version_incr")
+  } catch (e) {
+    logger.error({ err: e, workspaceId }, "Dashboard cache version bump error")
+  }
+}
+
 export async function invalidateWorkspaceCache(workspaceId: string): Promise<void> {
   await Promise.all([
-    // Dashboard stats SWR cache keys use versioned prefixes.
-    invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
-    invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
-    invalidateByPattern(`swr:dashboard:stats:v7:${workspaceId}:*`),
-    invalidateByPattern(`swr:dashboard:stats:v8:${workspaceId}:*`),
+    bumpDashboardCacheVersion(workspaceId),
     invalidateByPattern(`pipelines:${workspaceId}:*`),
     invalidateCache(`workspace:${workspaceId}`),
   ])
@@ -173,12 +202,9 @@ export async function invalidateContactCache(contactId: string): Promise<void> {
 export async function invalidateDealCache(dealId: string, workspaceId: string): Promise<void> {
   await Promise.all([
     invalidateCache(`deal:${dealId}`),
-    // Invalidate dashboard stats for this workspace so "Muvaffaqiyatli arizalar"
-    // va boshqa kartalar darhol yangilansin.
-    invalidateByPattern(`swr:dashboard:stats:v5:${workspaceId}:*`),
-    invalidateByPattern(`swr:dashboard:stats:v6:${workspaceId}:*`),
-    invalidateByPattern(`swr:dashboard:stats:v7:${workspaceId}:*`),
-    invalidateByPattern(`swr:dashboard:stats:v8:${workspaceId}:*`),
+    // Dashboard statistikasi (yutilgan bitimlar va boshqa kartalar) darhol
+    // yangilanishi uchun workspace kesh versiyasini oshiramiz.
+    bumpDashboardCacheVersion(workspaceId),
   ])
 }
 

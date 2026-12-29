@@ -126,20 +126,31 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "role must be sender or recipient" }, { status: 400 })
   }
 
+  // Public token hujjat qabul qiluvchisiga yuboriladi — u faqat "recipient" sifatida imzolay oladi.
+  // Yuboruvchi (sender) imzosi faqat autentifikatsiyalangan CRM route orqali qo'yilishi kerak.
+  if (role !== "recipient") {
+    return NextResponse.json(
+      { error: "Sender signature is not allowed via the public link" },
+      { status: 403 }
+    )
+  }
+
   const document = await findPublicDocument(token)
   if (!document) {
     return NextResponse.json({ error: "Document not found" }, { status: 404 })
   }
 
+  if (document.recipientSignedAt) {
+    // Takroriy so'rovlar avtomatizatsiya hodisalarini qayta ishga tushirmasin.
+    const currentStatus = document.senderSignedAt ? "completed" : "recipient_signed"
+    return NextResponse.json({ ok: true, status: currentStatus })
+  }
+
   const signedAt = new Date()
-  const senderSignedAt = role === "sender" ? document.senderSignedAt ?? signedAt : document.senderSignedAt
-  const recipientSignedAt = role === "recipient" ? document.recipientSignedAt ?? signedAt : document.recipientSignedAt
-  const allSigned = Boolean(senderSignedAt && recipientSignedAt)
-  const nextStatus = allSigned
-    ? "completed"
-    : role === "sender"
-      ? "sender_signed"
-      : "recipient_signed"
+  const senderSignedAt = document.senderSignedAt
+  const recipientSignedAt = signedAt
+  const allSigned = Boolean(senderSignedAt)
+  const nextStatus = allSigned ? "completed" : "recipient_signed"
 
   await prisma.crmDocument.update({
     where: { id: document.id, workspaceId: document.workspaceId },
@@ -152,7 +163,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
   if (document.dealId) {
     await emitDocumentEvent({
-      name: role === "sender" ? "document.sender_signed" : "document.recipient_signed",
+      name: "document.recipient_signed",
       workspaceId: document.workspaceId,
       dealId: document.dealId,
       documentId: document.id,

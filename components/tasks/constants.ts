@@ -9,7 +9,7 @@ export const FILTER_DEBOUNCE_DELAY_MS = 300
 export const NETWORK_TIMEOUT_MS = 30000
 
 // Limits
-export const DONE_TASKS_LIMIT = 200
+export const DONE_TASKS_LIMIT = 50
 export const VIRTUAL_SCROLL_OVERSCAN = 5
 
 // UI Dimensions

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { api } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -51,6 +51,10 @@ interface RolesResponse {
   roles: CustomRole[]
   resources: string[]
   actions: string[]
+  viewer?: {
+    isWorkspaceAdmin: boolean
+    roleId: string | null
+  }
 }
 
 const fetcher = (url: string) => api.request<RolesResponse>(url)
@@ -68,6 +72,24 @@ interface CustomRole {
   description: string | null
   isDefault: boolean
   permissions: Permission[]
+  /** Admin tizim roli — hamma uchun qulflangan */
+  isSystem?: boolean
+  /** So'rov yuboruvchiga biriktirilgan rol */
+  isCurrentUserRole?: boolean
+  /** Server tomonidan tahrirlash taqiqlangan (admin roli yoki admin bo'lmagan foydalanuvchining o'z roli) */
+  isLocked?: boolean
+}
+
+function isRoleLocked(role: CustomRole | null | undefined): boolean {
+  if (!role) return false
+  return Boolean(role.isLocked || role.isSystem || role.name.trim().toLowerCase() === 'admin')
+}
+
+function getLockReason(role: CustomRole): string {
+  if (role.isSystem || role.name.trim().toLowerCase() === 'admin') {
+    return "Admin roli tizim roli: uning ruxsatlarini o'zgartirib yoki o'chirib bo'lmaydi."
+  }
+  return "Bu rol sizga biriktirilgan — o'z rolingizni tahrirlay olmaysiz."
 }
 
 type PermissionMatrix = Record<string, Record<string, boolean>>
@@ -214,7 +236,7 @@ export default function RolesSettings() {
   const existingRoleOptions = useMemo(() => {
     const roles: CustomRole[] = [...(data?.roles || [])].filter((role) => {
       const normalizedName = role.name.trim().toLowerCase()
-      return !LEGACY_RESERVED_ROLE_NAMES.has(normalizedName)
+      return !LEGACY_RESERVED_ROLE_NAMES.has(normalizedName) && !isRoleLocked(role)
     })
 
     return roles
@@ -236,6 +258,14 @@ export default function RolesSettings() {
     if (error instanceof Error && error.message) return error.message
     return fallback
   }
+
+  // 403 da api.request ogohlantirish toast'ini o'zi ko'rsatadi — ikkinchi toast chiqarmaymiz.
+  const notifyError = (error: unknown, fallback: string) => {
+    if (error instanceof ApiError && error.status === 403) return
+    toast.error(getErrorMessage(error, fallback))
+  }
+
+  const editingRoleLocked = isRoleLocked(editingRole)
 
   useEffect(() => {
     if (editingRole) {
@@ -303,6 +333,11 @@ export default function RolesSettings() {
   }
 
   const handleSave = async () => {
+    if (editingRoleLocked) {
+      setIsDialogOpen(false)
+      return
+    }
+
     if (!form.name.trim()) {
       toast.error('Rol nomini tanlang')
       return
@@ -349,7 +384,10 @@ export default function RolesSettings() {
       setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
       setActiveTab('details')
     } catch (error) {
-      toast.error(getErrorMessage(error, 'Rolni saqlashda xatolik'))
+      notifyError(error, 'Rolni saqlashda xatolik')
+      if (error instanceof ApiError && error.status === 403) {
+        await mutateRoles()
+      }
     } finally {
       setSaving(false)
     }
@@ -370,11 +408,12 @@ export default function RolesSettings() {
       await mutateRoles()
       toast.success("Rol o'chirildi")
     } catch (error) {
-      toast.error(getErrorMessage(error, "Rolni o'chirishda xatolik"))
+      notifyError(error, "Rolni o'chirishda xatolik")
     }
   }
 
   const togglePermission = (resource: string, action: string) => {
+    if (editingRoleLocked) return
     setPermissions((current) => ({
       ...current,
       [resource]: {
@@ -518,6 +557,12 @@ export default function RolesSettings() {
                                 Default
                               </Badge>
                             ) : null}
+                            {isRoleLocked(role) ? (
+                              <Badge variant="outline" className="gap-1 rounded-full px-2.5 py-0.5 text-[11px]" title={getLockReason(role)}>
+                                <Lock className="size-3" />
+                                {role.isCurrentUserRole && !role.isSystem ? 'Sizning rolingiz' : 'Tizim roli'}
+                              </Badge>
+                            ) : null}
                           </div>
                           {role.description ? (
                             <p className="text-sm leading-6 text-neutral-500 dark:text-neutral-400">{role.description}</p>
@@ -532,20 +577,22 @@ export default function RolesSettings() {
                           variant="outline"
                           size="icon"
                           className="rounded-2xl"
+                          title={isRoleLocked(role) ? "Ko'rish (tahrirlash mumkin emas)" : 'Tahrirlash'}
                           onClick={() => {
                             setEditingRole(role)
-                            setActiveTab('details')
+                            setActiveTab(isRoleLocked(role) ? 'permissions' : 'details')
                             setIsDialogOpen(true)
                           }}
                         >
-                          <Edit className="size-4" />
+                          {isRoleLocked(role) ? <Lock className="size-4" /> : <Edit className="size-4" />}
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon"
                           className="rounded-2xl text-destructive hover:text-destructive"
                           onClick={() => handleDelete(role.id)}
-                          disabled={role.name.trim().toLowerCase() === 'admin'}
+                          disabled={isRoleLocked(role)}
+                          title={isRoleLocked(role) ? getLockReason(role) : "O'chirish"}
                         >
                           <Trash2 className="size-4" />
                         </Button>
@@ -592,10 +639,12 @@ export default function RolesSettings() {
         <DialogContent className="!flex max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-xl border-border/80 p-0">
           <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-5">
             <DialogTitle className="text-xl">
-              {editingRole ? 'Rolni tahrirlash' : 'Yangi rol'}
+              {editingRole ? (editingRoleLocked ? "Rolni ko'rish" : 'Rolni tahrirlash') : 'Yangi rol'}
             </DialogTitle>
             <DialogDescription className="max-w-2xl text-sm leading-6">
-              Rol ma’lumotlari va permission matritsasini shu oynada boshqaring.
+              {editingRole && editingRoleLocked
+                ? getLockReason(editingRole)
+                : 'Rol ma’lumotlari va permission matritsasini shu oynada boshqaring.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -663,6 +712,7 @@ export default function RolesSettings() {
                         placeholder="Rol haqida qisqacha"
                         rows={4}
                         className="min-h-28 rounded-2xl"
+                        disabled={editingRoleLocked}
                       />
                     </div>
                   </CardContent>
@@ -702,6 +752,7 @@ export default function RolesSettings() {
                                     <Checkbox
                                       checked={permissions[resource]?.[action] || false}
                                       onCheckedChange={() => togglePermission(resource, action)}
+                                      disabled={editingRoleLocked}
                                     />
                                   </div>
                                 </TableCell>
@@ -723,12 +774,14 @@ export default function RolesSettings() {
               className="rounded-2xl"
               onClick={() => setIsDialogOpen(false)}
             >
-              Bekor qilish
+              {editingRoleLocked ? 'Yopish' : 'Bekor qilish'}
             </Button>
-            <Button className="rounded-2xl" onClick={handleSave} disabled={!form.name || saving}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              {activeTab === 'permissions' ? 'Ruxsatlar bilan saqlash' : 'Saqlash'}
-            </Button>
+            {editingRoleLocked ? null : (
+              <Button className="rounded-2xl" onClick={handleSave} disabled={!form.name || saving}>
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                {activeTab === 'permissions' ? 'Ruxsatlar bilan saqlash' : 'Saqlash'}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -6,7 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
-import { taskService } from "@/lib/server/services/task/task.service"
+import { isTaskParticipant, taskService } from "@/lib/server/services/task/task.service"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateSchema = z.object({
@@ -16,10 +16,20 @@ const updateSchema = z.object({
   dueAt: z.string().datetime().optional(),
   contactId: z.string().trim().nullable().optional(),
   dealId: z.string().trim().nullable().optional(),
-  ownerId: z.string().trim().optional(),
-  assigneeIds: z.array(z.string()).optional(),
+  ownerId: z.string().trim().min(1).optional(),
+  assigneeIds: z.array(z.string().trim().min(1)).max(100).optional(),
   reminderAt: z.string().datetime().nullable().optional(),
 })
+
+function sameIdSet(a: string[], b: string[]): boolean {
+  const left = new Set(a)
+  const right = new Set(b)
+  if (left.size !== right.size) return false
+  for (const id of left) {
+    if (!right.has(id)) return false
+  }
+  return true
+}
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -33,7 +43,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   const task = await taskService.findById(id, auth.workspace.id)
   if (!task) return NextResponse.json({ error: "Vazifa topilmadi" }, { status: 404 })
   const canViewAllTasks = await hasPermissionForAuth(auth, "tasks:view_all")
-  if (!canViewAllTasks && task.ownerId !== auth.user.id) {
+  if (!canViewAllTasks && !isTaskParticipant(task, auth.user.id)) {
     return NextResponse.json({ error: "Ushbu vazifani ko'rish huquqi yo'q" }, { status: 403 })
   }
 
@@ -60,20 +70,37 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const existingTask = await taskService.findById(id, workspaceId)
   if (!existingTask) return NextResponse.json({ error: "Vazifa topilmadi" }, { status: 404 })
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
-  if (!canEditAllTasks && existingTask.ownerId !== auth.user.id) {
+  // tasks:edit_all bo'lmasa: mas'ul (owner) yoki ijrochi (assignee) tahrirlay oladi
+  if (!canEditAllTasks && !isTaskParticipant(existingTask, auth.user.id)) {
     return NextResponse.json({ error: "Ushbu vazifani tahrirlash huquqi yo'q" }, { status: 403 })
   }
+  const canManageParticipants = canEditAllTasks || existingTask.ownerId === auth.user.id
 
   const body = parsed.data
-  if (body.ownerId !== undefined) {
-    if (!canEditAllTasks && body.ownerId !== auth.user.id) {
+  const existingAssigneeIds = (existingTask.assignees ?? []).map((assignee) => assignee.id)
+  // O'zgarmagan qiymatlar e'tiborsiz qoldiriladi (ijrochi ularni qayta yuborsa ham xato bo'lmasin)
+  const ownerIdChange =
+    body.ownerId !== undefined && body.ownerId !== existingTask.ownerId ? body.ownerId : undefined
+  const assigneeIdsChange =
+    body.assigneeIds !== undefined && !sameIdSet(body.assigneeIds, existingAssigneeIds)
+      ? Array.from(new Set(body.assigneeIds))
+      : undefined
+
+  if ((ownerIdChange !== undefined || assigneeIdsChange !== undefined) && !canManageParticipants) {
+    return NextResponse.json(
+      { error: "Mas'ul va ijrochilarni faqat vazifa mas'uli o'zgartira oladi" },
+      { status: 403 }
+    )
+  }
+  if (ownerIdChange !== undefined) {
+    if (!canEditAllTasks && ownerIdChange !== auth.user.id) {
       return NextResponse.json({ error: "Siz vazifani boshqa xodimga o'tkaza olmaysiz" }, { status: 403 })
     }
-    const owner = await taskService.validateOwner(body.ownerId, workspaceId)
+    const owner = await taskService.validateOwner(ownerIdChange, workspaceId)
     if (!owner) return NextResponse.json({ error: "Mas'ul xodim workspace'da topilmadi" }, { status: 400 })
   }
-  if (body.assigneeIds?.length) {
-    const assigneesValid = await taskService.validateAssignees(workspaceId, body.assigneeIds)
+  if (assigneeIdsChange?.length) {
+    const assigneesValid = await taskService.validateAssignees(workspaceId, assigneeIdsChange)
     if (!assigneesValid) {
       return NextResponse.json({ error: "Bitta yoki bir nechta ijrochi workspace'da topilmadi" }, { status: 400 })
     }
@@ -87,17 +114,36 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!deal) return NextResponse.json({ error: "Bitim topilmadi" }, { status: 404 })
   }
 
-  const task = await taskService.update(id, workspaceId, {
-    type: body.type,
-    title: body.title ?? undefined,
-    description: body.description ?? undefined,
-    dueAt: body.dueAt ? new Date(body.dueAt) : undefined,
-    contactId: body.contactId,
-    dealId: body.dealId,
-    ownerId: body.ownerId,
-    assigneeIds: body.assigneeIds,
-    reminderAt: body.reminderAt ? new Date(body.reminderAt) : (body.reminderAt === null ? null : undefined),
-  })
+  const task = await taskService.update(
+    id,
+    workspaceId,
+    {
+      type: body.type,
+      title: body.title ?? undefined,
+      description: body.description === undefined ? undefined : body.description || null,
+      dueAt: body.dueAt ? new Date(body.dueAt) : undefined,
+      contactId: body.contactId,
+      dealId: body.dealId,
+      ownerId: ownerIdChange,
+      assigneeIds: assigneeIdsChange,
+      reminderAt: body.reminderAt ? new Date(body.reminderAt) : (body.reminderAt === null ? null : undefined),
+    },
+    { reminderAt: existingTask.reminderAt, dueAt: existingTask.dueAt }
+  )
+
+  // Yangi biriktirilgan mas'ul/ijrochilarga bildirishnoma
+  if (task && (ownerIdChange !== undefined || assigneeIdsChange !== undefined)) {
+    const previousParticipants = new Set([existingTask.ownerId, ...existingAssigneeIds])
+    const newParticipantIds = [task.ownerId, ...(task.assignees ?? []).map((assignee) => assignee.id)].filter(
+      (userId) => !previousParticipants.has(userId) && userId !== auth.user.id
+    )
+    await taskService.notifyTaskAssignment({
+      workspaceId,
+      taskId: task.id,
+      title: task.title || "Vazifa",
+      userIds: newParticipantIds,
+    })
+  }
 
   await createAuditLog({
     action: AuditAction.UPDATE,

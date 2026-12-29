@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/lead-stages"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
+import { ensurePipelineScope } from "@/lib/server/pipeline-scope"
 
 const createLeadStageSchema = z.object({
   name: z.string().trim().min(1).max(64),
@@ -53,6 +54,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const parsed = createLeadStageSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten())
+  }
+
+  const pipelineScope = await ensurePipelineScope(auth, auth.workspace.id, parsed.data.pipelineId)
+  if (pipelineScope.failure) {
+    return NextResponse.json({ error: pipelineScope.failure.error }, { status: pipelineScope.failure.status })
   }
 
   try {

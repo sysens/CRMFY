@@ -42,11 +42,13 @@ import type {
 import type { TriggerType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
 import type { AutomationRuleRecord } from "./types"
-import { emitEvent, recordTimelineEvent } from "../events"
+import { emitEvent, LEAD_STATUS_CHANGED_EVENT, recordTimelineEvent } from "../events"
 import type { z } from "zod"
-import { distributeUnassignedLead } from "../services/lead-distribution.service"
-import { normalizeLeadStageId } from "../lead-stages"
+import { logger } from "../logger"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { isAutomationDepthExceeded, readAutomationDepth, runInAutomationChain } from "./chain"
+import { acquireAutomationRuleGuard, acquireOnceLock } from "./guard"
+import { runLeadCreatedEntityAutomations, runLeadStatusChangedAutomations } from "./lead-runner"
 
 const TIMELINE_ENTITY_DEAL = "deal"
 const CONVERSATION_EMAIL_TRIGGERS = {
@@ -80,6 +82,33 @@ const OTHER_EVENT_TRIGGERS = {
 } as const
 
 type OtherSignalTriggerType = (typeof OTHER_EVENT_TRIGGERS)[keyof typeof OTHER_EVENT_TRIGGERS]
+
+/**
+ * Mijoz muloqoti (xabar/email/qo'ng'iroq/chat) triggerlari bitimni faqat OLDINGA
+ * (bosqich tartibi bo'yicha) siljitadi — mijoz yozganda bitim orqaga qaytmasligi kerak.
+ */
+const FORWARD_ONLY_TRIGGER_TYPES: ReadonlySet<string> = new Set([
+  "message_received",
+  "first_message_received",
+  "customer_message_keyword",
+  "incoming_email",
+  "email_opened",
+  "email_link_clicked",
+  "outgoing_email_sent",
+  "call_inbound",
+  "call_outbound",
+  "call_missed",
+  "chat_accepted",
+  "chat_accept_timeout",
+])
+const CLOSED_DEAL_STATUSES: ReadonlySet<string> = new Set(["won", "lost", "closed"])
+const TIME_BASED_EXECUTION_LOCK_TTL_SECONDS = 7 * 24 * 60 * 60
+
+function toIsoString(value: Date | string | null | undefined): string | null {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
 
 const toSharedJsonValue = (value: unknown): JsonValue => value as JsonValue
 const toAutomationRuleRecord = (rule: {
@@ -147,33 +176,70 @@ function extractMessageTextFromPayload(payload?: Record<string, unknown>): strin
   return ""
 }
 
+function extractLeadIdFromEvent(event: AppEvent): string | null {
+  if (typeof event.payload?.leadId === "string" && event.payload.leadId.length > 0) return event.payload.leadId
+  return event.entityType === TimelineEntityType.lead && event.entityId ? event.entityId : null
+}
+
 export async function handleAutomationsForEvent(event: AppEvent) {
-  if (event.name === "lead.created") {
-    const leadId =
-      typeof event.payload?.leadId === "string" && event.payload.leadId.length > 0
-        ? event.payload.leadId
-        : event.entityType === TimelineEntityType.lead
-          ? event.entityId
-          : null
-    if (leadId) {
-      await runLeadEntityCreatedAutomations({ workspaceId: event.workspaceId, leadId })
-    }
+  // Rekursiya himoyasi (S3): robotlar zanjiri AUTOMATION_MAX_DEPTH ga yetsa eventni tashlab yuboramiz.
+  if (isAutomationDepthExceeded(event.payload)) {
+    logger.warn(
+      {
+        event: event.name,
+        workspaceId: event.workspaceId,
+        entityId: event.entityId,
+        depth: readAutomationDepth(event.payload),
+        originRuleId: event.payload?.originRuleId ?? null,
+      },
+      "[automation] chain depth limit reached, event ignored"
+    )
+    return
   }
+  const automationDepth = readAutomationDepth(event.payload)
 
   if (event.name === "deal.stage_changed") {
     const toStageId = extractStageIdFromPayload(event.payload)
     if (!toStageId || !event.entityId) return
 
-    await scheduleTimeBasedRules({ workspaceId: event.workspaceId, dealId: event.entityId, stageId: toStageId })
+    await scheduleTimeBasedRules({
+      workspaceId: event.workspaceId,
+      dealId: event.entityId,
+      stageId: toStageId,
+      automationDepth,
+    })
     await runStageEntryAutomations({ workspaceId: event.workspaceId, dealId: event.entityId, stageId: toStageId, event })
+    return
   }
 
   if (event.name === "deal.created") {
     if (!event.entityId) return
     if (event.payload?.stageId && typeof event.payload.stageId === "string") {
-      await scheduleTimeBasedRules({ workspaceId: event.workspaceId, dealId: event.entityId, stageId: String(event.payload.stageId) })
+      await scheduleTimeBasedRules({
+        workspaceId: event.workspaceId,
+        dealId: event.entityId,
+        stageId: String(event.payload.stageId),
+        automationDepth,
+      })
     }
     await runLeadCreatedAutomations({ workspaceId: event.workspaceId, dealId: event.entityId, event })
+    return
+  }
+
+  if (event.name === "lead.created") {
+    const leadId = extractLeadIdFromEvent(event)
+    if (leadId) {
+      await runLeadCreatedEntityAutomations({ workspaceId: event.workspaceId, leadId, event })
+    }
+    return
+  }
+
+  if (event.name === LEAD_STATUS_CHANGED_EVENT) {
+    const leadId = extractLeadIdFromEvent(event)
+    if (leadId) {
+      await runLeadStatusChangedAutomations({ workspaceId: event.workspaceId, leadId, event })
+    }
+    return
   }
 
   if (event.name === "deal.field_changed") {
@@ -290,6 +356,10 @@ function buildDealContext(deal: {
   contactId: string | null
   ownerId: string | null
   tags: string[] | null
+  stageChangedAt?: Date | null
+  deletedAt?: Date | null
+  status?: string | null
+  closedAt?: Date | null
 }): DealContext {
   return {
     id: deal.id,
@@ -299,7 +369,82 @@ function buildDealContext(deal: {
     contactId: deal.contactId,
     ownerId: deal.ownerId,
     tags: deal.tags ?? [],
+    stageChangedAt: deal.stageChangedAt ?? null,
+    deletedAt: deal.deletedAt ?? null,
+    status: deal.status ?? null,
+    closedAt: deal.closedAt ?? null,
   }
+}
+
+function isDealClosed(deal: DealContext): boolean {
+  return Boolean(deal.closedAt) || (typeof deal.status === "string" && CLOSED_DEAL_STATUSES.has(deal.status))
+}
+
+/**
+ * "Trigger" turidagi qoida: bitimni rule.stageId bosqichiga o'tkazadi.
+ * Xavfsizlik qoidalari (S2):
+ *  - faqat bitimning joriy voronkasidagi bosqichga (boshqa voronkadan bitim tortib olinmaydi);
+ *  - yopilgan (won/lost) yoki o'chirilgan bitimlar avtomatik ko'chirilmaydi;
+ *  - mijoz muloqoti triggerlari faqat oldinga (stage.order bo'yicha) siljitadi.
+ */
+async function executeStageMoveTrigger(rule: AutomationRuleRecord, deal: DealContext): Promise<void> {
+  if (!rule.stageId || deal.stageId === rule.stageId) return
+  if (isDealClosed(deal)) return
+
+  const stages = await prisma.stage.findMany({
+    where: {
+      workspaceId: rule.workspaceId,
+      id: { in: [rule.stageId, deal.stageId] },
+    },
+    select: { id: true, pipelineId: true, order: true, stageType: true, deletedAt: true },
+  })
+  const target = stages.find((stage) => stage.id === rule.stageId && stage.deletedAt === null)
+  const current = stages.find((stage) => stage.id === deal.stageId)
+  if (!target) return
+  if (target.pipelineId !== deal.pipelineId) return
+  if (current && current.stageType !== "normal") return
+  if (FORWARD_ONLY_TRIGGER_TYPES.has(rule.triggerType) && current && target.order <= current.order) return
+
+  const previousStage = deal.stageId
+  const previousPipeline = deal.pipelineId
+
+  const updated = await prisma.deal.updateMany({
+    where: { id: deal.id, workspaceId: deal.workspaceId, stageId: previousStage, deletedAt: null },
+    data: { stageId: target.id, pipelineId: target.pipelineId, stageChangedAt: new Date() },
+  })
+  // Parallel o'zgarish (bitim allaqachon boshqa bosqichga o'tgan) — hech narsa qilmaymiz.
+  if (updated.count === 0) return
+
+  await recordTimelineEvent({
+    workspaceId: deal.workspaceId,
+    entityType: TIMELINE_ENTITY_DEAL,
+    entityId: deal.id,
+    type: "automation.trigger_stage_moved",
+    payload: {
+      ruleId: rule.id,
+      triggerType: rule.triggerType,
+      fromStageId: previousStage,
+      toStageId: target.id,
+      fromPipelineId: previousPipeline,
+      toPipelineId: target.pipelineId,
+      via: "automation_trigger",
+    },
+  })
+
+  await emitEvent({
+    name: "deal.stage_changed",
+    workspaceId: deal.workspaceId,
+    entityType: TIMELINE_ENTITY_DEAL,
+    entityId: deal.id,
+    payload: {
+      fromStageId: previousStage,
+      toStageId: target.id,
+      fromPipelineId: previousPipeline,
+      toPipelineId: target.pipelineId,
+      via: "automation_trigger",
+      ruleId: rule.id,
+    },
+  })
 }
 
 async function executeRuleOrTrigger(
@@ -314,62 +459,24 @@ async function executeRuleOrTrigger(
   }>,
   context: Parameters<typeof runActionsSequentially>[1]
 ) {
+  // O'chirilgan bitimlar uchun robotlar ishlamaydi.
+  if (context.deal.deletedAt) return
+  // Voronkaga bog'langan qoida faqat o'sha voronkadagi bitimlar uchun ishlaydi (S2).
+  if (rule.pipelineId && rule.pipelineId !== context.deal.pipelineId) return
   if (!shouldRunAutomationForDeal(rule.conditionJson, context.deal)) return
 
-  if (rule.kind === "trigger") {
-    if (!rule.stageId || context.deal.stageId === rule.stageId) return
+  const triggerPayload = context.ctx.event.payload
+  const depth = readAutomationDepth(triggerPayload)
+  if (!(await acquireAutomationRuleGuard({ ruleId: rule.id, entityId: context.deal.id, depth }))) return
 
-    const stage = await prisma.stage.findFirst({
-      where: {
-        id: rule.stageId,
-        workspaceId: rule.workspaceId,
-        deletedAt: null,
-      },
-      select: { id: true, pipelineId: true },
-    })
-    if (!stage) return
+  await runInAutomationChain({ triggerPayload, ruleId: rule.id }, async () => {
+    if (rule.kind === "trigger") {
+      await executeStageMoveTrigger(rule, context.deal)
+      return
+    }
 
-    const previousStage = context.deal.stageId
-    const previousPipeline = context.deal.pipelineId
-
-    await prisma.deal.update({
-      where: { id: context.deal.id, workspaceId: context.deal.workspaceId },
-      data: { stageId: stage.id, pipelineId: stage.pipelineId },
-    })
-
-    await recordTimelineEvent({
-      workspaceId: context.deal.workspaceId,
-      entityType: TIMELINE_ENTITY_DEAL,
-      entityId: context.deal.id,
-      type: "automation.trigger_stage_moved",
-      payload: {
-        ruleId: rule.id,
-        triggerType: rule.triggerType,
-        fromStageId: previousStage,
-        toStageId: stage.id,
-        fromPipelineId: previousPipeline,
-        toPipelineId: stage.pipelineId,
-        via: "automation_trigger",
-      },
-    })
-
-    await emitEvent({
-      name: "deal.stage_changed",
-      workspaceId: context.deal.workspaceId,
-      entityType: TIMELINE_ENTITY_DEAL,
-      entityId: context.deal.id,
-      payload: {
-        fromStageId: previousStage,
-        toStageId: stage.id,
-        fromPipelineId: previousPipeline,
-        toPipelineId: stage.pipelineId,
-        via: "automation_trigger",
-      },
-    })
-    return
-  }
-
-  await runActionsSequentially(actions, context)
+    await runActionsSequentially(actions, context)
+  })
 }
 
 async function runStageEntryAutomations(ctx: StageEntryContext) {
@@ -422,54 +529,6 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
       ctx,
       rule: typedRule,
       deal: buildDealContext(deal),
-    })
-  }
-}
-
-async function runLeadEntityCreatedAutomations(input: {
-  workspaceId: string
-  leadId: string
-}): Promise<void> {
-  const lead = await prisma.lead.findFirst({
-    where: {
-      id: input.leadId,
-      workspaceId: input.workspaceId,
-      deletedAt: null,
-    },
-    select: {
-      id: true,
-      status: true,
-    },
-  })
-  if (!lead) return
-
-  const normalizedLeadStatus = normalizeLeadStageId(lead.status) ?? lead.status
-  const rules = await prisma.automationRule.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      enabled: true,
-      triggerType: "lead_created",
-    },
-    include: { actions: { orderBy: { order: "asc" } } },
-  })
-
-  for (const rule of rules) {
-    const parsedTrigger = leadCreatedTriggerSchema.safeParse(rule.triggerConfigJson)
-    if (!parsedTrigger.success) continue
-
-    const configuredStageId = parsedTrigger.data.stageId
-      ? normalizeLeadStageId(parsedTrigger.data.stageId) ?? parsedTrigger.data.stageId
-      : null
-    if (configuredStageId && configuredStageId !== normalizedLeadStatus) continue
-
-    const hasLeadRoundRobinAction = rule.actions.some(
-      (action) => action.type === "assign_round_robin_online"
-    )
-    if (!hasLeadRoundRobinAction) continue
-
-    await distributeUnassignedLead({
-      workspaceId: input.workspaceId,
-      leadId: lead.id,
     })
   }
 }
@@ -632,12 +691,23 @@ async function resolveMessageText(ctx: MessageReceivedContext): Promise<string> 
   return latestInbound?.text ?? ""
 }
 
+function normalizeChannelName(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null
+  const normalized = value.trim().toLowerCase()
+  return normalized.length > 0 ? normalized : null
+}
+
 async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: ctx.conversationId, workspaceId: ctx.workspaceId },
-    include: { deal: true },
+    include: { deal: true, channelAccount: { select: { provider: true } } },
   })
   if (!conversation || !conversation.dealId || !conversation.deal) return
+
+  // Kanal: event payload'idagi provider yoki suhbat kanali (telegram/whatsapp/instagram ...).
+  const eventChannel =
+    normalizeChannelName(typeof ctx.event.payload?.channel === "string" ? ctx.event.payload.channel : null) ??
+    normalizeChannelName(conversation.channelAccount?.provider ?? null)
 
   const rules = await prisma.automationRule.findMany({
     where: {
@@ -659,9 +729,20 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
           : messageReceivedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== ctx.conversationId) continue
+    const configuredChannel = normalizeChannelName(parsedTrigger.data.channel ?? null)
+    if (configuredChannel && configuredChannel !== "any" && configuredChannel !== eventChannel) continue
     if (rule.triggerType === "first_message_received") {
+      const firstConfig = firstMessageReceivedTriggerSchema.parse(parsedTrigger.data)
+      // onlyFirst=true (default): suhbatdagi eng birinchi mijoz xabari.
+      // onlyFirst=false: bitim joriy bosqichga kirgandan keyingi birinchi mijoz xabari.
+      const stageEnteredAt = conversation.deal.stageChangedAt
       const messageCount = await prisma.message.count({
-        where: { workspaceId: ctx.workspaceId, conversationId: ctx.conversationId, direction: "in" },
+        where: {
+          workspaceId: ctx.workspaceId,
+          conversationId: ctx.conversationId,
+          direction: "in",
+          ...(!firstConfig.onlyFirst && stageEnteredAt ? { createdAt: { gte: stageEnteredAt } } : {}),
+        },
       })
       if (messageCount > 1) continue
     }
@@ -1216,15 +1297,33 @@ async function matchesOtherSignalTrigger(
   return previousDeals >= parsed.data.minPreviousDeals
 }
 
-async function scheduleTimeBasedRules(input: { workspaceId: string; dealId: string; stageId: string }) {
+async function scheduleTimeBasedRules(input: {
+  workspaceId: string
+  dealId: string
+  stageId: string
+  automationDepth?: number
+}) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: "time_based" },
-    select: { id: true, triggerConfigJson: true },
+    select: { id: true, pipelineId: true, triggerConfigJson: true, updatedAt: true },
   })
-
-  for (const rule of rules) {
+  const matching = rules.filter((rule) => {
     const parsed = timeBasedTriggerSchema.safeParse(rule.triggerConfigJson)
-    if (!parsed.success || parsed.data.stageId !== input.stageId) continue
+    return parsed.success && parsed.data.stageId === input.stageId
+  })
+  if (matching.length === 0) return
+
+  const deal = await prisma.deal.findFirst({
+    where: { id: input.dealId, workspaceId: input.workspaceId },
+    select: { stageId: true, pipelineId: true, stageChangedAt: true, deletedAt: true },
+  })
+  if (!deal || deal.deletedAt || deal.stageId !== input.stageId) return
+  const stageChangedAt = toIsoString(deal.stageChangedAt) ?? new Date().toISOString()
+
+  for (const rule of matching) {
+    if (rule.pipelineId && rule.pipelineId !== deal.pipelineId) continue
+    const parsed = timeBasedTriggerSchema.safeParse(rule.triggerConfigJson)
+    if (!parsed.success) continue
 
     const delayMs = parsed.data.afterMinutes * 60_000
     const job: TimeBasedAutomationJob = {
@@ -1233,9 +1332,13 @@ async function scheduleTimeBasedRules(input: { workspaceId: string; dealId: stri
       ruleId: rule.id,
       stageId: input.stageId,
       afterMinutes: parsed.data.afterMinutes,
+      stageChangedAt,
+      ruleUpdatedAt: rule.updatedAt.toISOString(),
+      // Zanjir chuqurligi kechikish orqali ham saqlanadi (sekin rekursiya ham cheklanadi).
+      automationDepth: input.automationDepth ?? 0,
     }
 
-    await timeBasedQueue.add(`time:${rule.id}:${input.dealId}`, job, {
+    await timeBasedQueue.add(`time:${rule.id}:${input.dealId}:${stageChangedAt}`, job, {
       delay: delayMs,
       maxAttempts: 3,
     })
@@ -1252,16 +1355,55 @@ export async function processTimeBasedAutomation(job: TimeBasedAutomationJob) {
   const parsedTrigger = timeBasedTriggerSchema.safeParse(rule.triggerConfigJson)
   if (!parsedTrigger.success) return
   if (parsedTrigger.data.stageId !== job.stageId || parsedTrigger.data.afterMinutes !== job.afterMinutes) return
+  // Qoida tahrirlangan bo'lsa (amallar qayta yaratilgan) eski job ishlamaydi (S24).
+  if (typeof job.ruleUpdatedAt === "string" && rule.updatedAt.toISOString() !== job.ruleUpdatedAt) {
+    logger.info({ ruleId: rule.id, dealId: job.dealId }, "[automation] time-based job skipped: rule changed since scheduling")
+    return
+  }
 
   const deal = await prisma.deal.findFirst({ where: { id: job.dealId, workspaceId: job.workspaceId } })
-  if (!deal || deal.stageId !== job.stageId) return
+  if (!deal || deal.deletedAt || deal.stageId !== job.stageId) return
 
+  const currentStageChangedAt = toIsoString(deal.stageChangedAt)
+  if (typeof job.stageChangedAt === "string" && currentStageChangedAt && currentStageChangedAt !== job.stageChangedAt) {
+    // Bitim bosqichdan chiqib, qayta kirgan — bu job eski kirishga tegishli.
+    logger.info({ ruleId: rule.id, dealId: deal.id }, "[automation] time-based job skipped: stage re-entered")
+    return
+  }
+  // Muddatdan oldin ishga tushmasin (masalan, eski job + qayta kirish).
+  if (deal.stageChangedAt && Date.now() - deal.stageChangedAt.getTime() < job.afterMinutes * 60_000 - 1_000) {
+    logger.info({ ruleId: rule.id, dealId: deal.id }, "[automation] time-based job skipped: fired too early")
+    return
+  }
+
+  // Yopilgan bitim (status won/lost) oddiy bosqichda qolib ketgan bo'lsa — ishlatmaymiz.
+  if (deal.closedAt || CLOSED_DEAL_STATUSES.has(deal.status)) {
+    const stage = await prisma.stage.findFirst({
+      where: { id: deal.stageId, workspaceId: job.workspaceId },
+      select: { stageType: true },
+    })
+    if (!stage || stage.stageType === "normal") return
+  }
+
+  // Bir xil (qoida, bitim, bosqichga kirish) uchun faqat bir marta bajariladi — dublikat joblardan himoya.
+  const onceKey = `automation:time-based:${rule.id}:${deal.id}:${currentStageChangedAt ?? job.stageChangedAt ?? "legacy"}`
+  if (!(await acquireOnceLock(onceKey, TIME_BASED_EXECUTION_LOCK_TTL_SECONDS))) {
+    logger.info({ ruleId: rule.id, dealId: deal.id }, "[automation] duplicate time-based job skipped")
+    return
+  }
+
+  const jobDepth = typeof job.automationDepth === "number" ? job.automationDepth : 0
   const event: AppEvent = {
     name: "automation.time_based",
     workspaceId: job.workspaceId,
     entityType: TIMELINE_ENTITY_DEAL,
     entityId: deal.id,
-    payload: { ruleId: rule.id, stageId: deal.stageId, afterMinutes: job.afterMinutes },
+    payload: {
+      ruleId: rule.id,
+      stageId: deal.stageId,
+      afterMinutes: job.afterMinutes,
+      ...(jobDepth > 0 ? { automationDepth: jobDepth } : {}),
+    },
   }
 
   const ctx: TimeBasedContext = { workspaceId: job.workspaceId, dealId: deal.id, stageId: job.stageId, event }

@@ -31,7 +31,7 @@ const createLeadSchema = z.object({
   leadStatus: leadStatusSchema.optional(),
   pipelineId: z.string().optional(),
   stageId: z.string().optional(),
-  valueCents: z.number().int().min(0).default(0),
+  valueCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   universityId: z.string().trim().min(1).optional().nullable(),
   facultyId: z.string().trim().min(1).optional().nullable(),
   programId: z.string().trim().min(1).optional().nullable(),

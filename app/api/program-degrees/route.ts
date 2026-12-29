@@ -22,7 +22,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
 
   const degrees = await listProgramDegrees(auth.workspace.id)
   return jsonSuccess({ degrees })
-})
+}, { requiredModule: "education" })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "edit"))) {
@@ -51,4 +51,4 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
     return handleApiError(error, "programDegrees.create")
   }
-})
+}, { requiredModule: "education" })

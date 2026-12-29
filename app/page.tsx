@@ -15,9 +15,9 @@ const valueCards = [
       "Instagram, Facebook, WhatsApp, Telegram va TikTokdan kelgan xabarlarni bitta Inbox ichida boshqaring.",
   },
   {
-    title: "Ta'lim CRM modullari",
+    title: "Har qanday soha uchun",
     description:
-      "Arizalar, talabalar, kontaktlar, universitetlar va qabul jarayonini bir platformada yuriting.",
+      "Savdo, xizmat ko'rsatish, ko'chmas mulk, B2B yoki ta'lim — soha presetini tanlang va kerakli modullarni yoqing.",
   },
   {
     title: "Operatsion boshqaruv",
@@ -37,7 +37,7 @@ const workflowSteps = [
   },
   {
     title: "Kanal va jarayonlarni ishga tushiring",
-    description: "Messengerlarni ulang, ariza va talaba oqimini boshqaring, xabarlarni CRM ichidan yuriting.",
+    description: "Messengerlar va telefoniyani ulang, lid va bitim oqimini boshqaring, xabarlarni CRM ichidan yuriting.",
   },
 ]
 
@@ -55,12 +55,12 @@ const moduleCards = [
     description: "Kontaktlar bazasi, identifikatorlar, manbalar va arxivni bitta CRM ichida ushlang.",
   },
   {
-    title: "Talabalar",
-    description: "Lidlar, arizalar, viza holati, deadline va to'lov oqimlarini bir joyda kuzating.",
+    title: "Vazifalar va avtomatlashtirish",
+    description: "Bosqich robotlari, biznes-jarayonlar, eslatmalar va SLA bilan jamoa ishini tartibga soling.",
   },
   {
-    title: "Universitetlar",
-    description: "Universitet, fakultet va dasturlar katalogi bilan agentlik jarayonini standartlashtiring.",
+    title: "Soha modullari",
+    description: "Ixtiyoriy modullar: masalan, ta'lim konsaltingi uchun universitetlar, arizalar va viza jarayoni.",
   },
   {
     title: "Analitika",
@@ -98,10 +98,10 @@ const socLogos = [
 
 const tariffFeatures = [
   "Inbox, kontaktlar, bitimlar va lidlar",
-  "O'quvchilar, dasturlar, universitetlar va boshqalar",
+  "Telefoniya, omnikanal inbox va webformalar",
   "Asosiy analitika va jamoa boshqaruvi",
-  "Randevularni tekshirish",
-  "Hujjati oz qolgan eski mijozlar haqida habarlar",
+  "Bosqich robotlari va biznes-jarayonlar",
+  "Ixtiyoriy soha modullari (ta'lim konsaltingi va boshqalar)",
   "Avtomatik hisobotlar yaratish",
   "Filial/bo'lim/rol bo'yicha kengaytirilgan boshqaruv",
 ]
@@ -111,13 +111,13 @@ const faqItems = [
     id: 1,
     question: "CRMFY faqat Inbox uchunmi?",
     answer:
-      "Yo'q. Inboxdan tashqari arizalar, talabalar, kontaktlar, vazifalar, universitetlar, hisobot va workflow modullari ham bor.",
+      "Yo'q. Inboxdan tashqari lidlar, bitimlar, kontaktlar, vazifalar, telefoniya, hisobot va workflow modullari ham bor.",
   },
   {
     id: 2,
-    question: "Ta'lim agentligi jarayonlari ham bormi?",
+    question: "CRMFY mening sohamga mos keladimi?",
     answer:
-      "Ha. Universitetlar, dasturlar, ariza statuslari, viza holati va to'lov kuzatuvi kabi ta'limga mos modullar mavjud.",
+      "Ha. Ro'yxatdan o'tishda sohangizni tanlaysiz — voronka bosqichlari shunga moslab yaratiladi. Sohaga xos qo'shimcha modullar (masalan, ta'lim konsaltingi uchun universitetlar va arizalar) sozlamalarda yoqiladi.",
   },
   {
     id: 3,
@@ -204,11 +204,11 @@ export default function LandingPage() {
           <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-10 px-4 py-16 md:px-6 md:py-24 lg:grid-cols-2 lg:py-28">
             <div className="relative">
               <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
-                Chatlar, bitimlar va talabalarni bir joyda boshqaring
+                Chatlar, bitimlar va mijozlarni bir joyda boshqaring
               </h1>
               <p className="mt-5 max-w-xl text-base text-neutral-500 dark:text-neutral-400 sm:text-lg">
-                CRMFY nafaqat inbox, balki ta'lim agentligi uchun ariza, talaba, universitet, vazifa,
-                analitika va workflow jarayonlarini ham markazlashtiradi.
+                CRMFY nafaqat inbox, balki savdo voronkalari, telefoniya, vazifalar, avtomatlashtirish,
+                analitika va soha modullarini bitta tizimda markazlashtiradi.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link
@@ -244,7 +244,7 @@ export default function LandingPage() {
           <div className="mb-10 text-center">
             <h2 className="text-3xl font-bold tracking-tight md:text-4xl">Nima uchun CRMFY?</h2>
             <p className="mx-auto mt-3 max-w-2xl text-neutral-500 dark:text-neutral-400">
-              Platforma front-office (xabarlar) va back-office (ariza, talaba, hisobot) ishlarini birlashtirib,
+              Platforma front-office (xabarlar, qo'ng'iroqlar) va back-office (bitimlar, vazifalar, hisobotlar) ishlarini birlashtirib,
               jamoa ishini tez va nazorat qilinadigan holatga olib keladi.
             </p>
           </div>

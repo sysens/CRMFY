@@ -48,6 +48,7 @@ const SESSION_VALUE_PATTERN = /\b(session(?:Id)?|sid|cookie)=([A-Za-z0-9._~+/=-]
 const lastSentBySignature = new Map<string, number>()
 const suppressedBySignature = new Map<string, number>()
 const sentTimestamps: number[] = []
+const pendingSends = new Set<Promise<void>>()
 
 function readPositiveIntegerEnv(name: string, fallback: number): number {
   const raw = process.env[name]?.trim()
@@ -230,6 +231,8 @@ function extractAlertFromLoggerArgs(args: readonly ErrorAlertLogArg[]): {
 }
 
 function queueTelegramErrorAlert(input: ErrorAlertInput): void {
+  // Bot sozlanmagan bo'lsa alert yuborilmaydi. Bu loglashni to'xtatmaydi:
+  // asosiy log (stdout) logger.ts da alertdan mustaqil yoziladi.
   const config = readAlertConfig()
   if (!config) return
   const signature = buildSignature(input)
@@ -240,7 +243,38 @@ function queueTelegramErrorAlert(input: ErrorAlertInput): void {
 
   const text = formatTelegramMessage(input, config.contextLimit, suppressedCount)
   for (const chatId of config.chatIds) {
-    void sendTelegramMessage(config.botToken, chatId, text)
+    trackPendingSend(sendTelegramMessage(config.botToken, chatId, text))
+  }
+}
+
+function trackPendingSend(send: Promise<void>): void {
+  pendingSends.add(send)
+  void send.finally(() => {
+    pendingSends.delete(send)
+  })
+}
+
+/**
+ * Navbatdagi (in-flight) Telegram alertlar yuborilishini kutadi, lekin
+ * `timeoutMs` dan oshmaydi. Fatal xatodan keyin process.exit() dan oldin
+ * chaqiriladi, shunda alert yo'qolib qolmaydi.
+ */
+export async function flushErrorAlerts(timeoutMs = 3_000): Promise<void> {
+  if (pendingSends.size === 0) return
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, timeoutMs))
+    if (typeof timer === "object" && timer !== null) {
+      const handle = timer as { unref?: () => void }
+      handle.unref?.()
+    }
+  })
+
+  try {
+    await Promise.race([Promise.allSettled([...pendingSends]).then(() => undefined), timeout])
+  } finally {
+    if (timer) clearTimeout(timer)
   }
 }
 

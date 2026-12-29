@@ -28,6 +28,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const [userName, setUserName] = useState('')
   const [userEmail, setUserEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [currentPassword, setCurrentPassword] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [backgroundImageUrl, setBackgroundImageUrl] = useState('')
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR)
@@ -151,6 +152,10 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   }
 
   const handleSaveProfile = async () => {
+    if (password && !currentPassword) {
+      toast.error("Parolni o'zgartirish uchun joriy parolni kiriting")
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -158,6 +163,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         name: userName.trim(),
         email: userEmail.trim(),
         password: password || undefined,
+        currentPassword: password ? currentPassword : undefined,
         avatarUrl: avatarUrl.trim() || null,
         dashboardConfig: {
           accentColor,
@@ -196,6 +202,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       }
 
       setPassword('')
+      setCurrentPassword('')
       if (profileData?.user) {
         setUserName(profileData.user.name ?? '')
         setUserEmail(profileData.user.email ?? '')
@@ -267,6 +274,8 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           />
 
           <ProfileAccountFields
+            currentPassword={currentPassword}
+            setCurrentPassword={setCurrentPassword}
             password={password}
             roleLabel={roleLabel}
             setPassword={setPassword}

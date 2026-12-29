@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Search, X, Check } from 'lucide-react'
 import { Input } from './input'
 import { Button } from './button'
@@ -9,6 +9,10 @@ interface Deal {
   id: string
   title: string
 }
+
+/** Server qidiruvi natijalari soni */
+const DEAL_PICKER_LIMIT = 20
+const SEARCH_DEBOUNCE_MS = 300
 
 interface DealPickerProps {
   value: Deal | null
@@ -21,39 +25,49 @@ export function DealPicker({ value, onChange, placeholder = 'Deal tanlash', clas
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [deals, setDeals] = useState<Deal[]>([])
-  const [loading, setLoading] = useState(false)
+  const [result, setResult] = useState<{ query: string; deals: Deal[] } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const deals = result?.deals ?? []
+  const loading = isOpen && result?.query !== debouncedSearch
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedSearch(searchText)
-    }, 300)
+      setDebouncedSearch(searchText.trim())
+    }, SEARCH_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [searchText])
 
-  const fetchDeals = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetch('/api/deals?limit=50')
-      if (res.ok) {
-        const data = await res.json()
-        const allDeals = (data.deals || []) as Array<{ id: string; title: string }>
-        const filter = debouncedSearch.toLowerCase().trim()
-        setDeals(filter ? allDeals.filter((d) => d.title.toLowerCase().includes(filter)) : allDeals)
-      }
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }, [debouncedSearch])
-
+  // Qidiruv serverda bajariladi (sarlavha / kontakt ismi bo'yicha, egasi bo'yicha cheklangan).
   useEffect(() => {
-    if (isOpen) {
-      fetchDeals()
-    }
-  }, [isOpen, debouncedSearch, fetchDeals])
+    if (!isOpen) return
+
+    const query = debouncedSearch
+    const controller = new AbortController()
+    const params = new URLSearchParams({ limit: String(DEAL_PICKER_LIMIT) })
+    if (query) params.set('q', query)
+
+    fetch(`/api/deals?${params.toString()}`, { credentials: 'include', signal: controller.signal })
+      .then(async (res) => {
+        if (controller.signal.aborted) return
+        if (!res.ok) {
+          setResult({ query, deals: [] })
+          return
+        }
+        const data = (await res.json()) as { deals?: Array<{ id: string; title: string }> }
+        if (controller.signal.aborted) return
+        setResult({
+          query,
+          deals: (data.deals || []).map((deal) => ({ id: deal.id, title: deal.title })),
+        })
+      })
+      .catch((err: unknown) => {
+        if (controller.signal.aborted) return
+        console.error(err)
+        setResult({ query, deals: [] })
+      })
+
+    return () => controller.abort()
+  }, [isOpen, debouncedSearch])
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {

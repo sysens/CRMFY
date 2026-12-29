@@ -39,6 +39,8 @@ export interface AnalyticsResult {
   funnel: FunnelPipeline[]
   efficiency: ManagerEfficiency[]
   forecast: SalesForecast
+  /** Pul summalari shu valyutadagi (workspace asosiy valyutasi) bitimlardan jamlangan. */
+  currency: string
 }
 
 export interface SalesVelocityResult {
@@ -52,6 +54,7 @@ export interface SalesVelocityResult {
     revenue: number
     avgCycle: number
   }[]
+  currency?: string
 }
 
 export interface ROIMetrics {
@@ -66,6 +69,7 @@ export interface ROIMetrics {
     roi: number
     dealCount: number
   }[]
+  currency?: string
 }
 
 /**

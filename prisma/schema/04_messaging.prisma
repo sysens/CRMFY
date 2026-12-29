@@ -27,6 +27,7 @@ model Message {
   @@index([conversationId, createdAt])
   @@index([externalMessageId])
   @@unique([workspaceId, conversationId, externalMessageId])
+  @@index([workspaceId, createdAt])
 }
 
 model Conversation {
@@ -51,7 +52,9 @@ model Conversation {
   slaStatus        String?        @default("ok")
 
   assignedUser     User?          @relation("ConversationAssignee", fields: [assignedUserId], references: [id], onDelete: SetNull)
-  channelAccount   ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
+  /// NoAction: a ChannelAccount with chat history cannot be hard-deleted (integrations soft-disconnect instead).
+  /// Workspace deletion still works because NO ACTION is checked at the end of the statement.
+  channelAccount   ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: NoAction)
   contact          Contact?       @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: Restrict)
   deal             Deal?          @relation(fields: [workspaceId, dealId], references: [workspaceId, id], onDelete: Restrict)
   lead             Lead?          @relation(fields: [workspaceId, leadId], references: [workspaceId, id], onDelete: Restrict)
@@ -70,6 +73,8 @@ model Conversation {
   @@index([workspaceId, contactId])
   @@index([workspaceId, dealId])
   @@index([workspaceId, leadId])
+  // Inbox ro'yxati: workspace + o'chirilmagan/arxivlanmagan + oxirgi xabar bo'yicha tartib
+  @@index([workspaceId, deletedAt, archivedAt, lastMessageAt(sort: Desc)])
 }
 
 model ChannelAccount {
@@ -83,6 +88,8 @@ model ChannelAccount {
   status               String
   credentials          Json?
   createdAt            DateTime         @default(now())
+  /// Set when the integration is soft-disconnected (status = "disconnected"); history is kept.
+  disconnectedAt       DateTime?
   user                 User?            @relation("UserChannelAccounts", fields: [userId], references: [id])
   workspace            Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversations        Conversation[]
@@ -298,7 +305,8 @@ model Call {
   updatedAt             DateTime      @updatedAt
 
   workspace             Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  channelAccount        ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: Cascade)
+  /// NoAction: call history must survive integration disconnects (see ChannelAccount.disconnectedAt).
+  channelAccount        ChannelAccount @relation(fields: [workspaceId, channelAccountId], references: [workspaceId, id], onDelete: NoAction)
   conversation          Conversation?  @relation(fields: [workspaceId, conversationId], references: [workspaceId, id], onDelete: SetNull)
   contact               Contact?       @relation(fields: [workspaceId, contactId], references: [workspaceId, id], onDelete: SetNull)
   owner                 User?          @relation("CallOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)

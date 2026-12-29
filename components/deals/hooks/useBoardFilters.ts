@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import type { Deal, DealColumn } from '../types'
+import { mergeCurrencyTotals, sumDealValuesByCurrency } from '../utils/formatters'
 
 interface UseBoardFiltersOptions {
   columns: DealColumn[]
@@ -15,14 +16,17 @@ interface UseBoardFiltersReturn {
   dealsById: Map<string, Deal>
   totalDealsCount: number
   overdueCount: number
-  totalValue: number
+  /** Valyuta bo'yicha jami qiymat (cents) */
+  totalsByCurrency: Record<string, number>
 }
-
-const calcColumnTotal = (col: DealColumn): number => 
-  col.deals.reduce((sum, d) => sum + (d.value || 0), 0)
 
 function isClosedStage(column: DealColumn): boolean {
   return column.stageType === 'won' || column.stageType === 'lost'
+}
+
+/** Server hisoblagan son bo'lmasa, yuklangan kartalar soniga tayanamiz */
+function getColumnDealCount(column: DealColumn): number {
+  return typeof column.totalDeals === 'number' ? column.totalDeals : column.deals.length
 }
 
 export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFiltersReturn {
@@ -32,11 +36,16 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
   const visibleColumns = useMemo(() => {
     if (showClosedDeals) return columns
 
+    // Yopiq (won/lost) ustunlar ko'rinib turadi, lekin bo'sh holatda.
     return columns.map((column) =>
       isClosedStage(column)
         ? {
             ...column,
             deals: [],
+            totalDeals: 0,
+            totalsByCurrency: {},
+            hasMore: false,
+            nextCursor: null,
           }
         : column
     )
@@ -52,35 +61,53 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
     return map
   }, [visibleColumns])
 
-  const filteredColumns = useMemo(() => {
-    if (!searchQuery) return visibleColumns
-    
-    const q = searchQuery.toLowerCase()
-    return visibleColumns.map(col => ({
-      ...col,
-      deals: col.deals.filter((d: Deal) => 
-        d.title.toLowerCase().includes(q) || 
-        d.dealId?.toLowerCase().includes(q)
-      )
-    }))
-  }, [visibleColumns, searchQuery])
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const isSearchActive = normalizedQuery.length > 0
 
-  const totalDealsCount = useMemo(() => 
-    filteredColumns.reduce((sum, col) => sum + col.deals.length, 0), 
+  const filteredColumns = useMemo(() => {
+    if (!isSearchActive) return visibleColumns
+
+    return visibleColumns.map((col) => {
+      const deals = col.deals.filter(
+        (d: Deal) =>
+          d.title.toLowerCase().includes(normalizedQuery) ||
+          d.dealId?.toLowerCase().includes(normalizedQuery)
+      )
+      // Lokal qidiruv faqat yuklangan kartalar bo'yicha ishlaydi — sonni ham shunga moslaymiz.
+      return {
+        ...col,
+        deals,
+        totalDeals: deals.length,
+        totalsByCurrency: sumDealValuesByCurrency(deals),
+      }
+    })
+  }, [visibleColumns, isSearchActive, normalizedQuery])
+
+  const totalDealsCount = useMemo(
+    () => filteredColumns.reduce((sum, col) => sum + getColumnDealCount(col), 0),
     [filteredColumns]
   )
-  
-  const overdueCount = useMemo(() => 
-    filteredColumns.reduce((sum, col) => 
-      sum + col.deals.filter((d: Deal) => (d.overdueTaskCount || 0) > 0).length, 0
-    ), 
+
+  const overdueCount = useMemo(
+    () =>
+      filteredColumns.reduce(
+        (sum, col) => sum + col.deals.filter((d: Deal) => (d.overdueTaskCount || 0) > 0).length,
+        0
+      ),
     [filteredColumns]
   )
-  
-  const totalValue = useMemo(() => 
-    filteredColumns.reduce((sum, col) => sum + calcColumnTotal(col), 0), 
-    [filteredColumns]
-  )
+
+  const totalsByCurrency = useMemo(() => {
+    const totals: Record<string, number> = {}
+    for (const col of filteredColumns) {
+      if (col.totalsByCurrency) {
+        mergeCurrencyTotals(totals, col.totalsByCurrency)
+      } else {
+        sumDealValuesByCurrency(col.deals, totals)
+      }
+    }
+    return totals
+  }, [filteredColumns])
 
   return {
     searchQuery,
@@ -89,6 +116,6 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
     dealsById,
     totalDealsCount,
     overdueCount,
-    totalValue,
+    totalsByCurrency,
   }
 }

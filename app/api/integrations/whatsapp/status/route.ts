@@ -3,10 +3,10 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 import {
   findWhatsAppCloudAccountForWorkspace,
   getWhatsAppCloudPhoneNumber,
@@ -30,7 +30,8 @@ export async function GET(req: NextRequest) {
   const verifyTokenConfigured = Boolean(process.env.WHATSAPP_VERIFY_TOKEN)
   const apiConfigured = Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
 
-  if (!account) {
+  // A soft-disconnected row only keeps history; report it as not connected.
+  if (!account || account.status === "disconnected") {
     return NextResponse.json(
       { account: null, webhookUrl, verifyTokenConfigured, apiConfigured },
       { status: 404 }
@@ -64,11 +65,12 @@ export async function DELETE(req: NextRequest) {
 
   const account = await findWhatsAppCloudAccountForWorkspace(auth.workspace.id)
 
-  if (!account) {
+  if (!account || account.status === "disconnected") {
     return NextResponse.json({ error: "WhatsApp integratsiyasi topilmadi" }, { status: 404 })
   }
 
-  await prisma.channelAccount.delete({ where: { id: account.id } })
+  // Soft disconnect: keep the row so conversations/messages survive; tokens are wiped.
+  await softDisconnectChannelAccount({ workspaceId: auth.workspace.id, channelAccountId: account.id })
 
   void notifyIntegrationActivity({
     event: "disconnected",

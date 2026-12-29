@@ -6,19 +6,29 @@ import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { hashPassword, setSessionCookie, createSession, clearRefreshCookie, revokeRefreshTokenValue } from "@/lib/server/auth"
 import { ensureWorkspaceAdminRole } from "@/lib/server/custom-roles"
-import { isAllowedEmailDomain } from "@/lib/email-validation"
+import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE, isAllowedEmailDomain } from "@/lib/email-validation"
 import { validatePassword } from "@/lib/server/password-policy"
 import { rateLimit, getIP } from "@/lib/server/rate-limit"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { logger } from "@/lib/server/logger"
 import { Role } from "@/lib/shared/workspace-role"
+import { buildWorkspaceSettingsData, ensureIndustryDefaultPipeline } from "@/lib/server/workspace-provisioning"
+
+// Email ro'yxatdan o'tganini oshkor qilmaslik uchun umumiy xabar (user enumeration).
+const REGISTRATION_FAILED_MESSAGE =
+  "Ro'yxatdan o'tib bo'lmadi. Agar hisobingiz bo'lsa, tizimga kiring yoki parolni tiklang."
 
 const schema = z.object({
   email: z.string().transform((val) => val.trim().toLowerCase()).pipe(z.string().email()),
   password: z.string().min(1).max(128),
   name: z.string().min(1).max(120).optional(),
   workspaceName: z.string().min(1).max(120).optional(),
+  industry: z.string().trim().max(50).optional(),
+  defaultCurrency: z.string().trim().max(3).optional(),
+  timezone: z.string().trim().max(64).optional(),
+  locale: z.string().trim().max(5).optional(),
+  country: z.string().trim().max(2).optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -47,7 +57,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
   }
 
-  const { email, password, name, workspaceName } = parsed.data
+  const { email, password, name, workspaceName, ...workspaceSettingsInput } = parsed.data
   const normalizedEmail = email // Already normalized by schema
   const cleanName = name?.trim()
   const cleanWorkspaceName = workspaceName?.trim()
@@ -60,13 +70,13 @@ export async function POST(req: NextRequest) {
   }
   
   if (!isAllowedEmailDomain(normalizedEmail)) {
-    return NextResponse.json({ error: "Faqat gmail.com, mail.ru va duck.com emaillari qabul qilinadi." }, { status: 400 })
+    return NextResponse.json({ error: EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE }, { status: 400 })
   }
 
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } })
 
   if (existing) {
-    return NextResponse.json({ error: "User already exists" }, { status: 400 })
+    return NextResponse.json({ error: REGISTRATION_FAILED_MESSAGE }, { status: 400 })
   }
 
   const passwordHash = await hashPassword(password)
@@ -78,11 +88,13 @@ export async function POST(req: NextRequest) {
   try {
     const result = await prisma.$transaction(async (tx: TransactionClient) => {
       const user = await tx.user.create({ data: { email: normalizedEmail, passwordHash, name: cleanName } })
-      const workspace = await tx.workspace.create({ data: { name: workspaceLabel, trialEndsAt } })
+      const settingsData = buildWorkspaceSettingsData(workspaceSettingsInput)
+      const workspace = await tx.workspace.create({ data: { name: workspaceLabel, trialEndsAt, ...settingsData } })
       const adminRole = await ensureWorkspaceAdminRole(workspace.id, tx)
       const membership = await tx.workspaceMember.create({
         data: { workspaceId: workspace.id, userId: user.id, role: Role.admin, customRoleId: adminRole.id },
       })
+      await ensureIndustryDefaultPipeline(tx, workspace.id, settingsData.industry)
       return { user, workspace, membership }
     })
     user = result.user
@@ -90,7 +102,7 @@ export async function POST(req: NextRequest) {
     membership = result.membership
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return NextResponse.json({ error: "User already exists" }, { status: 409 })
+      return NextResponse.json({ error: REGISTRATION_FAILED_MESSAGE }, { status: 409 })
     }
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }

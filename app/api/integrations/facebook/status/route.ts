@@ -7,6 +7,7 @@ import { requireRole } from "@/lib/server/tenant"
 import { Role } from "@/lib/shared/workspace-role"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -20,6 +21,7 @@ export async function GET(req: NextRequest) {
       workspaceId,
       userId,
       provider: Provider.facebook,
+      status: { not: "disconnected" },
     },
     orderBy: { createdAt: "desc" },
   })
@@ -59,6 +61,7 @@ export async function DELETE(req: NextRequest) {
       workspaceId,
       userId,
       provider: Provider.facebook,
+      status: { not: "disconnected" },
     },
   })
 
@@ -66,9 +69,8 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Account not found" }, { status: 404 })
   }
 
-  await prisma.channelAccount.delete({
-    where: { id: account.id },
-  })
+  // Soft disconnect: keep the row so conversations/messages survive; tokens are wiped.
+  await softDisconnectChannelAccount({ workspaceId, channelAccountId: account.id })
 
   void notifyIntegrationActivity({
     event: "disconnected",

@@ -7,12 +7,16 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import {
     IdentityConflictError,
     assertNoIdentifierConflicts,
+    getWorkspacePhoneCountry,
     normalizeEmail,
     normalizePhone,
     formatName,
     upsertIdentitiesForContact,
     type ContactIdentityInput,
   } from "@/lib/server/contacts"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { sanitizePlainText } from "@/lib/server/sanitize"
+import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 import {
   assertRequiredCustomFields,
   getCustomFieldValidationMessage,
@@ -26,6 +30,7 @@ import {
 } from "@/lib/server/entity-preferences"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { invalidateEntityCache } from "@/lib/server/db/cache"
 import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
 import { CustomFieldEntityType, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -178,17 +183,21 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       throw new ForbiddenError("Siz kontaktni boshqa xodimga biriktira olmaysiz")
     }
 
+    const phoneCountry = await getWorkspacePhoneCountry(workspaceId)
     const normalizedEmail = body.email ? normalizeEmail(body.email) : undefined
-    const normalizedPhone = body.phone ? normalizePhone(body.phone) : undefined
-    const formattedName = body.name ? formatName(body.name) : undefined
+    const normalizedPhone = body.phone ? normalizePhone(body.phone, phoneCountry) : undefined
+    // Xom matn saqlanadi (HTML-encode emas); bo'sh natija nomni o'chirmaydi
+    const formattedName = body.name ? sanitizePlainText(formatName(body.name) ?? "", 255) || undefined : undefined
     const identityUpdates: ContactIdentityInput[] | undefined = body.identities
       ? body.identities.map((ident: z.infer<typeof identitySchema>) => ({
           provider: ident.provider,
           externalId: ident.externalId,
           username: ident.username,
-          phone: normalizePhone(ident.phone ?? null),
+          phone: normalizePhone(ident.phone ?? null, phoneCountry),
         }))
       : undefined
+    // Turkiya randevu maydonlari faqat tr_residence moduli yoqilgan workspace'larda qabul qilinadi
+    const randevuEnabled = await isWorkspaceModuleEnabled(workspaceId, "tr_residence")
 
     let leadSourceIdValue: string | null | undefined
     if (body.leadSourceId) {
@@ -277,15 +286,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       data.leadSourceId = leadSourceIdValue ?? null
     }
     
-    if (body.randevuRegistrationNumber !== undefined) data.randevuRegistrationNumber = body.randevuRegistrationNumber
-    if (body.randevuDocumentNumber !== undefined) data.randevuDocumentNumber = body.randevuDocumentNumber
-    if (body.randevuPhone !== undefined) data.randevuPhone = body.randevuPhone
-    if (body.randevuEmail !== undefined) data.randevuEmail = body.randevuEmail
-    if (body.randevuStatus !== undefined) data.randevuStatus = body.randevuStatus
-    if (body.randevuPermitType !== undefined) data.randevuPermitType = body.randevuPermitType
-    if (body.randevuDates !== undefined) data.randevuDates = body.randevuDates
-    if (body.randevuPttBarcode !== undefined) data.randevuPttBarcode = body.randevuPttBarcode
-    if (body.randevuLastCheck !== undefined) data.randevuLastCheck = new Date(body.randevuLastCheck)
+    if (randevuEnabled) {
+      if (body.randevuRegistrationNumber !== undefined) data.randevuRegistrationNumber = body.randevuRegistrationNumber
+      if (body.randevuDocumentNumber !== undefined) data.randevuDocumentNumber = body.randevuDocumentNumber
+      if (body.randevuPhone !== undefined) data.randevuPhone = body.randevuPhone
+      if (body.randevuEmail !== undefined) data.randevuEmail = body.randevuEmail
+      if (body.randevuStatus !== undefined) data.randevuStatus = body.randevuStatus
+      if (body.randevuPermitType !== undefined) data.randevuPermitType = body.randevuPermitType
+      if (body.randevuDates !== undefined) data.randevuDates = body.randevuDates
+      if (body.randevuPttBarcode !== undefined) data.randevuPttBarcode = body.randevuPttBarcode
+      if (body.randevuLastCheck !== undefined) {
+        const lastCheck = new Date(body.randevuLastCheck)
+        if (!Number.isNaN(lastCheck.getTime())) data.randevuLastCheck = lastCheck
+      }
+    }
 
     await assertNoIdentifierConflicts({
       workspaceId,
@@ -293,6 +307,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       email: data.email as string | null | undefined,
       phone: data.phone as string | null | undefined,
       identities: identityUpdates,
+      defaultCountry: phoneCountry,
     })
 
     await assertRequiredCustomFields({
@@ -370,28 +385,45 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       throw new ForbiddenError("No delete access")
     }
 
-    await createAuditLog({
-      action: AuditAction.DELETE,
-      entityType: "contact",
-      entityId: contact.id,
-      userId: auth.user.id,
-      workspaceId: auth.workspace.id,
-      payload: { name: contact.name, email: contact.email }
-    })
+    const workspaceId = auth.workspace.id
+    const userId = auth.user.id
+    const deletedAt = new Date()
 
-    await prisma.timelineEvent.create({
-      data: {
-        workspaceId: auth.workspace.id,
-        entityType: TimelineEntityType.contact,
-        entityId: contact.id,
-        type: "deleted",
-        payloadJson: { name: contact.name }
+    // Soft delete (savatchaga): Deal/Lead/Task/Note/Conversation kontaktga Restrict FK bilan
+    // bog'langan — hard delete 500 va qisman o'chirishga olib kelardi. Admin savatchadan tiklay oladi.
+    await prisma.$transaction(async (tx: TransactionClient) => {
+      const result = await tx.contact.updateMany({
+        where: { id: contact.id, workspaceId, deletedAt: null },
+        data: { deletedAt },
+      })
+      if (result.count !== 1) {
+        throw new NotFoundError("Contact", contact.id)
       }
+
+      await tx.timelineEvent.create({
+        data: {
+          workspaceId,
+          entityType: TimelineEntityType.contact,
+          entityId: contact.id,
+          type: "deleted",
+          payloadJson: { name: contact.name, deletedAt: deletedAt.toISOString(), soft: true },
+        },
+      })
+
+      await createAuditLog(
+        {
+          action: AuditAction.DELETE,
+          entityType: "contact",
+          entityId: contact.id,
+          userId,
+          workspaceId,
+          payload: { name: contact.name, email: contact.email, soft: true },
+        },
+        { db: tx, strict: true }
+      )
     })
 
-    await prisma.contact.delete({
-      where: { id: contact.id, workspaceId: auth.workspace.id },
-    })
+    await invalidateEntityCache("contacts", workspaceId)
 
     return NextResponse.json({ ok: true })
   } catch (error) {

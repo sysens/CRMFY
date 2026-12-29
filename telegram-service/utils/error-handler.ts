@@ -7,6 +7,7 @@ export enum TelegramErrorCode {
   PHONE_CODE_EXPIRED = 'PHONE_CODE_EXPIRED',
   PASSWORD_HASH_INVALID = 'PASSWORD_HASH_INVALID',
   FILE_REFERENCE_EXPIRED = 'FILE_REFERENCE_EXPIRED',
+  FILE_TOO_LARGE = 'FILE_TOO_LARGE',
   FLOOD_WAIT = 'FLOOD_WAIT',
   NETWORK_ERROR = 'NETWORK_ERROR',
   CLIENT_NOT_FOUND = 'CLIENT_NOT_FOUND',
@@ -92,7 +93,19 @@ export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): S
     logSafeError(error, safeError, shouldLog)
     return safeError
   }
-  
+
+  if (errorMessage.includes('FILE_TOO_LARGE')) {
+    safeError = {
+      code: TelegramErrorCode.FILE_TOO_LARGE,
+      message: 'Fayl hajmi juda katta. Yuklab bo\'lmaydi.',
+      retryable: false,
+    }
+    if (shouldLog) {
+      logger.warn('Telegram media rejected: file too large', { code: safeError.code })
+    }
+    return safeError
+  }
+
   // Rate limiting
   if (errorMessage.includes('FLOOD_WAIT')) {
     const match = errorMessage.match(/FLOOD_WAIT_(\d+)/)

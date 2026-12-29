@@ -26,6 +26,8 @@ import { DONE_LIST_HEIGHT_PX, TASK_ROW_ESTIMATE_HEIGHT_PX, VIRTUAL_SCROLL_OVERSC
 interface TaskDoneListProps {
   tasks: Task[]
   loading: boolean
+  hasMore?: boolean
+  onLoadMore?: () => void
   onCompleteToggle: (task: Task, done: boolean) => void
   onDelete: (task: Task) => void
 }
@@ -33,6 +35,8 @@ interface TaskDoneListProps {
 export function TaskDoneList({
   tasks,
   loading,
+  hasMore = false,
+  onLoadMore,
   onCompleteToggle,
   onDelete,
 }: TaskDoneListProps) {
@@ -59,7 +63,7 @@ export function TaskDoneList({
           <CardTitle className="text-xs font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
             Bajarilgan vazifalar
           </CardTitle>
-          <Badge variant="secondary">{loading ? 'Yuklanmoqda...' : `${tasks.length} ta`}</Badge>
+          <Badge variant="secondary">{loading ? 'Yuklanmoqda...' : `${tasks.length}${hasMore ? '+' : ''} ta`}</Badge>
         </div>
       </CardHeader>
       
@@ -160,6 +164,13 @@ export function TaskDoneList({
             </TableBody>
           </Table>
         </div>
+        {hasMore && onLoadMore ? (
+          <div className="mt-3 flex justify-center">
+            <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs" disabled={loading} onClick={onLoadMore}>
+              {loading ? 'Yuklanmoqda...' : "Ko'proq yuklash"}
+            </Button>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )

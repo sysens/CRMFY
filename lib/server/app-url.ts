@@ -99,10 +99,20 @@ export function getAppUrlBaseForInternalFetch(requestOrigin?: string): string {
   return base
 }
 
+/**
+ * Email'dagi (parolni tiklash, taklif, email tasdiqlash) havolalar uchun ilova URL'i.
+ * Productionda faqat APP_URL / NEXT_PUBLIC_APP_URL ishlatiladi: so'rovdagi Host /
+ * X-Forwarded-Host headerlari tajovuzkor tomonidan boshqarilishi mumkin (host header
+ * injection → reset token o'g'irlash), shuning uchun ular faqat developmentda ishlatiladi.
+ */
 export function resolveAppUrl(source?: RequestUrlSource): string {
   const configuredUrl = getConfiguredAppUrl()
   if (configuredUrl) {
     return configuredUrl
+  }
+
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("APP_URL must be configured in production to build absolute links")
   }
 
   if (source) {

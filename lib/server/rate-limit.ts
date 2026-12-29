@@ -232,6 +232,78 @@ export async function checkRateLimit(
 }
 
 /**
+ * Counter holatini oshirmasdan tekshiradi (masalan, faqat muvaffaqiyatsiz urinishlarni
+ * sanaydigan per-account login throttling uchun). Hisoblagich checkRateLimit() bilan oshiriladi.
+ */
+export async function peekRateLimit(
+  identifier: string,
+  config: RateLimitConfig
+): Promise<RateLimitResult> {
+  const {
+    windowMs,
+    maxRequests,
+    keyPrefix = "ratelimit",
+    onError = getDefaultRateLimitOnError(),
+    allowProductionMemoryFallback = false,
+  } = config
+  const effectiveOnError = resolveRateLimitOnError(onError, { allowProductionMemoryFallback })
+
+  const key = buildRateLimitStorageKey(keyPrefix, identifier)
+  const now = Date.now()
+  const windowEnd = Math.floor(now / windowMs) * windowMs + windowMs
+  const resetAt = new Date(windowEnd)
+  const blocked = (): RateLimitResult => ({
+    allowed: false,
+    remaining: 0,
+    resetAt,
+    retryAfter: Math.max(1, Math.ceil((windowEnd - now) / 1000)),
+  })
+
+  try {
+    const current = await withRedisTimeout(redis.get<string>(key), "get")
+    const count = typeof current === "string" ? Number.parseInt(current, 10) || 0 : 0
+    if (count >= maxRequests) {
+      return blocked()
+    }
+    return { allowed: true, remaining: Math.max(0, maxRequests - count), resetAt }
+  } catch (error) {
+    if (effectiveOnError === "deny") {
+      logger.error({ err: error, identifier }, "Rate limit peek failed")
+      return blocked()
+    }
+
+    if (effectiveOnError === "memory-fallback") {
+      const entry = rateLimitMemoryFallback.get(key)
+      if (entry && entry.resetAtMs > now && entry.count >= maxRequests) {
+        return {
+          allowed: false,
+          remaining: 0,
+          resetAt: new Date(entry.resetAtMs),
+          retryAfter: Math.max(1, Math.ceil((entry.resetAtMs - now) / 1000)),
+        }
+      }
+      const count = entry && entry.resetAtMs > now ? entry.count : 0
+      return { allowed: true, remaining: Math.max(0, maxRequests - count), resetAt }
+    }
+
+    return { allowed: true, remaining: maxRequests, resetAt }
+  }
+}
+
+/**
+ * Rate limit hisoblagichini tozalaydi (masalan, muvaffaqiyatli logindan keyin).
+ */
+export async function resetRateLimit(identifier: string, keyPrefix = "ratelimit"): Promise<void> {
+  const key = buildRateLimitStorageKey(keyPrefix, identifier)
+  rateLimitMemoryFallback.delete(key)
+  try {
+    await withRedisTimeout(redis.del(key), "del")
+  } catch (error) {
+    logger.warn({ err: error, identifier }, "Rate limit reset failed")
+  }
+}
+
+/**
  * Sliding window rate limiter (more accurate but more expensive)
  */
 export async function checkRateLimitSliding(
@@ -486,38 +558,59 @@ function normalizeIpCandidate(candidate: string | null | undefined): string | nu
   return null
 }
 
+const MAX_TRUSTED_PROXY_HOPS = 10
+
+/**
+ * Bizning infratuzilmadagi (masalan, Traefik) ishonchli proxy'lar soni.
+ * Har bir proxy X-Forwarded-For oxiriga o'z peer IP'sini qo'shadi, shuning uchun
+ * mijoz IP'si — o'ngdan TRUSTED_PROXY_HOPS-chi element. Chapdagi elementlarni mijoz
+ * soxtalashtirishi mumkin, ular hech qachon ishlatilmaydi.
+ */
+function getTrustedProxyHops(): number {
+  const raw = process.env.TRUSTED_PROXY_HOPS?.trim()
+  if (!raw) return 1
+  const parsed = Number.parseInt(raw, 10)
+  if (!Number.isInteger(parsed) || parsed < 1) return 1
+  return Math.min(parsed, MAX_TRUSTED_PROXY_HOPS)
+}
+
+function isEnvFlagEnabled(name: string): boolean {
+  return process.env[name]?.trim().toLowerCase() === "true"
+}
+
 function getTrustedForwardedIp(req: RequestLike): string | null {
-  const forwardedHeader = readHeaderValue(req, "forwarded")
-  if (forwardedHeader) {
-    const forwardedSegments = forwardedHeader.split(",")
-    for (const segment of forwardedSegments) {
-      const match = segment.match(/for=(?:"?\[?([^\];",]+)\]?"?)/i)
-      const forwardedIp = normalizeIpCandidate(match?.[1] ?? null)
+  // CF-Connecting-IP faqat Cloudflare orqali ishlayotgani aniq sozlanganda ishonchli.
+  // Aks holda mijoz uni istalgancha almashtirib, IP rate limitlarni chetlab o'tadi.
+  if (isEnvFlagEnabled("TRUST_CLOUDFLARE")) {
+    const cfConnectingIp = normalizeIpCandidate(readHeaderValue(req, "cf-connecting-ip"))
+    if (cfConnectingIp) {
+      return cfConnectingIp
+    }
+  }
+
+  const forwarded = readHeaderValue(req, "x-forwarded-for")
+  if (forwarded) {
+    const chain = forwarded
+      .split(",")
+      .map((segment) => segment.trim())
+      .filter((segment) => segment.length > 0)
+
+    if (chain.length > 0) {
+      const hops = getTrustedProxyHops()
+      // Zanjir hop sonidan qisqa bo'lsa, eng chapdagi (eng uzoq) element olinadi.
+      const index = Math.max(0, chain.length - hops)
+      const forwardedIp = normalizeIpCandidate(chain[index])
       if (forwardedIp) {
         return forwardedIp
       }
     }
   }
 
-  const cfConnectingIp = normalizeIpCandidate(readHeaderValue(req, "cf-connecting-ip"))
-  if (cfConnectingIp) {
-    return cfConnectingIp
-  }
-
-  const realIp = normalizeIpCandidate(readHeaderValue(req, "x-real-ip"))
-  if (realIp) {
-    return realIp
-  }
-
-  const forwarded = readHeaderValue(req, "x-forwarded-for")
-  if (!forwarded) {
-    return null
-  }
-
-  for (const segment of forwarded.split(",")) {
-    const forwardedIp = normalizeIpCandidate(segment)
-    if (forwardedIp) {
-      return forwardedIp
+  // X-Real-IP faqat proxy uni har doim qayta yozishi aniq bo'lganda (TRUST_X_REAL_IP=true).
+  if (isEnvFlagEnabled("TRUST_X_REAL_IP")) {
+    const realIp = normalizeIpCandidate(readHeaderValue(req, "x-real-ip"))
+    if (realIp) {
+      return realIp
     }
   }
 
@@ -537,20 +630,16 @@ export function shouldTrustProxyHeaders(req: RequestLike): boolean {
     return false
   }
 
-  const cloudflareRequestId = readHeaderValue(req, "cf-ray")
-  if (typeof cloudflareRequestId === "string" && cloudflareRequestId.length > 0) {
-    return true
-  }
-
+  // Eslatma: `cf-ray` headerini mijoz o'zi yuborishi mumkin, shuning uchun u ishonch
+  // belgisi sifatida ishlatilmaydi.
   const remoteAddress = normalizeIpCandidate(req.socket?.remoteAddress ?? req.ip)
   if (!isLoopbackOrPrivateIp(remoteAddress)) {
     return false
   }
 
   const hasForwardedChain = Boolean(
-    readHeaderValue(req, "forwarded") ||
-      readHeaderValue(req, "x-forwarded-for") ||
-      readHeaderValue(req, "x-real-ip")
+    readHeaderValue(req, "x-forwarded-for") ||
+      (isEnvFlagEnabled("TRUST_X_REAL_IP") && readHeaderValue(req, "x-real-ip"))
   )
   const hasProxyMetadata = Boolean(
     readHeaderValue(req, "x-forwarded-proto") ||

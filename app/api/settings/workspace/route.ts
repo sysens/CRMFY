@@ -5,14 +5,28 @@ import { getAuth, sanitizeAuth } from "@/lib/server/auth"
 import { updateSessionWorkspace } from "@/lib/server/auth/redis-session"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { prisma } from "@/lib/server/db"
-import { withCache, invalidateCache, CACHE_TTL } from "@/lib/server/cache"
+import { invalidateCache } from "@/lib/server/cache"
 import { recordAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { getWorkspaceSettings, updateWorkspaceSettings } from "@/lib/server/workspace-settings"
+import {
+  WORKSPACE_MODULE_KEYS,
+  isIndustryKey,
+  isSupportedCurrency,
+  isSupportedLocale,
+  isValidTimeZone,
+} from "@/lib/shared/workspace-modules"
 
 const updateWorkspaceSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   autoAssignLeads: z.boolean().optional(),
   structureMode: z.enum(["FLAT", "DEPARTMENT_ONLY", "BRANCH_DEPARTMENT", "CUSTOM"]).optional(),
+  industry: z.string().refine(isIndustryKey, "Noma'lum soha").optional(),
+  enabledModules: z.array(z.enum(WORKSPACE_MODULE_KEYS)).max(WORKSPACE_MODULE_KEYS.length).optional(),
+  defaultCurrency: z.string().refine(isSupportedCurrency, "Qo'llab-quvvatlanmaydigan valyuta").optional(),
+  timezone: z.string().refine(isValidTimeZone, "Noto'g'ri timezone").optional(),
+  locale: z.string().refine(isSupportedLocale, "Qo'llab-quvvatlanmaydigan til").optional(),
+  country: z.string().trim().length(2).toUpperCase().nullable().optional(),
 })
 
 export async function GET(req: NextRequest) {
@@ -27,11 +41,12 @@ export async function GET(req: NextRequest) {
   const workspaceId = auth.workspace?.id
   if (!workspaceId) return NextResponse.json({ error: "No workspace" }, { status: 400 })
 
-  const data = await withCache(`workspace:${workspaceId}`, CACHE_TTL.WORKSPACE, async () => {
-    return { workspace: sanitizeAuth(auth).workspace, membership: sanitizeAuth(auth).membership }
-  })
+  // Eslatma: bu javob foydalanuvchiga xos (membership) — workspace kaliti bilan keshlash
+  // bir a'zoning rolini boshqalarga ko'rsatib yuborardi.
+  const sanitized = sanitizeAuth(auth)
+  const settings = await getWorkspaceSettings(workspaceId)
 
-  return NextResponse.json(data)
+  return NextResponse.json({ workspace: sanitized.workspace, membership: sanitized.membership, settings })
 }
 
 export async function PATCH(req: NextRequest) {
@@ -58,8 +73,8 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
 
-    const { name, autoAssignLeads, structureMode } = parsed.data
-    
+    const { name, autoAssignLeads, structureMode, ...settingsPatch } = parsed.data
+
       const updateData: {
         name?: string
         autoAssignLeads?: boolean
@@ -74,13 +89,18 @@ export async function PATCH(req: NextRequest) {
         data: updateData,
       })
 
+      const hasSettingsPatch = Object.values(settingsPatch).some((value) => value !== undefined)
+      const settings = hasSettingsPatch
+        ? await updateWorkspaceSettings(auth.workspace!.id, settingsPatch)
+        : await getWorkspaceSettings(auth.workspace!.id)
+
       await recordAuditLog({
         workspaceId: auth.workspace!.id,
         userId: auth.user.id,
         action: "workspace.update",
         entityType: "workspace",
         entityId: auth.workspace!.id,
-        payload: updateData,
+        payload: { ...updateData, ...settingsPatch },
         req,
       })
 
@@ -104,7 +124,7 @@ export async function PATCH(req: NextRequest) {
         customRoleName: auth.membership.customRoleName,
       } : null)
 
-    return NextResponse.json({ workspace: updated })
+    return NextResponse.json({ workspace: updated, settings })
   } catch (err) {
     const message = err instanceof Error ? err.message : "Xatolik yuz berdi"
     return NextResponse.json({ error: message }, { status: 500 })

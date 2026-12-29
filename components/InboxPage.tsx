@@ -23,6 +23,12 @@ import {
 
 const INBOX_UNREAD_KEY = '/api/inbox/unread-count'
 const ME_KEY = '/api/me'
+const PERMISSIONS_KEY = '/api/me/permissions'
+// Realtime eventlar ketma-ket kelganda unread-count'ni har biri uchun qayta so'ramaymiz.
+const UNREAD_REFRESH_DEBOUNCE_MS = 1500
+const UNREAD_REFRESH_MAX_WAIT_MS = 5000
+// Ochiq chatga yangi xabar kelganda serverda ham o'qilgan deb belgilash (debounce).
+const OPEN_CHAT_READ_DEBOUNCE_MS = 1000
 
 interface MeResponse {
   workspace?: {
@@ -35,6 +41,10 @@ interface MeResponse {
   membership?: {
     role?: string | null
   }
+}
+
+interface PermissionsResponse {
+  permissions?: Record<string, Record<string, boolean>>
 }
 
 interface RealtimeMessageEvent {
@@ -63,6 +73,17 @@ async function meFetcher(url: string): Promise<MeResponse> {
   const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
   if (!res.ok) return {}
   return res.json() as Promise<MeResponse>
+}
+
+async function permissionsFetcher(url: string): Promise<PermissionsResponse> {
+  const res = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  if (!res.ok) throw new Error('Not ok')
+  return res.json() as Promise<PermissionsResponse>
+}
+
+function toReadCutoffIso(value: string | undefined): string {
+  const parsed = value ? Date.parse(value) : Number.NaN
+  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : new Date().toISOString()
 }
 
 function normalizeTelegramStatusKey(value: string): string {
@@ -115,12 +136,23 @@ export function InboxPage() {
   const selectedIdRef = useRef<string | null>(null)
   const conversationsRef = useRef<Conversation[]>([])
   const unknownConversationRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const unreadRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const unreadRefreshFirstRequestedAtRef = useRef<number | null>(null)
+  const pendingReadRef = useRef<{ conversationId: string; lastMessageAt: string } | null>(null)
+  const pendingReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const { data: meData } = useSWR<MeResponse>(ME_KEY, meFetcher, {
     revalidateOnFocus: false,
   })
+  const { data: permissionsData } = useSWR<PermissionsResponse>(PERMISSIONS_KEY, permissionsFetcher, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+  })
   const workspaceId = meData?.workspace?.id ?? null
   const isAdmin = Boolean(meData?.user?.isAdmin || meData?.membership?.role === "admin")
+  // Workspace inbox kanaliga faqat `inbox:view_all` egalari obuna bo'la oladi (pusher/auth).
+  // Qolganlar o'z suhbatlari eventlarini private-user kanalidan oladi.
+  const canSubscribeWorkspaceInbox = isAdmin || Boolean(permissionsData?.permissions?.inbox?.view_all)
   const serverProviderFilter = sourceFilter === 'all' ? undefined : sourceFilter
 
   const {
@@ -252,6 +284,100 @@ export function InboxPage() {
     }
   }, [])
 
+  const requestUnreadRefresh = useCallback(() => {
+    const now = Date.now()
+    if (unreadRefreshFirstRequestedAtRef.current === null) {
+      unreadRefreshFirstRequestedAtRef.current = now
+    }
+    const waitedMs = now - unreadRefreshFirstRequestedAtRef.current
+    const delayMs = Math.max(0, Math.min(UNREAD_REFRESH_DEBOUNCE_MS, UNREAD_REFRESH_MAX_WAIT_MS - waitedMs))
+
+    if (unreadRefreshTimerRef.current) {
+      clearTimeout(unreadRefreshTimerRef.current)
+    }
+    unreadRefreshTimerRef.current = setTimeout(() => {
+      unreadRefreshTimerRef.current = null
+      unreadRefreshFirstRequestedAtRef.current = null
+      void globalMutate(INBOX_UNREAD_KEY)
+    }, delayMs)
+  }, [])
+
+  const flushPendingRead = useCallback(async () => {
+    const pending = pendingReadRef.current
+    if (!pending) return
+    // Tab yashirin bo'lsa foydalanuvchi xabarni ko'rmagan — tab ko'ringanda yuboramiz.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
+
+    pendingReadRef.current = null
+    try {
+      const res = await fetchWithCsrf(`/api/inbox/conversations/${pending.conversationId}/read`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ lastMessageAt: pending.lastMessageAt }),
+      })
+      if (res.ok) {
+        requestUnreadRefresh()
+      }
+    } catch {
+      // vaqtinchalik xatolar — keyingi xabar yoki chat ochilganda qayta sinxronlanadi
+    }
+  }, [requestUnreadRefresh])
+
+  const scheduleOpenChatRead = useCallback(
+    (conversationId: string, messageCreatedAt: string | undefined) => {
+      const cutoff = toReadCutoffIso(messageCreatedAt)
+      const previous = pendingReadRef.current
+
+      if (previous && previous.conversationId !== conversationId) {
+        // Oldingi ochiq chat uchun kutilayotgan o'qishni darhol yuboramiz.
+        void flushPendingRead()
+      }
+
+      const current = pendingReadRef.current
+      const lastMessageAt =
+        current &&
+        current.conversationId === conversationId &&
+        Date.parse(current.lastMessageAt) > Date.parse(cutoff)
+          ? current.lastMessageAt
+          : cutoff
+
+      pendingReadRef.current = { conversationId, lastMessageAt }
+      if (pendingReadTimerRef.current) {
+        clearTimeout(pendingReadTimerRef.current)
+      }
+      pendingReadTimerRef.current = setTimeout(() => {
+        pendingReadTimerRef.current = null
+        void flushPendingRead()
+      }, OPEN_CHAT_READ_DEBOUNCE_MS)
+    },
+    [flushPendingRead]
+  )
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && pendingReadRef.current) {
+        void flushPendingRead()
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [flushPendingRead])
+
+  useEffect(() => {
+    return () => {
+      if (unreadRefreshTimerRef.current) {
+        clearTimeout(unreadRefreshTimerRef.current)
+        unreadRefreshTimerRef.current = null
+      }
+      if (pendingReadTimerRef.current) {
+        clearTimeout(pendingReadTimerRef.current)
+        pendingReadTimerRef.current = null
+      }
+    }
+  }, [])
+
   useEffect(() => {
     fetchMessagesRef.current = fetchMessages
   }, [fetchMessages])
@@ -336,8 +462,13 @@ export function InboxPage() {
         }
 
         updateConversation(currentSelected, { unreadCount: 0 })
+        if (isIncoming) {
+          // Lokal 0 qilish yetarli emas — serverda ham o'qilgan deb belgilaymiz,
+          // aks holda unreadCount serverda o'sib boradi (sidebar/badge drift).
+          scheduleOpenChatRead(currentSelected, event.message?.createdAt)
+        }
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-        void globalMutate(INBOX_UNREAD_KEY)
+        requestUnreadRefresh()
         return
       }
 
@@ -363,13 +494,13 @@ export function InboxPage() {
         }
 
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-        void globalMutate(INBOX_UNREAD_KEY)
+        requestUnreadRefresh()
         return
       }
 
       if (hadUnreadBefore && existsInList) {
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-        void globalMutate(INBOX_UNREAD_KEY)
+        requestUnreadRefresh()
       }
     },
     [
@@ -377,6 +508,8 @@ export function InboxPage() {
       applyRealtimeMessage,
       fetchConversations,
       fetchMessages,
+      requestUnreadRefresh,
+      scheduleOpenChatRead,
       selectedId,
       updateConversation,
     ]
@@ -392,7 +525,7 @@ export function InboxPage() {
           clearMessages()
         }
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-        void globalMutate(INBOX_UNREAD_KEY)
+        requestUnreadRefresh()
         return
       }
 
@@ -423,7 +556,7 @@ export function InboxPage() {
         updateConversation(event.conversationId, patch)
       }
     },
-    [clearMessages, removeConversation, showArchived, updateConversation]
+    [clearMessages, removeConversation, requestUnreadRefresh, showArchived, updateConversation]
   )
 
   const handleMessageSent = useCallback(
@@ -514,7 +647,7 @@ export function InboxPage() {
     onUserStatus: handleUserStatus,
     workspaceId,
     userId: meData?.user?.id ?? null,
-    workspaceScopesEnabled: isAdmin,
+    workspaceScopesEnabled: canSubscribeWorkspaceInbox,
   })
 
   useEffect(() => {

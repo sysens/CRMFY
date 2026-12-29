@@ -81,11 +81,18 @@ function mergeWithDefault(apiLayout: StoredWidgetConfig[]): DashboardWidgetConfi
 
   if (normalizedLayout.length === 0) return pinDashboardAdjacentWidgets(DEFAULT_CONFIG)
 
-  const byId = new Map(normalizedLayout.map((item) => [item.id, item]))
-  const merged = normalizedLayout
+  // Takroriy id'lar bo'lsa birinchisi qoladi
+  const seen = new Set<string>()
+  const merged = normalizedLayout.filter((item) => {
+    if (seen.has(item.id)) return false
+    seen.add(item.id)
+    return true
+  })
 
-  const missingDefaults = DEFAULT_CONFIG.filter((defaultItem) => !byId.has(defaultItem.id))
-  return pinDashboardAdjacentWidgets([...merged, ...missingDefaults])
+  // Foydalanuvchi saqlagan tartib saqlanadi — juftlab joylashtirish (pin) faqat
+  // standart tartibga qo'llaniladi; yangi vidjetlar oxiriga qo'shiladi.
+  const missingDefaults = DEFAULT_CONFIG.filter((defaultItem) => !seen.has(defaultItem.id))
+  return [...merged, ...missingDefaults]
 }
 
 export function useDashboardConfig() {

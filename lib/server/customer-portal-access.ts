@@ -1,5 +1,6 @@
 import { getCustomerProfileForContact } from "@/lib/server/customer-profile"
 import { prisma } from "@/lib/server/db"
+import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 import { CustomerPortalAccessStatus, type CustomerPortalAccessStatus as AccessStatus } from "@/lib/shared/prisma-enums"
 import type { CustomerProfile } from "@/lib/types/customer-profile"
 
@@ -51,7 +52,8 @@ export async function requestCustomerPortalAccess(
     select: { id: true, workspaceId: true },
   })
 
-  if (!contact) {
+  // Portal integratsiyasi faqat "tr_residence" moduli yoqilgan workspace'lar uchun ishlaydi
+  if (!contact || !(await isWorkspaceModuleEnabled(contact.workspaceId, "tr_residence"))) {
     return { found: false }
   }
 
@@ -118,7 +120,7 @@ export async function readCustomerPortalProfile(input: {
     select: { id: true, status: true, workspaceId: true, contactId: true },
   })
 
-  if (!grant) {
+  if (!grant || !(await isWorkspaceModuleEnabled(grant.workspaceId, "tr_residence"))) {
     return { kind: "missing_request", status: null }
   }
 

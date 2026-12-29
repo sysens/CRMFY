@@ -62,7 +62,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ faculty: updated })
-})
+}, { requiredModule: "education" })
 
 export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "delete"))) {
@@ -93,4 +93,4 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
   })
   await invalidateUniversitiesCache(auth.workspace.id)
   return jsonSuccess({ success: true })
-})
+}, { requiredModule: "education" })

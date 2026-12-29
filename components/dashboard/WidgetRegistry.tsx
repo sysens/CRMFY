@@ -4,7 +4,7 @@ import React from 'react'
 import { DashboardStatsRow } from './DashboardStatsRow'
 import {
   ConversionFunnelWidget,
-  EmployeePresenceHeatmapWidget,
+  DashboardEmployeePresenceHeatmap,
   PipelineDistributionWidget,
   LeadSourcesWidget,
   SalesActivityWidget,
@@ -30,6 +30,8 @@ interface WidgetRendererProps {
   stats: DashboardStatsResponse | null
   period: string
   pipelineId: string
+  /** 'all' yoki filial id'si — alohida yuklanadigan widgetlar uchun */
+  branchId?: string
   userDisplayName: string
   navigateToDeals: (filters: Record<string, string>) => void
 }
@@ -132,7 +134,7 @@ function prepareFunnelData(pipelines: PipelineStats[], pipelineId: string) {
 
 export function renderWidget(
   id: string,
-  { stats, period, pipelineId, userDisplayName, navigateToDeals }: WidgetRendererProps
+  { stats, period, pipelineId, branchId, userDisplayName, navigateToDeals }: WidgetRendererProps
 ): React.ReactNode {
   const totalDealsValue = stats?.totalOpenValueCents ?? 0
 
@@ -161,7 +163,7 @@ export function renderWidget(
     }
     case 'employee_presence_heatmap':
       return (
-        <EmployeePresenceHeatmapWidget data={stats?.employeePresenceHeatmap ?? null} />
+        <DashboardEmployeePresenceHeatmap branchId={branchId} />
       )
     case 'pipeline_distribution':
       return (
@@ -178,13 +180,14 @@ export function renderWidget(
     case 'top_deals':
       return (
         <TopDealsWidget
+          currency={stats?.currency}
           deals={stats?.topDeals || []}
           onClickDeal={(id) => navigateToDeals({ id })}
         />
       )
     case 'task_calendar':
       return (
-        <DashboardTaskCalendar calendar={stats?.taskCalendar ?? null} />
+        <DashboardTaskCalendar branchId={branchId} />
       )
     case 'sales_activity':
       return (
@@ -193,22 +196,24 @@ export function renderWidget(
           leadSourcesData={prepareLeadSourceChartData(stats?.leadSources ?? [])}
           pipelineDistributionData={prepareSourceChartData(stats?.pipelines ?? [])}
           totalDealsValue={totalDealsValue}
+          currency={stats?.currency}
         />
       )
     case 'manager_performance':
       return (
         <ManagerPerformanceWidget
+          currency={stats?.currency}
           managers={stats?.managers || []}
           onClickManager={(ownerId) => navigateToDeals({ ownerId, showClosed: 'false', dateField: 'createdAt' })}
         />
       )
     case 'branch_performance':
       return (
-        <BranchPerformanceWidget branches={stats?.branches ?? []} />
+        <BranchPerformanceWidget branches={stats?.branches ?? []} currency={stats?.currency} />
       )
     case 'target_vs_actual':
       return (
-        <TargetVsActualWidget stats={stats?.targetStats || null} />
+        <TargetVsActualWidget stats={stats?.targetStats || null} currency={stats?.currency} />
       )
     default:
       return null

@@ -7,6 +7,7 @@ import { sessionManager } from "@/lib/server/telegram-session-manager"
 import { chatValidator } from "@/lib/server/telegram-chat-validator"
 import { cacheWarmer } from "@/lib/server/telegram-cache-warmer"
 import { getIP } from "@/lib/server/rate-limit"
+import { secureCompareSecret } from "@/lib/server/telegram/secure-compare"
 
 /**
  * Telegram Metrics Endpoint
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
     )
   }
   
-  if (!apiKey || apiKey !== expectedApiKey) {
+  if (!apiKey || !secureCompareSecret(apiKey, expectedApiKey)) {
     const ip = getIP(req)
     logger.warn({ ip }, "Unauthorized metrics access attempt")
     return NextResponse.json(

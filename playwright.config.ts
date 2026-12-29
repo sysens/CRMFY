@@ -1,14 +1,8 @@
 import { loadEnvConfig } from '@next/env';
 import { defineConfig, devices } from '@playwright/test';
+import { buildE2EDatabaseUrl } from './scripts/lib/e2e-database-url.mjs';
 
 loadEnvConfig(process.cwd());
-
-function buildE2EDatabaseUrl(baseUrl?: string): string {
-  const fallbackUrl = 'postgresql://postgres:postgres@127.0.0.1:5432/postgres?schema=public'
-  const resolved = new URL(baseUrl || fallbackUrl)
-  resolved.searchParams.set('schema', 'e2e')
-  return resolved.toString()
-}
 
 /**
  * CRMFY E2E Test Configuration
@@ -38,7 +32,6 @@ const defaultSecrets = {
   NEXT_PUBLIC_PUSHER_CLUSTER: 'mt1',
   PUSHER_APP_ID: 'test-app-id',
   PUSHER_SECRET: 'test-pusher-secret',
-  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || 'Anonymed1@',
   E2E_TEST_MODE: '1',
   E2E_RATE_LIMIT_NAMESPACE: defaultE2ERateLimitNamespace,
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || (isSmokeRun ? '1' : '0'),
@@ -74,7 +67,6 @@ const webServerEnv = {
         defaultSecrets.DIRECT_URL,
     ),
   REDIS_URL: process.env.E2E_REDIS_URL || process.env.REDIS_URL || defaultSecrets.REDIS_URL,
-  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || defaultSecrets.ADMIN_PASSWORD,
   DISABLE_SENTRY_BUILD: process.env.DISABLE_SENTRY_BUILD || defaultSecrets.DISABLE_SENTRY_BUILD,
   E2E_TEST_MODE: process.env.E2E_TEST_MODE || defaultSecrets.E2E_TEST_MODE,
   E2E_MIGRATE_ON_BOOT:

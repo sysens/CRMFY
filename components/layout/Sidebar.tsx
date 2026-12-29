@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useMemo } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import Image from 'next/image'
 import useSWR, { mutate as globalMutate } from 'swr'
 import {
@@ -38,6 +38,7 @@ import {
 import { cn } from '@/lib/utils'
 import { usePusher } from '@/lib/client/use-pusher'
 import type { ConversationUpdatedEvent, MessageReceivedEvent } from '@/lib/types/pusher'
+import { isModuleEnabled, type WorkspaceSettingsDto } from '@/lib/shared/workspace-modules'
 
 const meFetcher = (url: string) =>
   fetch(url, { credentials: 'include' }).then((res) =>
@@ -92,6 +93,7 @@ interface SidebarMeResponse {
   membership?: {
     role?: 'admin' | 'custom'
   }
+  workspaceSettings?: WorkspaceSettingsDto | null
 }
 
 interface MenuItem {
@@ -111,6 +113,9 @@ const EMPTY_PERMISSION_MATRIX: PermissionMatrix = {}
 const UNREAD_KEY = '/api/inbox/unread-count'
 const ME_KEY = '/api/me'
 const PERMISSIONS_KEY = '/api/me/permissions'
+// Har bir message.received uchun unread-count so'ralmasin: trailing debounce + max kutish.
+export const UNREAD_REFRESH_DEBOUNCE_MS = 1500
+const UNREAD_REFRESH_MAX_WAIT_MS = 5000
 
 export function shouldRefreshUnreadCount(event: ConversationUpdatedEvent): boolean {
   return (
@@ -141,6 +146,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   const inboxUnread = unreadData?.totalUnread ?? 0
   const permissions = permissionsData?.permissions ?? EMPTY_PERMISSION_MATRIX
   const canSubscribeWorkspaceInbox = isWorkspaceAdmin || Boolean(permissions.inbox?.view_all)
+  const educationEnabled = isModuleEnabled(meData?.workspaceSettings?.enabledModules, 'education')
 
   const can = useCallback(
     (resource: string, action = 'view') =>
@@ -154,17 +160,47 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
     }
   }, [])
 
-  const handleMessageReceived = useCallback((_event: MessageReceivedEvent) => {
-    void mutateUnread()
+  const unreadRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const unreadRefreshFirstRequestedAtRef = useRef<number | null>(null)
+
+  const scheduleUnreadRefresh = useCallback(() => {
+    const now = Date.now()
+    if (unreadRefreshFirstRequestedAtRef.current === null) {
+      unreadRefreshFirstRequestedAtRef.current = now
+    }
+    const waitedMs = now - unreadRefreshFirstRequestedAtRef.current
+    const delayMs = Math.max(0, Math.min(UNREAD_REFRESH_DEBOUNCE_MS, UNREAD_REFRESH_MAX_WAIT_MS - waitedMs))
+
+    if (unreadRefreshTimerRef.current) {
+      clearTimeout(unreadRefreshTimerRef.current)
+    }
+    unreadRefreshTimerRef.current = setTimeout(() => {
+      unreadRefreshTimerRef.current = null
+      unreadRefreshFirstRequestedAtRef.current = null
+      void mutateUnread()
+    }, delayMs)
   }, [mutateUnread])
+
+  useEffect(() => {
+    return () => {
+      if (unreadRefreshTimerRef.current) {
+        clearTimeout(unreadRefreshTimerRef.current)
+        unreadRefreshTimerRef.current = null
+      }
+    }
+  }, [])
+
+  const handleMessageReceived = useCallback((_event: MessageReceivedEvent) => {
+    scheduleUnreadRefresh()
+  }, [scheduleUnreadRefresh])
 
   const handleConversationUpdate = useCallback(
     (event: ConversationUpdatedEvent) => {
       if (shouldRefreshUnreadCount(event)) {
-        void mutateUnread()
+        scheduleUnreadRefresh()
       }
     },
-    [mutateUnread]
+    [scheduleUnreadRefresh]
   )
 
   usePusher({
@@ -182,15 +218,15 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
 
     if (can('leads')) items.push({ icon: Zap, label: 'Lidlar', id: 'leads' })
     if (can('deals')) items.push({ icon: DollarSign, label: 'Bitim', id: 'deals' })
-    if (can('applications')) items.push({ icon: Briefcase, label: 'Hujjatlar', id: 'applications' })
+    if (educationEnabled && can('applications')) items.push({ icon: Briefcase, label: 'Hujjatlar', id: 'applications' })
     // Talabalar — Hujjatlar tagida, faqat workspace admin uchun
-    if (isWorkspaceAdmin) items.push({ icon: GraduationCap, label: 'Talabalar', id: 'students' })
+    if (educationEnabled && isWorkspaceAdmin) items.push({ icon: GraduationCap, label: 'Talabalar', id: 'students' })
     if (can('contacts')) items.push({ icon: Users, label: 'Mijozlar', id: 'contacts' })
     if (can('inbox')) items.push({ icon: MessageSquare, label: 'Xabarlar', id: 'inbox', badge: inboxUnread })
     if (can('tasks')) items.push({ icon: ListTodo, label: 'Vazifalar', id: 'tasks' })
     if (can('analytics')) items.push({ icon: PieChart, label: 'Analitika', id: 'analytics' })
     if (can('members')) items.push({ icon: History, label: 'Ish vaqti', id: 'presence' })
-    if (can('universities')) items.push({ icon: GraduationCap, label: 'Universitetlar', id: 'universities' })
+    if (educationEnabled && can('universities')) items.push({ icon: GraduationCap, label: 'Universitetlar', id: 'universities' })
     if (workspaceId) items.push({ icon: Settings, label: 'Sozlamalar', id: 'settings' })
 
     if (isWorkspaceAdmin) {
@@ -203,7 +239,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
     if (isAdmin) items.push({ icon: ShieldCheck, label: 'Tizim admini', id: 'administrator' })
 
     return items
-  }, [can, inboxUnread, isAdmin, isWorkspaceAdmin, workspaceId])
+  }, [can, educationEnabled, inboxUnread, isAdmin, isWorkspaceAdmin, workspaceId])
 
   const workspaceName = meData?.workspace?.name?.trim() || 'CRMFY'
 

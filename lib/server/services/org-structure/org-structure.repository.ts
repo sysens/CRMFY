@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { OrgStructureValidationError } from "./org-structure.errors"
 import type {
   OrgStructureFilters,
   OrgStructureMemberRecord,
@@ -590,7 +591,7 @@ export async function deleteOrgUnit(workspaceId: string, orgUnitId: string): Pro
       return false
     }
     if (existing.type === "ROOT") {
-      throw new Error("Workspace asosiy tuzilmasini o'chirib bo'lmaydi")
+      throw new OrgStructureValidationError("Workspace asosiy tuzilmasini o'chirib bo'lmaydi")
     }
 
     const childCount = await tx.orgUnit.count({
@@ -600,7 +601,7 @@ export async function deleteOrgUnit(workspaceId: string, orgUnitId: string): Pro
       },
     })
     if (childCount > 0) {
-      throw new Error("Ichida bo'lim yoki jamoalari bor tuzilmani o'chirib bo'lmaydi")
+      throw new OrgStructureValidationError("Ichida bo'lim yoki jamoalari bor tuzilmani o'chirib bo'lmaydi")
     }
 
     await tx.workspaceMember.updateMany({

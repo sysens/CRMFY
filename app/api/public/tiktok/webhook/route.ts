@@ -9,7 +9,7 @@ import { logger } from "@/lib/server/logger"
 import { processTikTokWebhook } from "@/lib/server/tiktok-client"
 import { verifyTikTokSignature } from "@/lib/server/webhook-verification"
 import { resolveConnectedAccountResolution } from "@/lib/server/channel-account-resolution"
-import { protectWebhookRequest } from "@/lib/server/webhook-security"
+import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 function isDuplicateError(error: unknown) {
@@ -150,7 +150,12 @@ export async function POST(req: NextRequest) {
       return protectionResponse
     }
 
-    const rawBody = await req.text()
+    // Enforce the size cap on the actual bytes (Content-Length may be absent or wrong).
+    const bodyResult = await readWebhookBodyWithLimit(req, 128 * 1024)
+    if (!bodyResult.ok) {
+      return bodyResult.response
+    }
+    const rawBody = bodyResult.text
     const signature =
       req.headers.get("tiktok-signature") ||
       req.headers.get("x-tiktok-signature") ||

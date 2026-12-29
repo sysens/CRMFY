@@ -15,8 +15,17 @@ import {
   API_DEALS,
   FETCH_TIMEOUT_MS,
   ERROR_UPDATE_DEAL,
+  ERROR_DEAL_VERSION_CONFLICT,
   SUCCESS_DEAL_UPDATED,
 } from '../constants'
+
+/** Server optimistic locking xatosi (HTTP 409) */
+class DealVersionConflictError extends Error {
+  constructor() {
+    super('Deal version conflict')
+    this.name = 'DealVersionConflictError'
+  }
+}
 
 interface UseDealEditProps {
   deal: Deal | null
@@ -67,7 +76,10 @@ export function useDealEdit({
     // Validate
     const validation = validateDealEdit(editForm)
     if (!validation.success) {
-      setValidationErrors(validation.errors || {})
+      const errors = validation.errors || {}
+      setValidationErrors(errors)
+      const firstError = Object.values(errors)[0]
+      if (firstError) toast.error(firstError)
       return
     }
 
@@ -85,9 +97,15 @@ export function useDealEdit({
     }, FETCH_TIMEOUT_MS)
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      // Optimistic locking: server versiya mos kelmasa 409 VERSION_CONFLICT qaytaradi.
+      if (typeof deal.version === 'number' && Number.isFinite(deal.version)) {
+        headers['x-deal-version'] = String(deal.version)
+      }
+
       const res = await fetchWithCsrf(`${API_DEALS}/${deal.id}`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           title: editForm.title.trim(),
           valueCents: valueToCents(editForm.value),
@@ -97,6 +115,10 @@ export function useDealEdit({
       })
 
       clearTimeout(timeoutId)
+
+      if (res.status === 409) {
+        throw new DealVersionConflictError()
+      }
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({ error: `HTTP error! status: ${res.status}` }))
@@ -111,7 +133,20 @@ export function useDealEdit({
     } catch (err) {
       clearTimeout(timeoutId)
 
-      if (err instanceof Error && err.name !== 'AbortError') {
+      if (err instanceof DealVersionConflictError) {
+        // Bitim boshqa foydalanuvchi tomonidan o'zgartirilgan: yangi ma'lumotlarni yuklaymiz,
+        // tahrirlash rejimi ochiq qoladi — foydalanuvchi qayta urinib ko'rishi mumkin.
+        toast.error(ERROR_DEAL_VERSION_CONFLICT)
+        try {
+          await onRefetch()
+          onUpdated?.()
+        } catch (refetchErr) {
+          Sentry.captureException(refetchErr, {
+            tags: { component: 'DealDetailModal', action: 'refetch-after-conflict' },
+            extra: { dealId: deal.id },
+          })
+        }
+      } else if (err instanceof Error && err.name !== 'AbortError') {
         toast.error(ERROR_UPDATE_DEAL)
         Sentry.captureException(err, {
           tags: { component: 'DealDetailModal', action: 'update-deal' },

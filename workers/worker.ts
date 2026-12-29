@@ -1,6 +1,9 @@
 import "dotenv/config"
 
+import { randomUUID } from "node:crypto"
+
 import { createWorker } from "../lib/server/queue"
+import { redis } from "../lib/server/redis"
 import { APP_EVENTS_QUEUE, type AppEvent, recordTimelineEvent } from "../lib/server/events"
 import {
   DELAYED_AUTOMATION_QUEUE,
@@ -45,23 +48,90 @@ import {
 import { processLeadSlaMonitor } from "../lib/server/services/lead-sla-monitor.service"
 import { drainAllCentralizedUnassignedLeads } from "../lib/server/services/lead-distribution.service"
 
-const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data) => {
-  const event = data as AppEvent
-  const skipTimelineRecord = data.skipTimelineRecord === true
+// ============================================
+// Process-level safety net: a worker in an unknown state after an uncaught exception /
+// unhandled rejection must not keep consuming jobs. lib/server/logger.ts registers the
+// process handlers; for the "worker" role they log fatal, flush alerts and exit(1) so the
+// supervisor restarts the process (expected Telegram background timeouts are ignored).
+// ============================================
+if (!process.env.CRMFY_PROCESS_ROLE?.trim()) {
+  process.env.CRMFY_PROCESS_ROLE = "worker"
+}
 
-  if (!skipTimelineRecord && event.entityType && event.entityId) {
-    await recordTimelineEvent({
-      workspaceId: event.workspaceId,
-      entityType: event.entityType,
-      entityId: event.entityId,
-      type: event.name,
-      payload: event.payload,
+// ============================================
+// Scheduler locks: several worker replicas may run; each periodic task must run on only one.
+// ============================================
+const RELEASE_SCHEDULER_LOCK_SCRIPT =
+  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
+
+async function runWithSchedulerLock(
+  name: string,
+  ttlMs: number,
+  task: () => Promise<void>
+): Promise<boolean> {
+  const key = `scheduler:lock:${name}`
+  const token = randomUUID()
+  let acquired = false
+  try {
+    acquired = (await redis.set(key, token, { px: ttlMs, nx: true })) === "OK"
+  } catch (err) {
+    logger.warn({ err, scheduler: name }, "[scheduler] lock unavailable, skipping this run")
+    return false
+  }
+  if (!acquired) return false
+
+  try {
+    await task()
+  } finally {
+    await redis.eval(RELEASE_SCHEDULER_LOCK_SCRIPT, [key], [token]).catch((err: unknown) => {
+      logger.warn({ err, scheduler: name }, "[scheduler] failed to release lock")
     })
   }
+  return true
+}
 
-  await handleAutomationsForEvent(event)
-  await handleWorkflowsForEvent(event)
-  await dispatchWebhooksForEvent(event)
+const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QUEUE, async (data, ctx) => {
+  const event = data as AppEvent
+  const skipTimelineRecord = data.skipTimelineRecord === true
+  const failedSteps: string[] = []
+
+  // Each consumer is tracked separately: on retry only the consumers that failed are
+  // re-run, so a webhook failure no longer re-executes automations (duplicate SMS/emails).
+  const runStep = async (step: string, fn: () => Promise<unknown>) => {
+    if (ctx.isStepCompleted(step)) return
+    try {
+      await fn()
+      ctx.markStepCompleted(step)
+    } catch (err) {
+      failedSteps.push(step)
+      logger.error(
+        { err, step, event: event.name, workspaceId: event.workspaceId, attempt: ctx.attempt },
+        "[worker] app event consumer failed"
+      )
+    }
+  }
+
+  if (!skipTimelineRecord && event.entityType && event.entityId) {
+    const entityType = event.entityType
+    const entityId = event.entityId
+    await runStep("timeline", () =>
+      recordTimelineEvent({
+        workspaceId: event.workspaceId,
+        entityType,
+        entityId,
+        type: event.name,
+        payload: event.payload,
+      })
+    )
+  }
+
+  await runStep("automations", () => handleAutomationsForEvent(event))
+  await runStep("workflows", () => handleWorkflowsForEvent(event))
+  await runStep("webhooks", () => dispatchWebhooksForEvent(event))
+
+  if (failedSteps.length > 0) {
+    throw new Error(`app_event_consumers_failed:${failedSteps.join(",")}`)
+  }
 })
 
 const inboundWorker = createWorker<InboundMessageJob & { [key: string]: unknown }>(INBOUND_MESSAGE_QUEUE, async (data) => {
@@ -108,9 +178,9 @@ const pdfWorker = createWorker<PdfProcessingJob>(PDF_PROCESSING_QUEUE, async (da
 // Real-time chiquvchi xabarlar uchun tezroq poll (300ms) – useBlocking: false va pollInterval: 300
 const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknown }>(
   OUTBOUND_MESSAGE_QUEUE,
-  async (data) => {
+  async (data, ctx) => {
     try {
-      await processOutboundMessage(data as OutboundMessageJob)
+      await processOutboundMessage(data as OutboundMessageJob, ctx)
     } catch (err) {
       logger.error({ err }, "[outbound] job failed")
       throw err
@@ -131,7 +201,9 @@ startOutboxEventWorker()
 startTelegramHealthCheck()
 startTelegramMediaWorker()
 startTelegramMonitoringBot()
-void startTelegramBridge()
+startTelegramBridge().catch((err: unknown) => {
+  logger.error({ err }, "[telegram] bridge failed to start")
+})
 
 logger.info({ queue: APP_EVENTS_QUEUE }, "[worker] listening on queue")
 logger.info({ queue: INBOUND_MESSAGE_QUEUE }, "[inbound] listening on queue")
@@ -156,6 +228,7 @@ let zernioInboxBackoffUntilMs = 0
 let zernioInboxBackoffMs = 0
 const ZERNIO_INBOX_MAX_BACKOFF_MS = 10 * 60 * 1000
 let leadDistributionDrainRunning = false
+const SCHEDULER_LOCK_TTL_MS = 10 * 60 * 1000
 
 // Telegram clients are now handled by the bridge/microservice
 // initializeAllClients()
@@ -174,25 +247,27 @@ setInterval(async () => {
 
   zernioInboxSyncRunning = true
   try {
-    const result = await syncConnectedZernioInboxes({
-      limitAccounts: 20,
-      conversationLimit: 50,
-      messageLimit: 100,
-    })
-    if (result.rateLimited) {
-      zernioInboxBackoffMs = Math.min(
-        zernioInboxBackoffMs > 0 ? zernioInboxBackoffMs * 2 : 60_000,
-        ZERNIO_INBOX_MAX_BACKOFF_MS
-      )
-      zernioInboxBackoffUntilMs = Date.now() + zernioInboxBackoffMs
-      logger.warn({ ...result, backoffMs: zernioInboxBackoffMs }, "[zernio] inbox sync rate limited")
-      return
-    }
+    await runWithSchedulerLock("zernio-inbox-sync", SCHEDULER_LOCK_TTL_MS, async () => {
+      const result = await syncConnectedZernioInboxes({
+        limitAccounts: 20,
+        conversationLimit: 50,
+        messageLimit: 100,
+      })
+      if (result.rateLimited) {
+        zernioInboxBackoffMs = Math.min(
+          zernioInboxBackoffMs > 0 ? zernioInboxBackoffMs * 2 : 60_000,
+          ZERNIO_INBOX_MAX_BACKOFF_MS
+        )
+        zernioInboxBackoffUntilMs = Date.now() + zernioInboxBackoffMs
+        logger.warn({ ...result, backoffMs: zernioInboxBackoffMs }, "[zernio] inbox sync rate limited")
+        return
+      }
 
-    zernioInboxBackoffMs = 0
-    if (result.accounts > 0 || result.errors.length > 0) {
-      logger.info(result, "[zernio] inbox sync completed")
-    }
+      zernioInboxBackoffMs = 0
+      if (result.accounts > 0 || result.errors.length > 0) {
+        logger.info(result, "[zernio] inbox sync completed")
+      }
+    })
   } catch (err) {
     zernioInboxBackoffMs = Math.min(
       zernioInboxBackoffMs > 0 ? zernioInboxBackoffMs * 2 : 60_000,
@@ -213,11 +288,13 @@ setInterval(async () => {
 
   taskReminderRunning = true
   try {
-    const count = await processTaskReminders()
-    taskReminderBackoffMs = 0
-    if (count > 0) {
-      logger.info({ count }, "[tasks] Processed task reminders")
-    }
+    await runWithSchedulerLock("task-reminders", SCHEDULER_LOCK_TTL_MS, async () => {
+      const count = await processTaskReminders()
+      taskReminderBackoffMs = 0
+      if (count > 0) {
+        logger.info({ count }, "[tasks] Processed task reminders")
+      }
+    })
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
       taskReminderBackoffMs = Math.min(
@@ -235,13 +312,37 @@ setInterval(async () => {
   }
 }, 60 * 1000)
 
-setInterval(async () => {
+// Trash purge runs once per ~day across all worker replicas. A Redis "last run" marker
+// (instead of a bare 24h setInterval) makes it run shortly after startup and survive restarts.
+const TRASH_PURGE_MARKER_KEY = "scheduler:trash-purge:last-run"
+const TRASH_PURGE_MIN_INTERVAL_MS = 23 * 60 * 60 * 1000
+
+async function runTrashPurgeIfDue() {
   if (trashPurgeRunning) return
   trashPurgeRunning = true
   try {
-    const count = await purgeOldTrash()
-    if (count > 0) {
-      logger.info({ count }, "[cleanup] Purged old trash items")
+    let due = false
+    try {
+      due =
+        (await redis.set(TRASH_PURGE_MARKER_KEY, String(Date.now()), {
+          px: TRASH_PURGE_MIN_INTERVAL_MS,
+          nx: true,
+        })) === "OK"
+    } catch (err) {
+      logger.warn({ err }, "[cleanup] Trash purge marker unavailable, skipping this check")
+      return
+    }
+    if (!due) return
+
+    try {
+      const count = await purgeOldTrash()
+      if (count > 0) {
+        logger.info({ count }, "[cleanup] Purged old trash items")
+      }
+    } catch (err) {
+      // Allow the next hourly check to retry.
+      await redis.del(TRASH_PURGE_MARKER_KEY).catch(() => 0)
+      throw err
     }
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
@@ -253,20 +354,29 @@ setInterval(async () => {
   } finally {
     trashPurgeRunning = false
   }
-}, 24 * 60 * 60 * 1000)
+}
+
+setTimeout(() => {
+  void runTrashPurgeIfDue()
+}, 2 * 60 * 1000).unref()
+setInterval(() => {
+  void runTrashPurgeIfDue()
+}, 60 * 60 * 1000)
 
 setInterval(async () => {
   if (leadDistributionDrainRunning) return
   leadDistributionDrainRunning = true
   try {
-    const result = await drainAllCentralizedUnassignedLeads({
-      workspaceLimit: 100,
-      leadLimitPerWorkspace: 50,
-      source: "worker_interval",
+    await runWithSchedulerLock("lead-distribution-drain", SCHEDULER_LOCK_TTL_MS, async () => {
+      const result = await drainAllCentralizedUnassignedLeads({
+        workspaceLimit: 100,
+        leadLimitPerWorkspace: 50,
+        source: "worker_interval",
+      })
+      if (result.assigned > 0) {
+        logger.info(result, "[lead-distribution] Worker backlog drain assigned leads")
+      }
     })
-    if (result.assigned > 0) {
-      logger.info(result, "[lead-distribution] Worker backlog drain assigned leads")
-    }
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
       await recoverPrismaAfterPoolPressure("lead-distribution-drain")
@@ -289,7 +399,9 @@ setInterval(async () => {
   if (salaryLateRunning) return
   salaryLateRunning = true
   try {
-    await processSalaryLatePenalties()
+    await runWithSchedulerLock("salary-late-check", SCHEDULER_LOCK_TTL_MS, async () => {
+      await processSalaryLatePenalties()
+    })
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
       await recoverPrismaAfterPoolPressure("salary-late-check")
@@ -309,7 +421,9 @@ setInterval(async () => {
   if (leadSlaMonitorRunning) return
   leadSlaMonitorRunning = true
   try {
-    await processLeadSlaMonitor()
+    await runWithSchedulerLock("lead-sla-monitor", SCHEDULER_LOCK_TTL_MS, async () => {
+      await processLeadSlaMonitor()
+    })
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
       await recoverPrismaAfterPoolPressure("lead-sla-monitor")
@@ -328,7 +442,9 @@ setInterval(async () => {
   if (now.getUTCHours() < 22) return
   salaryAccrualRunning = true
   try {
-    await processDailySalaryAccrual(now)
+    await runWithSchedulerLock("salary-daily-accrual", SCHEDULER_LOCK_TTL_MS, async () => {
+      await processDailySalaryAccrual(now)
+    })
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
       await recoverPrismaAfterPoolPressure("salary-daily-accrual")

@@ -24,11 +24,14 @@ const updateExecution = vi.fn()
 const createExecutionStep = vi.fn()
 const updateExecutionStep = vi.fn()
 const createApproval = vi.fn()
-const updateApproval = vi.fn()
-const findPendingApproval = vi.fn()
+const decideApproval = vi.fn()
+const findApprovalForWorkflow = vi.fn()
 const createFormRequest = vi.fn()
-const updateFormRequest = vi.fn()
-const findPendingFormRequest = vi.fn()
+const submitFormRequest = vi.fn()
+const findFormRequestForWorkflow = vi.fn()
+const findWorkspaceMemberUserIds = vi.fn()
+const isWorkspaceMember = vi.fn()
+const findWorkspaceOrgUnitIds = vi.fn()
 const listExecutions = vi.fn()
 const findExecutionById = vi.fn()
 const findExecutionRecord = vi.fn()
@@ -45,6 +48,7 @@ const enqueueWebhookDelivery = vi.fn()
 const emitEvent = vi.fn()
 const resolveManagerUserId = vi.fn()
 const resolveMembershipOrgUnitId = vi.fn()
+const isWorkspaceModuleEnabled = vi.fn()
 
 vi.mock("@/lib/server/queue", () => ({
   createQueue: vi.fn(() => ({
@@ -64,11 +68,14 @@ vi.mock("@/lib/server/services/workflow/workflow.repository", () => ({
   createExecutionStep,
   updateExecutionStep,
   createApproval,
-  updateApproval,
-  findPendingApproval,
+  decideApproval,
+  findApprovalForWorkflow,
   createFormRequest,
-  updateFormRequest,
-  findPendingFormRequest,
+  submitFormRequest,
+  findFormRequestForWorkflow,
+  findWorkspaceMemberUserIds,
+  isWorkspaceMember,
+  findWorkspaceOrgUnitIds,
   listExecutions,
   findExecutionById,
   findExecutionRecord,
@@ -91,12 +98,30 @@ vi.mock("@/lib/server/webhooks", () => ({
 
 vi.mock("@/lib/server/events", () => ({
   emitEvent,
+  AUTOMATION_MAX_DEPTH: 3,
+  getAutomationDepth: (event: { payload?: Record<string, unknown> } | null | undefined) => {
+    const raw = event?.payload?.automationDepth
+    return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0
+  },
 }))
 
 vi.mock("@/lib/server/services/org-structure", () => ({
   orgStructureService: {
     resolveManagerUserId,
     resolveMembershipOrgUnitId,
+  },
+}))
+
+vi.mock("@/lib/server/workspace-settings", () => ({
+  isWorkspaceModuleEnabled,
+}))
+
+vi.mock("@/lib/server/logger", () => ({
+  logger: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
   },
 }))
 
@@ -186,6 +211,7 @@ function createApprovalRecord(overrides: Partial<WorkflowApprovalRecord>): Workf
     status: overrides.status ?? "pending",
     requestedAt: overrides.requestedAt ?? new Date("2026-04-22T09:00:00.000Z"),
     decidedAt: overrides.decidedAt ?? null,
+    decidedByUserId: overrides.decidedByUserId ?? null,
     decisionNote: overrides.decisionNote ?? null,
   }
 }
@@ -206,8 +232,11 @@ function createFormRequestRecord(overrides: Partial<WorkflowFormRequestRecord>):
     submissionJson: overrides.submissionJson ?? null,
     requestedAt: overrides.requestedAt ?? new Date("2026-04-22T09:00:00.000Z"),
     submittedAt: overrides.submittedAt ?? null,
+    submittedByUserId: overrides.submittedByUserId ?? null,
   }
 }
+
+const OWNER_ACTOR = { userId: "owner-1", isWorkspaceAdmin: false }
 
 describe("WorkflowService runtime", () => {
   beforeEach(() => {
@@ -236,11 +265,15 @@ describe("WorkflowService runtime", () => {
     }))
     updateExecutionStep.mockResolvedValue(undefined)
     createApproval.mockResolvedValue(createApprovalRecord({}))
-    updateApproval.mockResolvedValue(undefined)
-    findPendingApproval.mockResolvedValue(null)
+    decideApproval.mockResolvedValue(true)
+    findApprovalForWorkflow.mockResolvedValue(null)
     createFormRequest.mockResolvedValue(createFormRequestRecord({}))
-    updateFormRequest.mockResolvedValue(undefined)
-    findPendingFormRequest.mockResolvedValue(null)
+    submitFormRequest.mockResolvedValue(true)
+    findFormRequestForWorkflow.mockResolvedValue(null)
+    findWorkspaceMemberUserIds.mockImplementation(async (_workspaceId: string, userIds: string[]) => new Set(userIds))
+    isWorkspaceMember.mockResolvedValue(true)
+    findWorkspaceOrgUnitIds.mockImplementation(async (_workspaceId: string, orgUnitIds: string[]) => new Set(orgUnitIds))
+    isWorkspaceModuleEnabled.mockResolvedValue(true)
     listExecutions.mockResolvedValue([])
     findExecutionById.mockResolvedValue(createExecutionDetails({}))
     findExecutionRecord.mockResolvedValue(createExecutionRecord({}))
@@ -490,7 +523,7 @@ describe("WorkflowService runtime", () => {
       type: "send_notification",
       config: { title: "Rejected", message: "Rejected flow", targetType: "owner" },
     })
-    findPendingApproval.mockResolvedValue(createApprovalRecord({ id: "approval-1", executionId: "exec-approval" }))
+    findApprovalForWorkflow.mockResolvedValue(createApprovalRecord({ id: "approval-1", executionId: "exec-approval" }))
     findExecutionRecord.mockResolvedValue(
       createExecutionRecord({
         id: "exec-approval",
@@ -509,13 +542,16 @@ describe("WorkflowService runtime", () => {
     const { WorkflowService } = await import("@/lib/server/services/workflow")
     const service = new WorkflowService()
 
-    await service.approve("ws-1", "wf-1", "approval-1", "looks good")
+    await service.approve("ws-1", "wf-1", "approval-1", "looks good", OWNER_ACTOR)
 
-    expect(updateApproval).toHaveBeenCalledWith(
+    expect(findApprovalForWorkflow).toHaveBeenCalledWith("ws-1", "wf-1", "approval-1")
+    expect(decideApproval).toHaveBeenCalledWith(
+      "ws-1",
       "approval-1",
       expect.objectContaining({
         status: "approved",
         decisionNote: "looks good",
+        decidedByUserId: "owner-1",
       })
     )
     expect(updateExecutionStep).toHaveBeenCalledWith(
@@ -561,7 +597,7 @@ describe("WorkflowService runtime", () => {
       type: "send_notification",
       config: { title: "Form rejected", message: "No branch", targetType: "owner" },
     })
-    findPendingFormRequest.mockResolvedValue(
+    findFormRequestForWorkflow.mockResolvedValue(
       createFormRequestRecord({ id: "form-1", executionId: "exec-form" })
     )
     findExecutionRecord.mockResolvedValue(
@@ -584,13 +620,14 @@ describe("WorkflowService runtime", () => {
     const { WorkflowService } = await import("@/lib/server/services/workflow")
     const service = new WorkflowService()
 
-    await service.submitForm("ws-1", "wf-1", "form-1", { choice: "yes" })
+    await service.submitForm("ws-1", "wf-1", "form-1", { choice: "yes" }, OWNER_ACTOR)
 
-    expect(updateFormRequest).toHaveBeenCalledWith(
+    expect(submitFormRequest).toHaveBeenCalledWith(
+      "ws-1",
       "form-1",
       expect.objectContaining({
-        status: "submitted",
         submissionJson: { choice: "yes" },
+        submittedByUserId: "owner-1",
       })
     )
     expect(createExecutionStep).toHaveBeenCalledWith(
@@ -606,5 +643,542 @@ describe("WorkflowService runtime", () => {
         dedupeKey: "exec-form:node-approved",
       })
     )
+  })
+
+  describe("approval / form decision security", () => {
+    const approvalNode = createNode({
+      id: "node-approval",
+      type: "approval",
+      config: { title: "Approve" },
+      nextNodes: ["node-approved", "node-rejected"],
+    })
+    const approvedNode = createNode({
+      id: "node-approved",
+      type: "send_notification",
+      config: { title: "Approved", message: "Approved flow", targetType: "owner" },
+    })
+    const rejectedNode = createNode({
+      id: "node-rejected",
+      type: "send_notification",
+      config: { title: "Rejected", message: "Rejected flow", targetType: "owner" },
+    })
+
+    beforeEach(() => {
+      findExecutionRecord.mockResolvedValue(
+        createExecutionRecord({
+          id: "exec-approval",
+          status: "waiting",
+          currentNodeId: "node-approval",
+          waitingFor: "approval",
+        })
+      )
+      findWorkflowById.mockResolvedValue(createWorkflowRecord({ nodes: [approvalNode, approvedNode, rejectedNode] }))
+      findExecutionById.mockResolvedValue(createExecutionDetails({ id: "exec-approval" }))
+    })
+
+    it("rejects approval by a user who is not the target (403) without touching state", async () => {
+      findApprovalForWorkflow.mockResolvedValue(
+        createApprovalRecord({ id: "approval-1", executionId: "exec-approval", targetUserId: "owner-1" })
+      )
+
+      const { WorkflowService, WorkflowServiceError } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      const error = await service
+        .approve("ws-1", "wf-1", "approval-1", null, { userId: "intruder-1", isWorkspaceAdmin: false })
+        .catch((err: unknown) => err)
+
+      expect(error).toBeInstanceOf(WorkflowServiceError)
+      expect((error as InstanceType<typeof WorkflowServiceError>).status).toBe(403)
+      expect(decideApproval).not.toHaveBeenCalled()
+      expect(updateExecutionStep).not.toHaveBeenCalled()
+      expect(createWorkflowNotification).not.toHaveBeenCalled()
+    })
+
+    it("returns 404 when the approval does not belong to this workspace/workflow", async () => {
+      findApprovalForWorkflow.mockResolvedValue(null)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.approve("ws-1", "wf-other", "approval-1", null, OWNER_ACTOR)
+      ).rejects.toMatchObject({ status: 404 })
+      expect(findApprovalForWorkflow).toHaveBeenCalledWith("ws-1", "wf-other", "approval-1")
+      expect(decideApproval).not.toHaveBeenCalled()
+    })
+
+    it("returns 409 for an already decided approval", async () => {
+      findApprovalForWorkflow.mockResolvedValue(
+        createApprovalRecord({ id: "approval-1", executionId: "exec-approval", status: "approved" })
+      )
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.approve("ws-1", "wf-1", "approval-1", null, OWNER_ACTOR)
+      ).rejects.toMatchObject({ status: 409 })
+      expect(decideApproval).not.toHaveBeenCalled()
+      expect(createWorkflowNotification).not.toHaveBeenCalled()
+    })
+
+    it("returns 409 and does not resume when a concurrent request already decided it", async () => {
+      findApprovalForWorkflow.mockResolvedValue(
+        createApprovalRecord({ id: "approval-1", executionId: "exec-approval" })
+      )
+      decideApproval.mockResolvedValue(false)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.approve("ws-1", "wf-1", "approval-1", null, OWNER_ACTOR)
+      ).rejects.toMatchObject({ status: 409 })
+      expect(updateExecutionStep).not.toHaveBeenCalled()
+      expect(updateExecution).not.toHaveBeenCalled()
+      expect(createWorkflowNotification).not.toHaveBeenCalled()
+    })
+
+    it("allows a workspace admin to decide an approval targeted at someone else", async () => {
+      findApprovalForWorkflow.mockResolvedValue(
+        createApprovalRecord({ id: "approval-1", executionId: "exec-approval", targetUserId: "owner-1" })
+      )
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.approve("ws-1", "wf-1", "approval-1", null, { userId: "admin-1", isWorkspaceAdmin: true })
+
+      expect(decideApproval).toHaveBeenCalledWith(
+        "ws-1",
+        "approval-1",
+        expect.objectContaining({ status: "approved", decidedByUserId: "admin-1" })
+      )
+      expect(createWorkflowNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Approved" })
+      )
+    })
+
+    it("allows the current manager of the target org unit to decide", async () => {
+      findApprovalForWorkflow.mockResolvedValue(
+        createApprovalRecord({
+          id: "approval-1",
+          executionId: "exec-approval",
+          targetType: "org_manager",
+          targetUserId: "old-manager",
+          targetOrgUnitId: "org-1",
+        })
+      )
+      resolveManagerUserId.mockResolvedValue("new-manager")
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.reject("ws-1", "wf-1", "approval-1", "no", { userId: "new-manager", isWorkspaceAdmin: false })
+
+      expect(resolveManagerUserId).toHaveBeenCalledWith("ws-1", "org-1")
+      expect(decideApproval).toHaveBeenCalledWith(
+        "ws-1",
+        "approval-1",
+        expect.objectContaining({ status: "rejected", decisionNote: "no", decidedByUserId: "new-manager" })
+      )
+      expect(updateExecutionStep).toHaveBeenCalledWith(
+        "step-approval",
+        expect.objectContaining({ status: "failed", output: { decision: "rejected" } })
+      )
+      expect(createWorkflowNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "Rejected", dedupeKey: "exec-approval:node-rejected" })
+      )
+    })
+
+    it("does not resume an execution that is no longer waiting for the approval", async () => {
+      findApprovalForWorkflow.mockResolvedValue(
+        createApprovalRecord({ id: "approval-1", executionId: "exec-approval" })
+      )
+      findExecutionRecord.mockResolvedValue(
+        createExecutionRecord({ id: "exec-approval", status: "failed", currentNodeId: null, waitingFor: null })
+      )
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.approve("ws-1", "wf-1", "approval-1", null, OWNER_ACTOR)
+
+      expect(decideApproval).toHaveBeenCalledTimes(1)
+      expect(updateExecution).not.toHaveBeenCalled()
+      expect(createWorkflowNotification).not.toHaveBeenCalled()
+    })
+
+    it("rejects form submission by a non-target user (403)", async () => {
+      findFormRequestForWorkflow.mockResolvedValue(
+        createFormRequestRecord({ id: "form-1", executionId: "exec-form", targetUserId: "owner-1" })
+      )
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.submitForm("ws-1", "wf-1", "form-1", { choice: "yes" }, { userId: "intruder-1", isWorkspaceAdmin: false })
+      ).rejects.toMatchObject({ status: 403 })
+      expect(submitFormRequest).not.toHaveBeenCalled()
+    })
+
+    it("returns 409 for a double form submission", async () => {
+      findFormRequestForWorkflow.mockResolvedValue(
+        createFormRequestRecord({ id: "form-1", executionId: "exec-form" })
+      )
+      submitFormRequest.mockResolvedValue(false)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.submitForm("ws-1", "wf-1", "form-1", { choice: "yes" }, OWNER_ACTOR)
+      ).rejects.toMatchObject({ status: 409 })
+      expect(updateExecutionStep).not.toHaveBeenCalled()
+    })
+  })
+
+  describe("workflow save validation", () => {
+    const notifyNode = createNode({
+      id: "node-notify",
+      type: "send_notification",
+      config: { title: "T", message: "M", targetType: "owner" },
+    })
+
+    it("rejects education triggers when the education module is disabled", async () => {
+      isWorkspaceModuleEnabled.mockResolvedValue(false)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.create({
+          workspaceId: "ws-1",
+          name: "Visa",
+          trigger: { type: "visa_status_changed" },
+          nodes: [notifyNode],
+          isActive: true,
+        })
+      ).rejects.toMatchObject({ status: 400 })
+      expect(isWorkspaceModuleEnabled).toHaveBeenCalledWith("ws-1", "education")
+      expect(createWorkflow).not.toHaveBeenCalled()
+    })
+
+    it("allows education triggers when the education module is enabled", async () => {
+      isWorkspaceModuleEnabled.mockResolvedValue(true)
+      createWorkflow.mockResolvedValue(createWorkflowRecord({ nodes: [notifyNode] }))
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.create({
+        workspaceId: "ws-1",
+        name: "Deadline",
+        trigger: { type: "deadline_approaching" },
+        nodes: [notifyNode],
+        isActive: true,
+      })
+      expect(createWorkflow).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not check the module for non-education triggers", async () => {
+      createWorkflow.mockResolvedValue(createWorkflowRecord({ nodes: [notifyNode] }))
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.create({
+        workspaceId: "ws-1",
+        name: "Deal",
+        trigger: { type: "deal_created" },
+        nodes: [notifyNode],
+        isActive: true,
+      })
+      expect(isWorkspaceModuleEnabled).not.toHaveBeenCalled()
+    })
+
+    it("rejects new send_telegram nodes on create", async () => {
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.create({
+          workspaceId: "ws-1",
+          name: "Telegram",
+          trigger: { type: "deal_created" },
+          nodes: [createNode({ id: "node-tg", type: "send_telegram", config: { message: "hi" } })],
+          isActive: true,
+        })
+      ).rejects.toMatchObject({ status: 400, message: expect.stringContaining("Telegram") })
+      expect(createWorkflow).not.toHaveBeenCalled()
+    })
+
+    it("keeps an existing legacy send_telegram node on update but rejects a newly added one", async () => {
+      const legacyNode = createNode({ id: "node-tg", type: "send_telegram", config: { message: "hi" } })
+      findWorkflowById.mockResolvedValue(createWorkflowRecord({ nodes: [legacyNode] }))
+      updateWorkflow.mockResolvedValue(createWorkflowRecord({ nodes: [legacyNode] }))
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.update("ws-1", "wf-1", { name: "Renamed", nodes: [legacyNode] })
+      expect(updateWorkflow).toHaveBeenCalledTimes(1)
+
+      await expect(
+        service.update("ws-1", "wf-1", {
+          nodes: [legacyNode, createNode({ id: "node-tg-2", type: "send_telegram", config: { message: "x" } })],
+        })
+      ).rejects.toMatchObject({ status: 400 })
+      expect(updateWorkflow).toHaveBeenCalledTimes(1)
+    })
+
+    it("rejects node configs that reference a user outside the workspace", async () => {
+      findWorkspaceMemberUserIds.mockResolvedValue(new Set<string>())
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.create({
+          workspaceId: "ws-1",
+          name: "Assign",
+          trigger: { type: "deal_created" },
+          nodes: [createNode({ id: "node-assign", type: "assign_user", config: { userId: "foreign-user" } })],
+          isActive: true,
+        })
+      ).rejects.toMatchObject({ status: 400, message: expect.stringContaining("node-assign") })
+      expect(findWorkspaceMemberUserIds).toHaveBeenCalledWith("ws-1", ["foreign-user"])
+      expect(createWorkflow).not.toHaveBeenCalled()
+    })
+
+    it("rejects node configs that reference an org unit from another workspace", async () => {
+      findWorkspaceOrgUnitIds.mockResolvedValue(new Set<string>())
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(
+        service.create({
+          workspaceId: "ws-1",
+          name: "Approval",
+          trigger: { type: "deal_created" },
+          nodes: [
+            createNode({
+              id: "node-approval",
+              type: "approval",
+              config: { title: "Approve", targetType: "org_manager", orgUnitId: "foreign-org" },
+            }),
+          ],
+          isActive: true,
+        })
+      ).rejects.toMatchObject({ status: 400 })
+      expect(findWorkspaceOrgUnitIds).toHaveBeenCalledWith("ws-1", ["foreign-org"])
+      expect(createWorkflow).not.toHaveBeenCalled()
+    })
+
+    it("accepts node configs whose users and org units belong to the workspace", async () => {
+      createWorkflow.mockResolvedValue(createWorkflowRecord({ nodes: [] }))
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.create({
+        workspaceId: "ws-1",
+        name: "Task",
+        trigger: { type: "deal_created" },
+        nodes: [createNode({ id: "node-task", type: "create_task", config: { title: "Call", userId: "member-1" } })],
+        isActive: true,
+      })
+      expect(createWorkflow).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe("runtime guards", () => {
+    it("skips legacy send_telegram nodes with a logged step and continues", async () => {
+      const telegramNode = createNode({
+        id: "node-tg",
+        type: "send_telegram",
+        config: { message: "hi" },
+        nextNodes: ["node-notify"],
+      })
+      const notifyNode = createNode({
+        id: "node-notify",
+        type: "send_notification",
+        config: { title: "After", message: "Continue", targetType: "owner" },
+      })
+      findMatchingWorkflows.mockResolvedValue([createWorkflowRecord({ nodes: [telegramNode, notifyNode] })])
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.handleEvent({
+        name: "deal.created",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "deal-1",
+        payload: {},
+      })
+
+      expect(emitEvent).not.toHaveBeenCalled()
+      expect(createExecutionStep).toHaveBeenCalledWith(
+        expect.objectContaining({
+          nodeId: "node-tg",
+          status: "skipped",
+          error: expect.stringContaining("Telegram"),
+        })
+      )
+      expect(createWorkflowNotification).toHaveBeenCalledWith(
+        expect.objectContaining({ title: "After", dedupeKey: "exec-1:node-notify" })
+      )
+      expect(updateExecution).toHaveBeenLastCalledWith(
+        "exec-1",
+        expect.objectContaining({ status: "completed", error: null })
+      )
+    })
+
+    it("skips assign_user when the configured user is no longer a workspace member", async () => {
+      const assignNode = createNode({
+        id: "node-assign",
+        type: "assign_user",
+        config: { userId: "former-member" },
+      })
+      findMatchingWorkflows.mockResolvedValue([createWorkflowRecord({ nodes: [assignNode] })])
+      isWorkspaceMember.mockResolvedValue(false)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.handleEvent({
+        name: "deal.created",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "deal-1",
+        payload: {},
+      })
+
+      expect(isWorkspaceMember).toHaveBeenCalledWith("ws-1", "former-member")
+      expect(updateEntityOwner).not.toHaveBeenCalled()
+      expect(createExecutionStep).toHaveBeenCalledWith(
+        expect.objectContaining({ nodeId: "node-assign", status: "skipped" })
+      )
+      expect(updateExecution).toHaveBeenLastCalledWith(
+        "exec-1",
+        expect.objectContaining({ status: "completed" })
+      )
+    })
+
+    it("fails (does not skip) an approval whose configured approver left the workspace", async () => {
+      const approvalNode = createNode({
+        id: "node-approval",
+        type: "approval",
+        config: { title: "Approve", targetType: "user", userId: "former-member" },
+        nextNodes: ["node-next"],
+      })
+      const nextNode = createNode({
+        id: "node-next",
+        type: "send_notification",
+        config: { title: "Approved", message: "x", targetType: "owner" },
+      })
+      findMatchingWorkflows.mockResolvedValue([createWorkflowRecord({ nodes: [approvalNode, nextNode] })])
+      isWorkspaceMember.mockResolvedValue(false)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.handleEvent({
+        name: "deal.created",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "deal-1",
+        payload: {},
+      })
+
+      expect(createApproval).not.toHaveBeenCalled()
+      expect(createWorkflowNotification).not.toHaveBeenCalled()
+      expect(updateExecution).toHaveBeenLastCalledWith(
+        "exec-1",
+        expect.objectContaining({ status: "failed" })
+      )
+    })
+
+    it("stores the resolved org unit on org_manager approvals so the current manager can decide", async () => {
+      const approvalNode = createNode({
+        id: "node-approval",
+        type: "approval",
+        config: { title: "Approve", targetType: "org_manager" },
+      })
+      findMatchingWorkflows.mockResolvedValue([createWorkflowRecord({ nodes: [approvalNode] })])
+      resolveMembershipOrgUnitId.mockResolvedValue("org-7")
+      resolveManagerUserId.mockResolvedValue("manager-7")
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.handleEvent({
+        name: "deal.created",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "deal-1",
+        payload: {},
+      })
+
+      expect(createApproval).toHaveBeenCalledWith(
+        expect.objectContaining({ targetUserId: "manager-7", targetOrgUnitId: "org-7" })
+      )
+    })
+
+    it("ignores events that reached the automation depth limit", async () => {
+      findMatchingWorkflows.mockResolvedValue([
+        createWorkflowRecord({
+          nodes: [createNode({ id: "node-notify", type: "send_notification", config: { title: "T", message: "M" } })],
+        }),
+      ])
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.handleEvent({
+        name: "deal.stage_changed",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "deal-1",
+        payload: { automationDepth: 3, originRuleId: "rule-1" },
+      })
+
+      expect(resolveEntitySnapshot).not.toHaveBeenCalled()
+      expect(findMatchingWorkflows).not.toHaveBeenCalled()
+      expect(createExecution).not.toHaveBeenCalled()
+
+      await service.handleEvent({
+        name: "deal.stage_changed",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "deal-1",
+        payload: { automationDepth: 2 },
+      })
+
+      expect(createExecution).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not run education-trigger workflows when the education module is disabled", async () => {
+      isWorkspaceModuleEnabled.mockResolvedValue(false)
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await service.handleEvent({
+        name: "visa.status_changed",
+        workspaceId: "ws-1",
+        entityType: TimelineEntityType.deal,
+        entityId: "visa-1",
+        payload: {},
+      })
+
+      expect(isWorkspaceModuleEnabled).toHaveBeenCalledWith("ws-1", "education")
+      expect(resolveEntitySnapshot).not.toHaveBeenCalled()
+      expect(findMatchingWorkflows).not.toHaveBeenCalled()
+    })
   })
 })

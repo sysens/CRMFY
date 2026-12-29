@@ -3,17 +3,29 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { encryptSecret } from "@/lib/server/crypto"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
-import { findWhatsAppCloudAccountForWorkspace } from "@/lib/server/whatsapp-accounts"
+import {
+  findWhatsAppCloudAccountForWorkspace,
+  getWhatsAppCloudPhoneNumberId,
+} from "@/lib/server/whatsapp-accounts"
 
-const connectSchema = z.object({
-  phoneNumber: z.string().min(5, "WhatsApp raqamini kiriting"),
-  name: z.string().trim().min(1).max(100).optional(),
-})
+const connectSchema = z
+  .object({
+    phoneNumber: z.string().min(5, "WhatsApp raqamini kiriting"),
+    name: z.string().trim().min(1).max(100).optional(),
+    /** Per-account WhatsApp Cloud API credentials (preferred over the global env config). */
+    phoneNumberId: z.string().trim().regex(/^\d{5,32}$/, "Phone number ID noto'g'ri").optional(),
+    accessToken: z.string().trim().min(20).max(4096).optional(),
+  })
+  .refine((value) => Boolean(value.phoneNumberId) === Boolean(value.accessToken), {
+    message: "phoneNumberId va accessToken birga yuborilishi kerak",
+    path: ["accessToken"],
+  })
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
@@ -26,15 +38,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
-  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID
-  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN
-
-  if (!phoneNumberId || !accessToken) {
-    return NextResponse.json({ 
-      error: ".env da WHATSAPP_PHONE_NUMBER_ID va WHATSAPP_ACCESS_TOKEN sozlang" 
-    }, { status: 400 })
-  }
-
   const body = await req.json().catch(() => null)
   const parsed = connectSchema.safeParse(body)
 
@@ -45,6 +48,42 @@ export async function POST(req: NextRequest) {
   const workspaceId = auth.workspace.id
   const { phoneNumber, name } = parsed.data
 
+  // Per-account credentials take precedence; the global env config is a legacy fallback.
+  const phoneNumberId = parsed.data.phoneNumberId ?? process.env.WHATSAPP_PHONE_NUMBER_ID?.trim()
+  const accessTokenEncrypted = parsed.data.accessToken
+    ? encryptSecret(parsed.data.accessToken)
+    : process.env.WHATSAPP_ACCESS_TOKEN?.trim()
+      ? "ENV_CONFIGURED"
+      : null
+
+  if (!phoneNumberId || !accessTokenEncrypted) {
+    return NextResponse.json({
+      error: "WhatsApp Cloud API phone number ID va access token kiriting (yoki .env da WHATSAPP_PHONE_NUMBER_ID va WHATSAPP_ACCESS_TOKEN sozlang)",
+    }, { status: 400 })
+  }
+
+  // One Cloud API phone number must belong to exactly one workspace, otherwise inbound
+  // webhooks cannot be routed (and would leak across tenants).
+  const otherWorkspaceAccounts = await prisma.channelAccount.findMany({
+    where: {
+      provider: Provider.whatsapp,
+      workspaceId: { not: workspaceId },
+      status: { not: "disconnected" },
+      whatsappSession: { is: null },
+    },
+    select: { externalId: true, credentials: true },
+  })
+  const numberTakenElsewhere = otherWorkspaceAccounts.some(
+    (row) => row.externalId === phoneNumberId || getWhatsAppCloudPhoneNumberId(row.credentials) === phoneNumberId
+  )
+  if (numberTakenElsewhere) {
+    return NextResponse.json(
+      { error: "Bu WhatsApp raqami boshqa workspace'ga ulangan" },
+      { status: 409 }
+    )
+  }
+
+  // Reuses the existing (possibly soft-disconnected) Cloud API row so history is kept.
   const existing = await findWhatsAppCloudAccountForWorkspace(workspaceId)
 
   const account = existing
@@ -53,7 +92,9 @@ export async function POST(req: NextRequest) {
         data: {
           name: name?.trim() || existing.name || "WhatsApp",
           externalId: phoneNumberId,
+          accessTokenEncrypted,
           status: "connected",
+          disconnectedAt: null,
           credentials: {
             integrationType: "cloud_api",
             phoneNumber: phoneNumber.trim(),
@@ -67,7 +108,7 @@ export async function POST(req: NextRequest) {
           provider: Provider.whatsapp,
           name: name?.trim() || "WhatsApp",
           externalId: phoneNumberId,
-          accessTokenEncrypted: "ENV_CONFIGURED",
+          accessTokenEncrypted,
           status: "connected",
           credentials: {
             integrationType: "cloud_api",

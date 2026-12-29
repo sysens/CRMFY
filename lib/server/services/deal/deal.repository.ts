@@ -85,7 +85,7 @@ type CustomFieldValueCreateManyData = Array<{
 
 const INSENSITIVE_MODE = "insensitive" as const
 
-function buildKanbanLifecycleWhere(status?: string, showClosed?: boolean): Prisma.DealWhereInput {
+function buildKanbanLifecycleWhere(status?: string, showClosed?: boolean): Prisma.DealWhereInput | null {
   if (status === DealStatus.WON) {
     return {
       OR: [
@@ -115,39 +115,68 @@ function buildKanbanLifecycleWhere(status?: string, showClosed?: boolean): Prism
     }
   }
 
-  return {}
+  return null
 }
 
-function buildKanbanDealWhere(
-  filters: DealKanbanFilters,
-  options: { includeCursor: boolean }
-): Prisma.DealWhereInput {
-  const { workspaceId, pipelineId, stageId, ownerId, branchId, status, search, cursor, showClosed } = filters
-
-  return {
+/**
+ * Kanban, eksport va boshqa bitim ro'yxatlari uchun YAGONA where-builder.
+ * Shartlar `AND` massivida birlashtiriladi — lifecycle (`OR`/`NOT`) va qidiruv (`OR`)
+ * bir-birini ustidan yozib yubormasligi uchun.
+ */
+export function buildDealBoardWhere(filters: DealKanbanFilters): Prisma.DealWhereInput {
+  const {
     workspaceId,
-    deletedAt: null,
-    stage: {
-      deletedAt: null,
-    },
-    ...buildKanbanLifecycleWhere(status, showClosed),
-    ...(pipelineId && { pipelineId }),
-    ...(stageId && { stageId }),
-    ...(ownerId && { ownerId }),
-    ...(branchId && { branchId }),
-    ...(options.includeCursor && cursor ? { id: { lt: cursor } } : {}),
-    ...(search && {
+    pipelineId,
+    stageId,
+    ownerId,
+    branchId,
+    leadSourceId,
+    status,
+    search,
+    showClosed,
+    dateRange,
+  } = filters
+
+  const and: Prisma.DealWhereInput[] = []
+  const lifecycle = buildKanbanLifecycleWhere(status, showClosed)
+  if (lifecycle) and.push(lifecycle)
+
+  if (search) {
+    and.push({
       OR: [
         { title: { contains: search, mode: INSENSITIVE_MODE } },
         { contact: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
         { contact: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
+        { contact: { is: { phone: { contains: search } } } },
+        { owner: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
       ],
-    }),
+    })
+  }
+
+  if (dateRange) {
+    and.push(
+      dateRange.field === "closedAt"
+        ? { closedAt: { gte: dateRange.start, lte: dateRange.end } }
+        : { createdAt: { gte: dateRange.start, lte: dateRange.end } }
+    )
+  }
+
+  return {
+    workspaceId,
+    deletedAt: null,
+    stage: { deletedAt: null },
+    pipeline: { deletedAt: null },
+    ...(pipelineId ? { pipelineId } : {}),
+    ...(stageId ? { stageId } : {}),
+    ...(ownerId ? { ownerId } : {}),
+    ...(branchId ? { branchId } : {}),
+    ...(leadSourceId ? { leadSourceId } : {}),
+    ...(and.length > 0 ? { AND: and } : {}),
   }
 }
 
 export async function findDeals(filters: DealFilters) {
-  const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, limit = 50, cursor } = filters
+  const { workspaceId, pipelineId, stageId, contactId, ownerId, status, q, leadSource, leadSourceId, page = 1, limit = 50, cursor } = filters
 
   const where = {
     workspaceId,
@@ -174,7 +203,7 @@ export async function findDeals(filters: DealFilters) {
       where,
       include: DEAL_INCLUDE,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (Math.max(page, 1) - 1) * limit }),
       take,
     }),
     prisma.deal.count({ where }),
@@ -189,7 +218,7 @@ export async function findDeals(filters: DealFilters) {
 
 export async function findDealById(id: string, workspaceId: string) {
   return prisma.deal.findFirst({
-    where: { id, workspaceId },
+    where: { id, workspaceId, deletedAt: null },
     include: DEAL_INCLUDE,
   })
 }
@@ -239,25 +268,30 @@ export async function findWorkspaceMember(workspaceId: string, userId: string) {
   })
 }
 
-export async function findContact(workspaceId: string, contactId: string) {
-  return prisma.contact.findFirst({
-    where: { id: contactId, workspaceId },
+export async function findContact(workspaceId: string, contactId: string, db: DealDbClient = prisma) {
+  return db.contact.findFirst({
+    where: { id: contactId, workspaceId, deletedAt: null },
     select: { id: true, ownerId: true },
   })
 }
 
-export async function createContact(input: {
-  workspaceId: string
-  name: string
-  serviceTypeId: string | null
-  universityId: string | null
-  facultyId: string | null
-  programId: string | null
-}) {
-  return prisma.contact.create({
+export async function createContact(
+  input: {
+    workspaceId: string
+    name: string
+    ownerId: string | null
+    serviceTypeId: string | null
+    universityId: string | null
+    facultyId: string | null
+    programId: string | null
+  },
+  db: DealDbClient = prisma
+) {
+  return db.contact.create({
     data: {
       workspaceId: input.workspaceId,
       name: input.name,
+      ownerId: input.ownerId,
       serviceTypeId: input.serviceTypeId,
       universityId: input.universityId,
       facultyId: input.facultyId,
@@ -267,8 +301,8 @@ export async function createContact(input: {
   })
 }
 
-export async function findMaxBoardOrderForStage(workspaceId: string, stageId: string) {
-  const result = await prisma.deal.aggregate({
+export async function findMaxBoardOrderForStage(workspaceId: string, stageId: string, db: DealDbClient = prisma) {
+  const result = await db.deal.aggregate({
     where: {
       workspaceId,
       stageId,
@@ -289,17 +323,35 @@ export async function findStages(workspaceId: string, pipelineId: string) {
   })
 }
 
-export async function findKanbanDeals(filters: DealKanbanFilters) {
-  const { limit = 50 } = filters
-  const where = buildKanbanDealWhere(filters, { includeCursor: true })
+const KANBAN_DEAL_ORDER_BY: Prisma.DealOrderByWithRelationInput[] = [
+  { boardOrder: "asc" },
+  { stageChangedAt: "desc" },
+  { id: "desc" },
+]
+
+/**
+ * Bitta kanban ustuni (bosqich) uchun sahifa. Prisma cursor (boardOrder, stageChangedAt, id)
+ * tartibi bo'yicha to'g'ri davom ettiradi — ilgarigi `id < cursor` xatosi yo'q.
+ * Kartalar uchun vazifa/xabar massivlari yuklanmaydi — faqat sanoqlar.
+ */
+export async function findKanbanStageDeals(params: {
+  where: Prisma.DealWhereInput
+  workspaceId: string
+  stageId: string
+  limit: number
+  cursor?: string | null
+}) {
+  const { where, workspaceId, stageId, limit, cursor } = params
 
   return prisma.deal.findMany({
-    where,
+    where: { ...where, stageId },
     select: {
       id: true,
       title: true,
       valueCents: true,
       currency: true,
+      status: true,
+      boardOrder: true,
       serviceTypeId: true,
       universityId: true,
       facultyId: true,
@@ -317,7 +369,7 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
           email: true,
           avatarUrl: true,
           memberships: {
-            where: { workspaceId: filters.workspaceId },
+            where: { workspaceId },
             select: {
               role: true,
               customRole: { select: { name: true } },
@@ -331,25 +383,118 @@ export async function findKanbanDeals(filters: DealKanbanFilters) {
       university: { select: { id: true, name: true } },
       faculty: { select: { id: true, name: true } },
       program: { select: { id: true, name: true, degree: true } },
-      tasks: {
-        where: { deletedAt: null },
-        select: { dueAt: true, isDone: true },
+      _count: {
+        select: {
+          crmDocuments: true,
+          internalMessages: { where: { mentions: { isEmpty: false } } },
+        },
       },
-      internalMessages: { select: { mentions: true } },
-      _count: { select: { crmDocuments: true } },
     },
-    orderBy: [{ boardOrder: "asc" }, { stageChangedAt: "desc" }, { id: "desc" }],
+    orderBy: KANBAN_DEAL_ORDER_BY,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     take: limit + 1,
   })
 }
 
-export async function findKanbanAggregations(filters: DealKanbanFilters) {
+/** Ustun bo'yicha soni va valyuta bo'yicha summa (server totals) */
+export async function findKanbanAggregations(where: Prisma.DealWhereInput) {
   return prisma.deal.groupBy({
-    by: ['stageId'],
-    where: buildKanbanDealWhere(filters, { includeCursor: false }),
-    _count: { id: true },
+    by: ["stageId", "currency"],
+    where,
+    _count: { _all: true },
     _sum: { valueCents: true },
   })
+}
+
+export interface DealTaskStats {
+  total: number
+  completed: number
+  overdue: number
+}
+
+/** Kanban kartalari uchun vazifa sanoqlari — har bir bitim uchun massiv yuklamasdan */
+export async function findDealTaskStats(
+  workspaceId: string,
+  dealIds: string[],
+  now: Date = new Date()
+): Promise<Map<string, DealTaskStats>> {
+  const stats = new Map<string, DealTaskStats>()
+  if (dealIds.length === 0) return stats
+
+  const [byDone, overdue] = await Promise.all([
+    prisma.task.groupBy({
+      by: ["dealId", "isDone"],
+      where: { workspaceId, dealId: { in: dealIds }, deletedAt: null },
+      _count: { _all: true },
+    }),
+    prisma.task.groupBy({
+      by: ["dealId"],
+      where: { workspaceId, dealId: { in: dealIds }, deletedAt: null, isDone: false, dueAt: { lt: now } },
+      _count: { _all: true },
+    }),
+  ])
+
+  for (const row of byDone) {
+    if (!row.dealId) continue
+    const entry = stats.get(row.dealId) ?? { total: 0, completed: 0, overdue: 0 }
+    entry.total += row._count._all
+    if (row.isDone) entry.completed += row._count._all
+    stats.set(row.dealId, entry)
+  }
+  for (const row of overdue) {
+    if (!row.dealId) continue
+    const entry = stats.get(row.dealId) ?? { total: 0, completed: 0, overdue: 0 }
+    entry.overdue = row._count._all
+    stats.set(row.dealId, entry)
+  }
+
+  return stats
+}
+
+/**
+ * Ustun ichidagi tartibni saqlash: faqat `boardOrder` yangilanadi (egasi/orgUnit o'zgarmaydi).
+ * Yuklangan kartalar [start, start+N) oralig'iga joylanadi, ustundagi qolgan bitimlar
+ * (boardOrder >= start) N ga suriladi — ular o'zaro tartibini saqlaydi.
+ */
+export async function reorderDealsInStage(params: {
+  workspaceId: string
+  stageId: string
+  orderedIds: string[]
+}): Promise<number> {
+  const { workspaceId, stageId, orderedIds } = params
+
+  return prisma.$transaction(async (tx: TransactionClient) => {
+    const rows = await tx.deal.findMany({
+      where: { workspaceId, stageId, deletedAt: null, id: { in: orderedIds } },
+      select: { id: true, boardOrder: true },
+    })
+    if (rows.length !== orderedIds.length) {
+      throw new Error("deal_reorder_mismatch")
+    }
+
+    const start = Math.max(0, Math.min(...rows.map((row) => row.boardOrder)))
+    const span = orderedIds.length
+
+    await tx.deal.updateMany({
+      where: {
+        workspaceId,
+        stageId,
+        deletedAt: null,
+        id: { notIn: orderedIds },
+        boardOrder: { gte: start },
+      },
+      data: { boardOrder: { increment: span } },
+    })
+
+    for (const [index, id] of orderedIds.entries()) {
+      await tx.deal.updateMany({
+        where: { id, workspaceId, stageId, deletedAt: null },
+        data: { boardOrder: start + index },
+      })
+    }
+
+    return orderedIds.length
+  }, { timeout: 20_000 })
 }
 
 // --- Write Operations ---
@@ -399,9 +544,10 @@ export async function createDealSummary(
     utmCampaign?: string | null
     utmTerm?: string | null
     utmContent?: string | null
-  }
+  },
+  db: DealDbClient = prisma
 ) {
-  return prisma.deal.create({
+  return db.deal.create({
     data: {
       title: data.title,
       pipelineId: data.pipelineId,
@@ -462,6 +608,8 @@ export async function updateDeal(id: string, workspaceId: string, data: DealUpda
       ? { stageChangedAt: data.stageChangedAt }
       : {}),
     ...(typeof data.tags !== "undefined" ? { tags: data.tags } : {}),
+    // Har qanday o'zgarish optimistic locking versiyasini oshiradi
+    version: { increment: 1 },
   }
 
   return prisma.deal.update({
@@ -507,9 +655,9 @@ export async function deleteDeal(id: string, workspaceId: string) {
 
 export async function softDeleteDealCascade(workspaceId: string, dealId: string, deletedAt: Date) {
   await prisma.$transaction([
-    prisma.deal.update({ where: { id: dealId }, data: { deletedAt } }),
-    prisma.task.updateMany({ where: { dealId, deletedAt: null }, data: { deletedAt } }),
-    prisma.note.updateMany({ where: { dealId, deletedAt: null }, data: { deletedAt } }),
+    prisma.deal.updateMany({ where: { id: dealId, workspaceId, deletedAt: null }, data: { deletedAt } }),
+    prisma.task.updateMany({ where: { dealId, workspaceId, deletedAt: null }, data: { deletedAt } }),
+    prisma.note.updateMany({ where: { dealId, workspaceId, deletedAt: null }, data: { deletedAt } }),
   ])
 }
 
@@ -549,11 +697,12 @@ export async function bulkUpdateDeals(
       ? { stageChangedAt: data.stageChangedAt }
       : {}),
     ...(typeof data.tags !== "undefined" ? { tags: data.tags } : {}),
+    version: { increment: 1 },
   }
 
   return prisma.deal.updateMany({
-    where: { 
-      id: { in: dealIds }, 
+    where: {
+      id: { in: dealIds },
       workspaceId,
       deletedAt: null,
     },
@@ -607,17 +756,34 @@ export async function countDealsByWhere(where: Prisma.DealWhereInput) {
   return prisma.deal.count({ where })
 }
 
+const DEAL_EXPORT_INCLUDE = {
+  pipeline: { select: { name: true } },
+  stage: { select: { name: true } },
+  contact: { select: { name: true, email: true } },
+  owner: { select: { name: true, email: true } },
+} as const
+
+/** Offset sahifalash (eski API). Tartib (createdAt, id) bo'yicha deterministik. */
 export async function findDealExportChunk(where: Prisma.DealWhereInput, skip: number, take: number) {
   return prisma.deal.findMany({
     where,
-    include: {
-      pipeline: { select: { name: true } },
-      stage: { select: { name: true } },
-      contact: { select: { name: true, email: true } },
-      owner: { select: { name: true, email: true } },
-    },
-    orderBy: { createdAt: "desc" },
+    include: DEAL_EXPORT_INCLUDE,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     skip,
+    take,
+  })
+}
+
+/**
+ * Eksport uchun keyset (cursor) sahifalash: (createdAt desc, id desc) — eksport davomida
+ * yangi bitim qo'shilsa ham dublikat/tushib qolish bo'lmaydi.
+ */
+export async function findDealExportChunkAfter(where: Prisma.DealWhereInput, cursor: string | null, take: number) {
+  return prisma.deal.findMany({
+    where,
+    include: DEAL_EXPORT_INCLUDE,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     take,
   })
 }
@@ -713,8 +879,11 @@ export async function findSerializedDealWithoutCustomFields(workspaceId: string,
   })
 }
 
-export async function runDealTransaction<T>(handler: (tx: TransactionClient) => Promise<T>): Promise<T> {
-  return prisma.$transaction(async (tx: TransactionClient) => handler(tx))
+export async function runDealTransaction<T>(
+  handler: (tx: TransactionClient) => Promise<T>,
+  options?: { timeout?: number }
+): Promise<T> {
+  return prisma.$transaction(async (tx: TransactionClient) => handler(tx), options)
 }
 
 export async function createDealWithCustomFields(
