@@ -9,6 +9,8 @@ import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 import * as repository from "@/lib/server/services/conversation.repository"
+import { requestTelegramUserStatus } from "@/lib/server/telegram/contact-status"
+import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { isZernioInboxAccount } from "@/lib/server/zernio-inbox-actions"
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -78,6 +80,10 @@ export class ConversationMessageService {
       throw new Error("Conversation not found")
     }
     await ensureConversationAccess(auth, conversation, "inbox:view_all")
+
+    if (!cursor && conversation.channelAccount.provider === Provider.telegram) {
+      void requestTelegramUserStatus(auth.workspace.id, conversation.channelAccount.id, conversation.externalChatId)
+    }
 
     const messages = await repository.listConversationMessages(auth.workspace.id, id, limit, cursor)
 
@@ -171,6 +177,13 @@ export class ConversationMessageService {
     await repository.updateConversationAfterSend(id, updateData)
 
     await invalidateConversationsCache(auth.workspace.id)
+
+    // Javob berilgan chat Telegram'ning o'zida ham o'qilgan bo'lsin
+    if (conversation.unreadCount > 0 && conversation.channelAccount.provider === Provider.telegram) {
+      void markTelegramChatRead(conversation.channelAccount.id, conversation.externalChatId, auth.workspace.id).catch(
+        (error: unknown) => logger.warn({ err: error, conversationId: id }, "[inbox/messages] mark-read failed")
+      )
+    }
 
     const realtimeMessageItems = createdMessages.map((createdMessage) => ({
       conversationId: id,
@@ -291,10 +304,6 @@ export class ConversationMessageService {
     })
     await enqueueOutboundMessage({ workspaceId: auth.workspace.id, conversationId: id, messageId })
     return true
-  }
-
-  async updateMessageText(messageId: string, text: string) {
-    return repository.updateMessageText(messageId, text)
   }
 
   async softDeleteMessage(messageId: string) {

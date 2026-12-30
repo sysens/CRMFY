@@ -21,6 +21,14 @@ export interface SendMessageData {
   media?: { url: string }
 }
 
+export interface EditMessageData {
+  channelAccountId: string
+  chatId: string
+  externalMessageId: number
+  text: string
+  requestId: string
+}
+
 export interface SyncHistoryData {
   channelAccountId: string
   workspaceId: string
@@ -77,6 +85,8 @@ export interface MarkChatReadData {
 
 export interface GetPeerInfoData {
   channelAccountId: string
+  /** Set when the CRM also wants the current online status of the user. */
+  workspaceId?: string
   userId: string
   requestId: string
 }

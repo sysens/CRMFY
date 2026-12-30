@@ -3,7 +3,7 @@
 import React, { useRef, useState } from 'react'
 import { ImageIcon, MessageCircle, X } from 'lucide-react'
 import { ChatHeader, ChatDetailsPanel, MessageList, MessageInput } from '@/components/inbox'
-import type { Message, Conversation, Template } from '@/lib/types/inbox'
+import type { Message, Conversation, ConversationContactStatus, Template } from '@/lib/types/inbox'
 import { cn } from '@/lib/utils'
 import { toast } from 'sonner'
 
@@ -32,6 +32,7 @@ export interface ChatAreaProps {
   onTemplateSelect: (template: Template) => void
   onSend: () => void
   onResend: (messageIds: string[]) => void
+  onEdit?: (messageId: string, text: string) => Promise<boolean>
   onLoadOlderMessages: () => void
   onToggleInfo: () => void
   showScripts?: boolean
@@ -42,7 +43,7 @@ export interface ChatAreaProps {
   onArchive?: () => void
   onBlock?: () => void
   /** Real-time contact status (Pusher) */
-  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string }
+  contactStatusOverride?: ConversationContactStatus
   /** CRM dan "o'qildi" deb belgilash tugmasi uchun handler */
   onMarkAsRead?: () => void
   onAddAttachments: (files: FileList | null) => void
@@ -71,6 +72,7 @@ export function ChatArea({
   onTemplateSelect,
   onSend,
   onResend,
+  onEdit,
   onLoadOlderMessages,
   onToggleInfo,
   showScripts,
@@ -218,6 +220,7 @@ export function ChatArea({
               loadingOlderMessages={loadingOlderMessages}
               onLoadOlderMessages={onLoadOlderMessages}
               onResend={onResend}
+              onEdit={onEdit}
             />
           </div>
 

@@ -32,6 +32,7 @@ import { connectAuthorizedClient, warmEntityCache } from './utils/client-connect
 import { startClientHealthCheck } from './utils/client-health-check'
 import { formatTelegramEntitiesToMarkdown } from './utils/format-entities'
 import { attachTelegramUpdatesCatchUp } from './utils/updates-catch-up'
+import { publishMessageEdit } from './utils/message-edits'
 import { publishReadUpdate } from './utils/read-updates'
 import { publishUserStatusSnapshot } from './utils/user-status'
 import type { Redis } from 'ioredis'
@@ -145,7 +146,8 @@ export async function initializeTelegramClients(publisher: Redis | null, onlyCha
             }
 
             const account = { channelAccountId: channel.id, workspaceId: channel.workspaceId }
-            await publishReadUpdate(publisher, account, update)
+            if (await publishReadUpdate(publisher, account, update)) return
+            await publishMessageEdit(publisher, account, update, catchUp)
           } catch (error) {
             logger.error(`Error handling raw update for ${channel.id}:`, error)
           }

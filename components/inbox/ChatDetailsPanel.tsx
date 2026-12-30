@@ -17,8 +17,8 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import type { Conversation } from '@/lib/types/inbox';
-import { getConversationAvatarUrl, getConversationDisplayName } from './shared';
+import type { Conversation, ConversationContactStatus } from '@/lib/types/inbox';
+import { describeContactStatus, getConversationAvatarUrl, getConversationDisplayName } from './shared';
 
 interface ChatDetailsPanelProps {
   conversation: Conversation;
@@ -30,7 +30,7 @@ interface ChatDetailsPanelProps {
   onArchive?: () => void;
   onBlock?: () => void;
   /** Real-time status override (Pusher dan) */
-  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
+  contactStatusOverride?: ConversationContactStatus;
 }
 
 export function ChatDetailsPanel({
@@ -44,7 +44,7 @@ export function ChatDetailsPanel({
   contactStatusOverride,
 }: ChatDetailsPanelProps) {
   const displayName = getConversationDisplayName(conversation);
-  const isOnline = (contactStatusOverride ?? conversation.contactStatus)?.isOnline ?? false;
+  const { isOnline } = describeContactStatus(contactStatusOverride ?? conversation.contactStatus);
 
   return (
     // Tor ekranda chat yonida joy yo'q, panel uning ustida ochiladi

@@ -47,11 +47,11 @@ export async function downloadProfilePhoto(
   // Check cache first
   const cacheKey = withTelegramPrefix(`telegram:profile-photo:${workspaceId}:${channelAccountId}:${userId}`)
   try {
-    const cached = await redis.get(cacheKey)
-    if (cached && typeof cached === 'string') {
-      const data = JSON.parse(cached) as ProfilePhotoResult
+    // The Redis client returns stored JSON already parsed.
+    const cached = await redis.get<ProfilePhotoResult>(cacheKey)
+    if (cached) {
       logger.debug({ userId }, 'Profile photo cache hit')
-      return data
+      return cached
     }
   } catch (error) {
     logger.warn({ err: error, userId }, 'Failed to read profile photo cache')
@@ -78,10 +78,8 @@ export async function downloadProfilePhoto(
     // Poll for response (Redis string, not pub/sub)
     const startTime = Date.now()
     while (Date.now() - startTime < timeoutMs) {
-      const response = await redis.get(responseKey)
-      if (response && typeof response === 'string') {
-        const data = JSON.parse(response) as ProfilePhotoResult & { success?: boolean }
-        
+      const data = await redis.get<ProfilePhotoResult & { success?: boolean }>(responseKey)
+      if (data) {
         // Cache result
         try {
           await redis.setex(cacheKey, CACHE_TTL.USER_INFO, JSON.stringify(data))

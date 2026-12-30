@@ -17,6 +17,7 @@ interface MessageListProps {
   loadingOlderMessages: boolean;
   onLoadOlderMessages: () => void;
   onResend?: (messageIds: string[]) => void;
+  onEdit?: (messageId: string, text: string) => Promise<boolean>;
 }
 
 export function MessageList({
@@ -28,6 +29,7 @@ export function MessageList({
   loadingOlderMessages,
   onLoadOlderMessages,
   onResend,
+  onEdit,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const previousStateRef = useRef<{ lastId: string | null; scrollHeight: number }>({
@@ -126,7 +128,7 @@ export function MessageList({
         </div>
       ) : null}
       {groupedMessages.map((msg) => (
-        <MessageBubble key={msg.id} message={msg} onResend={onResend} />
+        <MessageBubble key={msg.id} message={msg} onResend={onResend} onEdit={onEdit} />
       ))}
       <div ref={messagesEndRef} className="h-4" />
     </div>

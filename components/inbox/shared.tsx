@@ -3,7 +3,9 @@
 import React from 'react';
 import { Phone } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { Conversation } from '@/lib/types/inbox';
+import { formatDistanceToNow } from 'date-fns';
+import { uz } from 'date-fns/locale';
+import type { Conversation, ConversationContactStatus, LastSeenPeriod } from '@/lib/types/inbox';
 
 const PROVIDER_META: Record<string, { label: string; shortLabel: string; className: string }> = {
   telegram: { label: 'Telegram', shortLabel: 'TG', className: 'bg-[#0088cc]' },
@@ -90,6 +92,26 @@ function shouldPreferIdentityName(
       normalizeConversationText(contactName) === normalizeConversationText(channelName) &&
       normalizeConversationText(contactName) !== normalizeConversationText(identityName)
   );
+}
+
+const LAST_SEEN_PERIOD_LABELS: Record<LastSeenPeriod, string> = {
+  recently: 'Yaqinda kirgan',
+  week: 'Oxirgi bir hafta ichida kirgan',
+  month: 'Oxirgi bir oy ichida kirgan',
+  long_ago: 'Ancha oldin kirgan',
+};
+
+export function describeContactStatus(
+  status: ConversationContactStatus | undefined
+): { isOnline: boolean; label: string | null } {
+  const lastSeen = status?.lastSeenAt ? Date.parse(status.lastSeenAt) : null;
+  // Muddati tugagan "onlayn" — mijoz chiqib ketgan, faqat Telegram bu haqda xabar bermagan
+  if (status?.isOnline && (lastSeen === null || lastSeen > Date.now())) return { isOnline: true, label: 'Onlayn' };
+  if (lastSeen !== null) {
+    const label = Date.now() - lastSeen < 60_000 ? 'Hozirgina' : formatDistanceToNow(lastSeen, { addSuffix: true, locale: uz });
+    return { isOnline: false, label };
+  }
+  return { isOnline: false, label: status?.lastSeenPeriod ? LAST_SEEN_PERIOD_LABELS[status.lastSeenPeriod] : null };
 }
 
 export function getConversationDisplayName(conversation: Conversation): string {

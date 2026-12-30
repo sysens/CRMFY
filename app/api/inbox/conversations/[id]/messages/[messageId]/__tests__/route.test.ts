@@ -8,7 +8,8 @@ const mocks = vi.hoisted(() => ({
   messageFindFirst: vi.fn(),
   editZernioMessage: vi.fn(),
   deleteZernioMessage: vi.fn(),
-  updateMessageText: vi.fn(),
+  editTelegramMessage: vi.fn(),
+  applyMessageEdit: vi.fn(),
   softDeleteMessage: vi.fn(),
 }))
 
@@ -32,10 +33,11 @@ vi.mock("@/lib/server/services/conversation-access", () => ({
 }))
 vi.mock("@/lib/server/services/conversation-message.service", () => ({
   conversationMessageService: {
-    updateMessageText: mocks.updateMessageText,
     softDeleteMessage: mocks.softDeleteMessage,
   },
 }))
+vi.mock("@/lib/server/inbox/message-edit", () => ({ applyMessageEdit: mocks.applyMessageEdit }))
+vi.mock("@/lib/server/telegram/messaging/sender", () => ({ editTelegramMessage: mocks.editTelegramMessage }))
 vi.mock("@/lib/server/zernio-inbox-actions", () => ({
   editZernioMessage: mocks.editZernioMessage,
   deleteZernioMessage: mocks.deleteZernioMessage,
@@ -67,7 +69,7 @@ const edit = (body: unknown = { text: "Yangi matn" }) =>
 const remove = () => DELETE(new NextRequest(URL_BASE, { method: "DELETE" }), context)
 
 const methods = [
-  ["PATCH", edit, "edit", mocks.editZernioMessage, mocks.updateMessageText],
+  ["PATCH", edit, "edit", mocks.editZernioMessage, mocks.applyMessageEdit],
   ["DELETE", remove, "delete", mocks.deleteZernioMessage, mocks.softDeleteMessage],
 ] as const
 
@@ -93,7 +95,43 @@ describe("edit and delete message routes", () => {
       messageId: "ext-9",
       text: "Yangi matn",
     })
-    expect(mocks.updateMessageText).toHaveBeenCalledWith("msg-1", "Yangi matn")
+    expect(mocks.applyMessageEdit).toHaveBeenCalledWith({
+      workspaceId: "ws-1",
+      conversationId: "conv-1",
+      messageId: "msg-1",
+      text: "Yangi matn",
+    })
+  })
+
+  it("edits a Telegram message through its own account", async () => {
+    mocks.conversationFindFirst.mockResolvedValue({
+      ...conversation,
+      channelAccount: { id: "tg-1", provider: "telegram" },
+    })
+
+    expect(await (await edit()).json()).toEqual({ success: true })
+    expect(mocks.editTelegramMessage).toHaveBeenCalledWith({
+      channelAccountId: "tg-1",
+      chatId: "chat-ext-1",
+      externalMessageId: "ext-9",
+      text: "Yangi matn",
+    })
+    expect(mocks.editZernioMessage).not.toHaveBeenCalled()
+    expect(mocks.applyMessageEdit).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the stored text when Telegram refuses the edit", async () => {
+    mocks.conversationFindFirst.mockResolvedValue({
+      ...conversation,
+      channelAccount: { id: "tg-1", provider: "telegram" },
+    })
+    mocks.editTelegramMessage.mockRejectedValueOnce(new Error("48 soatdan oshgan"))
+
+    const res = await edit()
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: "48 soatdan oshgan" })
+    expect(mocks.applyMessageEdit).not.toHaveBeenCalled()
   })
 
   it("deletes an album item by the ID of its message and hides it in the chat", async () => {

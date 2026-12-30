@@ -29,6 +29,7 @@ import {
 } from '../utils/avatar-cache'
 import { scheduleProfilePhotoCacheFill } from '../utils/profile-photo-cache'
 import { attachTelegramUpdatesCatchUp } from '../utils/updates-catch-up'
+import { publishMessageEdit } from '../utils/message-edits'
 import { publishReadUpdate } from '../utils/read-updates'
 import { publishUserStatusSnapshot } from '../utils/user-status'
 import type { Redis } from 'ioredis'
@@ -387,13 +388,14 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
       }
     }, new NewMessage({}))
 
-    // User online/offline status o'zgarishi va o'qilgan xabarlar
+    // User online/offline status o'zgarishi, o'qilgan va tahrirlangan xabarlar
     client.addEventHandler(
       async (update: Api.TypeUpdate) => {
         const account = { channelAccountId, workspaceId: activeChannel.workspaceId }
         if (await publishReadUpdate(publisher, account, update)) return
 
         if (!(update instanceof Api.UpdateUserStatus)) {
+          await publishMessageEdit(publisher, account, update, catchUp)
           return
         }
 
@@ -407,7 +409,14 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           status: update.status,
         })
       },
-      new Raw({ types: [Api.UpdateUserStatus, Api.UpdateReadHistoryInbox, Api.UpdateReadHistoryOutbox] })
+      new Raw({
+        types: [
+          Api.UpdateUserStatus,
+          Api.UpdateReadHistoryInbox,
+          Api.UpdateReadHistoryOutbox,
+          Api.UpdateEditMessage,
+        ],
+      })
     )
 
     // Qo'ng'iroq xabarlari (MessageService) NewMessage da kelmaydi – Raw orqali qayta ishlaymiz.

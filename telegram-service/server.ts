@@ -14,6 +14,7 @@ import { handleDownloadMedia } from './handlers/download-media'
 import { handleDownloadProfilePhoto } from './handlers/download-profile-photo'
 import { handleSendMessage } from './handlers/send'
 import { handleMarkChatRead } from './handlers/mark-read'
+import { handleEditMessage } from './handlers/edit'
 import { handleGetPeerInfo } from './handlers/get-peer-info'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
@@ -79,6 +80,7 @@ const inboundChannels = [
   channels.downloadProfilePhoto,
   channels.activateClient,
   channels.markRead,
+  channels.editMessage,
   channels.getPeerInfo,
 ]
 
@@ -156,6 +158,9 @@ if (subscriber) {
             break
           case channels.markRead:
             await handleMarkChatRead(publisher, data)
+            break
+          case channels.editMessage:
+            await handleEditMessage(publisher, data)
             break
           case channels.getPeerInfo:
             await handleGetPeerInfo(publisher, data)
