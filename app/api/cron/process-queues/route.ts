@@ -12,6 +12,7 @@ import { processOutboundMessage } from "@/lib/server/outbound"
 import { processInboundMessage } from "@/lib/server/inbound"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 import { processSmsBroadcastJob, SMS_BROADCAST_QUEUE } from "@/lib/server/sms-broadcast"
+import { processStoredFileCleanupJob, STORED_FILE_CLEANUP_QUEUE } from "@/lib/server/stored-file-cleanup"
 import { processSipRecordingJob, SIP_RECORDING_QUEUE } from "@/lib/server/telephony/sip-recording"
 import { processPendingUtelRecordings } from "@/lib/server/utel/webhook-handler"
 import { processUtelWebhookRetryJob, UTEL_WEBHOOK_RETRY_QUEUE } from "@/lib/server/utel/webhook-retry"
@@ -116,6 +117,7 @@ export async function GET(req: NextRequest) {
     telegramMedia: 0,
     smsBroadcast: 0,
     sipRecordings: 0,
+    storedFileCleanups: 0,
     utelWebhookRetries: 0,
     utelRecordings: 0,
     outbound: 0,
@@ -271,6 +273,14 @@ export async function GET(req: NextRequest) {
     const msg = err instanceof Error ? err.message : "Unknown error"
     results.errors.push(`sip-recording: ${msg}`)
     logger.error({ err }, "Failed to process sip-recording queue")
+  }
+
+  try {
+    results.storedFileCleanups = await processQueueOnce(STORED_FILE_CLEANUP_QUEUE, processStoredFileCleanupJob, 3)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`stored-file-cleanup: ${msg}`)
+    logger.error({ err }, "Failed to process stored-file-cleanup queue")
   }
 
   try {

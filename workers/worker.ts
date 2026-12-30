@@ -56,6 +56,11 @@ import {
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
+import {
+  STORED_FILE_CLEANUP_QUEUE,
+  processStoredFileCleanupJob,
+  type StoredFileCleanupJob,
+} from "../lib/server/stored-file-cleanup"
 import { isDatabasePoolPressureError, prisma, recoverPrismaAfterPoolPressure } from "../lib/server/db"
 import { syncConnectedZernioInboxes } from "../lib/server/zernio-inbox-sync"
 import {
@@ -236,6 +241,8 @@ const smsBroadcastWorker = createWorker<SmsBroadcastJob>(SMS_BROADCAST_QUEUE, pr
 
 const sipRecordingWorker = createWorker<SipRecordingJob>(SIP_RECORDING_QUEUE, processSipRecordingJob)
 
+const storedFileCleanupWorker = createWorker<StoredFileCleanupJob>(STORED_FILE_CLEANUP_QUEUE, processStoredFileCleanupJob)
+
 const utelWebhookRetryWorker = createWorker<UtelWebhookRetryJob>(UTEL_WEBHOOK_RETRY_QUEUE, processUtelWebhookRetryJob)
 
 // Bitta sekin yoki javob bermayotgan kanal qolgan suhbatlarning xabarlarini to'xtatib qo'ymasligi uchun
@@ -291,6 +298,7 @@ logger.info({ queue: DELAYED_AUTOMATION_QUEUE }, "[automation-delayed] listening
 logger.info({ queue: WORKFLOW_EXECUTION_QUEUE }, "[workflow-executions] listening on queue")
 logger.info({ queue: SMS_BROADCAST_QUEUE }, "[sms-broadcast] listening on queue")
 logger.info({ queue: SIP_RECORDING_QUEUE }, "[sip-recording] listening on queue")
+logger.info({ queue: STORED_FILE_CLEANUP_QUEUE }, "[stored-files] listening on queue")
 logger.info({ queue: UTEL_WEBHOOK_RETRY_QUEUE }, "[utel-webhook-retry] listening on queue")
 logger.info("[outbox] Event worker attached to worker runtime")
 logger.info("[telegram] Health check started via worker")
@@ -575,6 +583,7 @@ async function shutdown() {
     workflowExecutionWorker.close(),
     smsBroadcastWorker.close(),
     sipRecordingWorker.close(),
+    storedFileCleanupWorker.close(),
     utelWebhookRetryWorker.close(),
     ...outboundWorkers.map((outboundWorker) => outboundWorker.close()),
     stopTelegramMediaWorker(),

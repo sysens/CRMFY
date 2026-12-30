@@ -7,6 +7,7 @@ import type { TransactionClient } from "./db/transaction-client"
 import { findFallbackLeadStageId, isDefaultLeadStageId } from "./lead-stages"
 import { logger } from "./logger"
 import { LIVE_PARENT_TASK_WHERE } from "./services/task/task.repository"
+import { collectDeletableKeys, scheduleStoredFileCleanup } from "./stored-file-cleanup"
 
 export type TrashableModel = 'contact' | 'deal' | 'task' | 'pipeline' | 'stage' | 'webform' | 'note' | 'lead'
 
@@ -81,6 +82,8 @@ export interface TrashSkippedItem {
 export interface TrashPurgeResult {
   count: number
   skipped: TrashSkippedItem[]
+  /** O'chgan yozuvlarning ombordagi fayllari: tranzaksiyadan keyin scheduleStoredFileCleanup'ga beriladi */
+  fileKeys?: string[]
 }
 
 /** Tiklash bloklandi: ota yozuv (voronka/bosqich/bitim...) o'chirilgan yoki kontaktning telefoni/emaili band. */
@@ -444,6 +447,32 @@ async function findContactReferences(
   return references
 }
 
+/** O'chgan yozuvning maydon qiymatlari va rekvizitlarini o'chiradi (ularda FK yo'q), fayl maydonlarining qiymatini qaytaradi. */
+async function deleteFieldValues(
+  tx: TransactionClient,
+  type: 'contact' | 'deal' | 'lead',
+  itemIds: string[],
+  workspaceId: string
+): Promise<unknown[]> {
+  // Shu orada tiklangan yozuv deleteMany'dan omon qoladi: uning maydonlariga tegilmaydi
+  const remaining = await trashDelegate(tx, type).findMany({
+    where: { id: { in: itemIds }, workspaceId },
+    select: { id: true, workspaceId: true },
+    orderBy: { id: "asc" },
+    take: itemIds.length,
+  })
+  const remainingIds = new Set(remaining.map((row) => row.id))
+  const where = { workspaceId, entityType: type, entityId: { in: itemIds.filter((id) => !remainingIds.has(id)) } }
+
+  const files = await tx.customFieldValue.findMany({
+    where: { ...where, field: { type: 'file' } },
+    select: { valueString: true, valueJson: true },
+  })
+  await tx.customFieldValue.deleteMany({ where })
+  await tx.crmEntityDetails.deleteMany({ where })
+  return files
+}
+
 /**
  * Trash'dagi yozuvlarni butunlay o'chiradi. Voronka/bosqichlar hali biror bitim
  * (o'chirilgan bitimlar ham), veb-forma, avtomatlashtirish qoidasi yoki lid tomonidan
@@ -533,11 +562,25 @@ export async function permanentlyDeleteTrashItems(
     })
   }
 
+  const avatars = type === 'contact'
+    ? await tx.contact.findMany({
+        where: { id: { in: candidateIds }, workspaceId, avatarUrl: { not: null } },
+        select: { avatarUrl: true },
+      })
+    : []
+
   const result = await trashDelegate(tx, type).deleteMany({
     where: { id: { in: candidateIds }, workspaceId, deletedAt: deletedAtFilter },
   })
 
-  return { count: result.count, skipped }
+  if (result.count === 0 || (type !== 'contact' && type !== 'deal' && type !== 'lead')) {
+    return { count: result.count, skipped }
+  }
+
+  const files = await deleteFieldValues(tx, type, candidateIds, workspaceId)
+  // Tiklangan kontakt rasmi ham shu ro'yxatga tushishi mumkin: hali ishlatilayotgan fayl o'chirilmaydi
+  const fileKeys = collectDeletableKeys([...files, ...avatars], workspaceId)
+  return { count: result.count, skipped, ...(fileKeys.length > 0 ? { fileKeys } : {}) }
 }
 
 /** Avtomatik tozalash: o'chirish va PURGE audit yozuvi bitta tranzaksiyada. */
@@ -571,6 +614,7 @@ async function purgeInTransaction(
 
     return purgeResult
   })
+  await scheduleStoredFileCleanup(workspaceId, result.fileKeys)
   return result.count
 }
 

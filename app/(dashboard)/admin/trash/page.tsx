@@ -49,6 +49,7 @@ interface TrashResponse {
 }
 
 const PAGE_SIZE = 20;
+const TYPES_WITH_FILES = new Set(['contact', 'deal', 'lead']);
 const ITEM_GONE_MESSAGE = "Element topilmadi yoki uning holati allaqachon o'zgargan";
 
 export default function TrashPage() {
@@ -240,7 +241,7 @@ export default function TrashPage() {
               Savatcha
             </h1>
             <p className="text-neutral-500 dark:text-neutral-400">
-              O'chirilgan elementlarni boshqaring va tiklang. O'chirilganidan {TRASH_RETENTION_DAYS} kun o'tgan elementlar, agar boshqa yozuvlarda ishlatilmayotgan bo'lsa, avtomatik ravishda butunlay o'chiriladi.
+              O'chirilgan elementlarni boshqaring va tiklang. O'chirilganidan {TRASH_RETENTION_DAYS} kun o'tgan elementlar, agar boshqa yozuvlarda ishlatilmayotgan bo'lsa, avtomatik ravishda, fayllari bilan birga butunlay o'chiriladi.
             </p>
           </div>
           <Button variant="outline" size="sm" onClick={refreshTrash} disabled={loading}>
@@ -423,7 +424,7 @@ export default function TrashPage() {
             <DialogDescription>
               {confirmDialog.type === 'restore' 
                 ? `"${confirmDialog.item?.displayName}" elementini tiklamoqchimisiz? Element asl joyiga qaytariladi.`
-                : `"${confirmDialog.item?.displayName}" elementini butunlay o'chirmoqchimisiz? Bu amalni qaytarib bo'lmaydi!`
+                : `"${confirmDialog.item?.displayName}" elementini butunlay o'chirmoqchimisiz? ${TYPES_WITH_FILES.has(confirmDialog.item?.type ?? '') ? "Unga yuklangan fayllar ham o'chadi, qo'ng'iroq yozuvlari saqlanadi. " : ''}Bu amalni qaytarib bo'lmaydi!`
               }
             </DialogDescription>
           </DialogHeader>

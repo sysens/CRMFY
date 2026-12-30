@@ -88,6 +88,16 @@ describe('TrashPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
+  it('warns that the files are deleted too and the call recordings are kept', async () => {
+    fetchMock.mockResolvedValue(response(['Ali']))
+
+    render(<TrashPage />)
+    await screen.findByText('Ali')
+    fireEvent.click(screen.getByRole('button', { name: "O'chirish" }))
+
+    expect(await screen.findByText(/yuklangan fayllar ham o'chadi, qo'ng'iroq yozuvlari saqlanadi/)).toBeTruthy()
+  })
+
   it('says that nothing was restored when the item is already gone', async () => {
     fetchMock.mockResolvedValue(response(['Ali']))
     request.mockResolvedValue({ success: true, count: 0 })

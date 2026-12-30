@@ -7,6 +7,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { forbidden, badRequest, conflict } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
 import { AuditAction, recordAuditLog } from "@/lib/server/audit-logger"
+import { scheduleStoredFileCleanup } from "@/lib/server/stored-file-cleanup"
 import { permanentlyDeleteTrashItems, isValidTrashType } from "@/lib/server/trash"
 import { Role } from "@/lib/shared/workspace-role"
 
@@ -70,6 +71,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       "Butunlay o'chirib bo'lmaydi: bu elementga bog'langan yozuvlar bor. Bog'langan bitim, lid, vazifa, eslatma va arizalarni, jumladan savatchadagilarini ham, avval butunlay o'chiring. Suhbati, to'lovi yoki hujjati bor element savatchada qoladi."
     )
   }
+
+  await scheduleStoredFileCleanup(workspaceId, result.fileKeys)
 
   if (result.count === 0 && result.skipped.length > 0) {
     return conflict(

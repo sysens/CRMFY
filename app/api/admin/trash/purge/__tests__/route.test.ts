@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
-const mocks = vi.hoisted(() => ({ permanentlyDeleteTrashItems: vi.fn(), recordAuditLog: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  permanentlyDeleteTrashItems: vi.fn(),
+  recordAuditLog: vi.fn(),
+  scheduleStoredFileCleanup: vi.fn(),
+}))
 
 vi.mock("@/lib/server/api-handler", () => ({
   withAuth: (handler: (req: NextRequest, auth: unknown) => Promise<Response>) => (req: NextRequest) =>
@@ -20,6 +24,7 @@ vi.mock("@/lib/server/trash", () => ({
   isValidTrashType: () => true,
   permanentlyDeleteTrashItems: mocks.permanentlyDeleteTrashItems,
 }))
+vi.mock("@/lib/server/stored-file-cleanup", () => ({ scheduleStoredFileCleanup: mocks.scheduleStoredFileCleanup }))
 vi.mock("@/lib/server/audit-logger", () => ({
   AuditAction: { PURGE: "PURGE" },
   recordAuditLog: mocks.recordAuditLog,
@@ -37,7 +42,25 @@ async function purge(type: string, itemIds: string[]) {
 
 describe("POST /api/admin/trash/purge", () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.resetAllMocks()
+  })
+
+  it("removes the files of the deleted records without showing their keys", async () => {
+    mocks.permanentlyDeleteTrashItems.mockResolvedValue({ count: 1, skipped: [], fileKeys: ["uploads/ws-1/a.pdf"] })
+
+    const response = await purge("contact", ["contact-1"])
+
+    expect(await response.json()).toEqual({ success: true, count: 1, skipped: [] })
+    expect(mocks.scheduleStoredFileCleanup).toHaveBeenCalledWith("ws-1", ["uploads/ws-1/a.pdf"])
+  })
+
+  it("keeps the files when the audit record fails and the purge is rolled back", async () => {
+    mocks.permanentlyDeleteTrashItems.mockResolvedValue({ count: 1, skipped: [], fileKeys: ["uploads/ws-1/a.pdf"] })
+    mocks.recordAuditLog.mockRejectedValue(new Error("audit failed"))
+
+    await purge("contact", ["contact-1"]).catch(() => undefined)
+
+    expect(mocks.scheduleStoredFileCleanup).not.toHaveBeenCalled()
   })
 
   it("explains that linked records block the purge", async () => {

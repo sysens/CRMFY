@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 type Fn = ReturnType<typeof vi.fn>
@@ -18,6 +18,8 @@ vi.mock("@/lib/server/db", () => ({ prisma: prismaMock }))
 vi.mock("@/lib/server/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
+const queueAdd = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/server/queue", () => ({ createQueue: () => ({ add: queueAdd }) }))
 const recordAuditLog = vi.hoisted(() => vi.fn())
 vi.mock("@/lib/server/audit-logger", () => ({
   AuditAction: { PURGE: "PURGE", DELETE: "DELETE", RESTORE: "RESTORE" },
@@ -34,7 +36,7 @@ import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { LIVE_PARENT_TASK_WHERE } from "@/lib/server/services/task/task.repository"
 
 function resetTx() {
-  for (const model of ["contact", "deal", "task", "pipeline", "stage", "webform", "note", "lead", "automationRule", "application"]) {
+  for (const model of ["contact", "deal", "task", "pipeline", "stage", "webform", "note", "lead", "automationRule", "application", "customFieldValue", "crmEntityDetails"]) {
     tx[model] = delegate()
   }
   Object.assign(prismaMock, tx, {
@@ -275,6 +277,104 @@ describe("restoreTrashItems", () => {
     await expect(restoreTrashItems(asTx(), "task", ["task-1"], "ws-1")).rejects.toMatchObject({ blockedIds: ["task-1"] })
     expect(tx.task.findMany.mock.calls[0][0].where.NOT).toBe(LIVE_PARENT_TASK_WHERE)
     expect(tx.task.updateMany).not.toHaveBeenCalled()
+  })
+})
+
+describe("files of permanently deleted records", () => {
+  const DOMAIN = "https://files.example.test"
+  const deletedBefore = new Date("2026-10-02T00:00:00.000Z")
+
+  /** Savatchadagi kontaktlar; `survivors` — o'chirish paytida tiklangani uchun bazada qoladiganlari */
+  function trashedContacts(ids: string[], survivors: string[] = []) {
+    let deleted = false
+    tx.contact.findMany.mockImplementation(
+      async (args: { select?: { avatarUrl?: boolean; workspaceId?: boolean }; where?: { id?: { in?: string[] } } }) => {
+        if (args.select?.avatarUrl) return ids.map((id) => ({ avatarUrl: `${DOMAIN}/ws-1/whatsapp/avatars/${id}.jpg` }))
+        if (!args.select?.workspaceId) return []
+        const rows = deleted ? survivors : ids
+        return rows
+          .filter((id) => !args.where?.id?.in || args.where.id.in.includes(id))
+          .map((id) => ({ id, workspaceId: "ws-1" }))
+      }
+    )
+    tx.contact.deleteMany.mockImplementation(async () => {
+      deleted = true
+      return { count: ids.length - survivors.length }
+    })
+    tx.customFieldValue.findMany.mockImplementation(async (args: { where: { entityId: { in: string[] } } }) =>
+      args.where.entityId.in.map((id) => ({
+        valueString: "pasport.pdf",
+        valueJson: { url: `${DOMAIN}/uploads/ws-1/${id}.pdf`, text: "pasport.pdf" },
+      }))
+    )
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetTx()
+    vi.stubEnv("R2_PUBLIC_DOMAIN", DOMAIN)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it("returns the uploads and the picture, and removes the field values and details", async () => {
+    trashedContacts(["c1"])
+
+    const result = await permanentlyDeleteTrashItems(asTx(), "contact", ["c1"], "ws-1")
+
+    expect(result.fileKeys).toEqual(["uploads/ws-1/c1.pdf", "ws-1/whatsapp/avatars/c1.jpg"])
+    const where = { workspaceId: "ws-1", entityType: "contact", entityId: { in: ["c1"] } }
+    expect(tx.customFieldValue.deleteMany).toHaveBeenCalledWith({ where })
+    expect(tx.crmEntityDetails.deleteMany).toHaveBeenCalledWith({ where })
+  })
+
+  it("does not touch the fields of a record that was restored meanwhile", async () => {
+    trashedContacts(["c1", "c2"], ["c2"])
+
+    const result = await permanentlyDeleteTrashItems(asTx(), "contact", ["c1", "c2"], "ws-1")
+
+    expect(result.fileKeys).toContain("uploads/ws-1/c1.pdf")
+    expect(result.fileKeys).not.toContain("uploads/ws-1/c2.pdf")
+    expect(tx.customFieldValue.deleteMany.mock.calls[0][0].where.entityId).toEqual({ in: ["c1"] })
+  })
+
+  it.each(["deal", "lead"] as const)("returns the uploads of a %s", async (type) => {
+    tx[type].findMany.mockResolvedValueOnce([{ id: "x1", workspaceId: "ws-1" }])
+    tx[type].deleteMany.mockResolvedValueOnce({ count: 1 })
+    tx.customFieldValue.findMany.mockResolvedValueOnce([{ valueString: `${DOMAIN}/uploads/ws-1/x1.pdf`, valueJson: null }])
+
+    const result = await permanentlyDeleteTrashItems(asTx(), type, ["x1"], "ws-1")
+
+    expect(result.fileKeys).toEqual(["uploads/ws-1/x1.pdf"])
+    expect(tx.customFieldValue.findMany.mock.calls[0][0].where.entityType).toBe(type)
+  })
+
+  it("schedules the files after the automatic purge is committed", async () => {
+    trashedContacts(["c1"])
+    prismaMock.$transaction = vi.fn(async (fn: (client: unknown) => Promise<unknown>) => {
+      const result = await fn(tx)
+      expect(queueAdd).not.toHaveBeenCalled()
+      return result
+    })
+
+    await purgeOldTrash(deletedBefore)
+
+    expect(queueAdd).toHaveBeenCalledTimes(1)
+    expect(queueAdd.mock.calls[0][1]).toEqual({
+      workspaceId: "ws-1",
+      keys: ["uploads/ws-1/c1.pdf", "ws-1/whatsapp/avatars/c1.jpg"],
+    })
+  })
+
+  it("schedules nothing when the automatic purge is rolled back", async () => {
+    trashedContacts(["c1"])
+    recordAuditLog.mockRejectedValue(new Error("audit failed"))
+
+    await purgeOldTrash(deletedBefore)
+    recordAuditLog.mockReset()
+
+    expect(queueAdd).not.toHaveBeenCalled()
   })
 })
 

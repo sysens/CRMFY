@@ -11,7 +11,7 @@ quyidagi shutdown handlerlar ishlaydi.
 
 Navbatlar va background job'lar:
 - **outbound-messages** — Telegram/WhatsApp va boshqa kanallar orqali chiquvchi xabarlar (real-time)
-- inbound-messages, webhook delivery, app-events, time-based / delayed automation, workflow resume, sms-broadcast (ommaviy SMS), sip-recording (SIP/Sipuni qo'ng'iroq yozuvlari), utel-webhook-retry (saqlab bo'lmagan Utel webhook'lari), whatsapp-incoming-retry (saqlab bo'lmagan WhatsApp Web xabarlari)
+- inbound-messages, webhook delivery, app-events, time-based / delayed automation, workflow resume, sms-broadcast (ommaviy SMS), sip-recording (SIP/Sipuni qo'ng'iroq yozuvlari), stored-file-cleanup (butunlay o'chirilgan yozuvlarning ombordagi fayllari), utel-webhook-retry (saqlab bo'lmagan Utel webhook'lari), whatsapp-incoming-retry (saqlab bo'lmagan WhatsApp Web xabarlari)
 - Interval job'lar: Zernio inbox sync, task reminders, trash purge, lead distribution drain,
   lead SLA monitor, eskirgan ish sessiyalarini yopish (presence), salary late-penalty / daily accrual,
   Telegram health check / bridge
