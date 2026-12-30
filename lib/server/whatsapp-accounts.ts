@@ -3,7 +3,7 @@ import { Provider } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
 
-export const WHATSAPP_CLOUD_GRAPH_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION?.trim() || "v21.0"
+export const WHATSAPP_CLOUD_GRAPH_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION?.trim() || "v26.0"
 
 type WhatsAppCredentials = {
   integrationType?: string

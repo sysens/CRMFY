@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   messageFindFirst: vi.fn(),
@@ -93,7 +93,7 @@ vi.mock("@/lib/server/whatsapp-service", () => ({
 }))
 
 vi.mock("@/lib/server/whatsapp-accounts", () => ({
-  WHATSAPP_CLOUD_GRAPH_VERSION: "v21.0",
+  WHATSAPP_CLOUD_GRAPH_VERSION: "v26.0",
   getWhatsAppCloudPhoneNumberId: () => null,
 }))
 
@@ -358,6 +358,87 @@ describe("processOutboundMessage retries", () => {
       url: mediaUrl,
       mediaType: "application/pdf",
       fileName: "Shartnoma 1.pdf",
+    })
+  })
+
+  describe("through the WhatsApp Cloud API", () => {
+    const fileUrl = "https://files.example.com/uploads/ws-1/a1b2/pasport.jpg"
+    const fetchMock = vi.fn()
+
+    async function send(options: { chatId?: string; mediaUrl?: string; attempt?: number } = {}) {
+      const message = buildMessage()
+      Object.assign(message.conversation, { externalChatId: options.chatId ?? "998901234567" })
+      Object.assign(message.conversation.channelAccount, {
+        provider: "whatsapp",
+        credentials: { integrationType: "cloud_api" },
+        externalId: "106540352242922",
+        accessTokenEncrypted: "token",
+      })
+      mocks.messageFindFirst.mockResolvedValue({
+        ...message,
+        ...(options.mediaUrl ? { mediaUrl: options.mediaUrl, mediaType: "image/jpeg" } : {}),
+      })
+      const { processOutboundMessage } = await import("@/lib/server/outbound")
+      await processOutboundMessage(job, context(options.attempt ?? 1))
+    }
+
+    const sentBody = () => {
+      const [, init] = fetchMock.mock.calls.find(([, request]) => request.method === "POST")!
+      return JSON.parse(init.body)
+    }
+
+    beforeEach(() => {
+      vi.stubEnv("R2_PUBLIC_DOMAIN", "https://files.example.com")
+      vi.stubGlobal("fetch", fetchMock)
+      fetchMock.mockReset()
+      fetchMock.mockImplementation(async () => Response.json({ messages: [{ id: "wamid.1" }] }))
+    })
+
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.unstubAllEnvs()
+    })
+
+    it.each([
+      ["a phone number", "998901234567", { to: "998901234567" }],
+      ["a WhatsApp Web address", "998901234567@s.whatsapp.net", { to: "998901234567" }],
+      ["the user id of a customer with a hidden number", "UZ.13491208655302741918", { recipient: "UZ.13491208655302741918" }],
+    ])("addresses %s", async (_case, chatId, expected) => {
+      await send({ chatId })
+
+      const { to, recipient } = sentBody()
+      expect({ to, recipient }).toEqual(expected)
+    })
+
+    it.each([
+      ["retries a rate limit sent as HTTP 400", 131056, false],
+      ["gives up on another refusal", 131047, true],
+    ])("%s", async (_case, code, isFinal) => {
+      fetchMock.mockImplementation(async () => Response.json({ error: { code, message: "refused" } }, { status: 400 }))
+
+      const result = send()
+
+      if (isFinal) await result
+      else await expect(result).rejects.toMatchObject({ status: 429 })
+      expect(mocks.messageUpdateMany).toHaveBeenCalledTimes(isFinal ? 1 : 0)
+    })
+
+    it.each([
+      ["an image up to 5 MB as an image", fileUrl, 5 * 1024 * 1024, "image"],
+      ["a larger image as a document", fileUrl, 5 * 1024 * 1024 + 1, "document"],
+    ])("sends %s", async (_case, mediaUrl, size, type) => {
+      fetchMock.mockImplementationOnce(async () => new Response(null, { headers: { "content-length": String(size) } }))
+
+      await send({ mediaUrl })
+
+      expect(sentBody()).toMatchObject({ type, [type]: { link: mediaUrl, caption: "salom" } })
+    })
+
+    it("does not open an address outside its own storage to learn the size", async () => {
+      await send({ mediaUrl: "http://169.254.169.254/latest/a.jpg" })
+
+      expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(["POST"])
+      expect(sentBody().type).toBe("image")
     })
   })
 

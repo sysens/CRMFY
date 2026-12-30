@@ -372,6 +372,7 @@ export function useInboxConversations(options: UseInboxConversationsOptions) {
                 text: message ? message.text ?? '' : current.lastMessage.text,
                 mediaType: message ? message.mediaType : current.lastMessage.mediaType,
                 direction,
+                status: undefined,
                 createdAt,
               }
             : {
@@ -417,6 +418,24 @@ export function useInboxConversations(options: UseInboxConversationsOptions) {
     [conversations, mutate]
   )
 
+  const updateLastMessageStatus = useCallback(
+    (messageId: string, status: string) => {
+      void mutate(
+        (prev) =>
+          prev && {
+            ...prev,
+            conversations: prev.conversations.map((item) =>
+              item.lastMessage?.id === messageId
+                ? { ...item, lastMessage: { ...item.lastMessage, status } }
+                : item
+            ),
+          },
+        false
+      )
+    },
+    [mutate]
+  )
+
   const removeConversation = useCallback(
     (id: string) => {
       void mutate(
@@ -457,6 +476,7 @@ export function useInboxConversations(options: UseInboxConversationsOptions) {
     loadMoreConversations,
     updateConversation,
     applyRealtimeMessage,
+    updateLastMessageStatus,
     removeConversation,
   }
 }

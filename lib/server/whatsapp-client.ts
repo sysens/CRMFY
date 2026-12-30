@@ -510,17 +510,7 @@ async function handleConnectionUpdate(
     if (isQrPairingExhausted) {
       clearWhatsAppReconnect(channelAccountId)
       await releaseLeaseLocally(channelAccountId)
-      await Promise.allSettled([
-        prisma.whatsAppSession.update({
-          where: { channelAccountId },
-          data: { status: "disconnected", qrCode: null },
-        }),
-        prisma.channelAccount.update({
-          where: { id: channelAccountId },
-          data: { status: "disconnected" },
-        }),
-      ])
-      accountStatusCache.delete(channelAccountId)
+      await markWhatsAppQrExpired(channelAccountId)
       logger.info(
         { channelAccountId, statusCode },
         "[whatsapp] QR pairing expired; reconnect loop stopped until user requests a new QR"
@@ -2415,6 +2405,20 @@ export function getWhatsAppClientStats(): {
   }
 }
 
+async function markWhatsAppQrExpired(channelAccountId: string): Promise<void> {
+  await Promise.allSettled([
+    prisma.whatsAppSession.update({
+      where: { channelAccountId },
+      data: { status: "disconnected", qrCode: null },
+    }),
+    prisma.channelAccount.update({
+      where: { id: channelAccountId },
+      data: { status: DISCONNECTED_ACCOUNT_STATUS },
+    }),
+  ])
+  accountStatusCache.delete(channelAccountId)
+}
+
 export async function initializeAllWhatsAppClients(): Promise<void> {
   const sessions = await prisma.whatsAppSession.findMany({
     where: {
@@ -2439,6 +2443,8 @@ export async function initializeAllWhatsAppClients(): Promise<void> {
         { channelAccountId: session.channelAccountId, status: session.status, authInspection },
         "[whatsapp] skipping restore: session has no registered credentials"
       )
+      // Eski jarayon ko'rsatgan QR endi ishlamaydi: ekranda qolib ketmasin.
+      await markWhatsAppQrExpired(session.channelAccountId)
       continue
     }
     // "corrupt" ataylab davom etadi: getPrismaAuthState baland ovozda yiqiladi va akkauntni

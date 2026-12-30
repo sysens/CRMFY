@@ -204,6 +204,7 @@ export function InboxPage() {
     fetchConversations,
     loadMoreConversations,
     updateConversation,
+    updateLastMessageStatus,
     applyRealtimeMessage,
     removeConversation,
   } = useInboxConversations({
@@ -698,8 +699,9 @@ export function InboxPage() {
   const handleMessageSent = useCallback(
     (messageId: string, status: Message['status']) => {
       updateMessage(messageId, { status })
+      if (status) updateLastMessageStatus(messageId, status)
     },
-    [updateMessage]
+    [updateLastMessageStatus, updateMessage]
   )
 
   const handleResendMessages = async (messageIds: string[]) => {

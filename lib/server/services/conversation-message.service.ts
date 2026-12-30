@@ -21,8 +21,8 @@ const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.httpsms,
 ])
 
-/** For accounts without Telegram Premium. */
-const TELEGRAM_CAPTION_MAX_LENGTH = 1024
+/** Telegram (without Premium) and WhatsApp. */
+const CAPTION_MAX_LENGTH = 1024
 
 type SelectedMessage = {
   id: string
@@ -116,11 +116,13 @@ export class ConversationMessageService {
     const mediaGroupId = attachments.length > 1 ? `group-${randomUUID()}` : null
     // Zernio va Instagram fayl va izohni ikkita alohida xabar qilib yetkazadi: har birining o'z ID'si
     // va holati bo'lmasa, izoh sync'da takrorlanadi yoki yetib bormagani ko'rinmaydi.
-    // Telegram esa limitdan uzun izohli faylni umuman qabul qilmaydi.
+    // Telegram va WhatsApp esa limitdan uzun izohli faylni umuman qabul qilmaydi.
     const isCaptionSentSeparately =
       isZernioInboxAccount(conversation.channelAccount) ||
       conversation.channelAccount.provider === Provider.instagram ||
-      (conversation.channelAccount.provider === Provider.telegram && trimmedText.length > TELEGRAM_CAPTION_MAX_LENGTH)
+      ((conversation.channelAccount.provider === Provider.telegram ||
+        conversation.channelAccount.provider === Provider.whatsapp) &&
+        trimmedText.length > CAPTION_MAX_LENGTH)
     const parts =
       trimmedText && attachments.length > 0 && isCaptionSentSeparately
         ? [

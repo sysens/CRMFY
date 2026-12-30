@@ -348,6 +348,12 @@ describe("WhatsApp client lifecycle", () => {
       })
     )
     expect(makeWASocket).toHaveBeenCalledTimes(1)
+    // Oldingi jarayonning QR kodi endi ishlamaydi
+    expect(sessionUpdate).toHaveBeenCalledWith({
+      where: { channelAccountId: "acc-2" },
+      data: { status: "disconnected", qrCode: null },
+    })
+    expect(channelAccountUpdate).toHaveBeenCalledWith({ where: { id: "acc-2" }, data: { status: "disconnected" } })
   })
 
   it("ignores own/old append upserts and does not reprocess stored ones", async () => {

@@ -30,6 +30,7 @@ export interface ConversationLastMessage {
   text: string;
   mediaType?: string | null;
   direction: 'in' | 'out';
+  status?: string;
   createdAt: string;
 }
 

@@ -12,7 +12,10 @@ import { verifyMetaSignature, verifyWebhookVerifyToken } from "@/lib/server/webh
 import { logger } from "@/lib/server/logger"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
-import { resolveWhatsAppCloudWebhookAccount } from "@/lib/server/whatsapp-accounts"
+import {
+  resolveWhatsAppCloudWebhookAccount,
+  WHATSAPP_CLOUD_GRAPH_VERSION,
+} from "@/lib/server/whatsapp-accounts"
 import {
   formatWhatsAppContact,
   formatWhatsAppLocation,
@@ -45,7 +48,9 @@ const mediaSchema = z.object({
 
 const messageSchema = z.object({
   id: z.string(),
-  from: z.string(),
+  // Foydalanuvchi nomi (username) yoqqan mijozning raqami kelmasligi mumkin: o'rniga from_user_id keladi.
+  from: z.string().optional(),
+  from_user_id: z.string().optional(),
   timestamp: z.string().optional(),
   type: z.string(),
   text: z.object({ body: z.string() }).optional(),
@@ -96,12 +101,14 @@ const changeSchema = z.object({
     contacts: z
       .array(
         z.object({
-          wa_id: z.string(),
-          profile: z.object({ name: z.string().optional() }).optional(),
+          wa_id: z.string().optional(),
+          user_id: z.string().optional(),
+          profile: z.object({ name: z.string().optional(), username: z.string().optional() }).optional(),
         })
       )
       .optional(),
-    messages: z.array(messageSchema).optional(),
+    // Bitta notanish xabar shu yetkazmadagi boshqa xabarlarni yo'qotmasin.
+    messages: z.array(messageSchema.nullable().catch(null)).optional(),
     statuses: z.array(statusSchema).optional(),
   }),
 })
@@ -234,14 +241,12 @@ async function fetchWhatsappMedia(params: WhatsappMediaParams): Promise<{ url: s
 
 async function fetchWhatsappMediaOnce(params: WhatsappMediaParams): Promise<{ url: string; type: string } | null> {
   try {
-    const metaRes = await fetch(`https://graph.facebook.com/v19.0/${params.mediaId}`, {
+    const metaRes = await fetch(`https://graph.facebook.com/${WHATSAPP_CLOUD_GRAPH_VERSION}/${params.mediaId}`, {
       headers: { Authorization: `Bearer ${params.accessToken}` },
       signal: AbortSignal.timeout(MEDIA_META_TIMEOUT_MS),
     })
-    if (!metaRes.ok) return null
-
     const meta = (await metaRes.json().catch(() => null)) as { url?: string; mime_type?: string } | null
-    if (!meta?.url) return null
+    if (!metaRes.ok || !meta?.url) throw new Error(`WhatsApp media lookup failed (${metaRes.status})`)
 
     const uploaded = await uploadRemoteMediaToR2({
       workspaceId: params.workspaceId,
@@ -381,6 +386,10 @@ export async function POST(req: NextRequest) {
 
   const parsed = webhookSchema.safeParse(rawPayload)
   if (!parsed.success) {
+    logger.warn(
+      { fields: parsed.error.issues.map((issue) => issue.path.join(".")) },
+      "[whatsapp webhook] unrecognized payload ignored"
+    )
     return NextResponse.json({ ok: true })
   }
 
@@ -454,6 +463,11 @@ export async function POST(req: NextRequest) {
         }
 
         for (const msg of messages) {
+          const chatId = msg?.from || msg?.from_user_id
+          if (!msg || !chatId) {
+            logger.warn({ workspaceId }, "[whatsapp webhook] message in an unknown format skipped")
+            continue
+          }
           // Reaksiya (emoji) yangi xabar emas: bo'sh pufak va o'qilmagan belgi yaratmaydi.
           if (msg.type === "reaction") continue
 
@@ -483,11 +497,14 @@ export async function POST(req: NextRequest) {
             throw error
           }
 
-          const waId = msg.from
-          const phone = normalizePhoneNumber(`+${waId}`)
-          const phoneCandidates = phoneLookupCandidates(phone)
-          const contactProfile = contacts.find((contact) => contact.wa_id === waId) ?? contacts[0]
-          const contactName = contactProfile?.profile?.name || `WhatsApp ${waId}`
+          // shortcut: raqami yashirilgan mijoz ilgari raqami bilan yozgan bo'lsa ham yangi kontakt ochiladi;
+          // ko'payib ketsa, raqam kelgan xabarlarda from_user_id'ni ham saqlab bog'lash kerak.
+          const phone = msg.from ? normalizePhoneNumber(`+${msg.from}`) : null
+          const phoneCandidates = phone ? phoneLookupCandidates(phone) : []
+          const contactProfile = (
+            contacts.find((contact) => contact.wa_id === chatId || contact.user_id === chatId) ?? contacts[0]
+          )?.profile
+          const contactName = contactProfile?.name || contactProfile?.username || `WhatsApp ${chatId}`
           const messageAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date()
 
           let mediaUrl: string | null = null
@@ -532,7 +549,7 @@ export async function POST(req: NextRequest) {
               workspaceId_provider_externalId: {
                 workspaceId,
                 provider: Provider.whatsapp,
-                externalId: waId,
+                externalId: chatId,
               },
             }
             const knownIdentity = await prisma.contactIdentity.findUnique({
@@ -547,7 +564,7 @@ export async function POST(req: NextRequest) {
             persisted = await prisma.$transaction(async (tx: TransactionClient) => {
               // Parallel birinchi xabarlar dublikat contact yaratmasligi uchun
               // (workspace, provider, externalId) bo'yicha lock va qayta tekshiruv.
-              const identityLockKey = `${workspaceId}|${Provider.whatsapp}|${waId}`
+              const identityLockKey = `${workspaceId}|${Provider.whatsapp}|${chatId}`
               await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${identityLockKey}::text))`
 
               const identity = await tx.contactIdentity.findUnique({
@@ -591,7 +608,7 @@ export async function POST(req: NextRequest) {
                     workspaceId,
                     contactId,
                     provider: Provider.whatsapp,
-                    externalId: waId,
+                    externalId: chatId,
                     // (workspaceId, provider, phone) unique: raqam boshqa identity'da bo'lsa yozilmaydi.
                     phone: phoneIdentity ? undefined : phone,
                   },
@@ -607,7 +624,7 @@ export async function POST(req: NextRequest) {
                   workspaceId_channelAccountId_externalChatId: {
                     workspaceId,
                     channelAccountId: account.id,
-                    externalChatId: waId,
+                    externalChatId: chatId,
                   },
                 },
                 update: {
@@ -621,7 +638,7 @@ export async function POST(req: NextRequest) {
                 create: {
                   workspaceId,
                   channelAccountId: account.id,
-                  externalChatId: waId,
+                  externalChatId: chatId,
                   contactId,
                   lastMessageAt: messageAt,
                   unreadCount: 1,
@@ -702,7 +719,7 @@ export async function POST(req: NextRequest) {
               metadata: {
                 conversationId,
                 messageId: savedMessage.id,
-                chatId: waId,
+                chatId,
                 hasMedia: Boolean(mediaUrl),
               },
             })
@@ -718,7 +735,7 @@ export async function POST(req: NextRequest) {
                 text: savedMessage.text,
                 mediaUrl: savedMessage.mediaUrl,
                 mediaType: savedMessage.mediaType,
-                chatId: waId,
+                chatId,
               },
             })
 

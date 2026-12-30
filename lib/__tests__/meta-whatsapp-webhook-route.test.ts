@@ -45,6 +45,7 @@ vi.mock("@/lib/server/cache/workspace-cache", () => ({
 vi.mock("@/lib/server/media-storage", () => ({ uploadRemoteMediaToR2: vi.fn(async () => null) }))
 vi.mock("@/lib/server/services/inbox-lead-bridge", () => ({ ensureLeadForConversation }))
 vi.mock("@/lib/server/whatsapp-accounts", () => ({
+  WHATSAPP_CLOUD_GRAPH_VERSION: "v26.0",
   resolveWhatsAppCloudWebhookAccount: vi.fn(async () => ({
     id: "ca-1",
     workspaceId: "ws-1",
@@ -57,6 +58,7 @@ vi.mock("@/lib/server/webhook-security", async (importOriginal) => {
 })
 
 import { GET, POST } from "@/app/api/public/whatsapp/webhook/route"
+import { logger } from "@/lib/server/logger"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 
 const APP_SECRET = "wa-app-secret"
@@ -179,7 +181,9 @@ describe("WhatsApp Cloud webhook route", () => {
       contact: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
       timelineEvent: { create: vi.fn() },
       conversation: { upsert: vi.fn(async () => ({ id: "conv-1" })), updateMany: vi.fn(async () => ({ count: 1 })) },
-      message: { create: vi.fn(async () => ({ id: "m-1", text: "salom", createdAt: new Date() })) },
+      message: {
+        create: vi.fn(async (_input: { data: { text: string } }) => ({ id: "m-1", text: "salom", createdAt: new Date() })),
+      },
     }
 
     beforeEach(() => {
@@ -275,6 +279,71 @@ describe("WhatsApp Cloud webhook route", () => {
       expect(fetchMock).toHaveBeenCalledTimes(2)
       expect(tx.message.create).toHaveBeenCalledWith(
         expect.objectContaining({ data: expect.objectContaining({ mediaUrl: "https://cdn.example.uz/p.jpg" }) })
+      )
+    })
+
+    it("stores a message from a customer whose number is hidden behind a username", async () => {
+      const userId = "UZ.13491208655302741918"
+      const deliver = (messages: unknown[]) =>
+        POST(
+          signedRequest({
+            entry: [
+              {
+                changes: [
+                  { value: { contacts: [{ user_id: userId, profile: { username: "ali_uz" } }], messages } },
+                ],
+              },
+            ],
+          })
+        )
+
+      const res = await deliver([
+        { id: "wamid.u1", from_user_id: userId, type: "text", text: { body: "Narxi qancha?" } },
+        { id: "wamid.u2", from: "998901112233", type: "text", text: { body: "salom" } },
+      ])
+
+      expect(res.status).toBe(200)
+      expect(tx.contact.create).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ data: expect.objectContaining({ name: "ali_uz", phone: null }) })
+      )
+      expect(tx.conversation.upsert).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ create: expect.objectContaining({ externalChatId: userId }) })
+      )
+      expect(tx.message.create.mock.calls.map(([input]) => input.data.text)).toEqual(["Narxi qancha?", "salom"])
+    })
+
+    it("keeps the other messages of a delivery when one is malformed", async () => {
+      const payload = structuredClone(inboundPayload)
+      const { messages } = payload.entry[0]!.changes[0]!.value
+      messages.unshift({ id: 5 } as never, { id: "wamid.0", type: "text" } as never)
+
+      const res = await POST(signedRequest(payload))
+
+      expect(res.status).toBe(200)
+      expect(tx.message.create).toHaveBeenCalledTimes(1)
+      expect(logger.warn).toHaveBeenCalledTimes(2)
+    })
+
+    it("logs why the file of a customer could not be fetched", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 })
+      vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "token")
+      vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: 190 } }, { status: 401 })))
+      const payload = structuredClone(inboundPayload)
+      Object.assign(payload.entry[0]!.changes[0]!.value.messages[0]!, { type: "image", text: undefined, image: { id: "media-1" } })
+
+      const res = await POST(signedRequest(payload))
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+
+      expect(res.status).toBe(200)
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.objectContaining({ mediaId: "media-1", err: expect.objectContaining({ message: expect.stringContaining("401") }) }),
+        expect.any(String)
+      )
+      expect(tx.message.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ text: "[Image]", mediaUrl: null }) })
       )
     })
 

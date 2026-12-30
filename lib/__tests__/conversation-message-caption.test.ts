@@ -72,14 +72,16 @@ describe("sending a file with a caption", () => {
   })
 
   it.each([
-    [1024, 1],
-    [1025, 2],
-  ])("sends a Telegram file with %i characters of text as %i message(s)", async (length, count) => {
+    ["telegram", 1024, 1],
+    ["telegram", 1025, 2],
+    ["whatsapp", 1024, 1],
+    ["whatsapp", 1025, 2],
+  ])("sends a %s file with %i characters of text as %i message(s)", async (provider, length, count) => {
     mocks.isZernio.mockReturnValue(false)
     vi.mocked(findConversationPermissionRecord).mockResolvedValueOnce({
       id: "conv-1",
       firstResponseAt: new Date(),
-      channelAccount: { provider: "telegram", userId: null, members: [] },
+      channelAccount: { provider, userId: null, members: [] },
     } as never)
     const text = "a".repeat(length)
 

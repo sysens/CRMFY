@@ -143,7 +143,15 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, ca
           <div className={cn("text-[13px] truncate line-clamp-1 flex-1", isActive ? "text-white" : "text-neutral-500 dark:text-white")}>
             {conversation.lastMessage ? (
               <>
-                {conversation.lastMessage.direction === 'out' && <Check size={14} className={cn("inline mr-1", isActive ? "text-white" : "text-primary")} />}
+                {conversation.lastMessage.direction === 'out' && (
+                  conversation.lastMessage.status === 'failed' ? (
+                    <span role="img" aria-label="Yuborilmadi" title="Yuborilmadi">
+                      <X size={14} className={cn("inline mr-1", isActive ? "text-white" : "text-red-600 dark:text-red-400")} />
+                    </span>
+                  ) : (
+                    <Check size={14} className={cn("inline mr-1", isActive ? "text-white" : "text-primary")} />
+                  )
+                )}
                 {conversation.lastMessage.text || getMediaLabel(conversation.lastMessage.mediaType)}
               </>
             ) : (

@@ -465,7 +465,7 @@ async function fetchConversations(
         where: { deletedAt: null },
         take: 1,
         orderBy: { createdAt: "desc" },
-        select: { id: true, text: true, mediaType: true, direction: true, createdAt: true },
+        select: { id: true, text: true, mediaType: true, direction: true, status: true, createdAt: true },
       },
     },
   })

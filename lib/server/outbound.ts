@@ -18,6 +18,7 @@ import {
   isWhatsAppServiceConfigured,
   sendWhatsAppMessageViaService,
 } from "./whatsapp-service"
+import { resolveAllowedOutboundAttachmentUrl } from "./inbox/attachment-url"
 import { getWhatsAppCloudPhoneNumberId, WHATSAPP_CLOUD_GRAPH_VERSION } from "./whatsapp-accounts"
 import { decryptSecret, SecretDecryptionError } from "./crypto"
 import { sendHttpsmsMessage } from "./httpsms-client"
@@ -298,9 +299,23 @@ function fileNameFromUrl(url: string): string | undefined {
   }
 }
 
-function toWhatsAppCloudRecipient(externalChatId: string): string {
-  const base = externalChatId.includes("@") ? externalChatId.split("@")[0] : externalChatId
-  return base.replace(/[^\d]/g, "")
+/** Rate limits of the app, the business account, the number and the customer pair: Meta may answer them with HTTP 400. */
+const WHATSAPP_RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131056])
+
+function toWhatsAppCloudRecipient(externalChatId: string): { to: string } | { recipient: string } | null {
+  // A customer with a hidden number is addressed by a user id such as "US.13491208655302741918".
+  if (/^[A-Z]{2}\./.test(externalChatId)) return { recipient: externalChatId }
+
+  const to = externalChatId.split("@")[0].replace(/[^\d]/g, "")
+  return to ? { to } : null
+}
+
+/** WhatsApp takes images up to 5 MB; the same file is delivered as a document up to 100 MB. */
+async function isTooLargeForWhatsAppImage(mediaUrl: string, workspaceId: string): Promise<boolean> {
+  const url = resolveAllowedOutboundAttachmentUrl(mediaUrl, workspaceId)
+  if (!url) return false
+  const res = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(5_000) }).catch(() => null)
+  return Number(res?.headers.get("content-length") ?? 0) > 5 * 1024 * 1024
 }
 
 async function postWhatsAppCloudMessage(
@@ -334,10 +349,11 @@ async function postWhatsAppCloudMessage(
 
   if (!res.ok) {
     const message = payload.error?.message || `WhatsApp Cloud API send failed (${res.status})`
-    if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+    const isRateLimited = res.status === 429 || WHATSAPP_RATE_LIMIT_CODES.has(payload.error?.code ?? 0)
+    if (res.status >= 400 && res.status < 500 && !isRateLimited) {
       throw new OutboundPermanentError(message)
     }
-    throw Object.assign(new Error(message), { status: res.status })
+    throw Object.assign(new Error(message), { status: isRateLimited ? 429 : res.status })
   }
 
   const id = payload.messages?.[0]?.id
@@ -357,8 +373,8 @@ async function sendWhatsAppCloudApiMessage(
     throw new OutboundPermanentError("WhatsApp Cloud API credentials missing")
   }
 
-  const to = toWhatsAppCloudRecipient(externalChatId)
-  if (!to) {
+  const recipient = toWhatsAppCloudRecipient(externalChatId)
+  if (!recipient) {
     throw new OutboundPermanentError("WhatsApp Cloud API recipient missing")
   }
 
@@ -369,7 +385,7 @@ async function sendWhatsAppCloudApiMessage(
 
     if (mediaType.startsWith("audio/")) {
       const id = await postWhatsAppCloudMessage(phoneNumberId, accessToken, {
-        to,
+        ...recipient,
         type: "audio",
         audio: { link: message.mediaUrl },
       })
@@ -377,7 +393,7 @@ async function sendWhatsAppCloudApiMessage(
         // Audio messages cannot carry a caption; send text separately (best effort, so a
         // failure here never triggers a retry that would re-send the audio).
         await postWhatsAppCloudMessage(phoneNumberId, accessToken, {
-          to,
+          ...recipient,
           type: "text",
           text: { body: caption, preview_url: false },
         }).catch((error: unknown) => {
@@ -387,11 +403,9 @@ async function sendWhatsAppCloudApiMessage(
       return id
     }
 
-    const type = mediaType.startsWith("image/")
-      ? "image"
-      : mediaType.startsWith("video/")
-        ? "video"
-        : "document"
+    const isImage =
+      mediaType.startsWith("image/") && !(await isTooLargeForWhatsAppImage(message.mediaUrl, message.workspaceId))
+    const type = isImage ? "image" : mediaType.startsWith("video/") ? "video" : "document"
 
     const mediaObject: Record<string, unknown> = { link: message.mediaUrl }
     if (caption) mediaObject.caption = caption
@@ -400,7 +414,7 @@ async function sendWhatsAppCloudApiMessage(
     }
 
     return postWhatsAppCloudMessage(phoneNumberId, accessToken, {
-      to,
+      ...recipient,
       type,
       [type]: mediaObject,
     })
@@ -411,7 +425,7 @@ async function sendWhatsAppCloudApiMessage(
   }
 
   return postWhatsAppCloudMessage(phoneNumberId, accessToken, {
-    to,
+    ...recipient,
     type: "text",
     text: { body: text, preview_url: false },
   })
