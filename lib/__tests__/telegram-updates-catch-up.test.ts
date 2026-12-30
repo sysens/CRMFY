@@ -106,6 +106,39 @@ describe("telegram-service updates catch-up", () => {
     expect(storedPts(publisher)).toBe(101)
   })
 
+  it("replays edits made while the service was offline", async () => {
+    const client = createFakeClient()
+    const publisher = createFakePublisher({
+      [STATE_KEY]: JSON.stringify({ pts: 100, qts: 0, date: 1_000, savedAt: Date.now() }),
+    })
+    const difference = differenceWithMessage(7, 102)
+    const message = new Api.Message({
+      id: 5,
+      peerId: new Api.PeerUser({ userId: bigInt(42) }),
+      date: 1_000,
+      message: "qancha",
+    })
+    const sentAndEdited = new Api.Message({ ...message, id: 6, editDate: 1_001 })
+    difference.newMessages.push(sentAndEdited)
+    difference.otherUpdates = [
+      new Api.UpdateReadHistoryOutbox({ peer: message.peerId, maxId: 5, pts: 101, ptsCount: 0 }),
+      new Api.UpdateEditMessage({ message, pts: 102, ptsCount: 1 }),
+    ]
+    client.invoke.mockResolvedValue(difference)
+    const catchUp = await attach(client, publisher)
+
+    await catchUp.run("startup")
+
+    const updates = dispatchUpdate.mock.calls.map((call) => (call[1] as { update: Api.UpdateEditMessage }).update)
+    expect(updates.map((update) => [update.className, update.message.id])).toEqual([
+      ["UpdateNewMessage", 7],
+      ["UpdateNewMessage", 6],
+      ["UpdateEditMessage", 6],
+      ["UpdateEditMessage", 5],
+    ])
+    expect(storedPts(publisher)).toBe(102)
+  })
+
   it("does not advance the state while replayed events cannot be delivered", async () => {
     const client = createFakeClient()
     const publisher = createFakePublisher({

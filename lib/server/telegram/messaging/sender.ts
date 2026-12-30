@@ -4,6 +4,8 @@
  * Xabar yuborish funksiyalari
  */
 
+import { randomUUID } from 'crypto'
+
 import { getReadyPublisher } from '../redis/publisher'
 import { createResponseWait } from '../redis/subscriber'
 import { telegramChannels } from '../config/channels'
@@ -164,4 +166,36 @@ export async function markTelegramChatRead(
       workspaceId,
     })
   )
+}
+
+/** Yuborilgan xabar matnini Telegram'ning o'zida o'zgartiradi. */
+export async function editTelegramMessage(input: {
+  channelAccountId: string
+  chatId: string
+  externalMessageId: string
+  text: string
+}): Promise<void> {
+  const externalMessageId = Number(input.externalMessageId)
+  if (!Number.isInteger(externalMessageId)) {
+    throw new TelegramValidationError('externalMessageId', 'Not a Telegram message ID')
+  }
+
+  const pub = await getReadyPublisher()
+  const requestId = `edit-${randomUUID()}`
+  // Subscribed before the request, as in sendTelegramMessage.
+  const responseWait = await createResponseWait(telegramChannels.messageEdited, (data) => data.requestId === requestId)
+  try {
+    await pub.publish(telegramChannels.editMessage, JSON.stringify({ ...input, externalMessageId, requestId }))
+  } catch (error) {
+    await responseWait.cancel()
+    throw error
+  }
+
+  const result = await responseWait.result
+  if (!result.ok || !result.response.success) {
+    throw new TelegramMessageError(
+      (result.ok && result.response.error) || "Telegram javob bermadi. Birozdan keyin qayta urinib ko'ring.",
+      { channelAccountId: input.channelAccountId, externalMessageId }
+    )
+  }
 }

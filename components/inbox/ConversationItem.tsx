@@ -13,12 +13,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
-import { formatDistanceToNowStrict, formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns';
 import { uz } from 'date-fns/locale';
-import type { Conversation } from '@/lib/types/inbox';
+import type { Conversation, ConversationContactStatus } from '@/lib/types/inbox';
 import {
   PlatformIcon,
   getConversationAvatarUrl,
+  describeContactStatus,
   getConversationDisplayName,
 } from './shared';
 
@@ -31,16 +32,7 @@ interface ConversationItemProps {
   canEdit: boolean;
   canDelete: boolean;
   /** Real-time status override (Pusher) */
-  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
-}
-
-function formatLastSeenShort(lastSeenAt: string): string {
-  try {
-    const date = new Date(lastSeenAt);
-    return formatDistanceToNow(date, { addSuffix: true, locale: uz });
-  } catch {
-    return '—';
-  }
+  contactStatusOverride?: ConversationContactStatus;
 }
 
 /** Matnsiz xabar ro'yxatda bo'sh qator bo'lib ko'rinmasin */
@@ -54,10 +46,7 @@ function getMediaLabel(mediaType: string | null | undefined): string {
 
 export function ConversationItem({ conversation, isActive, onClick, onAction, canEdit, canDelete, contactStatusOverride }: ConversationItemProps) {
   const displayName = getConversationDisplayName(conversation);
-  const status = contactStatusOverride ?? conversation.contactStatus;
-  const isOnline = status?.isOnline ?? false;
-  const lastSeenAt = status?.lastSeenAt;
-  const statusLabel = isOnline ? 'Onlayn' : lastSeenAt ? formatLastSeenShort(lastSeenAt) : null;
+  const { isOnline, label: statusLabel } = describeContactStatus(contactStatusOverride ?? conversation.contactStatus);
 
   const lastMsgTime = useMemo(() => {
     if (!conversation.lastMessageAt) return '';

@@ -27,7 +27,6 @@ interface ApplyRealtimeMessageInput {
   conversationId: string
   message?: RealtimeConversationMessage
   isIncoming: boolean
-  selectedConversationId: string | null
 }
 
 const CONVERSATION_PAGE_LIMIT = 100
@@ -351,7 +350,7 @@ export function useInboxConversations(options: UseInboxConversationsOptions) {
   )
 
   const applyRealtimeMessage = useCallback(
-    ({ conversationId, message, isIncoming, selectedConversationId }: ApplyRealtimeMessageInput) => {
+    ({ conversationId, message, isIncoming }: ApplyRealtimeMessageInput) => {
       const exists = conversations.some((item) => item.id === conversationId)
       if (!exists) return false
 
@@ -383,15 +382,8 @@ export function useInboxConversations(options: UseInboxConversationsOptions) {
                 createdAt,
               }
 
-          const shouldIncrementUnread = isIncoming && selectedConversationId !== conversationId
           const nextUnreadCount =
-            direction === 'out'
-              ? 0
-              : selectedConversationId === conversationId
-              ? 0
-              : shouldIncrementUnread
-                ? current.unreadCount + 1
-                : current.unreadCount
+            direction === 'out' ? 0 : isIncoming ? current.unreadCount + 1 : current.unreadCount
 
           const updated: Conversation = {
             ...current,

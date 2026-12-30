@@ -17,8 +17,6 @@ import {
   Volume2,
   BookOpen,
 } from 'lucide-react';
-import { formatDistanceToNow } from 'date-fns';
-import { uz } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -38,10 +36,11 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import type { Conversation } from '@/lib/types/inbox';
+import type { Conversation, ConversationContactStatus } from '@/lib/types/inbox';
 import {
   PlatformIcon,
   getConversationAvatarUrl,
+  describeContactStatus,
   getConversationDisplayName,
   getProviderLabel,
 } from './shared';
@@ -54,18 +53,6 @@ import {
   toggleGlobalMute,
 } from '@/lib/client/sound-manager';
 import { useUtelSoftphone } from '@/components/utel/UtelSoftphoneProvider';
-
-function formatLastSeen(lastSeenAt: string): string {
-  try {
-    const date = new Date(lastSeenAt);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    if (diffMs < 60 * 1000) return 'Hozirgina';
-    return formatDistanceToNow(date, { addSuffix: true, locale: uz });
-  } catch {
-    return '—';
-  }
-}
 
 function toCallablePhone(value: string | null | undefined): string | null {
   const text = value?.trim()
@@ -344,7 +331,7 @@ interface ChatHeaderProps {
   showScripts?: boolean;
   onToggleScripts?: () => void;
   /** Real-time status override (Pusher dan) */
-  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
+  contactStatusOverride?: ConversationContactStatus;
   /** Tor ekranda ro'yxat va chat navbat bilan ko'rinadi: ro'yxatga qaytish */
   onBack?: () => void;
 }
@@ -356,14 +343,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
   const contactProfileHref = conversation.contact?.id
     ? `/contacts/${encodeURIComponent(conversation.contact.id)}`
     : null;
-  const status = contactStatusOverride ?? conversation.contactStatus;
-  const isOnline = status?.isOnline ?? false;
-  const lastSeenAt = status?.lastSeenAt;
-  const statusText = isOnline
-    ? 'Onlayn'
-    : lastSeenAt
-      ? formatLastSeen(lastSeenAt)
-      : '—';
+  const { isOnline, label: statusText } = describeContactStatus(contactStatusOverride ?? conversation.contactStatus);
   const callBusy =
     softphone.status === "connecting" ||
     softphone.status === "calling" ||
@@ -419,17 +399,20 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
               <PlatformIcon provider={conversation.channel.provider} className="w-4 h-4" />
             )}
           </div>
-          <div className="flex items-center gap-2 mt-1">
-            <span
-              className={cn(
-                'w-2 h-2 rounded-full shrink-0',
-                isOnline ? 'bg-green-500 animate-pulse' : 'bg-neutral-500/50'
-              )}
-            />
-            <span className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
-              {statusText}
-            </span>
-          </div>
+          {/* Instagram, WhatsApp va boshqa kanallar bu holatni bermaydi */}
+          {statusText && (
+            <div className="flex items-center gap-2 mt-1">
+              <span
+                className={cn(
+                  'w-2 h-2 rounded-full shrink-0',
+                  isOnline ? 'bg-green-500 animate-pulse' : 'bg-neutral-500/50'
+                )}
+              />
+              <span className="truncate text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
+                {statusText}
+              </span>
+            </div>
+          )}
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">

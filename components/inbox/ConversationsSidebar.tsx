@@ -3,16 +3,11 @@
 import React from 'react'
 import { Loader2, MessageCircle } from 'lucide-react'
 import { ConversationItem, ConversationListHeader, ConversationFilterTabs } from '@/components/inbox'
-import type { Conversation } from '@/lib/types/inbox'
+import type { Conversation, ConversationContactStatus } from '@/lib/types/inbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-
-export interface ContactStatusMap {
-  isOnline: boolean
-  lastSeenAt?: string
-}
 
 export interface ConversationsSidebarProps {
   conversations: Conversation[]
@@ -43,7 +38,7 @@ export interface ConversationsSidebarProps {
   onOpenSms?: () => void
   showSms?: boolean
   /** Real-time status by externalChatId (Telegram user id) */
-  contactStatusByExternalId?: Record<string, ContactStatusMap>
+  contactStatusByExternalId?: Record<string, ConversationContactStatus>
 }
 
 export function ConversationsSidebar({

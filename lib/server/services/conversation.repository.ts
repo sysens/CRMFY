@@ -505,13 +505,6 @@ export async function executeConversationEntityTransaction(
   return prisma.$transaction(async (tx: TransactionClient) => handler(tx))
 }
 
-export async function updateMessageText(messageId: string, text: string) {
-  return prisma.message.update({
-    where: { id: messageId },
-    data: { text },
-  })
-}
-
 export async function softDeleteMessage(messageId: string) {
   return prisma.message.update({
     where: { id: messageId },

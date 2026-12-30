@@ -5,6 +5,7 @@ import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
 import { connectClient } from '../utils/client-connection'
+import { publishUserStatusSnapshot } from '../utils/user-status'
 import type { GetPeerInfoData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
@@ -23,7 +24,7 @@ import type { Redis } from 'ioredis'
  * timeout va retry budget cheklangan.
  */
 export async function handleGetPeerInfo(publisher: Redis | null, data: GetPeerInfoData): Promise<void> {
-  const { channelAccountId, userId, requestId } = data
+  const { channelAccountId, workspaceId, userId, requestId } = data
 
   if (!publisher) {
     return
@@ -63,6 +64,10 @@ export async function handleGetPeerInfo(publisher: Redis | null, data: GetPeerIn
     if (user.bot) {
       await respond({ success: true, user: null, reason: 'bot_user' })
       return
+    }
+
+    if (workspaceId) {
+      await publishUserStatusSnapshot(publisher, { channelAccountId, workspaceId, userId, status: user.status })
     }
 
     await respond({

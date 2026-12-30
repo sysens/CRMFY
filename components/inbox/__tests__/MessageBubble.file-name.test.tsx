@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
 import { MessageBubble } from "@/components/inbox/MessageBubble"
@@ -53,6 +53,63 @@ describe("MessageBubble yuborilmagan xabar", () => {
       />
     )
     expect(screen.queryAllByText(/Mijoz bloklagan/)).toHaveLength(count)
+  })
+})
+
+describe("MessageBubble tahrirlash", () => {
+  const show = (extra: Partial<Message> = {}, onEdit = vi.fn(async (_id: string, _text: string) => true)) => {
+    const createdAt = new Date().toISOString()
+    render(
+      <MessageBubble
+        message={{ id: "m-1", direction: "out", text: "ancha", status: "sent", createdAt, ...extra } as Message}
+        onEdit={onEdit}
+      />
+    )
+    return onEdit
+  }
+  const startEdit = (text: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Tahrirlash" }))
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: text } })
+  }
+
+  it("yangi matnni saqlaydi va maydonni yopadi", async () => {
+    const onEdit = show()
+    startEdit("  qancha ")
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" })
+
+    expect(onEdit).toHaveBeenCalledWith("m-1", "qancha")
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull())
+  })
+
+  it("saqlanmasa yozilgan matn yo'qolmaydi", async () => {
+    show({}, vi.fn(async () => false))
+    startEdit("qancha")
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Saqlash" })))
+
+    expect(screen.getByRole("textbox")).toHaveValue("qancha")
+  })
+
+  it.each([
+    ["bekor qilinsa", "qancha", "Bekor qilish"],
+    ["matn o'zgarmasa", "ancha", "Saqlash"],
+  ])("%s so'rov yubormaydi", async (_label, text, button) => {
+    const onEdit = show()
+    startEdit(text)
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: button })))
+
+    expect(onEdit).not.toHaveBeenCalled()
+    expect(screen.getByText("ancha")).toBeInTheDocument()
+  })
+
+  it.each<[string, Partial<Message>]>([
+    ["mijoz xabari", { direction: "in" }],
+    ["hali yuborilmagan xabar", { status: "pending" }],
+    ["qo'ng'iroq", { callType: "outgoing" }],
+    ["48 soatdan oshgan xabar", { createdAt: new Date(Date.now() - 49 * 3_600_000).toISOString() }],
+    ["matnsiz fayl", { text: "", mediaUrl: "https://cdn.test/fayl.pdf", mediaType: "application/pdf" }],
+  ])("tugma chiqmaydi: %s", (_label, extra) => {
+    show(extra)
+    expect(screen.queryByRole("button", { name: "Tahrirlash" })).toBeNull()
   })
 })
 

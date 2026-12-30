@@ -2,14 +2,16 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import dynamic from 'next/dynamic';
-import { Check, CheckCheck, Loader2, X, FileText, Play, Pause, Phone, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { Check, CheckCheck, Loader2, Pencil, X, FileText, Play, Pause, Phone, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Message, MessageCallType } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
 import 'yet-another-react-lightbox/styles.css';
 import { FormattedMessageText } from './FormattedMessageText';
 import Image from 'next/image';
+import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Textarea } from '@/components/ui/textarea';
 import { ViewOnMap } from '@/components/ui/view-on-map';
 import { TranscribeVoiceMessage } from '@/components/ui/voice-transcribe';
 
@@ -44,6 +46,87 @@ const MEDIA_PLACEHOLDER_PATTERN = /^\[(Image|Video|Audio|Document|Sticker|File|M
 /** Izohsiz fayl bazada "[Image]" kabi matn bilan saqlanadi: faylning o'zi ko'rinsa, bu matn ortiqcha. */
 function getMessageText({ text, mediaUrl }: Pick<Message, 'text' | 'mediaUrl'>) {
   return mediaUrl && text && MEDIA_PLACEHOLDER_PATTERN.test(text) ? '' : text;
+}
+
+/** Telegram xabarni yuborilganidan keyin 48 soat ichida tahrirlashga ruxsat beradi. */
+const EDIT_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/** Tahrirlab bo'ladigan matn; albomda matn odatda bitta faylning izohi bo'ladi */
+function findEditableMessage(message: Message & { items?: Message[] }): Message | null {
+  const withText = (message.items ?? [message]).filter(getMessageText);
+  const [editable] = withText;
+  if (withText.length !== 1 || editable.direction !== 'out' || editable.callType) return null;
+  if (editable.status !== 'sent' && editable.status !== 'read') return null;
+  return Date.now() - Date.parse(editable.createdAt) < EDIT_WINDOW_MS ? editable : null;
+}
+
+function EditMessageForm({
+  text,
+  onSave,
+  onClose,
+}: {
+  text: string;
+  onSave: (text: string) => Promise<boolean>;
+  onClose: () => void;
+}) {
+  const [value, setValue] = useState(text);
+  const [saving, setSaving] = useState(false);
+  const nextText = value.trim();
+
+  const save = async () => {
+    if (!nextText || saving) return;
+    if (nextText !== text) {
+      setSaving(true);
+      const saved = await onSave(nextText);
+      setSaving(false);
+      if (!saved) return;
+    }
+    onClose();
+  };
+
+  return (
+    <div className="w-80 max-w-full space-y-2 py-1">
+      <Textarea
+        autoFocus
+        value={value}
+        maxLength={4096}
+        disabled={saving}
+        aria-label="Xabarni tahrirlash"
+        className="max-h-60 min-h-0 border-white/40 bg-white/10 text-white dark:bg-white/10"
+        onFocus={(event) => event.currentTarget.setSelectionRange(value.length, value.length)}
+        onChange={(event) => setValue(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') onClose();
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            void save();
+          }
+        }}
+      />
+      <div className="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={saving}
+          className="text-white hover:bg-white/15 hover:text-white"
+          onClick={onClose}
+        >
+          Bekor qilish
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={!nextText || saving}
+          className="bg-white text-neutral-950 hover:bg-white/90"
+          onClick={() => void save()}
+        >
+          {saving && <Loader2 className="animate-spin" />}
+          Saqlash
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 /** Qo'ng'iroq davomiyligini "1 min 14 s" ko'rinishida */
@@ -398,6 +481,8 @@ function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
 interface MessageBubbleProps {
   message: Message & { items?: Message[] };
   onResend?: (messageIds: string[]) => void;
+  /** Xabarni kanalda tahrirlaydi; false – tahrir saqlanmadi */
+  onEdit?: (messageId: string, text: string) => Promise<boolean>;
 }
 
 function inferMediaKind(msg: Message): {
@@ -557,11 +642,12 @@ function getLocalTimeString(createdAt: string): string {
   });
 }
 
-export function MessageBubble({ message, onResend }: MessageBubbleProps) {
+export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps) {
   const isOutgoing = message.direction === 'out';
   const time = getLocalTimeString(message.createdAt);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [isEditing, setIsEditing] = useState(false);
 
   const hasItems = message.items && message.items.length > 0;
   // `temp-` xabar serverda yo'q, uni qayta navbatga qo'yib bo'lmaydi.
@@ -708,6 +794,7 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
     ? message.items?.map(getMessageText).filter(Boolean).join('\n')
     : getMessageText(message);
   const visibleText = location ? location.text : groupText;
+  const editable = onEdit && !location ? findEditableMessage(message) : null;
   const isCallMessage = Boolean(message.callType);
   const hasMedia = hasItems || Boolean(message.mediaUrl);
   const hasVisualContent = hasMedia || isLocationMessage;
@@ -747,7 +834,7 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
         isVideo && "dark:bg-transparent",
         hasVisualContent && "flex-col rounded",
         // Sabab uzun matn: bir qatorda turganda vaqt va "Qayta yuborish" tugmasini siqib qo'yardi
-        failureReason && "flex-col"
+        (failureReason || isEditing) && "flex-col"
       )}>
         {locationAddress ? (
           <ViewOnMap address={locationAddress} isOutgoing={isOutgoing} />
@@ -812,7 +899,13 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
           renderMedia(message)
         )}
 
-        {!isCallMessage && visibleText && (
+        {isEditing && onEdit && editable ? (
+          <EditMessageForm
+            text={editable.text}
+            onSave={(text) => onEdit(editable.id, text)}
+            onClose={() => setIsEditing(false)}
+          />
+        ) : !isCallMessage && visibleText && (
           <p className="min-w-0 max-w-full whitespace-pre-wrap wrap-break-words wrap-anywhere">
             <FormattedMessageText
               text={visibleText}
@@ -841,6 +934,17 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
               <span role="img" aria-label="Yuborilmadi" title="Yuborilmadi">
                 <X size={12} className="text-red-300" />
               </span>
+            )}
+            {editable && !isEditing && (
+              <button
+                type="button"
+                aria-label="Tahrirlash"
+                title="Tahrirlash"
+                onClick={() => setIsEditing(true)}
+                className="-m-1 rounded-sm p-1 hover:text-white focus-visible:outline-2 focus-visible:outline-current"
+              >
+                <Pencil size={11} />
+              </button>
             )}
             {isOutgoing && onResend && failedIds.length > 0 && (
               <button

@@ -20,6 +20,7 @@ const {
   conversationUpdate,
   messageFindMany,
   emitEvent,
+  markTelegramChatRead,
 } = vi.hoisted(() => ({
   getAuth: vi.fn(),
   validateCsrfToken: vi.fn(),
@@ -36,7 +37,10 @@ const {
   conversationUpdate: vi.fn(),
   messageFindMany: vi.fn(),
   emitEvent: vi.fn(),
+  markTelegramChatRead: vi.fn(async () => undefined),
 }))
+
+vi.mock("@/lib/server/telegram/messaging/sender", () => ({ markTelegramChatRead }))
 
 vi.mock("@/lib/server/events", () => ({
   emitEvent,
@@ -205,6 +209,29 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
           },
         })
     )
+  })
+
+  it.each([
+    [Provider.telegram, 2, 1],
+    [Provider.telegram, 0, 0],
+    [Provider.whatsapp, 2, 0],
+  ])("a reply marks an unread Telegram chat as read on Telegram: %s, unread %i", async (provider, unreadCount, calls) => {
+    conversationFindFirst.mockResolvedValue({
+      id: "conv-1",
+      externalChatId: "42",
+      unreadCount,
+      assignedUserId: "user-1",
+      firstResponseAt: null,
+      channelAccount: { id: "acc-1", provider, userId: "user-1" },
+    })
+    const request = new NextRequest("http://localhost:3000/api/inbox/conversations/conv-1/messages", {
+      method: "POST",
+      body: JSON.stringify({ text: "Salom" }),
+    })
+
+    expect((await POST(request, { params: Promise.resolve({ id: "conv-1" }) })).status).toBe(200)
+    expect(markTelegramChatRead).toHaveBeenCalledTimes(calls)
+    if (calls) expect(markTelegramChatRead).toHaveBeenCalledWith("acc-1", "42", "ws-1")
   })
 
   it("broadcasts every created attachment as realtime items", async () => {

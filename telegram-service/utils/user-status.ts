@@ -2,9 +2,17 @@ import { Api } from 'telegram'
 import type { Redis } from 'ioredis'
 import { safeRedisPublish, telegramChannels } from './redis'
 
+/** Customers who hide their last seen time: Telegram gives only the period. */
+const LAST_SEEN_PERIODS: Record<string, string | undefined> = {
+  UserStatusRecently: 'recently',
+  UserStatusLastWeek: 'week',
+  UserStatusLastMonth: 'month',
+  UserStatusEmpty: 'long_ago',
+}
+
 /**
- * Tells the CRM whether a customer is online. The last seen time is sent only when Telegram gives
- * the exact one: customers who hide it are reported as "recently" or "last week".
+ * Tells the CRM whether a customer is online. For an online customer the last seen time is the
+ * moment when the status expires: Telegram does not always report that the customer left.
  */
 export async function publishUserStatusSnapshot(
   publisher: Redis | null,
@@ -27,7 +35,13 @@ export async function publishUserStatusSnapshot(
       workspaceId: params.workspaceId,
       userId: params.userId,
       isOnline: status instanceof Api.UserStatusOnline,
-      lastSeen: status instanceof Api.UserStatusOffline ? status.wasOnline : undefined,
+      lastSeen:
+        status instanceof Api.UserStatusOffline
+          ? status.wasOnline
+          : status instanceof Api.UserStatusOnline
+            ? status.expires
+            : undefined,
+      lastSeenPeriod: LAST_SEEN_PERIODS[status.className],
       timestamp: Date.now(),
     })
   )
