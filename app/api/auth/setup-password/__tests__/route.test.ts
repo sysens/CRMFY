@@ -321,7 +321,10 @@ describe('POST /api/auth/setup-password', () => {
   })
 
   it('rejects a body that is not JSON', async () => {
-    expect((await send('{')).status).toBe(400)
+    const res = await send('{')
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: "Kiritilgan ma'lumotlar noto'g'ri" })
     expect(transactionMock).not.toHaveBeenCalled()
   })
 

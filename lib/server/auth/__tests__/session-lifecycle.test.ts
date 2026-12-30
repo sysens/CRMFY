@@ -266,7 +266,7 @@ describe('session invalidation', () => {
     expect(await getAuthBySessionId('other')).toBeNull()
     expect((await getAuthBySessionId('current'))?.user.id).toBe('user-1')
     expect((await getAuthBySessionId('colleague'))?.user.id).toBe('user-2')
-    expect(logger.warn).not.toHaveBeenCalled()
+    expect(logger.error).not.toHaveBeenCalled()
   })
 
   it('reports a store that could not revoke the other sessions', async () => {
@@ -277,7 +277,7 @@ describe('session invalidation', () => {
     await invalidateOtherUserSessions('user-1', 'current')
 
     expect(redisSession.deleteOtherUserRefreshTokens).toHaveBeenCalledWith('user-1', null)
-    expect(logger.warn).toHaveBeenCalledExactlyOnceWith({ err: down, userId: 'user-1' }, expect.any(String))
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({ err: down, userId: 'user-1' }, expect.any(String))
   })
 })
 

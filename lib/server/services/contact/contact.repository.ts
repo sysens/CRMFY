@@ -183,17 +183,6 @@ export async function findCustomFieldValues(
   })) as ContactCustomFieldValueRow[]
 }
 
-export async function findContactById(id: string, workspaceId: string, db: DbClient = prisma) {
-  return db.contact.findFirst({
-    where: { id, workspaceId, deletedAt: null },
-    include: {
-      owner: { select: { id: true, name: true, email: true } },
-      leadSource: { select: { id: true, name: true } },
-      identities: true,
-    },
-  })
-}
-
 export async function findContactByEmail(
   workspaceId: string,
   email: string,

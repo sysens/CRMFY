@@ -28,7 +28,9 @@ export async function GET(req: NextRequest) {
 
   const webhookUrl = buildWebhookUrl(req)
   const verifyTokenConfigured = Boolean(process.env.WHATSAPP_VERIFY_TOKEN)
-  const apiConfigured = Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
+  // Serverdagi umumiy raqamni faqat platforma administratori ulay oladi (connect route'ga qarang).
+  const apiConfigured =
+    auth.user.isAdmin && Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
 
   // A soft-disconnected row only keeps history; report it as not connected.
   if (!account || account.status === "disconnected") {

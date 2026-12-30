@@ -18,9 +18,8 @@ export const GET = withAuth<RouteParamsResolved>(async (req, auth, params) => {
   }
 
   const url = new URL(req.url)
-  const limitRaw = Number(url.searchParams.get("limit") ?? "50")
-  const limit =
-    Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(Math.trunc(limitRaw), 100) : 50
+  const limitRaw = Math.trunc(Number(url.searchParams.get("limit") ?? "50"))
+  const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 50
   const cursor = url.searchParams.get("cursor") ?? undefined
   try {
     const result = await conversationMessageService.listMessages(auth, params!.id, limit, cursor)

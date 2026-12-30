@@ -10,6 +10,7 @@ import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import {
+  canAccessWhatsAppCloudNumber,
   findWhatsAppCloudAccountForWorkspace,
   getWhatsAppCloudPhoneNumberId,
 } from "@/lib/server/whatsapp-accounts"
@@ -46,19 +47,21 @@ export async function POST(req: NextRequest) {
   }
 
   const workspaceId = auth.workspace.id
-  const { phoneNumber, name } = parsed.data
+  const { phoneNumber, name, accessToken } = parsed.data
 
-  // Per-account credentials take precedence; the global env config is a legacy fallback.
-  const phoneNumberId = parsed.data.phoneNumberId ?? process.env.WHATSAPP_PHONE_NUMBER_ID?.trim()
-  const accessTokenEncrypted = parsed.data.accessToken
-    ? encryptSecret(parsed.data.accessToken)
+  // Per-account credentials take precedence; the global env config is a legacy fallback. Its single
+  // number belongs to the platform, so only a platform admin may attach it to a workspace.
+  const envPhoneNumberId = auth.user.isAdmin ? process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() : undefined
+  const phoneNumberId = parsed.data.phoneNumberId ?? envPhoneNumberId
+  const accessTokenEncrypted = accessToken
+    ? encryptSecret(accessToken)
     : process.env.WHATSAPP_ACCESS_TOKEN?.trim()
       ? "ENV_CONFIGURED"
       : null
 
   if (!phoneNumberId || !accessTokenEncrypted) {
     return NextResponse.json({
-      error: "WhatsApp Cloud API phone number ID va access token kiriting (yoki .env da WHATSAPP_PHONE_NUMBER_ID va WHATSAPP_ACCESS_TOKEN sozlang)",
+      error: "WhatsApp Cloud API phone number ID va access token kiriting",
     }, { status: 400 })
   }
 
@@ -81,6 +84,24 @@ export async function POST(req: NextRequest) {
       { error: "Bu WhatsApp raqami boshqa workspace'ga ulangan" },
       { status: 409 }
     )
+  }
+
+  // Inbound messages are routed by this id, so the number must belong to whoever connects it.
+  if (accessToken) {
+    try {
+      if (!(await canAccessWhatsAppCloudNumber(phoneNumberId, accessToken))) {
+        return NextResponse.json(
+          { error: "Access token bu raqamga mos kelmadi. Phone number ID va tokenni tekshiring" },
+          { status: 400 }
+        )
+      }
+    } catch (error) {
+      logger.warn({ err: error, workspaceId }, "[whatsapp] could not verify the Cloud API number")
+      return NextResponse.json(
+        { error: "WhatsApp serveri javob bermadi. Birozdan keyin qayta urinib ko'ring" },
+        { status: 502 }
+      )
+    }
   }
 
   // Reuses the existing (possibly soft-disconnected) Cloud API row so history is kept.

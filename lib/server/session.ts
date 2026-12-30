@@ -6,7 +6,6 @@ export {
   getRedisSession,
   deleteRedisSession,
   deleteAllUserSessions,
-  extendSession,
   updateSessionWorkspace,
   createRefreshTokenRedis,
   validateRefreshToken,

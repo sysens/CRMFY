@@ -93,6 +93,7 @@ vi.mock("@/lib/server/whatsapp-service", () => ({
 }))
 
 vi.mock("@/lib/server/whatsapp-accounts", () => ({
+  WHATSAPP_CLOUD_GRAPH_VERSION: "v21.0",
   getWhatsAppCloudPhoneNumberId: () => null,
 }))
 

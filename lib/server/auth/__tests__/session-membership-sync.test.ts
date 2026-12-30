@@ -13,7 +13,7 @@ const {
   process.env.REDIS_SESSIONS_ENABLED = 'true'
   return {
     getRedisSessionMock: vi.fn(),
-    updateSessionWorkspaceMock: vi.fn(async () => undefined),
+    updateSessionWorkspaceMock: vi.fn(async () => true),
     findMembershipMock: vi.fn(),
     findFirstMembershipMock: vi.fn(),
     validateRefreshTokenMock: vi.fn(async () => ({ userId: 'user-1', tokenHash: 'hash-1' })),
@@ -36,7 +36,8 @@ vi.mock('@/lib/server/auth/redis-session', () => ({
 vi.mock('@/lib/server/db', () => ({
   prisma: {
     workspaceMember: { findUnique: findMembershipMock, findFirst: findFirstMembershipMock },
-    session: { findUnique: databaseDown },
+    // `select` bilan — Redis'dagi sessiya bazada ham borligini tekshirish
+    session: { findUnique: (args: { select?: unknown }) => (args.select ? Promise.resolve({ id: 'sid' }) : databaseDown()) },
     user: { findUnique: databaseDown },
   },
 }))

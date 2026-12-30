@@ -190,7 +190,8 @@ export function buildContentDisposition(
   fileName: string,
   dispositionType: "inline" | "attachment" = "inline"
 ): string {
-  const safeName = fileName.replace(/[\r\n]/g, " ").slice(0, 255)
+  // toWellFormed: 255-belgida ikkiga bo'lingan emoji encodeURIComponent'ni yiqitmasin
+  const safeName = fileName.replace(/[\r\n]/g, " ").slice(0, 255).toWellFormed()
   const encodedName = encodeURIComponent(safeName).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`

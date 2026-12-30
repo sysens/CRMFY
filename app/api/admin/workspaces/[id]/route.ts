@@ -23,7 +23,7 @@ interface WorkspaceCountRow {
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const auth = await getAuth(req, { applyWorkspaceScope: false })
+  const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -72,7 +72,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
  */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const auth = await getAuth(req, { applyWorkspaceScope: false })
+  const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }

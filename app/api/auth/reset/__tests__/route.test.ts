@@ -8,20 +8,24 @@ const txUserUpdate = vi.fn()
 const txTokenUpdate = vi.fn()
 const txTokenDeleteMany = vi.fn()
 const txOnboardingDeleteMany = vi.fn()
+const txSessionDeleteMany = vi.fn()
 
-type ResetTransactionClient = Pick<Prisma.TransactionClient, 'user' | 'passwordResetToken' | 'onboardingToken'>
+type ResetTransactionClient = Pick<Prisma.TransactionClient, 'user' | 'passwordResetToken' | 'onboardingToken' | 'session'>
 
 const resetTransactionClient: ResetTransactionClient = {
   user: {
     update: txUserUpdate,
   } as Pick<Prisma.TransactionClient['user'], 'update'> as Prisma.TransactionClient['user'],
   passwordResetToken: {
-    update: txTokenUpdate,
+    updateMany: txTokenUpdate,
     deleteMany: txTokenDeleteMany,
-  } as Pick<Prisma.TransactionClient['passwordResetToken'], 'update' | 'deleteMany'> as Prisma.TransactionClient['passwordResetToken'],
+  } as Pick<Prisma.TransactionClient['passwordResetToken'], 'updateMany' | 'deleteMany'> as Prisma.TransactionClient['passwordResetToken'],
   onboardingToken: {
     deleteMany: txOnboardingDeleteMany,
   } as Pick<Prisma.TransactionClient['onboardingToken'], 'deleteMany'> as Prisma.TransactionClient['onboardingToken'],
+  session: {
+    deleteMany: txSessionDeleteMany,
+  } as Pick<Prisma.TransactionClient['session'], 'deleteMany'> as Prisma.TransactionClient['session'],
 }
 
 vi.mock('@/lib/server/csrf', () => ({
@@ -62,6 +66,7 @@ describe('POST /api/auth/reset', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     txUserUpdate.mockResolvedValue({ email: 'User@Example.com' })
+    txTokenUpdate.mockResolvedValue({ count: 1 })
 
     const { validateCsrfToken } = await import('@/lib/server/csrf')
     const { checkRateLimit, getIP, getRateLimitHeaders } = await import('@/lib/server/rate-limit')
@@ -165,6 +170,7 @@ describe('POST /api/auth/reset', () => {
     expect(txTokenUpdate).toHaveBeenCalledOnce()
     expect(txTokenDeleteMany).toHaveBeenCalledOnce()
     expect(txOnboardingDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', usedAt: null } })
+    expect(txSessionDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(invalidateAllUserSessions).toHaveBeenCalledWith('user-1')
     expect(clearSessionCookie).toHaveBeenCalled()
   })
@@ -281,6 +287,27 @@ describe('POST /api/auth/reset', () => {
     expect(hashPassword).not.toHaveBeenCalled()
   })
 
+  it('changes the password once when the same link is sent twice at the same moment', async () => {
+    const { prisma } = await import('@/lib/server/db')
+    const { invalidateAllUserSessions } = await import('@/lib/server/auth')
+    vi.mocked(prisma.passwordResetToken.findFirst).mockResolvedValue({
+      id: 'reset-1',
+      userId: 'user-1',
+      tokenHash: 'hashed-reset-token',
+      usedAt: null,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      createdAt: new Date(),
+    })
+    txTokenUpdate.mockResolvedValue({ count: 0 })
+
+    const res = await send(validBody)
+
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("Havola yaroqsiz yoki muddati o'tgan")
+    expect(txUserUpdate).not.toHaveBeenCalled()
+    expect(invalidateAllUserSessions).not.toHaveBeenCalled()
+  })
+
   it('revokes the refresh token of this browser and sends it to login', async () => {
     const { prisma } = await import('@/lib/server/db')
     const { clearRefreshCookie, clearSessionCookie, revokeRefreshTokenValue } = await import('@/lib/server/auth')
@@ -303,7 +330,7 @@ describe('POST /api/auth/reset', () => {
     expect(revokeRefreshTokenValue).toHaveBeenCalledWith('old-refresh-token')
     expect(clearRefreshCookie).toHaveBeenCalledTimes(1)
     expect(clearSessionCookie).toHaveBeenCalledTimes(1)
-    expect(txTokenUpdate).toHaveBeenCalledWith({ where: { id: 'reset-1' }, data: { usedAt: expect.any(Date) } })
+    expect(txTokenUpdate).toHaveBeenCalledWith({ where: { id: 'reset-1', usedAt: null }, data: { usedAt: expect.any(Date) } })
     // Boshqa ochiq havolalar ham bekor bo'ladi
     expect(txTokenDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', id: { not: 'reset-1' } } })
     expect(txUserUpdate.mock.calls[0]?.[0]).toMatchObject({

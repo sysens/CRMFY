@@ -157,6 +157,17 @@ export async function generateE2EAuthState(
       E2E_SESSION_IP_ADDRESS,
       E2E_SESSION_USER_AGENT
     )
+    // Ilova bazada qatori yo'q sessiyani bekor qilingan deb hisoblaydi.
+    await prisma.session.create({
+      data: {
+        id: sessionRecord.id,
+        userId: fixture.userId,
+        workspaceId: fixture.workspaceId,
+        expiresAt: new Date(sessionRecord.expiresAt),
+        ipAddress: E2E_SESSION_IP_ADDRESS,
+        userAgent: E2E_SESSION_USER_AGENT,
+      },
+    })
     const csrfToken = generateCsrfToken()
 
     const appUrl = new URL(defaultAppUrl)

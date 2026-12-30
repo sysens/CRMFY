@@ -114,7 +114,7 @@ describe('tokens', () => {
 
 describe('validatePasswordStrength', () => {
   const TOO_SHORT = "Parol kamida 12 ta belgidan iborat bo'lishi kerak"
-  const TOO_LONG = 'Parol 128 ta belgidan oshmasligi kerak'
+  const TOO_LONG = "Parol juda uzun: ko'pi bilan 72 ta lotin harfi, raqam yoki belgi"
   const NO_UPPERCASE = "Parol kamida bitta katta harf (A-Z) bo'lishi kerak"
   const NO_LOWERCASE = "Parol kamida bitta kichik harf (a-z) bo'lishi kerak"
   const NO_DIGIT = "Parol kamida bitta raqam (0-9) bo'lishi kerak"
@@ -123,9 +123,10 @@ describe('validatePasswordStrength', () => {
 
   it.each([
     { name: '12 characters', password: 'Aa1!' + 'x'.repeat(8), errors: [] },
-    { name: '128 characters', password: 'Aa1!' + 'x'.repeat(124), errors: [] },
+    { name: '72 bytes', password: 'Aa1!' + 'x'.repeat(68), errors: [] },
     { name: '11 characters', password: 'Aa1!' + 'x'.repeat(7), errors: [TOO_SHORT] },
-    { name: '129 characters', password: 'Aa1!' + 'x'.repeat(125), errors: [TOO_LONG] },
+    { name: '73 bytes', password: 'Aa1!' + 'x'.repeat(69), errors: [TOO_LONG] },
+    { name: '39 characters that take 74 bytes', password: 'Aa1!' + 'ш'.repeat(35), errors: [TOO_LONG] },
     { name: 'no uppercase letter', password: 'a1!' + 'x'.repeat(9), errors: [NO_UPPERCASE] },
     { name: 'no lowercase letter', password: 'A1!' + 'X'.repeat(9), errors: [NO_LOWERCASE] },
     { name: 'no digit', password: 'Aa!' + 'x'.repeat(9), errors: [NO_DIGIT] },

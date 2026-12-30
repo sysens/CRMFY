@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@/lib/shared/prisma-enums"
-import { exchangeTikTokAuthCode, getTikTokRedirectUri, toTikTokTokenColumns } from "@/lib/server/tiktok-client"
+import {
+  exchangeTikTokAuthCode,
+  getTikTokRedirectUri,
+  TIKTOK_OAUTH_COOKIE,
+  TIKTOK_OAUTH_TTL_SECONDS,
+  toTikTokTokenColumns,
+} from "@/lib/server/tiktok-client"
 import crypto from "crypto"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import { logger } from "@/lib/server/logger"
@@ -17,10 +23,13 @@ export async function GET(req: NextRequest) {
   }
   const origin = appUrl
 
+  const redirectToSettings = (result: string) => {
+    const response = NextResponse.redirect(`${origin}/settings?tab=integrations&${result}`)
+    response.cookies.delete(TIKTOK_OAUTH_COOKIE)
+    return response
+  }
   const redirectWithError = (message: string) =>
-    NextResponse.redirect(
-      `${origin}/settings?tab=integrations&tiktok=error&message=${encodeURIComponent(message)}`
-    )
+    redirectToSettings(`tiktok=error&message=${encodeURIComponent(message)}`)
 
   if (!code || !stateB64) {
     return redirectWithError("Kod yoki state topilmadi")
@@ -51,7 +60,22 @@ export async function GET(req: NextRequest) {
         return redirectWithError("State signature invalid")
       }
 
-      const { workspaceId, userId } = decoded.payload
+      const { workspaceId, userId, ts = 0 } = decoded.payload
+
+      if (
+        req.cookies.get(TIKTOK_OAUTH_COOKIE.name)?.value !== decoded.sig ||
+        Date.now() - ts > TIKTOK_OAUTH_TTL_SECONDS * 1000
+      ) {
+        return redirectWithError("Ulash muddati tugagan yoki u boshqa brauzerda boshlangan. Qaytadan urinib ko'ring")
+      }
+
+      const member = await prisma.workspaceMember.findUnique({
+        where: { workspaceId_userId: { workspaceId, userId } },
+        select: { userId: true },
+      })
+      if (!member) {
+        return redirectWithError("Siz endi bu ish maydoni a'zosi emassiz")
+      }
 
       const token = await exchangeTikTokAuthCode(code, getTikTokRedirectUri(origin))
       // DM API'dagi business_id ham, webhook'dagi user_openid ham shu open_id.
@@ -125,7 +149,7 @@ export async function GET(req: NextRequest) {
         logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report TikTok connect")
       })
 
-      return NextResponse.redirect(`${origin}/settings?tab=integrations&tiktok=success`)
+      return redirectToSettings("tiktok=success")
   } catch (error) {
     logger.error({ err: error }, "[tiktok callback error]")
     return redirectWithError(error instanceof Error ? error.message : "Xatolik yuz berdi")

@@ -1,7 +1,7 @@
 import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { redisSession, db, cookieStore, cookiesMock, logger, scope } = vi.hoisted(() => ({
+const { redisSession, db, cookieStore, cookiesMock, logger } = vi.hoisted(() => ({
   redisSession: {
     SESSION_TTL_SECONDS: 3600,
     createRedisSession: vi.fn(),
@@ -12,6 +12,8 @@ const { redisSession, db, cookieStore, cookiesMock, logger, scope } = vi.hoisted
     updateSessionWorkspace: vi.fn(),
     needsSessionRotation: vi.fn(),
     rotateSession: vi.fn(),
+    deleteAllUserSessions: vi.fn(),
+    deleteAllUserRefreshTokens: vi.fn(),
   },
   db: {
     session: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
@@ -21,14 +23,12 @@ const { redisSession, db, cookieStore, cookiesMock, logger, scope } = vi.hoisted
   cookieStore: { get: vi.fn(), set: vi.fn() },
   cookiesMock: vi.fn(),
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
-  scope: { enterDbRequestScope: vi.fn(), clearDbRequestScope: vi.fn() },
 }))
 
 // vitest.setup.ts session modulini qisman mock qiladi — bu yerda haqiqiy implementatsiya kerak.
 vi.unmock('@/lib/server/auth/session')
 vi.mock('@/lib/server/auth/redis-session', () => redisSession)
 vi.mock('@/lib/server/db', () => ({ prisma: db }))
-vi.mock('@/lib/server/db/request-scope', () => scope)
 vi.mock('@/lib/server/redis', () => ({ redis: {} }))
 vi.mock('@/lib/server/logger', () => ({ logger }))
 vi.mock('next/headers', () => ({ cookies: cookiesMock }))
@@ -133,6 +133,7 @@ beforeEach(() => {
   db.session.findUnique.mockResolvedValue(dbSession())
   db.workspaceMember.findUnique.mockResolvedValue(dbMembership())
   redisSession.getRedisSession.mockResolvedValue(cachedSession())
+  redisSession.updateSessionWorkspace.mockResolvedValue(true)
 })
 
 afterEach(() => {
@@ -220,20 +221,10 @@ describe('getSession', () => {
 describe('database session lookup', () => {
   const load = () => loadSession({ REDIS_SESSIONS_ENABLED: 'false' })
 
-  it('maps the row to the auth context and scopes queries to the workspace', async () => {
+  it('maps the row to the auth context', async () => {
     const { getAuthBySessionId } = await load()
 
     expect(await getAuthBySessionId(SID)).toEqual(expectedAuth)
-    expect(scope.enterDbRequestScope).toHaveBeenCalledWith({ workspaceId: 'ws-1' })
-  })
-
-  it('clears the workspace scope when the caller opts out of it', async () => {
-    const { getAuthBySessionId } = await load()
-
-    await getAuthBySessionId(SID, null, { applyWorkspaceScope: false })
-
-    expect(scope.clearDbRequestScope).toHaveBeenCalledTimes(1)
-    expect(scope.enterDbRequestScope).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -245,7 +236,6 @@ describe('database session lookup', () => {
 
     expect(await getAuthBySessionId(SID)).toBeNull()
     expect(db.session.deleteMany).toHaveBeenCalledWith({ where: { id: SID } })
-    expect(scope.enterDbRequestScope).not.toHaveBeenCalled()
   })
 
   it('uses the first membership when the session has no workspace', async () => {
@@ -260,7 +250,7 @@ describe('database session lookup', () => {
     expect(auth?.membership?.workspaceId).toBe('ws-1')
   })
 
-  it('keeps a user without memberships signed in, without a workspace scope', async () => {
+  it('keeps a user without memberships signed in', async () => {
     const { getAuthBySessionId } = await load()
     db.session.findUnique.mockResolvedValue(
       dbSession({ workspaceId: null, ipAddress: null, userAgent: null, user: dbUser([]) })
@@ -272,7 +262,6 @@ describe('database session lookup', () => {
       workspace: null,
       membership: null,
     })
-    expect(scope.enterDbRequestScope).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -387,6 +376,40 @@ describe('cached membership sync', () => {
     )
   })
 
+  it.each([
+    { label: 'reports no write', write: async () => false },
+    { label: 'fails', write: async () => { throw new Error('redis down') } },
+  ])('uses the new role at once and asks the database again while the cache update $label', async ({ write }) => {
+    const { getAuthBySessionId } = await loadSession({ NODE_ENV: 'production' })
+    db.workspaceMember.findUnique.mockResolvedValue(dbMembership({ role: 'admin' }))
+    redisSession.updateSessionWorkspace.mockImplementation(write)
+
+    expect((await getAuthBySessionId(SID))?.membership?.role).toBe('admin')
+    expect((await getAuthBySessionId(SID))?.membership?.role).toBe('admin')
+    expect(db.workspaceMember.findUnique).toHaveBeenCalledTimes(2)
+  })
+
+  it('ends a session that is still cached but no longer in the database', async () => {
+    const { getAuthBySessionId } = await loadSession()
+    db.session.findUnique.mockResolvedValue(null)
+
+    expect(await getAuthBySessionId(SID)).toBeNull()
+    expect(redisSession.deleteRedisSession).toHaveBeenCalledWith(SID)
+  })
+
+  it('rechecks the database right after a revocation that Redis did not carry out', async () => {
+    const { getAuthBySessionId, invalidateAllUserSessions } = await loadSession({ NODE_ENV: 'production' })
+    expect((await getAuthBySessionId(SID))?.user.id).toBe('user-1')
+    const down = new Error('redis down')
+    redisSession.deleteAllUserSessions.mockRejectedValue(down)
+
+    await invalidateAllUserSessions('user-1')
+    db.session.findUnique.mockResolvedValue(null)
+
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith({ err: down, userId: 'user-1' }, expect.any(String))
+    expect(await getAuthBySessionId(SID)).toBeNull()
+  })
+
   it('does not rewrite an old cache record whose optional fields are simply missing', async () => {
     const { getAuthBySessionId } = await loadSession()
     const cached = cachedSession()
@@ -414,7 +437,6 @@ describe('cached membership sync', () => {
     expect(await getAuth(request({ sid: SID }))).toBeNull()
     expect(redisSession.deleteRedisSession).toHaveBeenCalledWith(SID)
     expect(db.session.deleteMany).toHaveBeenCalledWith({ where: { id: SID } })
-    expect(scope.enterDbRequestScope).not.toHaveBeenCalled()
   })
 
   it('checks the membership once for parallel requests', async () => {
@@ -503,7 +525,6 @@ describe('getAuth with a session cookie', () => {
     const auth = await getAuth(request({ sid: SID }))
 
     expect(auth).toEqual({ ...expectedAuth, user: { ...expectedAuth.user, name: 'Cached Member' } })
-    expect(scope.enterDbRequestScope).toHaveBeenCalledWith({ workspaceId: 'ws-1' })
     expect(cookieStore.set).not.toHaveBeenCalled()
     expect(redisSession.rotateSession).not.toHaveBeenCalled()
   })
@@ -562,7 +583,6 @@ describe('getAuth with a session cookie', () => {
     redisSession.getRedisSession.mockImplementation(redis)
 
     expect(await getAuth(request({ sid: SID }))).toEqual(expectedAuth)
-    expect(scope.enterDbRequestScope).toHaveBeenCalledWith({ workspaceId: 'ws-1' })
   })
 })
 
@@ -635,7 +655,6 @@ describe('getAuth with a refresh token', () => {
       path: '/',
       expires: EXPIRES_AT,
     })
-    expect(scope.enterDbRequestScope).toHaveBeenCalledWith({ workspaceId: 'ws-1' })
   })
 
   it('signs in a user without memberships when Redis and the cookie store both fail', async () => {
@@ -653,7 +672,6 @@ describe('getAuth with a refresh token', () => {
       membership: null,
     })
     expect(logger.warn).toHaveBeenCalledTimes(2)
-    expect(scope.enterDbRequestScope).not.toHaveBeenCalled()
   })
 
   it('stores null for an organization unit and role that are not assigned', async () => {

@@ -4,7 +4,7 @@ import { getAuth } from "@/lib/server/auth"
 import { hasResendConfig } from "@/lib/server/email"
 
 export async function GET(req: NextRequest) {
-  const auth = await getAuth(req, { applyWorkspaceScope: false })
+  const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }

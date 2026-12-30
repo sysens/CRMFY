@@ -1,11 +1,10 @@
-import crypto from "node:crypto"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 
 type Row = { id: string; workspaceId: string; userId: string; externalId: string; status: string }
 type Where = Record<string, unknown>
 
-const mocks = vi.hoisted(() => ({ rows: [] as Row[], upsert: vi.fn(), update: vi.fn() }))
+const mocks = vi.hoisted(() => ({ rows: [] as Row[], upsert: vi.fn(), update: vi.fn(), findMember: vi.fn() }))
 
 // Just enough of the Prisma filter language for these routes.
 const matches = (row: Row, where: Where) =>
@@ -16,10 +15,11 @@ const matches = (row: Row, where: Where) =>
   })
 
 vi.mock("@/lib/server/auth", () => ({
+  shouldUseSecureCookies: () => true,
   getAuth: async () => ({
     workspace: { id: "ws-1" },
     user: { id: "admin-2" },
-    session: { userId: "admin-2" },
+    session: { workspaceId: "ws-1", userId: "admin-2" },
     membership: { role: "admin" },
   }),
 }))
@@ -33,20 +33,22 @@ vi.mock("@/lib/server/db", () => ({
       update: mocks.update,
     },
     channelAccountMember: { upsert: vi.fn() },
+    workspaceMember: { findUnique: mocks.findMember },
   },
 }))
 vi.mock("@/lib/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/server/monitoring/activity-alerts", () => ({ notifyIntegrationActivity: vi.fn(async () => {}) }))
 vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth: async () => true }))
 vi.mock("@/lib/server/app-url", () => ({ getAppUrlBase: () => "https://crm.test" }))
-vi.mock("@/lib/server/tiktok-client", () => ({
+vi.mock("@/lib/server/tiktok-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/tiktok-client")>()),
   exchangeTikTokAuthCode: async () => ({ open_id: "tt-1" }),
-  getTikTokRedirectUri: () => "https://crm.test/callback",
   isTikTokReconnectRequired: () => false,
   toTikTokTokenColumns: () => ({ status: "connected" }),
 }))
 
 import { GET as callback } from "@/app/api/integrations/tiktok/callback/route"
+import { GET as start } from "@/app/api/integrations/tiktok/connect/route"
 import { DELETE, GET as status } from "@/app/api/integrations/tiktok/status/route"
 
 const row = (over: Partial<Row>): Row => ({
@@ -58,23 +60,41 @@ const row = (over: Partial<Row>): Row => ({
   ...over,
 })
 
-async function connect() {
-  const payload = { workspaceId: "ws-1", userId: "admin-2" }
-  const sig = crypto.createHmac("sha256", "test-secret").update(JSON.stringify(payload)).digest("hex")
-  const state = Buffer.from(JSON.stringify({ payload, sig })).toString("base64")
+async function openTikTok() {
+  const response = await start(new NextRequest("https://crm.test/api/integrations/tiktok/connect"))
+  const state = new URL(response.headers.get("location") ?? "").searchParams.get("state") ?? ""
+  return { state, cookie: response.cookies.get("tiktok_oauth") }
+}
+
+async function finish(state: string, cookie?: string) {
   const response = await callback(
-    new NextRequest(`https://crm.test/api/integrations/tiktok/callback?auth_code=c&state=${encodeURIComponent(state)}`)
+    new NextRequest(`https://crm.test/api/integrations/tiktok/callback/?auth_code=c&state=${encodeURIComponent(state)}`, {
+      headers: cookie ? { cookie: `tiktok_oauth=${cookie}` } : {},
+    })
   )
+  expect(response.cookies.get("tiktok_oauth")?.value).toBe("")
   return new URL(response.headers.get("location") ?? "").searchParams
+}
+
+async function connect() {
+  const { state, cookie } = await openTikTok()
+  return finish(state, cookie?.value)
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv("TIKTOK_STATE_SECRET", "test-secret")
+  vi.stubEnv("TIKTOK_BUSINESS_APP_ID", "app-1")
+  vi.stubEnv("TIKTOK_BUSINESS_APP_SECRET", "secret-1")
+  mocks.rows = []
+  mocks.findMember.mockResolvedValue({ userId: "admin-2" })
   mocks.upsert.mockResolvedValue({ id: "ca-new", status: "connected" })
 })
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllEnvs()
+})
 
 it("shows and disconnects an account that another admin connected", async () => {
   mocks.rows = [row({}), row({ id: "foreign", workspaceId: "ws-2" })]
@@ -103,5 +123,48 @@ it("is refused while another workspace still uses it, even if this one has an ol
 
   expect(result.get("tiktok")).toBe("error")
   expect(result.get("message")).toContain("boshqa workspace'ga ulangan")
+  expect(mocks.upsert).not.toHaveBeenCalled()
+})
+
+it("sends the browser that opened the link a cookie that survives the way back from TikTok", async () => {
+  const { cookie } = await openTikTok()
+
+  expect(cookie).toMatchObject({
+    value: expect.stringMatching(/^[a-f0-9]{64}$/),
+    path: "/api/integrations/tiktok/callback",
+    maxAge: 600,
+    httpOnly: true,
+    secure: true,
+    sameSite: "lax",
+  })
+})
+
+it.each([
+  { name: "a browser that did not open it", cookie: undefined },
+  { name: "a browser that opened another link", cookie: "a".repeat(64) },
+])("refuses a link finished by $name", async ({ cookie }) => {
+  const { state } = await openTikTok()
+
+  expect((await finish(state, cookie)).get("tiktok")).toBe("error")
+  expect(mocks.upsert).not.toHaveBeenCalled()
+})
+
+it("refuses a link older than ten minutes", async () => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 0, 1) })
+  const { state, cookie } = await openTikTok()
+
+  vi.advanceTimersByTime(10 * 60_000 + 1)
+
+  expect((await finish(state, cookie?.value)).get("tiktok")).toBe("error")
+  expect(mocks.upsert).not.toHaveBeenCalled()
+})
+
+it("refuses someone who has left the workspace in the meantime", async () => {
+  mocks.findMember.mockResolvedValue(null)
+
+  expect((await connect()).get("tiktok")).toBe("error")
+  expect(mocks.findMember).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { workspaceId_userId: { workspaceId: "ws-1", userId: "admin-2" } } })
+  )
   expect(mocks.upsert).not.toHaveBeenCalled()
 })

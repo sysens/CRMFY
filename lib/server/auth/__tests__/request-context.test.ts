@@ -111,6 +111,10 @@ describe("isRequestContextCompatible", () => {
   it.each([
     { name: "IPv6 addresses of one /64", before: "2001:db8:1:2:a::1", after: "2001:db8:1:2:b::9", expected: true },
     { name: "IPv6 addresses of different /64 networks", before: "2001:db8:1:2:a::1", after: "2001:db8:1:3:a::1", expected: false },
+    { name: "shortened and full forms of one /64", before: "2001:db8::1", after: "2001:db8:0:0:5::9", expected: true },
+    { name: "shortened addresses of different networks", before: "2001:db8::1", after: "2001:db9::1", expected: false },
+    { name: "an IPv4 address in IPv6 form", before: "::ffff:198.51.100.10", after: "198.51.7.1", expected: true },
+    { name: "different IPv4 networks in IPv6 form", before: "::ffff:198.51.100.10", after: "::ffff:203.0.113.5", expected: false },
     { name: "different non-IP labels", before: "gateway-a", after: "gateway-b", expected: false },
   ])("matches $name -> $expected", ({ before, after, expected }) => {
     expect(

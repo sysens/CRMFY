@@ -18,7 +18,7 @@ import {
   isWhatsAppServiceConfigured,
   sendWhatsAppMessageViaService,
 } from "./whatsapp-service"
-import { getWhatsAppCloudPhoneNumberId } from "./whatsapp-accounts"
+import { getWhatsAppCloudPhoneNumberId, WHATSAPP_CLOUD_GRAPH_VERSION } from "./whatsapp-accounts"
 import { decryptSecret, SecretDecryptionError } from "./crypto"
 import { sendHttpsmsMessage } from "./httpsms-client"
 import { redis } from "./redis"
@@ -52,7 +52,6 @@ const UNREACHABLE_ERROR_CODES = new Set([
   "ConnectionRefused",
   "FailedToOpenSocket",
 ])
-const WHATSAPP_CLOUD_GRAPH_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION?.trim() || "v21.0"
 
 export type OutboundMessageJob = {
   workspaceId: string

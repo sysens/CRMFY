@@ -85,6 +85,7 @@ describe("GET /api/inbox/conversations/[id]/messages", () => {
     ["?limit=100", 100],
     ["?limit=101", 100],
     ["?limit=0", 50],
+    ["?limit=0.5", 50],
     ["?limit=-5", 50],
     ["?limit=abc", 50],
     ["?limit=Infinity", 50],

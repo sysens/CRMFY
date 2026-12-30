@@ -10,7 +10,6 @@ import {
   ContactFilters,
   ContactListResult,
   ContactCreateInput,
-  CachedContact,
   ContactBulkUpdateInput,
   ContactExportFilters,
   ContactExportRow,
@@ -21,13 +20,11 @@ import {
 } from "./contact.types"
 import * as repo from "./contact.repository"
 import { logger } from "@/lib/server/logger"
-import { cache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 import { prisma } from "@/lib/server/db"
 import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
 import { normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 
-const CACHE_TTL = 300
 type DbClient = Prisma.TransactionClient | typeof prisma
 type ContactIdentityWhereClause =
   | { provider: Provider; externalId: string }
@@ -154,20 +151,6 @@ export class ContactService {
     }
   }
 
-  async findById(id: string, workspaceId: string) {
-    const cacheKey = `contact:${id}`
-    const cached = await cache.get<CachedContact>(cacheKey)
-    if (cached) return cached
-
-    const contact = await repo.findContactById(id, workspaceId)
-
-    if (contact) {
-      await cache.set(cacheKey, contact, CACHE_TTL)
-    }
-
-    return contact
-  }
-
   async create(input: ContactCreateInput) {
     const { workspaceId, customFields, identities, ...data } = input
 
@@ -214,7 +197,6 @@ export class ContactService {
 
     const contact = await repo.updateContact(id, workspaceId, contactUpdateData)
 
-    await cache.del(`contact:${id}`)
     await invalidateEntityCache("contacts", workspaceId)
 
     logger.info({
@@ -234,7 +216,6 @@ export class ContactService {
       await repo.softDeleteContact(id, workspaceId)
     }
 
-    await cache.del(`contact:${id}`)
     await invalidateEntityCache("contacts", workspaceId)
 
     logger.info({
@@ -248,7 +229,6 @@ export class ContactService {
   async archive(id: string, workspaceId: string) {
     await repo.archiveContact(id, workspaceId)
 
-    await cache.del(`contact:${id}`)
     await invalidateEntityCache("contacts", workspaceId)
 
     logger.info({
@@ -271,10 +251,6 @@ export class ContactService {
     const result = await repo.bulkUpdateContacts(workspaceId, contactIds, updateData)
 
     await invalidateEntityCache("contacts", workspaceId)
-
-    for (const contactId of contactIds) {
-      await cache.del(`contact:${contactId}`)
-    }
 
     logger.info({
       type: "business_event",

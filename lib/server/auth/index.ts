@@ -21,7 +21,7 @@ export {
   sessionExpiry,
   validatePasswordStrength,
   PASSWORD_MIN_LENGTH,
-  PASSWORD_MAX_LENGTH,
+  PASSWORD_MAX_BYTES,
 } from "./password"
 
 export {
@@ -40,7 +40,6 @@ export {
   getAuthSession,
   ROLE_RANK,
   type AuthContext,
-  type GetAuthOptions,
 } from "./session"
 
 export {

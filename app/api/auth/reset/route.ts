@@ -89,12 +89,19 @@ export async function POST(req: NextRequest) {
   const passwordHash = await hashPassword(password)
 
   const user = await prisma.$transaction(async (tx: TransactionClient) => {
+    // Havola tranzaksiya ichida band qilinadi: bir vaqtda yuborilgan ikkinchi so'rov parolni qayta almashtirmasin
+    const claimed = await tx.passwordResetToken.updateMany({
+      where: { id: reset.id, usedAt: null },
+      data: { usedAt: new Date() },
+    })
+    if (claimed.count !== 1) return null
+
     const updatedUser = await tx.user.update({
       where: { id: reset.userId },
       data: { passwordHash },
       select: { email: true },
     })
-    await tx.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } })
+    await tx.session.deleteMany({ where: { userId: reset.userId } })
     await tx.passwordResetToken.deleteMany({
       where: {
         userId: reset.userId,
@@ -105,6 +112,10 @@ export async function POST(req: NextRequest) {
     await tx.onboardingToken.deleteMany({ where: { userId: reset.userId, usedAt: null } })
     return updatedUser
   })
+
+  if (!user) {
+    return NextResponse.json({ error: "Havola yaroqsiz yoki muddati o'tgan" }, { status: 400, headers })
+  }
 
   await invalidateAllUserSessions(reset.userId)
   // Eski parol bilan to'lgan login limiti yangi parolni ham bloklab turmasin.

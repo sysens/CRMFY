@@ -412,6 +412,32 @@ describe('POST /api/auth/login', () => {
       })
     })
 
+    it.each([
+      { password: 'wrong', limiter: 'IP', retryAfter: 300 },
+      { password: 'wrong', limiter: 'account', retryAfter: 600 },
+      { password: 'right', limiter: 'IP', retryAfter: 300 },
+      { password: 'right', limiter: 'account', retryAfter: 600 },
+    ])('answers 429 to the $password password when parallel guesses used up the $limiter limit', async ({ password, limiter, retryAfter }) => {
+      const { checkRateLimit, peekRateLimit } = await import('@/lib/server/rate-limit')
+      const { prisma } = await import('@/lib/server/db')
+      const { verifyPassword, createSession } = await import('@/lib/server/auth')
+      const open = { allowed: true, remaining: 1, resetAt: new Date() }
+      const full = { allowed: false, remaining: 0, resetAt: new Date(), retryAfter }
+      const after = limiter === 'IP' ? [full, open] : [open, full]
+      vi.mocked(peekRateLimit).mockResolvedValueOnce(open).mockResolvedValueOnce(open)
+      for (const result of after) {
+        vi.mocked(password === 'right' ? peekRateLimit : checkRateLimit).mockResolvedValueOnce(result)
+      }
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user-1', passwordHash: 'hash' } as never)
+      vi.mocked(verifyPassword).mockResolvedValueOnce(password === 'right')
+
+      const response = await POST(buildLoginRequest('test@example.com', password))
+
+      expect(response.status).toBe(429)
+      expect(response.headers.get('Retry-After')).toBe(String(retryAfter))
+      expect(createSession).not.toHaveBeenCalled()
+    })
+
     it('uses the same account key regardless of email casing', async () => {
       const { peekRateLimit } = await import('@/lib/server/rate-limit')
       const { prisma } = await import('@/lib/server/db')

@@ -12,6 +12,7 @@ const { tx, uploadRemoteMediaToR2, emitEvent, fetchMock } = vi.hoisted(() => ({
     contactIdentity: { findUnique: vi.fn(), create: vi.fn() },
     conversation: { findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     message: { findFirst: vi.fn(), createMany: vi.fn() },
+    workspaceMember: { findUnique: vi.fn() },
   },
   uploadRemoteMediaToR2: vi.fn(),
   emitEvent: vi.fn(),
@@ -255,14 +256,17 @@ describe("TikTok access token", () => {
 describe("TikTok login", () => {
   const redirectUri = "https://crm.example.com/api/integrations/tiktok/callback/"
   const callbackRequest = () => {
-    const payload = { workspaceId: "ws-1", userId: "user-1", ts: 1 }
+    const payload = { workspaceId: "ws-1", userId: "user-1", ts: Date.now() }
     const sig = createHmac("sha256", process.env.SESSION_SECRET!).update(JSON.stringify(payload)).digest("hex")
     const state = Buffer.from(JSON.stringify({ payload, sig })).toString("base64")
-    return new NextRequest(`https://crm.example.com/api/integrations/tiktok/callback?code=code-1&state=${encodeURIComponent(state)}`)
+    return new NextRequest(`https://crm.example.com/api/integrations/tiktok/callback?code=code-1&state=${encodeURIComponent(state)}`, {
+      headers: { cookie: `tiktok_oauth=${sig}` },
+    })
   }
 
   beforeEach(() => {
     tx.channelAccount.upsert.mockResolvedValue({ id: "acc-1", status: "connected" })
+    tx.workspaceMember.findUnique.mockResolvedValue({ userId: "user-1" })
   })
 
   it("asks the TikTok account holder for the message permissions", () => {

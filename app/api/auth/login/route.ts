@@ -41,12 +41,14 @@ const schema = z.object({
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
 
-async function recordFailedLoginAttempt(ip: string, accountRateLimitId: string): Promise<void> {
+/** Muvaffaqiyatsiz urinishni sanaydi; limit shu urinishda tugagan bo'lsa, to'suvchi natijani qaytaradi. */
+async function recordFailedLoginAttempt(ip: string, accountRateLimitId: string) {
   try {
-    await Promise.all([
+    const results = await Promise.all([
       checkRateLimit(ip, getLoginIpLimiterConfig()),
       checkRateLimit(accountRateLimitId, getLoginAccountLimiterConfig()),
     ])
+    return results.find((result) => !result.allowed)
   } catch (error) {
     logger.warn({ err: error }, "Failed to record failed login attempt")
   }
@@ -124,8 +126,20 @@ export async function POST(req: NextRequest) {
     const ok = await verifyPassword(password, passwordToVerify)
 
     if (!user || !ok) {
-      await recordFailedLoginAttempt(ip, accountRateLimitId)
-      return NextResponse.json({ error: "Email yoki parol noto'g'ri" }, { status: 401 })
+      const blocked = await recordFailedLoginAttempt(ip, accountRateLimitId)
+      return blocked
+        ? tooManyLoginAttempts(blocked.retryAfter)
+        : NextResponse.json({ error: "Email yoki parol noto'g'ri" }, { status: 401 })
+    }
+
+    // Bir vaqtda yuborilgan urinishlar boshlang'ich tekshiruvdan birga o'tadi. Limit shu orada tugagan
+    // bo'lsa, to'g'ri parol ham xuddi xatosidek 429 oladi — aks holda javobdan parolni topib olish mumkin.
+    const [ipRecheck, accountRecheck] = await Promise.all([
+      peekRateLimit(ip, getLoginIpLimiterConfig()),
+      peekRateLimit(accountRateLimitId, getLoginAccountLimiterConfig()),
+    ])
+    if (!ipRecheck.allowed || !accountRecheck.allowed) {
+      return tooManyLoginAttempts((accountRecheck.allowed ? ipRecheck : accountRecheck).retryAfter)
     }
 
     // IP hisoblagichi tozalanmaydi: aks holda bitta to'g'ri akkaunt hujumchiga limitni nolga tushirib beradi.

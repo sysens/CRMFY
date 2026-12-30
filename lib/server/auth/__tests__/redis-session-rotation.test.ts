@@ -17,7 +17,7 @@ const { redisMock, prismaMock } = vi.hoisted(() => {
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
     session: {
       create: vi.fn(async () => ({})),
-      updateMany: vi.fn(async () => ({ count: 1 })),
+      update: vi.fn(async () => ({})),
       deleteMany: vi.fn(async () => ({ count: 1 })),
     },
   }
@@ -95,11 +95,11 @@ describe('session rotation with grace period', () => {
     // Old key is not deleted; it becomes a short-lived pointer.
     const oldKeySet = redisMock.set.mock.calls.find(([key]) => key === `session:${OLD_ID}`)
     expect(oldKeySet).toBeDefined()
-    expect(oldKeySet?.[2]).toEqual({ ex: SESSION_ROTATION_GRACE_SECONDS })
+    expect(oldKeySet?.[2]).toEqual({ ex: SESSION_ROTATION_GRACE_SECONDS, xx: true })
     expect(redisMock.del).not.toHaveBeenCalledWith(`session:${OLD_ID}`)
 
     // DB shadow of the old session is shortened, not deleted.
-    expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
+    expect(prismaMock.session.update).toHaveBeenCalledWith({
       where: { id: OLD_ID },
       data: { expiresAt: expect.any(Date) },
     })

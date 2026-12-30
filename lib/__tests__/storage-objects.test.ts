@@ -202,6 +202,7 @@ describe('uploadFile, deleteFile and getPresignedUrl', () => {
 
   it.each([
     { name: 'a blank name', input: ' ', expected: `inline; filename="file"; filename*=UTF-8''%20` },
+    { name: 'an emoji cut in half by the length limit', input: `${'a'.repeat(254)}😀`, expected: `inline; filename="${'a'.repeat(254)}_"; filename*=UTF-8''${'a'.repeat(254)}%EF%BF%BD` },
     { name: 'line breaks', input: 'a\r\nb.pdf', expected: `inline; filename="a  b.pdf"; filename*=UTF-8''a%20%20b.pdf` },
   ])('builds a safe header from $name', async ({ input, expected }) => {
     const { buildContentDisposition } = await loadStorage()

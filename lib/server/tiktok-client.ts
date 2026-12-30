@@ -63,6 +63,10 @@ interface TikTokBusinessSendData {
 }
 
 /** TikTok faqat "/" bilan tugaydigan redirect URL'ni qabul qiladi; Next uni query bilan birga slashsiz route'ga o'tkazadi. */
+/** Ulash havolasini uni ochgan brauzerga bog'laydi: qiymati — state imzosi. */
+export const TIKTOK_OAUTH_COOKIE = { name: "tiktok_oauth", path: "/api/integrations/tiktok/callback" }
+export const TIKTOK_OAUTH_TTL_SECONDS = 10 * 60
+
 export function getTikTokRedirectUri(appUrl: string): string {
   return `${appUrl}/api/integrations/tiktok/callback/`
 }

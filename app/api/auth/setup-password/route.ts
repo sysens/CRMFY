@@ -16,9 +16,9 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { getIP, rateLimit, resolveRateLimitOnError } from "@/lib/server/rate-limit"
 
 const setupPasswordSchema = z.object({
-  token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Kirish uchun havola noto'g'ri yoki yo'q."),
-  password: z.string().min(1, "Parol majburiy").max(128, "Parol 128 ta belgidan oshmasligi kerak"),
-})
+  token: z.string("Kirish uchun havola noto'g'ri yoki yo'q.").trim().regex(/^[a-f0-9]{64}$/i, "Kirish uchun havola noto'g'ri yoki yo'q."),
+  password: z.string("Parol majburiy").min(1, "Parol majburiy").max(128, "Parol 128 ta belgidan oshmasligi kerak"),
+}, "Kiritilgan ma'lumotlar noto'g'ri")
 
 const SETUP_PASSWORD_RATE_LIMIT = 10
 const SETUP_PASSWORD_RATE_WINDOW_SECONDS = 15 * 60

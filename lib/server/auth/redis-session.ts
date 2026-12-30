@@ -11,8 +11,8 @@ function readPositiveIntegerEnv(name: string, fallback: number): number {
   const rawValue = process.env[name]?.trim()
   if (!rawValue) return fallback
 
-  const parsedValue = Number.parseInt(rawValue, 10)
-  if (!Number.isFinite(parsedValue) || parsedValue <= 0) {
+  const parsedValue = Number(rawValue)
+  if (!Number.isInteger(parsedValue) || parsedValue <= 0) {
     logger.warn({ name, rawValue, fallback }, "[Session] Invalid duration env value, using fallback")
     return fallback
   }
@@ -182,16 +182,14 @@ export async function createRedisSession(
 async function syncDbSessionWorkspaceShadow(
   sessionId: string,
   workspaceId: string | null
-): Promise<boolean> {
+): Promise<void> {
   try {
-    const result = await prisma.session.updateMany({
+    await prisma.session.updateMany({
       where: { id: sessionId },
       data: { workspaceId },
     })
-    return result.count > 0
   } catch (error) {
     logger.warn({ err: error, sessionId, workspaceId }, "[Session] Failed to sync DB workspace shadow")
-    return false
   }
 }
 
@@ -294,26 +292,30 @@ export async function deleteAllUserSessions(userId: string): Promise<void> {
   }
 }
 
-export async function extendSession(sessionId: string): Promise<boolean> {
-  invalidateLocalCacheKey(`${SESSION_PREFIX}${sessionId}`)
-  const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
+/**
+ * Keshdagi sessiyani o'zgartirib qayta yozadi. XX: o'qish va yozish orasida bekor qilingan
+ * sessiya qayta tirilmasin. Faqat Redis'ga haqiqatan yozilgan bo'lsa true qaytaradi.
+ */
+async function rewriteRedisSession(
+  sessionId: string,
+  change: (session: CachedSession) => void
+): Promise<boolean> {
+  const sessionKey = `${SESSION_PREFIX}${sessionId}`
+  const data = await redis.get<string>(sessionKey)
   if (!data) return false
 
   try {
-    const parsed = typeof data === "string" ? JSON.parse(data) : data
+    const parsed = parseSessionRecord(data)
     if (isRotatedSessionPointer(parsed)) return false
     const session = parsed as CachedSession
-    const newExpiresAt = new Date(Date.now() + SESSION_TTL_SECONDS * 1000)
-    session.session.expiresAt = newExpiresAt.toISOString()
+    const remainingTtl = Math.floor((new Date(session.session.expiresAt).getTime() - Date.now()) / 1000)
+    if (remainingTtl <= 0) return false
 
-    await redis.set(
-      `${SESSION_PREFIX}${sessionId}`,
-      JSON.stringify(session),
-      { ex: SESSION_TTL_SECONDS }
-    )
-    return true
+    change(session)
+    const result = await redis.set(sessionKey, JSON.stringify(session), { ex: remainingTtl, xx: true })
+    return result === "OK"
   } catch (error) {
-    logger.warn({ err: error, sessionId }, "[Session] Failed to extend session")
+    logger.warn({ err: error, sessionId }, "[Session] Failed to update cached session")
     return false
   }
 }
@@ -323,15 +325,8 @@ export async function updateSessionWorkspace(
   workspace: WorkspaceSessionInfo | null,
   membership: MembershipSessionInfo | null
 ): Promise<boolean> {
-  invalidateLocalCacheKey(`${SESSION_PREFIX}${sessionId}`)
-  const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
-  const dbUpdatedWithoutCache = await syncDbSessionWorkspaceShadow(sessionId, workspace?.id ?? null)
-  if (!data) return dbUpdatedWithoutCache
-
-  try {
-    const parsed = typeof data === "string" ? JSON.parse(data) : data
-    if (isRotatedSessionPointer(parsed)) return dbUpdatedWithoutCache
-    const session = parsed as CachedSession
+  await syncDbSessionWorkspaceShadow(sessionId, workspace?.id ?? null)
+  return rewriteRedisSession(sessionId, (session) => {
     session.workspace = workspace
       ? {
           ...workspace,
@@ -340,61 +335,19 @@ export async function updateSessionWorkspace(
       : null
     session.membership = membership
     session.session.workspaceId = workspace?.id ?? null
-
-    const remainingTtl = Math.max(
-      0,
-      Math.floor((new Date(session.session.expiresAt).getTime() - Date.now()) / 1000)
-    )
-
-    const sessionKey = `${SESSION_PREFIX}${sessionId}`
-    await redis.set(
-      sessionKey,
-      JSON.stringify(session),
-      { ex: remainingTtl || SESSION_TTL_SECONDS }
-    )
-    invalidateLocalCacheKey(sessionKey)
-    await syncDbSessionWorkspaceShadow(sessionId, workspace?.id ?? null)
-    return true
-  } catch (error) {
-    logger.warn({ err: error, sessionId }, "[Session] Failed to update session workspace")
-    return dbUpdatedWithoutCache
-  }
+  })
 }
 
 export async function updateSessionUser(
   sessionId: string,
   user: UserSessionInfo
 ): Promise<boolean> {
-  invalidateSessionCache(sessionId)
-  const data = await redis.get<string>(`${SESSION_PREFIX}${sessionId}`)
-  if (!data) return false
-
-  try {
-    const parsed = typeof data === "string" ? JSON.parse(data) : data
-    if (isRotatedSessionPointer(parsed)) return false
-    const session = parsed as CachedSession
+  return rewriteRedisSession(sessionId, (session) => {
     session.user = {
       ...user,
       createdAt: user.createdAt || session.user.createdAt || new Date().toISOString(),
     }
-
-    const remainingTtl = Math.max(
-      0,
-      Math.floor((new Date(session.session.expiresAt).getTime() - Date.now()) / 1000)
-    )
-
-    const sessionKey = `${SESSION_PREFIX}${sessionId}`
-    await redis.set(
-      sessionKey,
-      JSON.stringify(session),
-      { ex: remainingTtl || SESSION_TTL_SECONDS }
-    )
-    invalidateLocalCacheKey(sessionKey)
-    return true
-  } catch (error) {
-    logger.warn({ err: error, sessionId }, "[Session] Failed to update session user")
-    return false
-  }
+  })
 }
 
 /** Foydalanuvchining barcha keshlangan sessiyalaridagi profilini yangilaydi (masalan, email tasdiqlanganda). */
@@ -628,7 +581,8 @@ export async function rotateSession(
           },
         }),
         // Eski DB shadow darhol o'chirilmaydi — grace oralig'idan keyin muddati tugaydi.
-        prisma.session.updateMany({
+        // `update` ataylab: qator yo'q bo'lsa (sessiya bekor qilingan) yangisi ham yaratilmaydi.
+        prisma.session.update({
           where: { id: oldSessionId },
           data: { expiresAt: graceUntil },
         }),
@@ -654,13 +608,19 @@ export async function rotateSession(
       userId: oldSession.session.userId,
       graceUntil: graceUntil.toISOString(),
     }
-    invalidateLocalCacheKey(`${SESSION_PREFIX}${oldSessionId}`)
-    await redis.set(
+    const pointerResult = await redis.set(
       `${SESSION_PREFIX}${oldSessionId}`,
       JSON.stringify(pointer),
-      { ex: graceSeconds }
+      { ex: graceSeconds, xx: true }
     )
-    invalidateLocalCacheKey(`${SESSION_PREFIX}${newSessionId}`)
+    if (pointerResult !== "OK") {
+      // Eski sessiya shu orada bekor qilingan (logout, parol tiklash) — yangisi ham qolmasin.
+      await Promise.all([
+        deleteRedisSession(newSessionId),
+        prisma.session.deleteMany({ where: { id: newSessionId } }),
+      ])
+      return null
+    }
 
     return { newSessionId, session: newCachedSession }
     } catch (error) {

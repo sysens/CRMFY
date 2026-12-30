@@ -86,8 +86,9 @@ export function resolveRateLimitOnError(
   strategy: RateLimitErrorStrategy,
   options?: { allowProductionMemoryFallback?: boolean }
 ): RateLimitErrorStrategy {
-  if (process.env.E2E_TEST_MODE === "1" && strategy === "deny") {
-    return "memory-fallback"
+  // Chaqiruvchi va checkRateLimit ketma-ket hal qiladi, shuning uchun natija takrorda ham o'zgarmasligi kerak
+  if (process.env.E2E_TEST_MODE === "1") {
+    return strategy === "deny" ? "memory-fallback" : strategy
   }
 
   if (
@@ -222,6 +223,11 @@ export async function checkRateLimit(
       await withRedisTimeout(redis.pexpire(key, windowMs), "pexpire")
     }
 
+    // Bir vaqtda kelgan so'rovlar yuqoridagi GET'dan birga o'tadi: hal qiluvchi qiymat — INCR natijasi
+    if (newCount > maxRequests) {
+      return await buildBlockedResult(key, windowMs)
+    }
+
     return {
       allowed: true,
       remaining: Math.max(0, maxRequests - newCount),
@@ -326,105 +332,6 @@ export async function resetRateLimit(identifier: string, keyPrefix = "ratelimit"
 }
 
 /**
- * Sliding window rate limiter (more accurate but more expensive)
- */
-export async function checkRateLimitSliding(
-  identifier: string,
-  config: RateLimitConfig
-): Promise<RateLimitResult> {
-  const {
-    windowMs,
-    maxRequests,
-    keyPrefix = "ratelimit:sliding",
-    onError = getDefaultRateLimitOnError(),
-    allowProductionMemoryFallback = false,
-  } = config
-  const effectiveOnError = resolveRateLimitOnError(onError, { allowProductionMemoryFallback })
-
-  const key = buildRateLimitStorageKey(keyPrefix, identifier)
-  const now = Date.now()
-  const windowStart = now - windowMs
-  const resetAt = new Date(now + windowMs)
-
-  try {
-    // Remove old entries
-    await withRedisTimeout(redis.zremrangebyscore(key, 0, windowStart), "zremrangebyscore")
-
-    // Count current requests
-    const count = await withRedisTimeout(redis.zcard(key), "zcard")
-
-    if (count >= maxRequests) {
-      // Get oldest request timestamp
-      const oldest = await withRedisTimeout(
-        redis.zrange(key, 0, 0, { withScores: true }),
-        "zrange"
-      )
-      let oldestTimestamp = now
-      
-      if (oldest.length > 0) {
-        const firstItem = oldest[0]
-        if (firstItem && typeof firstItem === 'object' && 'score' in firstItem) {
-          const scoreValue = firstItem.score
-          if (scoreValue !== null && scoreValue !== undefined && typeof scoreValue === 'number') {
-            oldestTimestamp = scoreValue
-          }
-        }
-      }
-      
-      const retryAfter = Math.ceil((oldestTimestamp + windowMs - now) / 1000)
-
-      logger.debug?.({
-        identifier,
-        count,
-        maxRequests,
-        retryAfter,
-      }, "Rate limit exceeded (sliding window)")
-
-      return {
-        allowed: false,
-        remaining: 0,
-        resetAt,
-        retryAfter,
-      }
-    }
-
-    // Add current request
-    await withRedisTimeout(redis.zadd(key, { score: now, member: `${now}-${Math.random()}` }), "zadd")
-    
-    // Set expiry
-    await withRedisTimeout(redis.pexpire(key, windowMs), "pexpire")
-
-    return {
-      allowed: true,
-      remaining: Math.max(0, maxRequests - count - 1),
-      resetAt,
-    }
-  } catch (error) {
-    if (effectiveOnError === "deny") {
-      logger.error({ err: error, identifier }, "Sliding rate limit check failed")
-      return {
-        allowed: false,
-        remaining: 0,
-        resetAt,
-        retryAfter: Math.ceil(windowMs / 1000),
-      }
-    }
-
-    if (effectiveOnError === "memory-fallback") {
-      logger.warn({ err: error, identifier }, "Sliding rate limit Redis unavailable; using memory fallback")
-      return checkRateLimitInMemory(key, windowMs, maxRequests)
-    }
-
-    logger.warn({ err: error, identifier }, "Sliding rate limit Redis unavailable; allowing request")
-    return {
-      allowed: true,
-      remaining: maxRequests,
-      resetAt,
-    }
-  }
-}
-
-/**
  * Rate limit middleware for Next.js API routes
  */
 export function createRateLimiter(config: RateLimitConfig) {
@@ -438,7 +345,6 @@ export function createRateLimiter(config: RateLimitConfig) {
  */
 export function getRateLimitHeaders(result: RateLimitResult): Record<string, string> {
   const headers: Record<string, string> = {
-    'X-RateLimit-Limit': String(result.remaining + (result.allowed ? 1 : 0)),
     'X-RateLimit-Remaining': String(result.remaining),
     'X-RateLimit-Reset': result.resetAt.toISOString(),
   }

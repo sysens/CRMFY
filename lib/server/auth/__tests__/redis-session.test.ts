@@ -13,8 +13,9 @@ const { store, sets, redisMock, prismaMock, loggerMock } = vi.hoisted(() => {
 
   const redisMock = {
     get: vi.fn(async (key: string): Promise<unknown> => store.get(key) ?? null),
-    set: vi.fn(async (key: string, value: string, options?: { nx?: boolean; ex?: number; px?: number }) => {
+    set: vi.fn(async (key: string, value: string, options?: { nx?: boolean; xx?: boolean; ex?: number; px?: number }) => {
       if (options?.nx && store.has(key)) return null
+      if (options?.xx && !store.has(key)) return null
       store.set(key, value)
       return 'OK'
     }),
@@ -39,7 +40,9 @@ const { store, sets, redisMock, prismaMock, loggerMock } = vi.hoisted(() => {
     $transaction: vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations)),
     session: {
       create: vi.fn(async () => ({})),
+      update: vi.fn(async () => ({})),
       updateMany: vi.fn(async () => ({ count: 1 })),
+      deleteMany: vi.fn(async () => ({ count: 1 })),
     },
   }
   const loggerMock = { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() }
@@ -67,7 +70,6 @@ const {
   deleteOtherUserSessions,
   deleteRedisSession,
   deleteRefreshTokenByRawToken,
-  extendSession,
   getRedisSession,
   needsSessionRotation,
   rotateSession,
@@ -155,6 +157,8 @@ describe('SESSION_TTL_SECONDS', () => {
     { raw: '0', expected: MONTH_SECONDS, warned: true },
     { raw: '-60', expected: MONTH_SECONDS, warned: true },
     { raw: 'forever', expected: MONTH_SECONDS, warned: true },
+    { raw: '30d', expected: MONTH_SECONDS, warned: true },
+    { raw: '1.5', expected: MONTH_SECONDS, warned: true },
   ])('reads "$raw" as $expected seconds', async ({ raw, expected, warned }) => {
     vi.resetModules()
     vi.stubEnv('SESSION_TTL_SECONDS', raw)
@@ -357,19 +361,6 @@ describe('session deletion', () => {
   })
 })
 
-describe('extendSession', () => {
-  it.each([
-    { name: 'a JSON string', toRecord: (value: object): unknown => JSON.stringify(value) },
-    { name: 'a parsed object', toRecord: (value: object): unknown => value },
-  ])('moves the expiry forward when the record is $name', async ({ toRecord }) => {
-    store.set(SESSION_KEY, toRecord(buildSession()))
-
-    expect(await extendSession(SID)).toBe(true)
-    expect(readStored(SESSION_KEY)).toEqual(buildSession(SID, { expiresAt: fromNow(MONTH_SECONDS) }))
-    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: MONTH_SECONDS })
-  })
-})
-
 describe('updateSessionWorkspace', () => {
   const nextWorkspace = { ...workspace, id: 'ws-2', name: 'Beta', createdAt: fromNow(-DAY_SECONDS) }
   const nextMembership = { ...membership, workspaceId: 'ws-2', role: 'admin' }
@@ -386,7 +377,7 @@ describe('updateSessionWorkspace', () => {
       workspace: nextWorkspace,
       membership: nextMembership,
     })
-    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: DAY_SECONDS })
+    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: DAY_SECONDS, xx: true })
     expect(prismaMock.session.updateMany).toHaveBeenCalledWith({
       where: { id: SID },
       data: { workspaceId: 'ws-2' },
@@ -419,13 +410,9 @@ describe('updateSessionWorkspace', () => {
     expect(readStored(SESSION_KEY).workspace.createdAt).toBe(expected)
   })
 
-  it.each([
-    { name: 'updated the row', count: 1, expected: true },
-    { name: 'found no row', count: 0, expected: false },
-  ])('returns $expected for a session missing in Redis when the DB $name', async ({ count, expected }) => {
-    prismaMock.session.updateMany.mockResolvedValue({ count })
-
-    expect(await updateSessionWorkspace(SID, nextWorkspace, nextMembership)).toBe(expected)
+  it('switches the DB copy but reports no cache write for a session missing in Redis', async () => {
+    expect(await updateSessionWorkspace(SID, nextWorkspace, nextMembership)).toBe(false)
+    expect(prismaMock.session.updateMany).toHaveBeenCalledTimes(1)
     expect(store.has(SESSION_KEY)).toBe(false)
   })
 
@@ -445,7 +432,7 @@ describe('updateSessionUser', () => {
 
     expect(await updateSessionUser(SID, renamed)).toBe(true)
     expect(readStored(SESSION_KEY)).toEqual({ ...buildSession(), user: renamed })
-    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: DAY_SECONDS })
+    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: DAY_SECONDS, xx: true })
   })
 
   it.each([
@@ -470,7 +457,6 @@ describe('updateSessionUser', () => {
 
 describe('session writers', () => {
   const writers = [
-    { name: 'extendSession', write: () => extendSession(SID) },
     { name: 'updateSessionWorkspace', write: () => updateSessionWorkspace(SID, workspace, membership) },
     { name: 'updateSessionUser', write: () => updateSessionUser(SID, user) },
   ]
@@ -480,6 +466,13 @@ describe('session writers', () => {
   })
 
   it.each(writers)('$name does not create a session that is missing', async ({ write }) => {
+    expect(await write()).toBe(false)
+    expect(store.size).toBe(0)
+  })
+
+  it.each(writers)('$name does not bring back a session revoked between its read and its write', async ({ write }) => {
+    redisMock.get.mockResolvedValueOnce(JSON.stringify(buildSession()))
+
     expect(await write()).toBe(false)
     expect(store.size).toBe(0)
   })
@@ -504,7 +497,7 @@ describe('session writers', () => {
     )
   })
 
-  it.each(writers.slice(1))('$name does not bring an expired session back to life', async ({ write }) => {
+  it.each(writers)('$name does not bring an expired session back to life', async ({ write }) => {
     seedSession(SID, { expiresAt: fromNow(-1) })
 
     await write()
@@ -681,7 +674,7 @@ describe('rotateSession failures and limits', () => {
     const newKey = `session:${rotated?.newSessionId}`
     expect(rotated?.session.session).toMatchObject({ expiresAt: fromNow(10.5), rotatedAt: NOW.toISOString() })
     expect(redisMock.set).toHaveBeenCalledWith(newKey, expect.any(String), { ex: 10 })
-    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: 10 })
+    expect(redisMock.set).toHaveBeenCalledWith(SESSION_KEY, expect.any(String), { ex: 10, xx: true })
     expect(readStored(SESSION_KEY)).toEqual({
       rotatedTo: rotated?.newSessionId,
       userId: 'user-1',
@@ -689,6 +682,31 @@ describe('rotateSession failures and limits', () => {
     })
     // Eski ID ham to'plamda qoladi: "barcha sessiyalarni bekor qilish" uni ham o'chirishi kerak.
     expect(members(USER_SESSIONS)).toEqual([SID, rotated?.newSessionId])
+  })
+
+  it('does not renew a session that is revoked in the database but still in Redis', async () => {
+    seedSession()
+    prismaMock.session.update.mockRejectedValue(new Error('No record was found for an update'))
+
+    expect(await rotateSession(SID)).toBeNull()
+    expect([...store.keys()].filter((key) => key.startsWith('session:'))).toEqual([SESSION_KEY])
+    expect(members(USER_SESSIONS)).toEqual([SID])
+  })
+
+  it('leaves nothing behind when the session is revoked during the rotation', async () => {
+    seedSession()
+    prismaMock.$transaction.mockImplementationOnce(async () => {
+      store.delete(SESSION_KEY)
+      sets.delete(USER_SESSIONS)
+      return []
+    })
+
+    expect(await rotateSession(SID)).toBeNull()
+    expect([...store.keys()].filter((key) => key.startsWith('session:'))).toEqual([])
+    expect(members(USER_SESSIONS)).toEqual([])
+    expect(prismaMock.session.deleteMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    })
   })
 
   it('returns null for a session that is already gone', async () => {

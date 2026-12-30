@@ -52,7 +52,6 @@ import { SESSION_COOKIE_NAME, REFRESH_COOKIE_NAME, shouldUseSecureCookies } from
 import { authMembershipSelect } from "./workspace-membership-select"
 import { isDatabaseConfigurationError, isDatabaseConnectionError } from "@/lib/shared/error-presentation"
 import { Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
-import { clearDbRequestScope, enterDbRequestScope } from "../db/request-scope"
 
 interface AuthUser {
   id: string
@@ -143,10 +142,6 @@ export interface AuthContext {
   user: AuthUser
   workspace: AuthWorkspace | null
   membership: AuthMembership | null
-}
-
-export interface GetAuthOptions {
-  applyWorkspaceScope?: boolean
 }
 
 interface CreateSessionOptions {
@@ -473,21 +468,31 @@ async function syncCachedMembershipFromDb(
 
   try {
     // Ish maydonisiz sessiya: foydalanuvchi keyin taklif qilingan bo'lsa, DB sessiyadagi kabi birinchisi olinadi
-    const membership = workspaceId
-      ? await prisma.workspaceMember.findUnique({
-          where: {
-            workspaceId_userId: {
-              workspaceId,
-              userId: cached.user.id,
+    const [dbSession, membership] = await Promise.all([
+      // Bekor qilingan sessiya Redis'da qolib ketgan bo'lishi mumkin (o'chirish xato bergan): yakuniy manba — baza
+      prisma.session.findUnique({ where: { id: sessionId }, select: { id: true } }),
+      workspaceId
+        ? prisma.workspaceMember.findUnique({
+            where: {
+              workspaceId_userId: {
+                workspaceId,
+                userId: cached.user.id,
+              },
             },
-          },
-          select: authMembershipSelect,
-        })
-      : await prisma.workspaceMember.findFirst({
-          where: { userId: cached.user.id },
-          select: authMembershipSelect,
-          orderBy: { createdAt: "asc" },
-        })
+            select: authMembershipSelect,
+          })
+        : prisma.workspaceMember.findFirst({
+            where: { userId: cached.user.id },
+            select: authMembershipSelect,
+            orderBy: { createdAt: "asc" },
+          }),
+    ])
+
+    if (!dbSession) {
+      logger.info({ sessionId, userId: cached.user.id }, "[Session] Session was revoked, removing it from the cache")
+      await deleteSession(sessionId)
+      return null
+    }
 
     if (!membership && !workspaceId) return cached
 
@@ -543,9 +548,16 @@ async function syncCachedMembershipFromDb(
       return cached
     }
 
-    await updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo)
-
-    membershipSyncCache.set(sessionId, Date.now() + SESSION_MEMBERSHIP_SYNC_TTL_MS)
+    const cacheUpdated = await updateSessionWorkspace(sessionId, workspaceInfo, membershipInfo).catch(
+      (error: unknown) => {
+        logger.warn({ err: error, sessionId }, "[Session] Failed to cache the refreshed membership")
+        return false
+      }
+    )
+    // Redis'ga yozilmagan bo'lsa keyingi so'rov ham bazadan tekshiriladi, eski rol keshdan qaytmaydi
+    if (cacheUpdated) {
+      membershipSyncCache.set(sessionId, Date.now() + SESSION_MEMBERSHIP_SYNC_TTL_MS)
+    }
     return {
       ...cached,
       session: {
@@ -658,21 +670,9 @@ export async function getSession() {
   }
 }
 
-function applyDbScopeForAuth(auth: AuthContext | null, options?: GetAuthOptions): void {
-  if (options?.applyWorkspaceScope === false) {
-    clearDbRequestScope()
-    return
-  }
-
-  if (auth?.workspace?.id) {
-    enterDbRequestScope({ workspaceId: auth.workspace.id })
-  }
-}
-
 export async function getAuthBySessionId(
   sessionId: string,
-  requestContext?: RequestContext | null,
-  options?: GetAuthOptions
+  requestContext?: RequestContext | null
 ): Promise<AuthContext | null> {
   if (isRedisBackedSessionId(sessionId) && canUseRedisSessionStore()) {
     try {
@@ -701,9 +701,7 @@ export async function getAuthBySessionId(
           if (liveSessionId !== sessionId) await deleteSession(sessionId)
           return null
         }
-        const authContext = cachedToAuthContext(syncedCached)
-        applyDbScopeForAuth(authContext, options)
-        return authContext
+        return cachedToAuthContext(syncedCached)
       }
     } catch (error) {
       pauseRedisSessionStore()
@@ -711,9 +709,7 @@ export async function getAuthBySessionId(
     }
   }
 
-  const authContext = await getDbAuthBySessionIdSingleFlight(sessionId, requestContext)
-  applyDbScopeForAuth(authContext, options)
-  return authContext
+  return getDbAuthBySessionIdSingleFlight(sessionId, requestContext)
 }
 
 export async function createSession(
@@ -842,8 +838,31 @@ export async function deleteSession(sessionId: string) {
   ])
 }
 
-export async function invalidateAllUserSessions(userId: string) {
-  await Promise.allSettled([
+/**
+ * Bekor qilish natijalarini kuzatadi va shu jarayondagi keshlarni tozalaydi: Redis o'chirishda xato
+ * bersa ham keyingi so'rov sessiyani bazadan tekshiradi.
+ */
+async function settleSessionRevocation(
+  userId: string,
+  operations: Promise<unknown>[],
+  keepSessionId?: string
+): Promise<void> {
+  for (const result of await Promise.allSettled(operations)) {
+    if (result.status === "rejected") {
+      logger.error({ err: result.reason, userId }, "[Session] Failed to revoke user sessions")
+    }
+  }
+
+  membershipSyncCache.clear()
+  for (const [key, entry] of dbAuthFallbackCache) {
+    if (entry.value?.user.id === userId && !(keepSessionId && key.startsWith(keepSessionId))) {
+      dbAuthFallbackCache.delete(key)
+    }
+  }
+}
+
+export async function invalidateAllUserSessions(userId: string): Promise<void> {
+  await settleSessionRevocation(userId, [
     deleteAllUserSessions(userId),
     deleteAllUserRefreshTokens(userId),
     prisma.session.deleteMany({ where: { userId } }),
@@ -859,26 +878,15 @@ export async function invalidateOtherUserSessions(
   currentSessionId: string,
   options: { keepRefreshToken?: string | null } = {}
 ): Promise<void> {
-  const results = await Promise.allSettled([
-    deleteOtherUserSessions(userId, currentSessionId),
-    deleteOtherUserRefreshTokens(userId, options.keepRefreshToken ?? null),
-    prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } }),
-  ])
-
-  for (const result of results) {
-    if (result.status === "rejected") {
-      logger.warn({ err: result.reason, userId }, "[Session] Failed to invalidate other user sessions")
-    }
-  }
-
-  for (const key of dbAuthFallbackCache.keys()) {
-    if (!key.startsWith(currentSessionId)) {
-      const entry = dbAuthFallbackCache.get(key)
-      if (entry?.value?.user.id === userId) {
-        dbAuthFallbackCache.delete(key)
-      }
-    }
-  }
+  await settleSessionRevocation(
+    userId,
+    [
+      deleteOtherUserSessions(userId, currentSessionId),
+      deleteOtherUserRefreshTokens(userId, options.keepRefreshToken ?? null),
+      prisma.session.deleteMany({ where: { userId, id: { not: currentSessionId } } }),
+    ],
+    currentSessionId
+  )
 }
 
 function setSessionCookieFromServerContext(
@@ -921,7 +929,7 @@ function validateSessionContext(cached: CachedSession, req: NextRequest): { vali
   return { valid: true }
 }
 
-export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promise<AuthContext | null> {
+export async function getAuth(req: NextRequest): Promise<AuthContext | null> {
   const sessionId = req.cookies.get(SESSION_COOKIE_NAME)?.value
 
   if (sessionId) {
@@ -968,14 +976,10 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
               } catch (error) {
                 logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
               }
-              const authContext = cachedToAuthContext(rotated.session)
-              applyDbScopeForAuth(authContext, options)
-              return authContext
+              return cachedToAuthContext(rotated.session)
             }
           }
-          const authContext = cachedToAuthContext(syncedCached)
-          applyDbScopeForAuth(authContext, options)
-          return authContext
+          return cachedToAuthContext(syncedCached)
         }
       } catch (error) {
         pauseRedisSessionStore()
@@ -985,7 +989,6 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
 
     const dbAuth = await getDbAuthBySessionIdSingleFlight(sessionId, extractRequestContext(req))
     if (dbAuth) {
-      applyDbScopeForAuth(dbAuth, options)
       return dbAuth
     }
   }
@@ -1124,7 +1127,6 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
     } : null,
   }
 
-  applyDbScopeForAuth(authContext, options)
   return authContext
 }
 

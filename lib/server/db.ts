@@ -9,8 +9,6 @@ export {
   withRetry,
   runWithDbRequestScope,
   getDbRequestScope,
-  enterDbRequestScope,
-  clearDbRequestScope,
   type DbRequestScope,
   cachedQuery,
   invalidateCacheByTag,

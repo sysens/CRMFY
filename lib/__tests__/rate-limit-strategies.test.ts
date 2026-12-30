@@ -7,10 +7,6 @@ const { redisMock, loggerMock } = vi.hoisted(() => ({
     incr: vi.fn(),
     pexpire: vi.fn(),
     pttl: vi.fn(),
-    zremrangebyscore: vi.fn(),
-    zcard: vi.fn(),
-    zrange: vi.fn(),
-    zadd: vi.fn(),
   },
   loggerMock: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }))
@@ -43,10 +39,6 @@ beforeEach(() => {
   redisMock.incr.mockResolvedValue(1)
   redisMock.pexpire.mockResolvedValue(1)
   redisMock.pttl.mockResolvedValue(MINUTE)
-  redisMock.zremrangebyscore.mockResolvedValue(0)
-  redisMock.zcard.mockResolvedValue(0)
-  redisMock.zrange.mockResolvedValue([])
-  redisMock.zadd.mockResolvedValue(1)
 
   for (const name of [
     'E2E_TEST_MODE',
@@ -99,6 +91,11 @@ describe('resolveRateLimitOnError', () => {
     const { resolveRateLimitOnError } = await loadRateLimit(env)
     expect(resolveRateLimitOnError(strategy, options)).toBe(expected)
   })
+
+  it('gives the same answer when the caller has already resolved the strategy', async () => {
+    const { resolveRateLimitOnError } = await loadRateLimit({ E2E_TEST_MODE: '1', NODE_ENV: 'production' })
+    expect(resolveRateLimitOnError(resolveRateLimitOnError('deny'))).toBe('memory-fallback')
+  })
 })
 
 describe('checkRateLimit', () => {
@@ -134,6 +131,22 @@ describe('checkRateLimit', () => {
 
     expect(result).toMatchObject({ allowed, remaining })
     expect(redisMock.incr).toHaveBeenCalledTimes(allowed ? 1 : 0)
+  })
+
+  it('lets no more than the limit through when requests arrive at the same moment', async () => {
+    const { checkRateLimit } = await loadRateLimit()
+    let counter = 0
+    redisMock.get.mockImplementation(async () => String(counter))
+    redisMock.incr.mockImplementation(async () => (counter += 1))
+    redisMock.pttl.mockResolvedValue(30_000)
+
+    const results = await Promise.all(
+      Array.from({ length: 20 }, () => checkRateLimit('user-1', { windowMs: MINUTE, maxRequests: 5 }))
+    )
+
+    expect(redisMock.incr).toHaveBeenCalledTimes(20)
+    expect(results.filter((result) => result.allowed)).toHaveLength(5)
+    expect(results[5]).toEqual({ allowed: false, remaining: 0, resetAt: new Date(NOW + 30_000), retryAfter: 30 })
   })
 
   it('reports the full window when the TTL lookup fails', async () => {
@@ -192,7 +205,7 @@ describe('checkRateLimit', () => {
   })
 })
 
-describe.each(['checkRateLimit', 'checkRateLimitSliding'] as const)('%s without Redis', (limiterName) => {
+describe('checkRateLimit without Redis', () => {
   const resetAt = new Date(NOW + MINUTE)
 
   it.each<{ onError: OnError; expected: Record<string, unknown> }>([
@@ -200,13 +213,13 @@ describe.each(['checkRateLimit', 'checkRateLimitSliding'] as const)('%s without 
     { onError: 'allow', expected: { allowed: true, remaining: 2, resetAt } },
     { onError: 'memory-fallback', expected: { allowed: true, remaining: 1, resetAt } },
   ])('applies the $onError strategy', async ({ onError, expected }) => {
-    const limiter = (await loadRateLimit())[limiterName]
+    const { checkRateLimit: limiter } = await loadRateLimit()
     failRedis()
     expect(await limiter('user-1', { windowMs: MINUTE, maxRequests: 2, onError })).toEqual(expected)
   })
 
   it('still enforces the limit in memory and opens again after the window', async () => {
-    const limiter = (await loadRateLimit())[limiterName]
+    const { checkRateLimit: limiter } = await loadRateLimit()
     failRedis()
     const attempt = () => limiter('user-1', { windowMs: MINUTE, maxRequests: 2 })
 
@@ -222,7 +235,7 @@ describe.each(['checkRateLimit', 'checkRateLimitSliding'] as const)('%s without 
   })
 
   it('denies by default in production', async () => {
-    const limiter = (await loadRateLimit({ NODE_ENV: 'production' }))[limiterName]
+    const { checkRateLimit: limiter } = await loadRateLimit({ NODE_ENV: 'production' })
     failRedis()
     expect(await limiter('user-1', { windowMs: MINUTE, maxRequests: 2 })).toMatchObject({ allowed: false, retryAfter: 60 })
   })
@@ -311,43 +324,6 @@ describe('peekRateLimit', () => {
 
     vi.setSystemTime(NOW + MINUTE)
     expect(await peekRateLimit('user-1', config)).toMatchObject({ allowed: true, remaining: 1 })
-  })
-})
-
-describe('checkRateLimitSliding', () => {
-  it('drops old entries, records the request and refreshes the expiry', async () => {
-    const { checkRateLimitSliding } = await loadRateLimit()
-    redisMock.zcard.mockResolvedValue(1)
-
-    expect(await checkRateLimitSliding('user-1', { windowMs: MINUTE, maxRequests: 3 })).toEqual({
-      allowed: true,
-      remaining: 1,
-      resetAt: new Date(NOW + MINUTE),
-    })
-    const key = 'ratelimit:sliding:user-1'
-    expect(redisMock.zremrangebyscore).toHaveBeenCalledWith(key, 0, NOW - MINUTE)
-    expect(redisMock.zadd).toHaveBeenCalledWith(key, { score: NOW, member: expect.stringMatching(new RegExp(`^${NOW}-0`)) })
-    expect(redisMock.pexpire).toHaveBeenCalledWith(key, MINUTE)
-  })
-
-  it.each([
-    { name: 'the oldest request leaves the window', oldest: [{ member: 'a', score: NOW - 45_000 }], retryAfter: 15 },
-    { name: 'the full window when no entry is returned', oldest: [], retryAfter: 60 },
-    { name: 'the full window when the entry has no score', oldest: ['a'], retryAfter: 60 },
-    { name: 'the full window when the score is not a number', oldest: [{ member: 'a', score: null }], retryAfter: 60 },
-  ])('blocks until $name', async ({ oldest, retryAfter }) => {
-    const { checkRateLimitSliding } = await loadRateLimit()
-    redisMock.zcard.mockResolvedValue(3)
-    redisMock.zrange.mockResolvedValue(oldest)
-
-    expect(await checkRateLimitSliding('user-1', { windowMs: MINUTE, maxRequests: 3 })).toEqual({
-      allowed: false,
-      remaining: 0,
-      resetAt: new Date(NOW + MINUTE),
-      retryAfter,
-    })
-    // Rad etilgan so'rov yozilmaydi, aks holda blok cheksiz cho'ziladi.
-    expect(redisMock.zadd).not.toHaveBeenCalled()
   })
 })
 
