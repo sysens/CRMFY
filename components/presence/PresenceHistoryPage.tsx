@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Activity, Clock, Loader2, TimerReset, Users } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
@@ -72,42 +72,49 @@ export function PresenceHistoryPage() {
   const [refreshCount, setRefreshCount] = useState(0)
   const [stats, setStats] = useState<PresenceDailyStat[]>([])
   const [ownOnly, setOwnOnly] = useState(false)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
-  const loadHistory = useCallback(async (signal: AbortSignal) => {
-    setLoading(true)
-    setError(null)
-    try {
-      const params = new URLSearchParams({ limit: '100', ...(day ? { from: day, to: day } : {}) })
-      const response = await fetchWithNetworkError(`/api/presence/history?${params}`, {
-        credentials: 'include',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-        signal,
-      })
-      const body = (await response.json().catch(() => ({}))) as PresenceHistoryResponse
-      if (signal.aborted) return
-      if (!response.ok) {
-        throw new Error(body.error || "Ish vaqti tarixini yuklab bo'lmadi")
-      }
-      setStats(Array.isArray(body.dailyStats) ? body.dailyStats : [])
-      setOwnOnly(body.canViewAll === false)
-    } catch (err) {
-      if (signal.aborted) return
-      setStats([])
-      setError(err instanceof Error ? err.message : "Ish vaqti tarixini yuklab bo'lmadi")
-    } finally {
-      if (!signal.aborted) setLoading(false)
-    }
-  }, [day])
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const requestKey = `${day}#${refreshCount}`
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const loading = settledKey !== requestKey
+  const error = loading ? null : loadError
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledKey !== null) setSettledKey(null)
 
   useEffect(() => {
     // Kun almashsa, oldingi kunning kechikkan javobi yangisining ustidan yozilmasin
     const controller = new AbortController()
-    void loadHistory(controller.signal)
+    const { signal } = controller
+    const loadHistory = async () => {
+      try {
+        const params = new URLSearchParams({ limit: '100', ...(day ? { from: day, to: day } : {}) })
+        const response = await fetchWithNetworkError(`/api/presence/history?${params}`, {
+          credentials: 'include',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal,
+        })
+        const body = (await response.json().catch(() => ({}))) as PresenceHistoryResponse
+        if (signal.aborted) return
+        if (!response.ok) {
+          throw new Error(body.error || "Ish vaqti tarixini yuklab bo'lmadi")
+        }
+        setStats(Array.isArray(body.dailyStats) ? body.dailyStats : [])
+        setOwnOnly(body.canViewAll === false)
+        setLoadError(null)
+      } catch (err) {
+        if (signal.aborted) return
+        setStats([])
+        setLoadError(err instanceof Error ? err.message : "Ish vaqti tarixini yuklab bo'lmadi")
+      } finally {
+        if (!signal.aborted) setSettledKey(requestKey)
+      }
+    }
+
+    void loadHistory()
     return () => controller.abort()
-  }, [loadHistory, refreshCount])
+  }, [day, requestKey])
 
   const totals = useMemo(
     () => ({

@@ -30,22 +30,34 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
 
-  const fetchTasks = useCallback(async () => {
+  const [prevDealId, setPrevDealId] = useState(dealId)
+
+  if (dealId !== prevDealId) {
+    setPrevDealId(dealId)
     setLoading(true)
-    try {
-      const result = await api.tasks.list({ dealId, includeDone: true })
-      const list = result?.tasks ?? []
-      setTasks(Array.isArray(list) ? list : [])
-      setLoadFailed(false)
-    } catch {
-      setLoadFailed(true)
-    } finally {
-      setLoading(false)
-    }
-  }, [dealId])
+  }
+
+  const fetchTasks = useCallback(
+    () =>
+      api.tasks
+        .list({ dealId, includeDone: true })
+        .then((result) => {
+          const list = result?.tasks ?? []
+          setTasks(Array.isArray(list) ? list : [])
+          setLoadFailed(false)
+        })
+        .catch(() => setLoadFailed(true))
+        .finally(() => setLoading(false)),
+    [dealId]
+  )
 
   useEffect(() => {
-    fetchTasks()
+    void fetchTasks()
+  }, [fetchTasks])
+
+  const refreshTasks = useCallback(() => {
+    setLoading(true)
+    return fetchTasks()
   }, [fetchTasks])
 
   const handleCompleteToggle = useCallback(
@@ -53,7 +65,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
       setTogglingId(task.id)
       try {
         await api.tasks.complete(task.id, !task.isDone)
-        await fetchTasks()
+        await refreshTasks()
         onTaskUpdate?.()
       } catch (err) {
         toast.error(err instanceof ApiError ? err.message : 'Vazifa holatini yangilashda xatolik')
@@ -61,7 +73,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
         setTogglingId(null)
       }
     },
-    [fetchTasks, onTaskUpdate]
+    [refreshTasks, onTaskUpdate]
   )
 
   const handleDelete = useCallback(
@@ -69,7 +81,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
       setDeletingId(task.id)
       try {
         await api.tasks.delete(task.id)
-        await fetchTasks()
+        await refreshTasks()
         onTaskUpdate?.()
         toast.success('Vazifa o\'chirildi')
       } catch (err) {
@@ -78,7 +90,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
         setDeletingId(null)
       }
     },
-    [fetchTasks, onTaskUpdate]
+    [refreshTasks, onTaskUpdate]
   )
 
   const formatDue = ({ dueAt, isDone }: Task) => {
@@ -141,7 +153,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
             onSubmit={(event) =>
               void handleCreate(event, () => {
                 setShowCreate(false)
-                void fetchTasks()
+                void refreshTasks()
                 onTaskUpdate?.()
               })
             }
@@ -164,7 +176,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
             variant="outline"
             size="sm"
             className="rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
-            onClick={() => void fetchTasks()}
+            onClick={() => void refreshTasks()}
           >
             Qayta urinish
           </Button>

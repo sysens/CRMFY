@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   History, 
   PlusCircle, 
@@ -78,32 +78,40 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
 
-  const fetchTimeline = useCallback(async () => {
+  const [attempt, setAttempt] = useState(0);
+
+  const requestKey = `${entityType}/${entityId}#${attempt}`;
+  const [prevRequestKey, setPrevRequestKey] = useState(requestKey);
+  if (requestKey !== prevRequestKey) {
+    setPrevRequestKey(requestKey);
     setLoading(true);
     setLoadFailed(false);
-    try {
-      const res = await fetch(`/api/${entityType}s/${entityId}/timeline`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      const nextEvents = Array.isArray(data.events)
-        ? data.events
-        : Array.isArray(data.timeline)
-          ? data.timeline
-          : [];
-      setEvents(nextEvents);
-    } catch (err) {
-      console.error('Failed to load timeline:', err);
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [entityType, entityId]);
+  }
 
   useEffect(() => {
+    const fetchTimeline = async () => {
+      try {
+        const res = await fetch(`/api/${entityType}s/${entityId}/timeline`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const nextEvents = Array.isArray(data.events)
+          ? data.events
+          : Array.isArray(data.timeline)
+            ? data.timeline
+            : [];
+        setEvents(nextEvents);
+      } catch (err) {
+        console.error('Failed to load timeline:', err);
+        setLoadFailed(true);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     if (entityId) {
-      fetchTimeline();
+      void fetchTimeline();
     }
-  }, [entityId, fetchTimeline]);
+  }, [entityType, entityId, attempt]);
 
   const formatDate = (dateStr: string) => formatUzDate(dateStr, { time: true });
 
@@ -181,7 +189,7 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
         ) : loadFailed && events.length === 0 ? (
           <div role="alert" className="py-8 text-center text-neutral-500 dark:text-neutral-400">
             <p className="text-sm">Tarixni yuklab bo&apos;lmadi</p>
-            <Button variant="outline" size="sm" className="mt-3" onClick={() => void fetchTimeline()}>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => setAttempt((count) => count + 1)}>
               Qayta urinish
             </Button>
           </div>

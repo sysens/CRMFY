@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -107,8 +107,7 @@ function getLogDisplayMessage(log: WebhookLog): string {
 
 export default function WebhookLogsPage() {
   const [logs, setLogs] = useState<WebhookLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [provider, setProvider] = useState<string>('all');
@@ -120,46 +119,55 @@ export default function WebhookLogsPage() {
   const debouncedSearch = useDebounce(search, 300);
   const requestIdRef = useRef(0);
 
-  const fetchLogs = useCallback(async () => {
-    // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const params = new URLSearchParams({
-        limit: limit.toString(),
-        offset: ((page - 1) * limit).toString(),
-      });
-      if (provider !== 'all') params.append('provider', provider);
-      if (status !== 'all') params.append('status', status);
-      if (debouncedSearch.trim()) params.append('q', debouncedSearch.trim());
+  const params = new URLSearchParams({
+    limit: limit.toString(),
+    offset: ((page - 1) * limit).toString(),
+  });
+  if (provider !== 'all') params.append('provider', provider);
+  if (status !== 'all') params.append('status', status);
+  if (debouncedSearch.trim()) params.append('q', debouncedSearch.trim());
+  const query = params.toString();
 
-      const res = await fetch(`/api/admin/webhooks?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (requestId !== requestIdRef.current) return;
-        setLogs(data.logs);
-        setTotal(data.total);
-      } else {
-        const body = await res.json().catch(() => ({ error: 'Webhook loglarni yuklashda xatolik' })) as { error?: string }
-        if (requestId !== requestIdRef.current) return;
-        const nextError = body.error || 'Webhook loglarni yuklashda xatolik'
-        setErrorMessage(nextError);
-        toast.error(nextError);
-      }
-    } catch {
-      if (requestId !== requestIdRef.current) return;
-      const nextError = 'Webhook loglarni yuklashda xatolik'
-      setErrorMessage(nextError);
-      toast.error(nextError);
-    } finally {
-      if (requestId === requestIdRef.current) setLoading(false);
-    }
-  }, [debouncedSearch, limit, page, provider, status]);
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const [refreshCount, setRefreshCount] = useState(0);
+  const requestKey = `${query}#${refreshCount}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const loading = settledKey !== requestKey;
+  const errorMessage = loading ? null : loadError;
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledKey !== null) setSettledKey(null);
 
   useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs]);
+    const fetchLogs = async () => {
+      // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
+      const requestId = ++requestIdRef.current;
+      try {
+        const res = await fetch(`/api/admin/webhooks?${query}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (requestId !== requestIdRef.current) return;
+          setLogs(data.logs);
+          setTotal(data.total);
+          setLoadError(null);
+        } else {
+          const body = await res.json().catch(() => ({ error: 'Webhook loglarni yuklashda xatolik' })) as { error?: string }
+          if (requestId !== requestIdRef.current) return;
+          const nextError = body.error || 'Webhook loglarni yuklashda xatolik'
+          setLoadError(nextError);
+          toast.error(nextError);
+        }
+      } catch {
+        if (requestId !== requestIdRef.current) return;
+        const nextError = 'Webhook loglarni yuklashda xatolik'
+        setLoadError(nextError);
+        toast.error(nextError);
+      } finally {
+        if (requestId === requestIdRef.current) setSettledKey(requestKey);
+      }
+    };
+
+    void fetchLogs();
+  }, [query, requestKey]);
 
   const getStatusBadge = (status: string) => {
     switch (status.toLowerCase()) {
@@ -201,7 +209,7 @@ export default function WebhookLogsPage() {
             <h1 className="text-2xl font-bold tracking-tight">Webhook Jurnallari</h1>
             <p className="text-neutral-500 dark:text-neutral-400">Tashqi provayderlardan kelayotgan webhooklarni kuzating.</p>
           </div>
-          <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => setRefreshCount((count) => count + 1)} disabled={loading}>
             <RefreshCcw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>

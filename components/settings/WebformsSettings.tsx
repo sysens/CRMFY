@@ -126,7 +126,8 @@ const WebformsSettings = () => {
   const [canEdit, setCanEdit] = useState(false)
 
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
@@ -147,59 +148,47 @@ const WebformsSettings = () => {
     return pipeline?.stages ?? []
   }, [pipelines, builder.pipelineId])
 
-  const loadPipelines = useCallback(async () => {
-    try {
-      const res = await fetchWithNetworkError("/api/pipelines?purpose=leads")
+  const loadPipelines = useCallback(() =>
+    fetchWithNetworkError("/api/pipelines?purpose=leads").then(async (res) => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Voronkalarni yuklab bo'lmadi")
       const loaded: Pipeline[] = body.pipelines || []
       setPipelines(loaded.map((pipeline) => ({ ...pipeline, stages: pipeline.stages.filter(isOpenStage) })))
       setPipelinesLoaded(true)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Voronkalarni yuklab bo'lmadi")
-    }
-  }, [])
+    }), [])
 
-  const loadWebforms = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/webforms")
+  const fetchWebforms = useCallback(() =>
+    fetchWithNetworkError("/api/webforms").then(async (res) => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Veb-formalarni yuklab bo'lmadi")
       setWebforms(body.webforms || [])
       setCanEdit(Boolean(body.permissions?.canEdit))
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Veb-formalarni yuklab bo'lmadi")
-    } finally {
+    }).finally(() => {
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
 
-  const loadInitial = useCallback(async () => {
-    setLoading(true)
-    try {
-      await Promise.all([loadPipelines(), loadWebforms()])
-    } finally {
-      setLoading(false)
-    }
-  }, [loadPipelines, loadWebforms])
+  const loadWebforms = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchWebforms()
+  }
 
   useEffect(() => {
-    void loadInitial()
-  }, [loadInitial])
+    void Promise.all([loadPipelines(), fetchWebforms()]).finally(() => setLoading(false))
+  }, [loadPipelines, fetchWebforms])
 
-  useEffect(() => {
-    if (builder.id !== null || builder.pipelineId || pipelines.length === 0) {
-      return
-    }
-
+  const defaultPipelineId = pipelines[0]?.id
+  if (builder.id === null && !builder.pipelineId && defaultPipelineId) {
     setBuilder((prev) => ({
       ...prev,
-      pipelineId: pipelines[0]?.id || "",
-      stageId: getDefaultStageIdForPipeline(pipelines, pipelines[0]?.id || ""),
+      pipelineId: defaultPipelineId,
+      stageId: getDefaultStageIdForPipeline(pipelines, defaultPipelineId),
     }))
-  }, [builder.id, builder.pipelineId, pipelines])
+  }
 
   const fetchDetail = async (id: string) => {
     setLoadingDetailId(id)

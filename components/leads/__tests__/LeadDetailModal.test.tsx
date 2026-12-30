@@ -331,6 +331,42 @@ describe('LeadDetailModal', () => {
     expect(savedBody()).toMatchObject({ serviceTypeId: 'type-uni', universityId: 'uni-1' })
   })
 
+  it('keeps the saved faculty and program of a lead and shows the loader again for another lead', async () => {
+    cleanup()
+    mocks.modules.education = true
+    answer('/api/universities/uni-1', () => ({
+      university: {
+        id: 'uni-1',
+        name: 'TDTU',
+        faculties: [{ id: 'f-1', name: 'Mexanika' }],
+        programs: [{ id: 'pr-1', name: 'Avtomobil', facultyId: 'f-1', degree: 'Magistr' }],
+      },
+    }))
+    const uniLead = {
+      ...lead,
+      serviceTypeId: 'type-uni',
+      serviceType: { id: 'type-uni', key: 'university', name: 'Universitet' },
+      universityId: 'uni-1',
+      facultyId: 'f-1',
+      programId: 'pr-1',
+    }
+    answer('/api/service-types', () => ({ serviceTypes: [uniLead.serviceType] }))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      respond(url, { '/api/leads/lead-1': uniLead, '/api/leads/lead-2': { ...lead, id: 'lead-2' } })))
+    const props = { onClose: vi.fn(), onUpdated: vi.fn() }
+    const { rerender } = render(<LeadDetailModal leadId="lead-1" {...props} />)
+
+    expect(await screen.findByDisplayValue('Magistr')).toBeTruthy()
+    fireEvent.click(await screen.findByText('Saqlash'))
+    await waitFor(() => expect(savedBody()).toMatchObject({ universityId: 'uni-1', facultyId: 'f-1', programId: 'pr-1' }))
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/leads/lead-1')).toHaveLength(1)
+
+    await waitFor(() => expect((screen.getByText('Saqlash') as HTMLButtonElement).disabled).toBe(false))
+    rerender(<LeadDetailModal leadId="lead-2" {...props} />)
+    expect(screen.queryByText('Saqlash')).toBeNull()
+    expect(await screen.findByText('Saqlash')).toBeTruthy()
+  })
+
   it('shows only the actions the role may do', async () => {
     const permissions = { leads: { edit: true, delete: true }, deals: { create: false } }
     await reopen({ '/api/me/permissions': { permissions } })

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -60,41 +60,38 @@ export function CreateApplicationModal({
   const [universityDetails, setUniversityDetails] = useState<UniversityDetails | null>(null)
   const [universityId, setUniversityId] = useState('')
   const [programId, setProgramId] = useState('')
-  const [status, setStatus] = useState<ApplicationStatusValue>(initialStatus ?? fallbackStatus)
+  const presetStatus = initialStatus ?? fallbackStatus
+  const [status, setStatus] = useState<ApplicationStatusValue>(presetStatus)
+  const [prevPresetStatus, setPrevPresetStatus] = useState(presetStatus)
   const [notes, setNotes] = useState('')
   const [isLoadingOptions, setIsLoadingOptions] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
 
   const programs = useMemo(() => universityDetails?.programs ?? [], [universityDetails])
 
-  useEffect(() => {
-    setStatus(initialStatus ?? fallbackStatus)
-  }, [fallbackStatus, initialStatus])
+  if (presetStatus !== prevPresetStatus) {
+    setPrevPresetStatus(presetStatus)
+    setStatus(presetStatus)
+  }
 
-  const loadOptions = useCallback(async () => {
-    setIsLoadingOptions(true)
-    try {
-      setUniversities(await fetchUniversitiesForPreference())
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Ariza yaratish ma'lumotlarini yuklab bo'lmadi")
-    } finally {
-      setIsLoadingOptions(false)
-    }
+  useEffect(() => {
+    void fetchUniversitiesForPreference()
+      .then(setUniversities)
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : "Ariza yaratish ma'lumotlarini yuklab bo'lmadi")
+      })
+      .finally(() => setIsLoadingOptions(false))
   }, [])
 
-  useEffect(() => {
-    void loadOptions()
-  }, [loadOptions])
-
-  useEffect(() => {
-    if (!universityId) {
-      setUniversityDetails(null)
-      setProgramId('')
-      return
-    }
-
+  const handleUniversityChange = (value: string) => {
+    setUniversityId(value)
     setUniversityDetails(null)
     setProgramId('')
+  }
+
+  useEffect(() => {
+    if (!universityId) return
+
     let isActive = true
     void fetchUniversityDetails(universityId)
       .then((details) => {
@@ -112,13 +109,6 @@ export function CreateApplicationModal({
       isActive = false
     }
   }, [universityId])
-
-  useEffect(() => {
-    if (!programId || programs.length === 0) return
-    if (!programs.some((program) => program.id === programId)) {
-      setProgramId('')
-    }
-  }, [programId, programs])
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -184,7 +174,7 @@ export function CreateApplicationModal({
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <label htmlFor="application-university" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet</label>
-              <Select value={universityId || undefined} onValueChange={setUniversityId} disabled={isLoadingOptions}>
+              <Select value={universityId || undefined} onValueChange={handleUniversityChange} disabled={isLoadingOptions}>
                 <SelectTrigger id="application-university" className="h-10">
                   <SelectValue placeholder="Universitetni tanlang" />
                 </SelectTrigger>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { Loader2, PhoneCall, RefreshCw } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -55,38 +55,48 @@ function softphoneHint(mapping: UtelExtensionMappingRow): string {
 export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
   const [mappings, setMappings] = useState<UtelExtensionMappingRow[]>([])
   const [users, setUsers] = useState<UtelMappingUser[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const loadMappings = useCallback(async (refresh: boolean) => {
-    if (!enabled) return
-    setLoading(!refresh)
-    setRefreshing(refresh)
+  // Utel uzilib qayta ulansa, eski ro'yxat emas, yana yuklanish ko'rinadi
+  const [prevEnabled, setPrevEnabled] = useState(enabled)
+  if (prevEnabled !== enabled) {
+    setPrevEnabled(enabled)
+    setLoading(true)
+    setRefreshing(false)
     setError(null)
-    try {
-      const res = await fetchWithNetworkError(`/api/utel/extensions${refresh ? "?refresh=true" : ""}`, {
-        credentials: "include",
-        cache: "no-store",
-      })
+  }
+
+  const fetchMappings = (refresh: boolean) =>
+    fetchWithNetworkError(`/api/utel/extensions${refresh ? "?refresh=true" : ""}`, {
+      credentials: "include",
+      cache: "no-store",
+    }).then(async (res) => {
       const body = await readJsonSafe(res)
       if (!res.ok || !body.data) {
         throw new Error(body.error || "Extension mapping yuklanmadi")
       }
       setMappings(body.data.mappings)
       setUsers(body.data.users)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Extension mapping yuklanmadi")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [enabled])
+    })
 
   useEffect(() => {
-    void loadMappings(false)
-  }, [loadMappings])
+    if (enabled) void fetchMappings(false)
+  }, [enabled])
+
+  const handleRefresh = () => {
+    setLoading(false)
+    setRefreshing(true)
+    setError(null)
+    void fetchMappings(true)
+  }
 
   const updateMapping = async (mappingId: string, patch: { userId?: string | null; softphoneEnabled?: boolean }) => {
     setSavingId(mappingId)
@@ -147,7 +157,7 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
               variant="outline"
               size="sm"
               className="h-8 shrink-0 px-2"
-              onClick={() => void loadMappings(true)}
+              onClick={handleRefresh}
               disabled={refreshing}
             >
               {refreshing ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="mr-1.5 h-3.5 w-3.5" />}

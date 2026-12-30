@@ -22,6 +22,35 @@ it("filial almashganda oldingi filialning kech javobi ro'yxatga tushmaydi", asyn
   expect(screen.queryByText('Ali')).toBeNull()
 })
 
+it("har ochilish va filial uchun bitta so'rov yuboriladi, xatodan keyin qayta ochilganda takrorlanadi", async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const load = vi.fn(async (_url: string) => Response.json({ members: [{ user: { id: 'u-1', name: 'Ali', email: null } }] }))
+  load.mockResolvedValueOnce(Response.json({ error: 'xato' }, { status: 500 }))
+  vi.stubGlobal('fetch', load)
+  const { rerender } = render(<MemberPicker value={null} onChange={vi.fn()} orgUnitId="b-1" />)
+  const input = screen.getByPlaceholderText('Xodimni tanlang')
+  const reopen = () => {
+    fireEvent.keyDown(input, { key: 'Escape' })
+    fireEvent.click(input)
+  }
+  expect(load).not.toHaveBeenCalled()
+
+  fireEvent.focus(input)
+  await screen.findByRole('alert')
+  reopen()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByText('Yuklanmoqda...')).toBeDefined()
+  await screen.findByText('Ali')
+  reopen()
+  expect(load).toHaveBeenCalledTimes(2)
+
+  rerender(<MemberPicker value={null} onChange={vi.fn()} orgUnitId="b-2" />)
+  expect(screen.queryByText('Ali')).toBeNull()
+  expect(screen.getByText('Yuklanmoqda...')).toBeDefined()
+  await screen.findByText('Ali')
+  expect(load).toHaveBeenCalledTimes(3)
+})
+
 it.each([
   { bottom: 750, opensUp: true },
   { bottom: 300, opensUp: false },

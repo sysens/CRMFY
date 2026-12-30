@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { Search, X, Check } from 'lucide-react'
 import { Input } from './input'
 import { Button } from './button'
@@ -44,35 +44,39 @@ export function ContactPicker({
     return () => clearTimeout(timer)
   }, [searchText])
 
-  const fetchContacts = useCallback(async (query: string, signal: AbortSignal) => {
-    setLoading(true)
-    setSearchFailed(false)
-    try {
-      const res = await fetch(`${searchUrl}?q=${encodeURIComponent(query)}`, { signal })
-      if (!res.ok) throw new Error(`Contact search failed: ${res.status}`)
-      const data = await res.json()
-      if (!signal.aborted) setContacts(data.contacts || [])
-    } catch (err) {
-      if (signal.aborted) return
-      console.error(err)
-      setContacts([])
-      setSearchFailed(true)
-    } finally {
-      if (!signal.aborted) setLoading(false)
-    }
-  }, [searchUrl])
+  // encodeURIComponent emas: u yarim emojida xato otadi va render paytida butun formani yiqitadi
+  const request = debouncedSearch.trim() ? `${searchUrl}?${new URLSearchParams({ q: debouncedSearch })}` : null
+  const [prevRequest, setPrevRequest] = useState(request)
+  if (request !== prevRequest) {
+    setPrevRequest(request)
+    setLoading(request !== null)
+    if (request) setSearchFailed(false)
+    else setContacts([])
+  }
 
   useEffect(() => {
-    if (!debouncedSearch.trim()) {
-      setContacts([])
-      setLoading(false)
-      return
-    }
+    if (!request) return
     // Sekin kelgan eski javob yangi qidiruv natijasini almashtirib qo'ymasin
     const controller = new AbortController()
-    void fetchContacts(debouncedSearch, controller.signal)
+    const { signal } = controller
+    const fetchContacts = async () => {
+      try {
+        const res = await fetch(request, { signal })
+        if (!res.ok) throw new Error(`Contact search failed: ${res.status}`)
+        const data = await res.json()
+        if (!signal.aborted) setContacts(data.contacts || [])
+      } catch (err) {
+        if (signal.aborted) return
+        console.error(err)
+        setContacts([])
+        setSearchFailed(true)
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
+    void fetchContacts()
     return () => controller.abort()
-  }, [debouncedSearch, fetchContacts])
+  }, [request])
 
   useDropdownDismiss(containerRef, isOpen, setIsOpen, setSearchText)
 

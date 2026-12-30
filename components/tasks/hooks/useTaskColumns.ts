@@ -142,7 +142,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
   const [columns, setColumns] = useState<TaskColumn[]>(() => 
     DEFAULT_DAY_COLUMNS.map((col) => ({ ...col, tasks: [] }))
   )
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadedView, setLoadedView] = useState<TaskView | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [truncated, setTruncated] = useState(false)
@@ -151,6 +151,14 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
   const latestRequestIdRef = useRef(0)
   // Har bir bucket'dan nechta vazifa olingani (custom ustunga o'tganlari bilan) — keyingi sahifa offset'i
   const loadedCountsRef = useRef<Record<string, number>>({})
+
+  // Ko'rinish yoki bosqichlar almashsa pastdagi effekt qayta yuklaydi
+  const [requested, setRequested] = useState({ view, customStages })
+  if (requested.view !== view || requested.customStages !== customStages) {
+    setRequested({ view, customStages })
+    setLoading(true)
+    setError(null)
+  }
 
   const tasksById = useMemo(() => {
     const map = new Map<string, Task>()
@@ -167,18 +175,18 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
            columns.find((col) => col.id === id)?.id
   }, [columns])
 
-  const loadColumns = useCallback(async () => {
+  const fetchColumns = useCallback(async () => {
     const requestId = latestRequestIdRef.current + 1
     latestRequestIdRef.current = requestId
     activeAbortRef.current?.abort()
     const abortController = new AbortController()
     activeAbortRef.current = abortController
-    setLoading(true)
-    setError(null)
-    const showColumns = (next: TaskColumn[]) => {
+    const showColumns = (next: TaskColumn[], nextTruncated: boolean) => {
       setColumns(next)
+      setTruncated(nextTruncated)
       setLoadedView(view)
     }
+    const showLoadError = (err: unknown) => setError(resolveErrorToastMessage(err, LOAD_ERROR))
 
     try {
       if (view === 'day') {
@@ -200,10 +208,9 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           }
         })
         loadedCountsRef.current = Object.fromEntries(dayColumns.map((col) => [col.id, col.tasks.length]))
-        setTruncated(false)
 
         if (customStages.length === 0) {
-          showColumns(applyColumnPrefs(dayColumns))
+          showColumns(applyColumnPrefs(dayColumns), false)
           return
         }
 
@@ -213,7 +220,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           .filter((value): value is Date => value !== null)
 
         if (stageDates.length === 0) {
-          showColumns(applyColumnPrefs(dayColumns))
+          showColumns(applyColumnPrefs(dayColumns), false)
           return
         }
 
@@ -223,15 +230,16 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         rangeEnd.setDate(rangeEnd.getDate() + 1)
 
         let customTasks: Task[]
+        let customTruncated = false
         try {
           const range = await requestTaskRange(minDate, rangeEnd, abortController.signal)
           if (latestRequestIdRef.current !== requestId) return
           customTasks = range.tasks
-          setTruncated(range.truncated)
+          customTruncated = range.truncated
         } catch (err) {
           if (abortController.signal.aborted) return
           logger.error('Custom bosqich vazifalarini yuklashda xatolik', err)
-          setError(resolveErrorToastMessage(err, LOAD_ERROR))
+          showLoadError(err)
           // Custom ustunlar yo'qolib qolmasin — allaqachon yuklangan vazifalardan to'ldiriladi
           customTasks = dayColumns.flatMap((column) => column.tasks)
         }
@@ -259,7 +267,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           tasks: column.tasks.filter((task) => !customTaskIds.has(task.id)),
         }))
 
-        showColumns(applyColumnPrefs([...filteredDefaultColumns, ...customColumns]))
+        showColumns(applyColumnPrefs([...filteredDefaultColumns, ...customColumns]), customTruncated)
       } else if (view === 'week') {
         const start = startOfTodayLocal()
         const end = new Date(start)
@@ -268,7 +276,6 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         const range = await requestTaskRange(start, end, abortController.signal)
         if (latestRequestIdRef.current !== requestId) return
         const allTasks = range.tasks
-        setTruncated(range.truncated)
 
         const weekCols: TaskColumn[] = []
         for (let i = 0; i < 7; i++) {
@@ -290,7 +297,7 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           })
         }
         
-        showColumns(weekCols)
+        showColumns(weekCols, range.truncated)
       } else {
         const now = new Date()
         const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0)
@@ -299,7 +306,6 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
         const range = await requestTaskRange(monthStart, monthEnd, abortController.signal)
         if (latestRequestIdRef.current !== requestId) return
         const allTasks = range.tasks
-        setTruncated(range.truncated)
         const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
 
         const monthColumns: TaskColumn[] = []
@@ -318,13 +324,13 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
           })
         }
 
-        showColumns(monthColumns)
+        showColumns(monthColumns, range.truncated)
       }
     } catch (err) {
       // Bekor qilingan yoki eskirgan so'rovning xatosi yangi ma'lumot ustida ko'rsatilmaydi
       if (abortController.signal.aborted) return
       logger.error(LOAD_ERROR, err, { view, tzOffsetMinutes })
-      setError(resolveErrorToastMessage(err, LOAD_ERROR))
+      showLoadError(err)
     } finally {
       if (activeAbortRef.current === abortController) {
         activeAbortRef.current = null
@@ -334,6 +340,14 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
       }
     }
   }, [customStages, tzOffsetMinutes, view])
+
+  // Vazifa amali tugaguncha ko'rinish almashishi mumkin: eski ko'rinish emas, joriysi yuklanadi
+  const currentFetchRef = useRef(fetchColumns)
+  const loadColumns = useCallback(async () => {
+    setLoading(true)
+    setError(null)
+    await currentFetchRef.current()
+  }, [])
 
   const loadMoreTasks = useCallback(async (columnId: string) => {
     const requestId = latestRequestIdRef.current
@@ -371,8 +385,9 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
   }, [])
 
   useEffect(() => {
-    loadColumns()
-  }, [loadColumns])
+    currentFetchRef.current = fetchColumns
+    void fetchColumns()
+  }, [fetchColumns])
 
   useEffect(() => {
     return () => {

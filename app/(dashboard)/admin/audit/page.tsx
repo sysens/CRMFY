@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { 
   History, 
   ChevronLeft, 
@@ -87,50 +87,57 @@ function getActionKey(action: string): string {
 export default function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
   const [entityType, setEntityType] = useState('');
   const [action, setAction] = useState('');
   const limit = 20;
   const requestIdRef = useRef(0);
-    const fetchLogs = useCallback(async () => {
+
+  const params = new URLSearchParams({ limit: limit.toString(), offset: offset.toString() });
+  if (entityType) params.set('entityType', entityType);
+  if (action) params.set('action', action);
+  const query = params.toString();
+
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const [refreshCount, setRefreshCount] = useState(0);
+  const requestKey = `${query}#${refreshCount}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const loading = settledKey !== requestKey;
+  const errorMessage = loading ? null : loadError;
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledKey !== null) setSettledKey(null);
+
+  useEffect(() => {
+    const fetchLogs = async () => {
       // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
       const requestId = ++requestIdRef.current;
-      setLoading(true);
-      setErrorMessage(null);
       try {
-        const params = new URLSearchParams();
-        params.set('limit', limit.toString());
-        params.set('offset', offset.toString());
-        if (entityType) params.set('entityType', entityType);
-        if (action) params.set('action', action);
-        
-        const res = await fetch(`/api/admin/audit?${params}`);
+        const res = await fetch(`/api/admin/audit?${query}`);
         const data = await res.json();
         if (requestId !== requestIdRef.current) return;
 
         if (res.ok) {
           setLogs(data.logs);
           setTotal(data.total);
+          setLoadError(null);
         } else {
           const nextError = data.error || 'Loglarni yuklashda xatolik';
-          setErrorMessage(nextError);
+          setLoadError(nextError);
           toast.error(nextError);
         }
       } catch {
         if (requestId !== requestIdRef.current) return;
         const nextError = 'Loglarni yuklashda xatolik';
-        setErrorMessage(nextError);
+        setLoadError(nextError);
         toast.error(nextError);
       } finally {
-        if (requestId === requestIdRef.current) setLoading(false);
+        if (requestId === requestIdRef.current) setSettledKey(requestKey);
       }
-    }, [action, entityType, limit, offset]);
+    };
 
-  useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs]);
+    void fetchLogs();
+  }, [query, requestKey]);
 
     const getActionColor = (action: string) => {
       switch (getActionKey(action)) {
@@ -200,7 +207,7 @@ export default function AuditLogPage() {
               </SelectContent>
             </Select>
 
-            <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
+            <Button variant="outline" size="sm" onClick={() => setRefreshCount((count) => count + 1)} disabled={loading}>
               <RefreshCw className={`w-4 h-4 mr-1 ${loading ? 'animate-spin' : ''}`} />
               Yangilash
             </Button>

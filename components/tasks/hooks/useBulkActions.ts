@@ -4,7 +4,7 @@
  * Ko'plab vazifalarni bir vaqtda boshqarish uchun custom hook
  */
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import type { TaskColumn } from '../types'
 import { logger } from '@/lib/utils/logger'
@@ -49,11 +49,12 @@ export function useBulkActions({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
   // Taxtadan ketgan (bajarilgan, o'chirilgan) vazifa tanlovda qolsa, umumiy amal unga ham tegadi yoki 404 beradi
-  useEffect(() => {
-    if (!columns) return
+  const [prunedColumns, setPrunedColumns] = useState(columns)
+  if (columns && columns !== prunedColumns) {
+    setPrunedColumns(columns)
     const shownIds = new Set(columns.flatMap((column) => column.tasks.map((task) => task.id)))
     setSelectedTaskIds((prev) => (prev.every((id) => shownIds.has(id)) ? prev : prev.filter((id) => shownIds.has(id))))
-  }, [columns])
+  }
 
   const toggleTaskSelection = (id: string) => {
     setSelectedTaskIds(prev => 

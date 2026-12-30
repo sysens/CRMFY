@@ -208,8 +208,14 @@ export const CreateLeadModal = ({
       .catch(() => setServiceTypes([]))
   }, [])
 
-  useEffect(() => {
+  const definitionsKey = `${serviceTypeId}:${selectedServiceTypeKey}`
+  const [prevDefinitionsKey, setPrevDefinitionsKey] = useState(definitionsKey)
+  if (definitionsKey !== prevDefinitionsKey) {
+    setPrevDefinitionsKey(definitionsKey)
     setCustomFields([])
+  }
+
+  useEffect(() => {
     if (!serviceTypeId) return
 
     // Kechikkan javob endi tanlanmagan yo'nalish maydonlarini qaytarib qo'ymasligi uchun
@@ -228,15 +234,20 @@ export const CreateLeadModal = ({
     }
   }, [serviceTypeId, selectedServiceTypeKey])
 
+  // Xizmat turi yoki universitet almashsa, unga bog'liq tanlovlar tozalanadi
+  const universityKey = isUniversityServiceType ? universityId : null
+  const [prevUniversityKey, setPrevUniversityKey] = useState(universityKey)
+  if (universityKey !== prevUniversityKey) {
+    setPrevUniversityKey(universityKey)
+    if (universityKey === null) setUniversityId('')
+    if (!universityKey) setSelectedUniversityDetails(null)
+    setFacultyId('')
+    setProgramDegree('')
+    setProgramId('')
+  }
+
   useEffect(() => {
-    if (!isUniversityServiceType) {
-      setUniversityId('')
-      setFacultyId('')
-      setProgramDegree('')
-      setProgramId('')
-      setSelectedUniversityDetails(null)
-      return
-    }
+    if (!isUniversityServiceType) return
 
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
@@ -244,52 +255,49 @@ export const CreateLeadModal = ({
   }, [isUniversityServiceType])
 
   useEffect(() => {
-    if (!isUniversityServiceType || !universityId) {
-      setSelectedUniversityDetails(null)
-      setFacultyId('')
-      setProgramDegree('')
-      setProgramId('')
-      return
-    }
+    if (!isUniversityServiceType || !universityId) return
 
-    setFacultyId('')
-    setProgramDegree('')
-    setProgramId('')
+    let cancelled = false
     void fetchUniversityDetails(universityId)
-      .then((details) => setSelectedUniversityDetails(details))
-      .catch(() => setSelectedUniversityDetails(null))
+      .then((details) => {
+        if (!cancelled) setSelectedUniversityDetails(details)
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedUniversityDetails(null)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [isUniversityServiceType, universityId])
 
-  useEffect(() => {
-    setProgramId('')
-  }, [programDegree])
-
-  const loadLeadStages = useCallback(async () => {
-    try {
-      const params = pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : ''
-      const data = await api.request<{ stages?: LeadStage[] }>(`/api/leads/stages${params}`)
-      // "Bitimga o'tdi" bosqichiga lid faqat konvertatsiya (bitim yaratish) orqali tushadi.
-      const stages: LeadStage[] = (Array.isArray(data.stages) ? data.stages : []).filter(
-        (stage) => !stage.isConversion
-      )
-      setLeadStages(stages)
-      setFormData((prev) => {
-        // initialStageId mavjud va stages ro'yxatida bor bo'lsa — uni saqlaymiz
-        if (initialStageId && stages.some((stage) => stage.id === initialStageId)) {
-          return prev.status === initialStageId ? prev : { ...prev, status: initialStageId }
-        }
-        // Aks holda joriy status stages ichida bo'lmasa, standart bosqichni tanlaymiz
-        const defaultId = findDefaultStageId(stages)
-        if (defaultId && !stages.some((stage) => stage.id === prev.status)) {
-          return { ...prev, status: defaultId }
-        }
-        return prev
+  const loadLeadStages = useCallback(() => {
+    const params = pipelineId ? `?pipelineId=${encodeURIComponent(pipelineId)}` : ''
+    return api
+      .request<{ stages?: LeadStage[] }>(`/api/leads/stages${params}`)
+      .then((data) => {
+        // "Bitimga o'tdi" bosqichiga lid faqat konvertatsiya (bitim yaratish) orqali tushadi.
+        const stages: LeadStage[] = (Array.isArray(data.stages) ? data.stages : []).filter(
+          (stage) => !stage.isConversion
+        )
+        setLeadStages(stages)
+        setFormData((prev) => {
+          // initialStageId mavjud va stages ro'yxatida bor bo'lsa — uni saqlaymiz
+          if (initialStageId && stages.some((stage) => stage.id === initialStageId)) {
+            return prev.status === initialStageId ? prev : { ...prev, status: initialStageId }
+          }
+          // Aks holda joriy status stages ichida bo'lmasa, standart bosqichni tanlaymiz
+          const defaultId = findDefaultStageId(stages)
+          if (defaultId && !stages.some((stage) => stage.id === prev.status)) {
+            return { ...prev, status: defaultId }
+          }
+          return prev
+        })
       })
-    } catch (error) {
-      const message = resolveErrorToastMessage(error, "Bosqichlar ro'yxatini yuklashda xatolik")
-      if (message) toast.error(message)
-      setLeadStages([])
-    }
+      .catch((error: unknown) => {
+        const message = resolveErrorToastMessage(error, "Bosqichlar ro'yxatini yuklashda xatolik")
+        if (message) toast.error(message)
+        setLeadStages([])
+      })
   }, [pipelineId, initialStageId])
 
   useEffect(() => {
@@ -614,7 +622,14 @@ export const CreateLeadModal = ({
                 </div>
                 <div className="space-y-1">
                   <label htmlFor="create-lead-degree" className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
-                  <Select value={programDegree || undefined} onValueChange={setProgramDegree} disabled={!universityId}>
+                  <Select
+                    value={programDegree || undefined}
+                    onValueChange={(value) => {
+                      setProgramDegree(value)
+                      setProgramId('')
+                    }}
+                    disabled={!universityId}
+                  >
                     <SelectTrigger id="create-lead-degree" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Daraja" />
                     </SelectTrigger>

@@ -27,22 +27,21 @@ const PenaltyRulesSettings = () => {
   const [savingId, setSavingId] = useState<string | null>(null)
 
   useEffect(() => {
+    const loadRules = async () => {
+      try {
+        const res = await fetch("/api/salary/penalty-rules", { credentials: "include" })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(body.error || "Jarima qoidalarini yuklab bo'lmadi")
+        setRules(body.rules || [])
+      } catch (err) {
+        toast.error(resolveErrorToastMessage(err, "Jarima qoidalarini yuklab bo'lmadi. Internet aloqasini tekshiring."))
+      } finally {
+        setLoading(false)
+      }
+    }
+
     void loadRules()
   }, [])
-
-  const loadRules = async () => {
-    setLoading(true)
-    try {
-      const res = await fetch("/api/salary/penalty-rules", { credentials: "include" })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Jarima qoidalarini yuklab bo'lmadi")
-      setRules(body.rules || [])
-    } catch (err) {
-      toast.error(resolveErrorToastMessage(err, "Jarima qoidalarini yuklab bo'lmadi. Internet aloqasini tekshiring."))
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleSave = async (rule: PenaltyRule) => {
     setSavingId(rule.id)

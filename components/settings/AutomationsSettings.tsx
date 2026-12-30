@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, Plus, RefreshCw, Save, Trash, ToggleLeft, ToggleRight, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -173,7 +173,8 @@ const AutomationsSettings = ({ canCreate = true, canEdit = true, canDelete = tru
   const [rules, setRules] = useState<AutomationRule[]>([])
 
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [newRule, setNewRule] = useState<{
@@ -197,19 +198,12 @@ const AutomationsSettings = ({ canCreate = true, canEdit = true, canDelete = tru
     [pipelines]
   )
 
-  useEffect(() => {
-    void loadInitial()
-  }, [])
-
-  const loadInitial = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const [pipelinesRes, rulesRes, orgUnitsRes] = await Promise.all([
-        fetch('/api/pipelines'),
-        fetch('/api/automations/rules'),
-        fetch('/api/org-structure'),
-      ])
+  const fetchInitial = useCallback(() =>
+    Promise.all([
+      fetch('/api/pipelines'),
+      fetch('/api/automations/rules'),
+      fetch('/api/org-structure'),
+    ]).then(async ([pipelinesRes, rulesRes, orgUnitsRes]) => {
       const pipelinesBody: PipelinesResponse = await pipelinesRes.json().catch(() => ({}))
       const rulesBody = await rulesRes.json().catch(() => []) as AutomationRule[] | RulesResponse
       const orgUnitsBody: OrgStructureResponse = await orgUnitsRes.json().catch(() => ({}))
@@ -221,13 +215,22 @@ const AutomationsSettings = ({ canCreate = true, canEdit = true, canDelete = tru
       if (!pipelinesRes.ok && canCreate) {
         setError("Voronkalar yuklanmadi, shuning uchun yangi qoidaga bosqich tanlab bo'lmaydi")
       }
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Avtomatizatsiyalarni yuklab bo'lmadi")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    }), [canCreate])
+
+  const loadInitial = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchInitial()
   }
+
+  useEffect(() => {
+    void fetchInitial()
+  }, [fetchInitial])
 
   const resetForm = () => {
     setNewRule({ triggerType: 'stage_entry', enabled: true, pipelineId: '', stageId: '', triggerValues: defaultTriggerValues, actions: [defaultAction()] })

@@ -262,10 +262,8 @@ export function RealtimeProvider({
     })
   }, [])
 
-  // Request browser notification permission on mount
-  React.useEffect(() => {
-    requestNotificationPermission()
-  }, [])
+  // Request browser notification permission on the first click
+  React.useEffect(() => requestNotificationPermission(), [])
 
   const syncUnreadFromResponse = React.useCallback(async (res: Response) => {
     if (!res.ok) return

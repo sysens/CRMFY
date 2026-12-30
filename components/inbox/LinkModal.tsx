@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ContactPicker } from '@/components/ui/ContactPicker';
@@ -27,12 +27,15 @@ export function LinkModal({ open, onClose, conversationId, onLinked }: LinkModal
   const [deal, setDeal] = useState<{ id: string; title: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (!open) {
       setContact(null);
       setDeal(null);
     }
-  }, [open]);
+  }
 
   const handleSubmit = async () => {
     if (!contact && !deal) return;

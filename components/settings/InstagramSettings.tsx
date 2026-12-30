@@ -49,50 +49,50 @@ function cleanZernioOAuthParams() {
   }
 }
 
+function readOAuthError(): string | null {
+  if (typeof window === "undefined") return null
+  const params = new URLSearchParams(window.location.search)
+  if (params.get("platform") !== "instagram" || params.get("zernio") !== "error") return null
+  return params.get("message") || "Instagram ulashda xatolik"
+}
+
 export function InstagramSettings() {
   const [statusData, setStatusData] = useState<ZernioStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // Karta serverda chizilmaydi (SettingsPage avval skelet ko'rsatadi), shuning uchun URL shu yerda o'qiladi
+  const [errorMessage, setErrorMessage] = useState(readOAuthError)
   const [apiKeyDialogOpen, setApiKeyDialogOpen] = useState(false)
   const [apiKeyInput, setApiKeyInput] = useState("")
   const [savingApiKey, setSavingApiKey] = useState(false)
   const { confirmAsync } = useConfirmDialog()
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/integrations/zernio/status?platform=instagram")
+  const fetchStatus = useCallback(() =>
+    fetch("/api/integrations/zernio/status?platform=instagram").then(async (res) => {
       if (!res.ok) return
       const data = (await res.json()) as ZernioStatusResponse
       setStatusData(data)
-    } catch {
+    }).catch(() => {
       console.error("Failed to fetch Instagram status")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [])
+    }), [])
 
   useEffect(() => {
     void fetchStatus()
 
-    if (typeof window === "undefined") return
     const params = new URLSearchParams(window.location.search)
-    const zernioStatus = params.get("zernio")
-    const platform = params.get("platform")
-    const message = params.get("message")
+    const oauthError = readOAuthError()
 
-    if (platform === "instagram") {
-      if (zernioStatus === "error") {
-        setErrorMessage(message || "Instagram ulashda xatolik")
-        // Kartochkadagi matn qisqarib qoladi, sabab to'liq ko'rinishi kerak.
-        sileo.error({ title: message || "Instagram ulashda xatolik" })
-        cleanZernioOAuthParams()
-      } else if (zernioStatus === "success") {
-        sileo.success({ title: "Instagram ulandi" })
-        cleanZernioOAuthParams()
-        void fetchStatus()
-      }
+    if (oauthError) {
+      // Kartochkadagi matn qisqarib qoladi, sabab to'liq ko'rinishi kerak.
+      sileo.error({ title: oauthError })
+      cleanZernioOAuthParams()
+    } else if (params.get("platform") === "instagram" && params.get("zernio") === "success") {
+      sileo.success({ title: "Instagram ulandi" })
+      cleanZernioOAuthParams()
+      void fetchStatus()
     }
   }, [fetchStatus])
 

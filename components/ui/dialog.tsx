@@ -60,13 +60,13 @@ function DialogContent({
   showCloseButton?: boolean
 }) {
   const describedBy = props["aria-describedby"]
-  const returnFocus = useReturnFocus(props.onCloseAutoFocus)
+  const { ref, onCloseAutoFocus } = useReturnFocus(props.onCloseAutoFocus)
 
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
       <DialogPrimitive.Content
-        ref={returnFocus.ref}
+        ref={ref}
         data-slot="dialog-content"
         className={cn(
           // grid-cols-1: uzun nom ustunni kengaytirib, tugmalarni ekrandan chiqarib yubormasin.
@@ -76,7 +76,7 @@ function DialogContent({
         )}
         {...props}
         aria-describedby={describedBy}
-        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {children}
         {showCloseButton && (

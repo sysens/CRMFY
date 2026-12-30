@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
 import { ContactModal } from "@/components/contacts/ContactModal"
@@ -202,6 +202,84 @@ describe("ContactModal edit", () => {
 
     expect(await screen.findByRole("combobox", { name: "Universitet" })).toHaveTextContent("Eski universitet")
     expect(screen.getByRole("combobox", { name: "Dastur" })).toHaveTextContent("Eski dastur")
+  })
+
+  it("keeps the saved faculty and program, fills the missing degree and clears them with the service type", async () => {
+    modules.enabled = ["education"]
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.startsWith("/api/service-types")) {
+        return Response.json({ serviceTypes: [{ id: "st-1", key: "university", name: "O'qish" }, { id: "st-2", key: "general", name: "Umumiy" }] })
+      }
+      if (url.startsWith("/api/universities/")) {
+        return Response.json({
+          university: {
+            id: "u-1",
+            name: "TDTU",
+            faculties: [{ id: "f-1", name: "Mexanika" }],
+            programs: [{ id: "p-1", name: "Avtomobil", facultyId: "f-1", degree: "Magistr" }],
+          },
+        })
+      }
+      return Response.json({ universities: [{ id: "u-1", name: "TDTU" }] })
+    })
+    vi.stubGlobal("fetch", fetchMock)
+    render(
+      <ContactModal
+        contact={{ ...contact, serviceTypeId: "st-1", universityId: "u-1", facultyId: "f-1", programId: "p-1" }}
+        customFields={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Daraja" })).toHaveTextContent("Magistr"))
+    expect(screen.getByRole("combobox", { name: "Fakultet" })).toHaveTextContent("Mexanika")
+    fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update.mock.calls[0][1]).toMatchObject({ universityId: "u-1", facultyId: "f-1", programId: "p-1" })
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/universities"))).toHaveLength(2)
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Yangilash" })).toBeEnabled())
+    // Radix Select forma ichida yashirin <select> chizadi
+    for (const value of ["st-2", "st-1"]) {
+      fireEvent.change(document.querySelector(`option[value="${value}"]`)!.closest("select")!, { target: { value } })
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    expect(update.mock.calls[1][1]).toMatchObject({ serviceTypeId: "st-1", universityId: null, facultyId: null, programId: null })
+  })
+
+  it("ignores the faculties of a university that is no longer chosen when they arrive late", async () => {
+    modules.enabled = ["education"]
+    let answer = () => {}
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.startsWith("/api/service-types")) {
+        return Response.json({ serviceTypes: [{ id: "st-1", key: "university", name: "O'qish" }, { id: "st-2", key: "general", name: "Umumiy" }] })
+      }
+      if (url.startsWith("/api/universities/u-1")) {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return Response.json({ university: { id: "u-1", name: "TDTU", faculties: [{ id: "f-1", name: "Mexanika" }], programs: [] } })
+      }
+      if (url.startsWith("/api/universities/")) return new Promise<Response>(() => {})
+      return Response.json({ universities: [{ id: "u-1", name: "TDTU" }, { id: "u-2", name: "SamDU" }] })
+    }))
+    render(
+      <ContactModal
+        contact={{ ...contact, serviceTypeId: "st-1", universityId: "u-1" }}
+        customFields={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+    const pick = async (value: string) => {
+      const option = await waitFor(() => document.querySelector(`option[value="${value}"]`) ?? Promise.reject(new Error(value)))
+      fireEvent.change(option.closest("select")!, { target: { value } })
+    }
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/universities/u-1"), expect.anything()))
+    await pick("st-2")
+    await act(async () => answer())
+    await pick("st-1")
+    await pick("u-2")
+    expect(document.querySelector('option[value="f-1"]')).toBeNull()
   })
 
   it("keeps the saved university when service types fail to load", async () => {

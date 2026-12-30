@@ -46,35 +46,35 @@ async function readStatus(): Promise<TikTokStatusResponse | null> {
   return (await res.json()) as TikTokStatusResponse
 }
 
+function readOAuthError(): string | null {
+  if (typeof window === "undefined") return null
+  const params = new URLSearchParams(window.location.search)
+  return params.get("tiktok") === "error" ? params.get("message") || "TikTok ulashda xatolik" : null
+}
+
 export function TikTokSettings() {
   const [statusData, setStatusData] = useState<TikTokStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // Karta serverda chizilmaydi (SettingsPage avval skelet ko'rsatadi), shuning uchun URL shu yerda o'qiladi
+  const [errorMessage, setErrorMessage] = useState(readOAuthError)
   const { confirmAsync } = useConfirmDialog()
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const data = await readStatus()
+  const fetchStatus = useCallback(() =>
+    readStatus().then((data) => {
       if (data) setStatusData(data)
-    } catch {
+    }).catch(() => {
       setErrorMessage("TikTok statusini yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [])
+    }), [])
 
   useEffect(() => {
     void fetchStatus()
 
-    if (typeof window === "undefined") return
-    const params = new URLSearchParams(window.location.search)
-    const tiktokStatus = params.get("tiktok")
-    const message = params.get("message")
-
+    const tiktokStatus = new URLSearchParams(window.location.search).get("tiktok")
     if (tiktokStatus === "error") {
-      setErrorMessage(message || "TikTok ulashda xatolik")
       cleanTikTokOAuthParams()
     } else if (tiktokStatus === "success") {
       cleanTikTokOAuthParams()

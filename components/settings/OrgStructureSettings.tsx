@@ -77,11 +77,16 @@ export default function OrgStructureSettings({ defaultView = "branches", canEdit
   const [saving, setSaving] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  const load = useCallback(async () => {
+  // Filiallar va Bo'limlar tablari bitta komponent nusxasini ishlatadi: tab almashganda yana skelet ko'rinadi
+  const [loadedView, setLoadedView] = useState(defaultView)
+  if (loadedView !== defaultView) {
+    setLoadedView(defaultView)
     setLoading(true)
     setLoadError(null)
-    try {
-      const response = await fetch("/api/org-structure", { credentials: "include", cache: "no-store" })
+  }
+
+  const fetchStructure = useCallback(() =>
+    fetch("/api/org-structure", { credentials: "include", cache: "no-store" }).then(async (response) => {
       const payload = (await response.json().catch(() => null)) as (OrgStructureResponse & { error?: string }) | null
 
       // Xato javobi ({ error }) ni OrgStructureResponse sifatida saqlab qo'ymaslik kerak — aks holda render yiqiladi.
@@ -97,18 +102,23 @@ export default function OrgStructureSettings({ defaultView = "branches", canEdit
       }
 
       setData(payload)
-    } catch {
+    }).catch(() => {
       setData(null)
       setLoadError(`${viewCopy.title} yuklanmadi`)
       toast.error(`${viewCopy.title} yuklanmadi`)
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [viewCopy.title])
+    }), [viewCopy.title])
+
+  const load = () => {
+    setLoading(true)
+    setLoadError(null)
+    return fetchStructure()
+  }
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void fetchStructure()
+  }, [fetchStructure])
 
   const openCreate = () => {
     setEditing(null)

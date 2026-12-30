@@ -4,7 +4,7 @@
  * Login forma boshqaruvi uchun custom hook
  */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useSyncExternalStore } from 'react'
 import type { LoginFormData } from '../types'
 import { 
   STORAGE_KEY_LOGIN_EMAIL, 
@@ -20,6 +20,8 @@ interface UseLoginFormReturn {
   setCapsLockOn: (on: boolean) => void
 }
 
+const subscribeNoop = () => () => {}
+
 export function useLoginForm(): UseLoginFormReturn {
   const [formData, setFormData] = useState<LoginFormData>({
     email: '',
@@ -30,7 +32,10 @@ export function useLoginForm(): UseLoginFormReturn {
   const [showPassword, setShowPassword] = useState(false)
   const [capsLockOn, setCapsLockOn] = useState(false)
 
-  useEffect(() => {
+  // Serverda localStorage yo'q: saqlangan qiymatlar gidratsiyadan keyin o'qiladi
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false)
+  if (hydrated && !hasLoadedStoredLogin) {
+    setHasLoadedStoredLogin(true)
     try {
       const savedEmail = localStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
       const rememberMe = localStorage.getItem(STORAGE_KEY_REMEMBER_ME) === 'true'
@@ -42,10 +47,8 @@ export function useLoginForm(): UseLoginFormReturn {
       }))
     } catch {
       // Brauzer xotirasi bloklangan bo'lsa ham forma ishlashi kerak.
-    } finally {
-      setHasLoadedStoredLogin(true)
     }
-  }, [])
+  }
 
   // Save email preference after browser storage has been loaded.
   useEffect(() => {

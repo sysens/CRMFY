@@ -131,7 +131,7 @@ function buildTelegramStatusKeys(value: string): string[] {
 export function InboxPage() {
   const { confirmAsync } = useConfirmDialog()
   const router = useRouter()
-  const requestedChatId = useSearchParams()?.get('id')
+  const requestedChatId = useSearchParams()?.get('id') ?? null
   const [selectedId, setSelectedId] = useState<string | null>(null)
   // Har bir chatning o'z qoralamasi bor, aks holda matn boshqa mijozga ketib qolishi mumkin.
   const [drafts, setDrafts] = useState<Record<string, ReplyDraft>>({})
@@ -243,17 +243,9 @@ export function InboxPage() {
     [conversations, selectedId]
   )
 
-  useEffect(() => {
-    if (selectedConversation) {
-      setSelectedConversationSnapshot(selectedConversation)
-    }
-  }, [selectedConversation])
-
-  useEffect(() => {
-    if (!selectedId) {
-      setSelectedConversationSnapshot(null)
-    }
-  }, [selectedId])
+  // Ochiq chat ro'yxatdan chiqib ketsa ham (filtr, keyingi sahifa) oxirgi ko'ringan holati saqlanadi
+  const nextSnapshot = selectedId ? selectedConversation ?? selectedConversationSnapshot : null
+  if (nextSnapshot !== selectedConversationSnapshot) setSelectedConversationSnapshot(nextSnapshot)
 
   const activeConversation = useMemo(() => {
     if (selectedConversation) return selectedConversation
@@ -271,12 +263,10 @@ export function InboxPage() {
     [availableProviders]
   )
 
-  useEffect(() => {
-    // Ro'yxat yuklanmaguncha (yoki yuklash xato bersa) manbalar noma'lum, filtrni tashlab yubormaymiz.
-    if (sourceFilter === 'all' || !conversationsLoaded) return
-    if (availableSourceOptions.includes(sourceFilter)) return
+  // Ro'yxat yuklanmaguncha (yoki yuklash xato bersa) manbalar noma'lum, filtrni tashlab yubormaymiz.
+  if (sourceFilter !== 'all' && conversationsLoaded && !availableSourceOptions.includes(sourceFilter)) {
     setSourceFilter('all')
-  }, [availableSourceOptions, conversationsLoaded, sourceFilter])
+  }
 
   const searchableConversations = useMemo(() => {
     const matchesFilters = (item: Conversation) =>
@@ -464,11 +454,14 @@ export function InboxPage() {
   }, [])
 
   // Bildirishnoma havolasi: /inbox?id=... Manzil tozalanadi, shunda o'sha havola keyin yana ishlaydi.
+  const [handledChatId, setHandledChatId] = useState<string | null>(null)
+  if (requestedChatId !== handledChatId) {
+    setHandledChatId(requestedChatId)
+    if (requestedChatId) setSelectedId(requestedChatId)
+  }
   useEffect(() => {
-    if (!requestedChatId) return
-    handleSelectConversation(requestedChatId)
-    router.replace('/inbox')
-  }, [handleSelectConversation, requestedChatId, router])
+    if (requestedChatId) router.replace('/inbox')
+  }, [requestedChatId, router])
 
   const loadConversationSnapshot = useCallback(async (id: string) => {
     const res = await fetch(`/api/inbox/conversations/${id}`, { credentials: 'include', cache: 'no-store' }).catch(

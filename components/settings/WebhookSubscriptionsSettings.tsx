@@ -41,7 +41,8 @@ const WebhookSubscriptionsSettings = () => {
   const [maxSubscriptions, setMaxSubscriptions] = useState<number | null>(null)
 
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [newSub, setNewSub] = useState<{ url: string; events: string[]; enabled: boolean }>({ url: "", events: ["*"], enabled: true })
@@ -61,27 +62,29 @@ const WebhookSubscriptionsSettings = () => {
     [allowedEventSet, allowedEvents.length, detail]
   )
 
-  useEffect(() => {
-    void loadSubscriptions()
-  }, [])
-
-  const loadSubscriptions = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/webhook-subscriptions")
+  const fetchSubscriptions = () =>
+    fetchWithNetworkError("/api/webhook-subscriptions").then(async (res) => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Webhook obunalarini yuklab bo'lmadi")
       setSubscriptions(body.webhookSubscriptions || [])
       setAllowedEvents(body.availableEvents || body.allowedEvents || [])
       setMaxSubscriptions(typeof body.maxSubscriptions === "number" ? body.maxSubscriptions : null)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Webhook obunalarini yuklab bo'lmadi")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    })
+
+  const loadSubscriptions = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchSubscriptions()
   }
+
+  useEffect(() => {
+    void fetchSubscriptions()
+  }, [])
 
   const handleCreate = async () => {
     if (!newSub.url.trim() || newSub.events.length === 0) {

@@ -177,12 +177,6 @@ export function SipTelephonySettings() {
   const countryOption = getSipCountryOption(countryCode)
 
   const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
-
     setRefreshing(true)
     setError(null)
     try {
@@ -198,17 +192,21 @@ export function SipTelephonySettings() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [isAdmin])
+  }, [])
 
   useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
         const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = (await readJsonSafe(res)) as CurrentUserResponse
+        if (!active) return
         if (res.ok) {
           const name = (body.user?.name || body.user?.email || "").trim()
+          const admin = body.membership?.role === "admin"
           setAdminName(name)
-          setIsAdmin(body.membership?.role === "admin")
+          setIsAdmin(admin)
+          if (admin) void loadStatus()
           return
         }
       } catch {
@@ -217,18 +215,10 @@ export function SipTelephonySettings() {
     }
 
     void loadMe()
-  }, [])
-
-  useEffect(() => {
-    if (isAdmin === null) return
-    void loadStatus()
-  }, [isAdmin, loadStatus])
-
-  useEffect(() => {
-    if (dialogOpen && !webhookSecret) {
-      setWebhookSecret(createWebhookSecret())
+    return () => {
+      active = false
     }
-  }, [dialogOpen, webhookSecret])
+  }, [loadStatus])
 
   const resetForm = () => {
     setPbxType("sipuni")
@@ -256,7 +246,9 @@ export function SipTelephonySettings() {
     // Ulanish javobi (xato yoki webhook qiymatlari) shu oynada ko'rsatiladi; Esc uni yashirib qo'ymasin.
     if (connecting && !webhookFields) return
     setDialogOpen(open)
-    if (!open) {
+    if (open) {
+      if (!webhookSecret) setWebhookSecret(createWebhookSecret())
+    } else {
       setWebhookFields(null)
       setCopiedField(null)
       setConnectError(null)
@@ -512,7 +504,7 @@ export function SipTelephonySettings() {
                   </div>
                   <div className="space-y-2">
                     <Label htmlFor="sip-webhook-secret">Webhook secret</Label>
-                    <Input id="sip-webhook-secret" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value)} required />
+                    <Input id="sip-webhook-secret" value={webhookSecret} onChange={(e) => setWebhookSecret(e.target.value || createWebhookSecret())} required />
                   </div>
                 </div>
                 <div className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 p-3 text-xs text-neutral-500 dark:text-neutral-400">

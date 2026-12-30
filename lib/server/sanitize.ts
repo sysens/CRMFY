@@ -92,9 +92,7 @@ export function sanitizeText(text: string): string {
     .replace(/\//g, '&#x2F;')
 }
 
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
-// eslint-disable-next-line no-control-regex
 const SINGLE_LINE_BREAKS_PATTERN = /[\r\n\t\u2028\u2029]+/g
 
 /**

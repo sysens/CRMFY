@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import useSWR, { mutate } from 'swr'
 import {
   BarChart3,
@@ -480,32 +480,20 @@ export default function ReportBuilder() {
   })
 
   // Har ochilganda tiklanadi: aks holda bekor qilingan yoki saqlangan forma qiymatlari qolib ketadi
-  useEffect(() => {
-    if (!isDialogOpen) return
-
-    if (!editingReport) {
-      setForm({
-        name: '',
-        description: '',
-        type: 'TABLE',
-        entity: 'deals',
-        columns: [],
-        isPublic: false,
-      })
-      setFilters({ serviceTypeId: '', universityId: '', stageId: '' })
-      return
-    }
-
+  const openDialog = (report: SavedReport | null) => {
+    const entity = report?.config.entity ?? 'deals'
+    setEditingReport(report)
     setForm({
-      name: editingReport.name,
-      description: editingReport.description || '',
-      type: editingReport.type,
-      entity: editingReport.config.entity,
-      columns: editingReport.config.columns || [],
-      isPublic: editingReport.isPublic,
+      name: report?.name ?? '',
+      description: report?.description || '',
+      type: report?.type ?? 'TABLE',
+      entity,
+      columns: report?.config.columns || [],
+      isPublic: report?.isPublic ?? false,
     })
-    setFilters(normalizeFiltersForForm(editingReport.config.filters))
-  }, [editingReport, isDialogOpen])
+    setFilters(normalizeFiltersForForm(entity === 'deals' ? report?.config.filters : undefined))
+    setIsDialogOpen(true)
+  }
 
   const reports = data?.reports || []
   const availableColumns = ENTITY_COLUMNS[form.entity] || []
@@ -557,12 +545,6 @@ export default function ReportBuilder() {
     metadataLoaded,
     'Faol emas'
   )
-
-  useEffect(() => {
-    if (form.entity !== 'deals') {
-      setFilters({ serviceTypeId: '', universityId: '', stageId: '' })
-    }
-  }, [form.entity])
 
   const toggleColumn = (field: string) => {
     setForm((current) => ({
@@ -724,10 +706,7 @@ export default function ReportBuilder() {
           {reportPermissions?.create ? (
             <Button
               className="rounded-2xl"
-              onClick={() => {
-                setEditingReport(null)
-                setIsDialogOpen(true)
-              }}
+              onClick={() => openDialog(null)}
             >
               <Plus className="w-4 h-4 mr-2" />
               Yangi hisobot
@@ -834,10 +813,7 @@ export default function ReportBuilder() {
                             variant="ghost"
                             size="sm"
                             className="rounded-2xl"
-                            onClick={() => {
-                              setEditingReport(report)
-                              setIsDialogOpen(true)
-                            }}
+                            onClick={() => openDialog(report)}
                           >
                             <Settings className="mr-2 h-4 w-4" />
                             Tahrirlash
@@ -922,9 +898,10 @@ export default function ReportBuilder() {
                   <Label htmlFor="report-entity">Ma'lumot manbasi</Label>
                   <Select
                     value={form.entity}
-                    onValueChange={(value: ReportEntity) =>
+                    onValueChange={(value: ReportEntity) => {
                       setForm((current) => ({ ...current, entity: value, columns: [] }))
-                    }
+                      if (value !== 'deals') setFilters(normalizeFiltersForForm(undefined))
+                    }}
                   >
                     <SelectTrigger id="report-entity">
                       <SelectValue />

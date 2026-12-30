@@ -76,25 +76,28 @@ export function CommandPalette() {
   const resultsRef = React.useRef<HTMLDivElement>(null)
   const router = useRouter()
 
+  const changeQuery = (next: string) => {
+    const searches = next.length >= 2
+    setQuery(next)
+    setFailed(false)
+    // Javob kelguncha ro'yxatda oldingi so'rov natijasi turadi: Enter uni ochib yubormasin
+    setLoading(searches)
+    if (!searches) setResults(null)
+  }
+
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) changeQuery("")
+  }
+
   useHotkeys("ctrl+k, meta+k", (e) => {
     e.preventDefault()
-    setOpen((prev) => !prev)
+    changeOpen(!open)
   }, { enableOnFormTags: true })
 
   React.useEffect(() => {
-    if (!open) setQuery("")
-  }, [open])
+    if (query.length < 2) return
 
-  React.useEffect(() => {
-    setFailed(false)
-    if (!query || query.length < 2) {
-      setResults(null)
-      setLoading(false)
-      return
-    }
-
-    // Javob kelguncha ro'yxatda oldingi so'rov natijasi turadi: Enter uni ochib yubormasin
-    setLoading(true)
     const controller = new AbortController()
     const timer = setTimeout(async () => {
       try {
@@ -120,12 +123,12 @@ export function CommandPalette() {
   }, [query])
 
   const onSelect = (link: string) => {
-    setOpen(false)
+    changeOpen(false)
     router.push(link)
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={changeOpen}>
       {/* Telefonda Ctrl+K ham, tepadagi qidiruv maydoni ham yo'q */}
       <DialogTrigger asChild>
         <Button
@@ -147,7 +150,7 @@ export function CommandPalette() {
             aria-label="Qidirish"
             placeholder="Qidirish... (Ctrl+K)"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !loading) resultsRef.current?.querySelector("button")?.click()
             }}

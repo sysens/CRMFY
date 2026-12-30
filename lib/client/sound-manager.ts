@@ -204,12 +204,17 @@ export function playNotificationSound(conversationId?: string): void {
 /*  Browser notifications                                              */
 /* ------------------------------------------------------------------ */
 
-export function requestNotificationPermission(): void {
-  if (typeof window === "undefined") return
-  if (!("Notification" in window)) return
-  if (Notification.permission === "default") {
+/** Firefox va Safari bu so'rovni faqat foydalanuvchi bosgan paytda qabul qiladi, shuning uchun birinchi bosishni kutadi. */
+export function requestNotificationPermission(): () => void {
+  if (typeof window === "undefined") return () => {}
+  if (!("Notification" in window)) return () => {}
+  if (Notification.permission !== "default") return () => {}
+
+  const ask = () => {
     Notification.requestPermission().catch(() => {})
   }
+  window.addEventListener("click", ask, { capture: true, once: true })
+  return () => window.removeEventListener("click", ask, { capture: true })
 }
 
 export function showBrowserNotification(

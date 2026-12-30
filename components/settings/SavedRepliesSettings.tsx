@@ -39,7 +39,8 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
   const { confirmAsync } = useConfirmDialog()
   const [templates, setTemplates] = useState<InboxTemplate[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [draft, setDraft] = useState<Draft>(defaultDraft)
@@ -50,15 +51,8 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  useEffect(() => {
-    void loadTemplates()
-  }, [])
-
-  const loadTemplates = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch("/api/inbox-templates")
+  const fetchTemplates = () =>
+    fetch("/api/inbox-templates").then(async (res) => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Shablonlarni yuklab bo'lmadi")
       setTemplates(body.templates || [])
@@ -67,13 +61,22 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
         next[t.id] = { name: t.name, body: t.body, shortcut: t.shortcut || "" }
       })
       setEdits(next)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(resolveErrorToastMessage(err, "Shablonlarni yuklab bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring."))
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    })
+
+  const loadTemplates = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchTemplates()
   }
+
+  useEffect(() => {
+    void fetchTemplates()
+  }, [])
 
   const handleCreate = async () => {
     if (!draft.name.trim() || !draft.body.trim()) {

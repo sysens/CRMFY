@@ -29,6 +29,7 @@ vi.mock("@/lib/client/use-pusher", () => ({ usePusher: mocks.usePusher }))
 
 import { workflowColumnSortableId } from "@/components/kanban/SortableWorkflowKanbanColumn"
 import { useBoardFilters } from "../hooks/useBoardFilters"
+import { useBulkActions } from "../hooks/useBulkActions"
 import { useDealDragDrop } from "../hooks/useDealDragDrop"
 import { useDealsKanban } from "../hooks/useDealsKanban"
 import { useDealsRealtime } from "../hooks/useDealsRealtime"
@@ -350,6 +351,18 @@ describe("deals board load errors", () => {
     await waitFor(() => expect(result.current.kanban.columns).toHaveLength(2))
     expect(result.current.kanban.loadError).toBeNull()
   })
+})
+
+it("tanlash huquqi yo'qolsa belgilangan bitimlar tanlovdan chiqadi", () => {
+  const { result, rerender } = renderHook(({ canSelect }) => useBulkActions(vi.fn(), canSelect), {
+    initialProps: { canSelect: true },
+  })
+  act(() => result.current.toggleDealSelection("a", true))
+  expect(result.current.selectedDeals.size).toBe(1)
+
+  rerender({ canSelect: false })
+  rerender({ canSelect: true })
+  expect(result.current.selectedDeals.size).toBe(0)
 })
 
 describe("deals board search", () => {

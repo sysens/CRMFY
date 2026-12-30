@@ -108,6 +108,21 @@ describe('useTaskColumns', () => {
     expect(staleSignal?.aborted).toBe(true)
     expect(result.current.error).toBeNull()
   })
+
+  it("amal tugaguncha ko'rinish almashsa ham joriy ko'rinish yuklanadi", async () => {
+    stubApi((params) =>
+      Response.json(params.get('preset') ? { buckets: {}, totals: {} } : { tasks: [], hasMore: false })
+    )
+    const { result, rerender } = setup('day')
+    await waitFor(() => expect(result.current.firstLoading).toBe(false))
+    const loadAfterAction = result.current.loadColumns
+
+    rerender({ view: 'week' })
+    await act(() => loadAfterAction())
+
+    expect(result.current.columns).toHaveLength(7)
+    expect(result.current.firstLoading).toBe(false)
+  })
 })
 
 describe('useTaskCustomStages', () => {

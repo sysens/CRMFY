@@ -25,7 +25,7 @@ interface CustomFieldsSectionProps {
   readOnly?: boolean
   loadFailed?: boolean
   onRetry?: () => void
-  onValueChange: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => void
+  onValueChange: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue, isInvalid?: boolean) => void
   onSave: (fieldId: string) => void
 }
 
@@ -55,7 +55,7 @@ export function CustomFieldsSection({
             field={field}
             value={currentValue}
             disabled={readOnly || isSaving}
-            onChange={(value) => onValueChange(field.id, field.type, value)}
+            onChange={(value, isInvalid) => onValueChange(field.id, field.type, value, isInvalid)}
             onSave={() => onSave(field.id)}
           />
         </div>

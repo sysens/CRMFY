@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import { MessageCircle, Loader2, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
@@ -38,22 +38,14 @@ export function WhatsAppWebSettings() {
   const pollRef = useRef<NodeJS.Timeout | null>(null)
   const shownQrRef = useRef<string | null>(null)
 
-  useEffect(() => {
-    fetchStatus()
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current)
-    }
-  }, [])
-
-  const showQrCode = async (code: string) => {
+  const showQrCode = useCallback(async (code: string) => {
     if (code === shownQrRef.current) return
     shownQrRef.current = code
     setQrCode(await QRCode.toDataURL(code, { width: 256, margin: 2 }))
-  }
+  }, [])
 
-  const fetchStatus = async () => {
-    try {
-      const res = await fetch("/api/integrations/whatsapp-web/status")
+  const fetchStatus = useCallback(() =>
+    fetch("/api/integrations/whatsapp-web/status").then(async (res) => {
       if (res.ok) {
         const data = await res.json()
         setStatus(data)
@@ -71,17 +63,23 @@ export function WhatsAppWebSettings() {
           clearInterval(pollRef.current)
         }
       }
-    } catch (error) {
+    }).catch((error: unknown) => {
       console.error("Failed to fetch WhatsApp status:", error)
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }
+    }), [showQrCode])
 
-  const startPolling = () => {
+  const startPolling = useCallback(() => {
     if (pollRef.current) clearInterval(pollRef.current)
     pollRef.current = setInterval(fetchStatus, 3000)
-  }
+  }, [fetchStatus])
+
+  useEffect(() => {
+    void fetchStatus()
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current)
+    }
+  }, [fetchStatus])
 
   const handleConnectQR = async () => {
     setConnecting(true)
@@ -181,7 +179,7 @@ export function WhatsAppWebSettings() {
   // Server o'zi qayta ulanadi: sahifa shu holatda ochilsa ham natija yangilanib tursin.
   useEffect(() => {
     if (isPaired) startPolling()
-  }, [isPaired])
+  }, [isPaired, startPolling])
 
   const whatsappDescription = isConnected
     ? (status?.account?.phoneNumber || status?.account?.connectedName || 'Ulangan')

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { useEffect } from "react"
 import { SWRConfig } from "swr"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import "@testing-library/jest-dom"
@@ -75,7 +76,10 @@ import { showBrowserNotification } from "@/lib/client/sound-manager"
 const storage = new Map<string, string>()
 let softphone: ReturnType<typeof useUtelSoftphone>
 function Probe() {
-  softphone = useUtelSoftphone()
+  const value = useUtelSoftphone()
+  useEffect(() => {
+    softphone = value
+  }, [value])
   return null
 }
 

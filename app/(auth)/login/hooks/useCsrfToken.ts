@@ -29,8 +29,7 @@ export function useCsrfToken(): UseCsrfTokenReturn {
   const [csrfLoading, setCsrfLoading] = useState(true)
   const retryCountRef = useRef(0)
 
-  const fetchCsrfToken = useCallback(async () => {
-    setCsrfLoading(true)
+  const loadCsrfToken = useCallback(async function load() {
     const result = await fetchCsrfTokenWithRetry()
     
     if (result.token) {
@@ -47,17 +46,22 @@ export function useCsrfToken(): UseCsrfTokenReturn {
         retryCountRef.current++
         const delay = CSRF_RETRY_DELAY_MS * retryCountRef.current
         setTimeout(() => {
-          fetchCsrfToken()
+          setCsrfLoading(true)
+          void load()
         }, delay)
       }
     }
   }, [])
 
-  // Initial fetch
+  const fetchCsrfToken = useCallback(async () => {
+    setCsrfLoading(true)
+    await loadCsrfToken()
+  }, [loadCsrfToken])
+
+  // Initial fetch (csrfLoading boshidan true)
   useEffect(() => {
-    fetchCsrfToken()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []) // Faqat mount'da run qilish kerak
+    void loadCsrfToken()
+  }, [loadCsrfToken])
 
   // Proactive refresh before expiry
   useEffect(() => {

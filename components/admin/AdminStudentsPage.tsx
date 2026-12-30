@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, ChevronLeft, ChevronRight, Filter, GraduationCap, Hourglass, Plane, Search, Users, XOctagon } from 'lucide-react'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -153,8 +153,15 @@ export function AdminStudentsPage() {
   const [universityId, setUniversityId] = useState('all')
   const [page, setPage] = useState(1)
   const [data, setData] = useState<AdminStudentsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const url = buildQuery({ page, limit: LIMIT, q: debouncedSearch, status, universityId })
+  const [settledUrl, setSettledUrl] = useState<string | null>(null)
+  const loading = settledUrl !== url
+  const error = loading ? null : loadError
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledUrl !== null) setSettledUrl(null)
 
   // Filtr va sahifa birga o'zgaradi: alohida effektda qaytarilsa, eski sahifa uchun ortiqcha so'rov ketadi
   useEffect(() => {
@@ -165,42 +172,39 @@ export function AdminStudentsPage() {
     return () => clearTimeout(timer)
   }, [search])
 
-  const fetchData = useCallback(async (signal: AbortSignal) => {
-    setLoading(true)
-    setError(null)
-    try {
-      const url = buildQuery({ page, limit: LIMIT, q: debouncedSearch, status, universityId })
-      const res = await fetchWithNetworkError(url, { credentials: 'include', signal })
-      const body = await res.json().catch(() => ({})) as Partial<AdminStudentsResponse> & { error?: string }
-      if (signal.aborted) return
-      if (!res.ok) throw new Error(body.error || "Talabalarni yuklab bo'lmadi")
-      setData(body as AdminStudentsResponse)
-    } catch (err) {
-      if (signal.aborted) return
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
-      setData(null)
-    } finally {
-      if (!signal.aborted) setLoading(false)
-    }
-  }, [debouncedSearch, page, status, universityId])
-
   useEffect(() => {
     const controller = new AbortController()
-    void fetchData(controller.signal)
+    const { signal } = controller
+    const fetchData = async () => {
+      try {
+        const res = await fetchWithNetworkError(url, { credentials: 'include', signal })
+        const body = await res.json().catch(() => ({})) as Partial<AdminStudentsResponse> & { error?: string }
+        if (signal.aborted) return
+        if (!res.ok) throw new Error(body.error || "Talabalarni yuklab bo'lmadi")
+        setData(body as AdminStudentsResponse)
+        setLoadError(null)
+      } catch (err) {
+        if (signal.aborted) return
+        setLoadError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+        setData(null)
+      } finally {
+        if (!signal.aborted) setSettledUrl(url)
+      }
+    }
+
+    void fetchData()
     return () => controller.abort()
-  }, [fetchData])
+  }, [url])
 
   const stats = data?.stats
   const pagination = data?.pagination
 
-  const pieData = useMemo(() => {
-    if (!data?.statusBreakdown.length) return []
-    return data.statusBreakdown.map((row, index) => ({
-      name: getApplicationWorkflowStageDefinition(row.status).name,
-      value: row.count,
-      fill: PIE_PALETTE[index % PIE_PALETTE.length],
-    }))
-  }, [data?.statusBreakdown])
+  const statusBreakdown = data?.statusBreakdown
+  const pieData = useMemo(() => (statusBreakdown ?? []).map((row, index) => ({
+    name: getApplicationWorkflowStageDefinition(row.status).name,
+    value: row.count,
+    fill: PIE_PALETTE[index % PIE_PALETTE.length],
+  })), [statusBreakdown])
 
   const totalApplications = stats?.total ?? 0
 

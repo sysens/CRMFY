@@ -65,9 +65,11 @@ export function DashboardShell({ children, user, workspace, defaultSidebarOpen }
   const hasDashboardBackground =
     Boolean(appearanceData?.user?.dashboardConfig?.backgroundImageUrl?.trim())
 
-  useEffect(() => {
+  const [prevUser, setPrevUser] = useState(user)
+  if (user !== prevUser) {
+    setPrevUser(user)
     setDisplayUser(user)
-  }, [user])
+  }
 
   useEffect(() => subscribeToWorkspaceSwitch(() => window.location.assign('/dashboard')), [])
 

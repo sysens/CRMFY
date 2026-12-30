@@ -126,16 +126,23 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
     }
   }, [selectedServiceTypeKey, serviceTypeId])
 
-  useEffect(() => {
-    if (!isUniversityServiceType) {
+  // Xizmat turi yoki universitet almashsa, unga bog'liq tanlovlar tozalanadi
+  const universityKey = isUniversityServiceType ? universityId : null
+  const [prevUniversityKey, setPrevUniversityKey] = useState(universityKey)
+  if (universityKey !== prevUniversityKey) {
+    setPrevUniversityKey(universityKey)
+    if (universityKey === null) {
       setUniversities([])
-      setSelectedUniversityDetails(null)
       setUniversityId('')
-      setFacultyId('')
-      setProgramDegree('')
-      setProgramId('')
-      return
     }
+    setSelectedUniversityDetails(null)
+    setFacultyId('')
+    setProgramDegree('')
+    setProgramId('')
+  }
+
+  useEffect(() => {
+    if (!isUniversityServiceType) return
 
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
@@ -143,10 +150,6 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
   }, [isUniversityServiceType])
 
   useEffect(() => {
-    setSelectedUniversityDetails(null)
-    setFacultyId('')
-    setProgramDegree('')
-    setProgramId('')
     if (!isUniversityServiceType || !universityId) return
 
     // Universitet almashtirilsa, oldingisining kechikkan javobi qo'llanmaydi
@@ -161,9 +164,10 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
     }
   }, [isUniversityServiceType, universityId])
 
-  useEffect(() => {
+  const changeProgramDegree = useCallback((degree: string) => {
+    setProgramDegree(degree)
     setProgramId('')
-  }, [programDegree])
+  }, [])
 
   const setCustomFieldValue = useCallback((fieldId: string, fieldValue: EditableCustomFieldValue) => {
     setCustomFieldValues((prev) => ({ ...prev, [fieldId]: fieldValue }))
@@ -221,7 +225,7 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
     setFacultyId,
     programDegreeOptions,
     programDegree,
-    setProgramDegree,
+    setProgramDegree: changeProgramDegree,
     programsByDegree,
     programId,
     setProgramId,

@@ -73,44 +73,43 @@ const InboxRoutingSettings = () => {
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
+    const loadRoleNames = async () => {
+      try {
+        const res = await fetch("/api/roles?includePermissions=false", { credentials: "include" })
+        if (!res.ok) throw new Error()
+        const body = (await res.json()) as { roles?: Array<{ name: string; isSystem?: boolean }> }
+        // Admin roli taqsimotda qatnashmaydi
+        setRoleNames((body.roles ?? []).filter((role) => !role.isSystem).map((role) => role.name))
+      } catch {
+        toast.error("Rollar ro'yxatini yuklab bo'lmadi")
+      }
+    }
+
+    const loadCurrent = async () => {
+      try {
+        const res = await fetch("/api/settings/inbox-routing", { credentials: "include" })
+        const body = (await res.json().catch(() => ({}))) as {
+          mode?: Mode
+          distribution?: DistributionConfig
+          error?: string
+        }
+        if (!res.ok) throw new Error(body.error || "Chatlarni taqsimlash sozlamasini yuklab bo'lmadi")
+        const value = body.mode ?? "per_user"
+        setMode(value)
+        setPendingMode(value)
+        const dist = body.distribution ?? { roleName: "Operator", requireOnline: true }
+        setDistribution(dist)
+        setPendingDistribution(dist)
+      } catch (err) {
+        toast.error(resolveErrorToastMessage(err, "Chatlarni taqsimlash sozlamasini yuklab bo'lmadi. Internet aloqasini tekshiring."))
+      } finally {
+        setLoading(false)
+      }
+    }
+
     void loadCurrent()
     void loadRoleNames()
   }, [])
-
-  const loadRoleNames = async () => {
-    try {
-      const res = await fetch("/api/roles?includePermissions=false", { credentials: "include" })
-      if (!res.ok) throw new Error()
-      const body = (await res.json()) as { roles?: Array<{ name: string; isSystem?: boolean }> }
-      // Admin roli taqsimotda qatnashmaydi
-      setRoleNames((body.roles ?? []).filter((role) => !role.isSystem).map((role) => role.name))
-    } catch {
-      toast.error("Rollar ro'yxatini yuklab bo'lmadi")
-    }
-  }
-
-  const loadCurrent = async () => {
-    setLoading(true)
-    try {
-      const res = await fetch("/api/settings/inbox-routing", { credentials: "include" })
-      const body = (await res.json().catch(() => ({}))) as {
-        mode?: Mode
-        distribution?: DistributionConfig
-        error?: string
-      }
-      if (!res.ok) throw new Error(body.error || "Chatlarni taqsimlash sozlamasini yuklab bo'lmadi")
-      const value = body.mode ?? "per_user"
-      setMode(value)
-      setPendingMode(value)
-      const dist = body.distribution ?? { roleName: "Operator", requireOnline: true }
-      setDistribution(dist)
-      setPendingDistribution(dist)
-    } catch (err) {
-      toast.error(resolveErrorToastMessage(err, "Chatlarni taqsimlash sozlamasini yuklab bo'lmadi. Internet aloqasini tekshiring."))
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const distributionChanged =
     pendingDistribution.roleName !== distribution.roleName ||

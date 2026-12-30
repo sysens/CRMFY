@@ -52,10 +52,6 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const currentPasswordRequired =
     Boolean(password) || userEmail.trim().toLowerCase() !== savedEmail.toLowerCase()
 
-  useEffect(() => {
-    void loadData()
-  }, [])
-
   const saveProfileImage = async (
     patch: { avatarUrl: string } | { dashboardConfig: { backgroundImageUrl: string | null } }
   ) => {
@@ -63,13 +59,11 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
     window.dispatchEvent(new CustomEvent("crm:profile-updated"))
   }
 
-  const loadData = async () => {
-    try {
-      const [workspaceRes, meRes] = await Promise.all([
-        fetch('/api/settings/workspace', { cache: 'no-store', credentials: 'include' }),
-        fetch('/api/me', { cache: 'no-store', credentials: 'include' })
-      ])
-      
+  const loadData = () =>
+    Promise.all([
+      fetch('/api/settings/workspace', { cache: 'no-store', credentials: 'include' }),
+      fetch('/api/me', { cache: 'no-store', credentials: 'include' })
+    ]).then(async ([workspaceRes, meRes]) => {
       const workspaceData = await workspaceRes.json()
       const meData = await meRes.json()
 
@@ -85,12 +79,15 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       setBackgroundImageUrl(meData.user.dashboardConfig?.backgroundImageUrl || '')
       setAccentColor(normalizeAccentColor(meData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
       setLoadFailed(false)
-    } catch {
+    }).catch(() => {
       setLoadFailed(true)
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }
+    })
+
+  useEffect(() => {
+    void loadData()
+  }, [])
 
   const handleBackgroundUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]

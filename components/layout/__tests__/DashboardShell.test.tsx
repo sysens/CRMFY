@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
 const passThrough = vi.hoisted(() => ({ children }: { children?: React.ReactNode }) => children ?? null)
@@ -39,4 +39,27 @@ it("opens the Ctrl+K search on every dashboard page", () => {
 
   fireEvent.keyDown(document.body, { key: "k", code: "KeyK", ctrlKey: true })
   expect(screen.getByRole("textbox", { name: "Qidirish" })).toBeInTheDocument()
+  cleanup()
+})
+
+it("shows the saved profile name until the server sends a newer user", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ user: { id: "u1", email: "a@crmfy.test", name: "Vali" } })))
+  const shell = (name: string) => (
+    <DashboardShell
+      user={{ id: "u1", email: "a@crmfy.test", name }}
+      workspace={{ id: "ws1", name: "Markaz" }}
+      defaultSidebarOpen={false}
+    >
+      <p>Sahifa</p>
+    </DashboardShell>
+  )
+  const { rerender } = render(shell("Ali"))
+  expect(screen.getByLabelText("Hisob: Ali")).toBeInTheDocument()
+
+  window.dispatchEvent(new Event("crm:profile-updated"))
+  expect(await screen.findByLabelText("Hisob: Vali")).toBeInTheDocument()
+
+  rerender(shell("Karim"))
+  expect(screen.getByLabelText("Hisob: Karim")).toBeInTheDocument()
+  vi.unstubAllGlobals()
 })

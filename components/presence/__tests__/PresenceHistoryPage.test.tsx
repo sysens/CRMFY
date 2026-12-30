@@ -19,6 +19,22 @@ it.each([
   expect(screen.getByText(text)).toBeTruthy()
 })
 
+it("does not bring back the old error when the day is switched away and back", async () => {
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ error: "Yuklab bo'lmadi" }, { status: 500 }))
+    .mockReturnValue(new Promise(() => undefined))
+  vi.stubGlobal("fetch", fetchMock)
+  render(<PresenceHistoryPage />)
+  await screen.findByText("Yuklab bo'lmadi")
+
+  fireEvent.change(screen.getByLabelText("Kun"), { target: { value: "2026-04-21" } })
+  fireEvent.change(screen.getByLabelText("Kun"), { target: { value: "" } })
+
+  expect(screen.queryByText("Yuklab bo'lmadi")).toBeNull()
+  expect(fetchMock).toHaveBeenCalledTimes(3)
+})
+
 it("shows the last action in words and loads the chosen day", async () => {
   const stat = {
     userId: "u-1",

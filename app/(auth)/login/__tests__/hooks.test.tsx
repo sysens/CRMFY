@@ -12,7 +12,7 @@ vi.mock('@sentry/nextjs', () => ({
   captureMessage: vi.fn(),
 }))
 
-import { STORAGE_KEY_LOGIN_EMAIL } from '../constants'
+import { STORAGE_KEY_LOGIN_EMAIL, STORAGE_KEY_REMEMBER_ME } from '../constants'
 import { useLoginForm } from '../hooks/useLoginForm'
 import { useLoginSubmit } from '../hooks/useLoginSubmit'
 import { useRetryTimer } from '../hooks/useRetryTimer'
@@ -90,6 +90,16 @@ describe('useLoginForm', () => {
 
     act(() => result.current.setFormData((current) => ({ ...current, rememberMe: false })))
     await waitFor(() => expect(localStorage.getItem(STORAGE_KEY_LOGIN_EMAIL)).toBeNull())
+  })
+
+  it("saqlangan email formaga qo'yiladi va o'chib ketmaydi", () => {
+    localStorage.setItem(STORAGE_KEY_LOGIN_EMAIL, 'user@example.com')
+    localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'true')
+
+    const { result } = renderHook(() => useLoginForm())
+
+    expect(result.current.formData).toEqual({ email: 'user@example.com', password: '', rememberMe: true })
+    expect(localStorage.getItem(STORAGE_KEY_LOGIN_EMAIL)).toBe('user@example.com')
   })
 })
 

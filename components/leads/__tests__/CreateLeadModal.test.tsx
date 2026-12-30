@@ -42,7 +42,7 @@ const responses: Record<string, unknown> = {
       { id: 'NEW', name: 'Yangi', color: '#000' },
     ],
   },
-  '/api/universities': { universities: [{ id: 'uni-1', name: 'TDTU' }] },
+  '/api/universities': { universities: [{ id: 'uni-1', name: 'TDTU' }, { id: 'uni-2', name: 'SamDU' }] },
   '/api/universities/uni-1?preferenceMode=true': {
     university: {
       id: 'uni-1',
@@ -126,6 +126,22 @@ describe('CreateLeadModal', () => {
     select('Energetika', 'f-2')
 
     expect(await savedLead()).toMatchObject({ universityId: 'uni-1', facultyId: 'f-2', programId: null })
+  })
+
+  it('clears the choices that depend on the degree and on the university', async () => {
+    render(<CreateLeadModal onClose={vi.fn()} onCreated={vi.fn()} pipelineId="p-1" canAssignOwner canCreateStage />)
+    await screen.findByRole('option', { name: 'TDTU' })
+    select('TDTU', 'uni-1')
+    await screen.findByRole('option', { name: 'Avtomobil' })
+    select('Mexanika', 'f-1')
+    select('Avtomobil', 'pr-1')
+    fireEvent.change(document.querySelector('option[value="bachelor"]')!.closest('select')!, { target: { value: 'bachelor' } })
+    expect(await savedLead()).toMatchObject({ facultyId: 'f-1', programId: null })
+
+    vi.mocked(fetchWithCsrf).mockClear()
+    select('Avtomobil', 'pr-1')
+    select('TDTU', 'uni-2')
+    expect(await savedLead()).toMatchObject({ universityId: 'uni-2', facultyId: null, programId: null })
   })
 
   it('names the wrong field the way the form does', async () => {

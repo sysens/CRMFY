@@ -74,12 +74,6 @@ export function EmailSmtpSettings() {
   const [password, setPassword] = useState("")
 
   const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
-
     setRefreshing(true)
     setError(null)
     try {
@@ -95,16 +89,20 @@ export function EmailSmtpSettings() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [isAdmin])
+  }, [])
 
   useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
         const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = (await readJsonSafe(res)) as CurrentUserResponse
+        if (!active) return
         if (res.ok) {
+          const admin = body.membership?.role === "admin"
           setAdminName((body.user?.name || body.user?.email || "").trim())
-          setIsAdmin(body.membership?.role === "admin")
+          setIsAdmin(admin)
+          if (admin) void loadStatus()
           return
         }
       } catch {
@@ -113,12 +111,10 @@ export function EmailSmtpSettings() {
     }
 
     void loadMe()
-  }, [])
-
-  useEffect(() => {
-    if (isAdmin === null) return
-    void loadStatus()
-  }, [isAdmin, loadStatus])
+    return () => {
+      active = false
+    }
+  }, [loadStatus])
 
   const resetForm = () => {
     setFromEmail("")

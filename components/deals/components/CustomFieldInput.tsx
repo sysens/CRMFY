@@ -37,7 +37,8 @@ interface CustomFieldInputProps {
   field: CustomFieldDefinition
   value: EditableCustomFieldValue
   disabled: boolean
-  onChange: (value: EditableCustomFieldValue) => void
+  /** `isInvalid`: maydondagi matn raqam emas, qiymat esa shuning uchun bo'sh */
+  onChange: (value: EditableCustomFieldValue, isInvalid?: boolean) => void
   onSave?: () => void
   /** Fayl yuklanishi boshlanganda `true`, tugaganda `false` */
   onUploadingChange?: (uploading: boolean) => void
@@ -105,7 +106,7 @@ export function CustomFieldInput({
         id={id}
         type="number"
         value={getStringValue(value)}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.target.value, e.target.validity.badInput)}
         onBlur={handleSave}
         placeholder={`${field.label} kiriting`}
         className="h-8 text-sm"

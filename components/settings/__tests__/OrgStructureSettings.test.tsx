@@ -92,4 +92,15 @@ describe("OrgStructureSettings", () => {
     fireEvent.click((await rowButtons("Sotuv"))[1])
     await waitFor(() => expect(confirmAsync).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringMatching(/bo'lim/i) })))
   })
+
+  it("tab almashganda yana yuklanish ko'rinadi va ma'lumot bir marta qayta so'raladi", async () => {
+    const { rerender } = render(<OrgStructureSettings defaultView="branches" />)
+    await screen.findByText("Sotuv")
+    expect(fetch).toHaveBeenCalledTimes(1)
+
+    rerender(<OrgStructureSettings defaultView="departments" />)
+    expect(screen.queryByText("Sotuv")).not.toBeInTheDocument()
+    expect(await screen.findByText("Sotuv")).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
 })

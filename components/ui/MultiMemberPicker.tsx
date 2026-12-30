@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { X, Check, Users } from 'lucide-react'
 import { Badge } from './badge'
 import { useDropdownDismiss } from './use-dropdown-dismiss'
@@ -40,27 +40,34 @@ export function MultiMemberPicker({
   const [loadFailed, setLoadFailed] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const fetchMembers = useCallback(async () => {
-    setLoading(true)
-    setLoadFailed(false)
-    try {
-      const res = await fetch(`/api/settings/workspace/members${purpose ? `?purpose=${purpose}` : ''}`)
-      if (!res.ok) throw new Error(`Members request failed: ${res.status}`)
-      const data = await res.json()
-      setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
-    } catch (err) {
-      console.error(err)
-      setLoadFailed(true)
-    } finally {
-      setLoading(false)
+  const request =
+    isOpen && members.length === 0 ? `/api/settings/workspace/members${purpose ? `?purpose=${purpose}` : ''}` : null
+  const [prevRequest, setPrevRequest] = useState(request)
+  if (request !== prevRequest) {
+    setPrevRequest(request)
+    if (request) {
+      setLoading(true)
+      setLoadFailed(false)
     }
-  }, [purpose])
+  }
 
   useEffect(() => {
-    if (isOpen && members.length === 0) {
-      fetchMembers()
+    if (!request) return
+    const fetchMembers = async () => {
+      try {
+        const res = await fetch(request)
+        if (!res.ok) throw new Error(`Members request failed: ${res.status}`)
+        const data = await res.json()
+        setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
+      } catch (err) {
+        console.error(err)
+        setLoadFailed(true)
+      } finally {
+        setLoading(false)
+      }
     }
-  }, [isOpen, members.length, fetchMembers])
+    void fetchMembers()
+  }, [request])
 
   useDropdownDismiss(containerRef, isOpen, setIsOpen, setSearchText)
 

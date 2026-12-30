@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { X, Check, Users } from 'lucide-react'
 import { Input } from './input'
 import { Button } from './button'
@@ -42,7 +42,13 @@ export function MemberPicker({
   roleNames = [],
   orgUnitId = null,
 }: MemberPickerProps) {
+  const params = new URLSearchParams()
   const roleNamesParam = roleNames.join(',')
+  if (roleNamesParam) params.set('roleNames', roleNamesParam)
+  if (orgUnitId) params.set('orgUnitId', orgUnitId)
+  if (purpose) params.set('purpose', purpose)
+  const listUrl = `/api/settings/workspace/members${params.toString() ? `?${params.toString()}` : ''}`
+
   const [isOpen, setIsOpen] = useState(false)
   const [opensUp, setOpensUp] = useState(false)
   const [searchText, setSearchText] = useState('')
@@ -51,47 +57,45 @@ export function MemberPicker({
   const [loadFailed, setLoadFailed] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const fetchMembers = useCallback(async (signal: AbortSignal) => {
-    setLoading(true)
-    setLoadFailed(false)
-    try {
-      const params = new URLSearchParams()
-      if (roleNamesParam.length > 0) {
-        params.set('roleNames', roleNamesParam)
-      }
-      if (orgUnitId) {
-        params.set('orgUnitId', orgUnitId)
-      }
-      if (purpose) {
-        params.set('purpose', purpose)
-      }
-
-      const url = `/api/settings/workspace/members${params.toString() ? `?${params.toString()}` : ''}`
-      const res = await fetch(url, { credentials: 'include', cache: 'no-store', signal })
-      if (!res.ok) throw new Error(`Members request failed: ${res.status}`)
-      const data = await res.json()
-      if (!signal.aborted) setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
-    } catch (err) {
-      if (signal.aborted) return
-      console.error(err)
-      setLoadFailed(true)
-    } finally {
-      if (!signal.aborted) setLoading(false)
-    }
-  }, [orgUnitId, purpose, roleNamesParam])
-
-  useEffect(() => {
+  const [prevListUrl, setPrevListUrl] = useState(listUrl)
+  if (listUrl !== prevListUrl) {
+    setPrevListUrl(listUrl)
     setMembers([])
     setSearchText('')
-  }, [orgUnitId, purpose, roleNamesParam])
+  }
+
+  const request = isOpen && members.length === 0 ? listUrl : null
+  const [prevRequest, setPrevRequest] = useState(request)
+  if (request !== prevRequest) {
+    setPrevRequest(request)
+    if (request) {
+      setLoading(true)
+      setLoadFailed(false)
+    }
+  }
 
   useEffect(() => {
-    if (!isOpen || members.length > 0) return
+    if (!request) return
     // Filial yoki rol almashganda oldingi so'rovning kech javobi yangi ro'yxatni almashtirmasin
     const controller = new AbortController()
-    void fetchMembers(controller.signal)
+    const { signal } = controller
+    const fetchMembers = async () => {
+      try {
+        const res = await fetch(request, { credentials: 'include', cache: 'no-store', signal })
+        if (!res.ok) throw new Error(`Members request failed: ${res.status}`)
+        const data = await res.json()
+        if (!signal.aborted) setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
+      } catch (err) {
+        if (signal.aborted) return
+        console.error(err)
+        setLoadFailed(true)
+      } finally {
+        if (!signal.aborted) setLoading(false)
+      }
+    }
+    void fetchMembers()
     return () => controller.abort()
-  }, [isOpen, members.length, fetchMembers])
+  }, [request])
 
   useDropdownDismiss(containerRef, isOpen, setIsOpen, setSearchText)
 

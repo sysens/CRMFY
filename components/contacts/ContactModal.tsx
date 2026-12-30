@@ -135,7 +135,8 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [leadSources, setLeadSources] = useState<LeadSource[]>([]);
-  const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>(customFields);
+  const [serviceTypeDefinitions, setServiceTypeDefinitions] = useState<CustomFieldDefinition[]>(customFields);
+  const customFieldDefinitions = serviceTypeId ? serviceTypeDefinitions : customFields;
   const [initialCustomValues] = useState<Record<string, CustomFieldInputValue>>(() =>
     parseCustomFieldFormValues(contact?.customFields)
   );
@@ -231,35 +232,33 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   }, [contact?.serviceTypeId]);
 
   React.useEffect(() => {
-    if (!serviceTypeId) {
-      setCustomFieldDefinitions(customFields);
-      return;
-    }
+    if (!serviceTypeId) return;
 
     void api
       .request<{ definitions?: CustomFieldDefinition[] }>(
         `/api/custom-fields/definitions?entityType=contact&serviceTypeKey=${encodeURIComponent(customFieldServiceTypeKey)}`
       )
-      .then((data) => setCustomFieldDefinitions(data.definitions || []))
-      .catch(() => setCustomFieldDefinitions([]));
-  }, [customFields, serviceTypeId, customFieldServiceTypeKey]);
+      .then((data) => setServiceTypeDefinitions(data.definitions || []))
+      .catch(() => setServiceTypeDefinitions([]));
+  }, [serviceTypeId, customFieldServiceTypeKey]);
 
-  React.useEffect(() => {
-    // Xizmat turlari yuklanmaguncha tozalamaymiz — aks holda tahrirlashda kontaktning
-    // universitet/fakultet/dastur qiymatlari birinchi renderdayoq o'chib ketadi
-    if (!serviceTypesLoaded) return;
-
-    if (!isUniversityServiceType) {
+  // Xizmat turlari yuklanmaguncha tozalamaymiz — aks holda tahrirlashda kontaktning
+  // universitet/fakultet/dastur qiymatlari birinchi renderdayoq o'chib ketadi
+  const clearsPreference = serviceTypesLoaded && (!isUniversityServiceType || !universityId);
+  const [prevClearsPreference, setPrevClearsPreference] = useState(false);
+  if (clearsPreference !== prevClearsPreference) {
+    setPrevClearsPreference(clearsPreference);
+    if (clearsPreference) {
       setUniversityId('');
       setFacultyId('');
       setProgramDegree('');
       setProgramId('');
-      setUniversities([]);
       setSelectedUniversityDetails(null);
-      return;
     }
+  }
 
-    if (!educationEnabled) return;
+  React.useEffect(() => {
+    if (!serviceTypesLoaded || !isUniversityServiceType || !educationEnabled) return;
 
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
@@ -267,33 +266,27 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   }, [educationEnabled, isUniversityServiceType, serviceTypesLoaded]);
 
   React.useEffect(() => {
-    if (!serviceTypesLoaded) return;
+    if (!serviceTypesLoaded || !isUniversityServiceType || !universityId || !educationEnabled) return;
 
-    if (!isUniversityServiceType || !universityId) {
-      setSelectedUniversityDetails(null);
-      setFacultyId('');
-      setProgramDegree('');
-      setProgramId('');
-      return;
-    }
-
-    if (!educationEnabled) return;
-
+    // Kechikkan javob endi tanlanmagan universitet fakultetlarini qaytarib qo'ymasligi uchun
+    let cancelled = false;
     void fetchUniversityDetails(universityId)
-      .then((details) => setSelectedUniversityDetails(details))
-      .catch(() => setSelectedUniversityDetails(null));
+      .then((details) => {
+        if (!cancelled) setSelectedUniversityDetails(details);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedUniversityDetails(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [educationEnabled, isUniversityServiceType, serviceTypesLoaded, universityId]);
 
-  React.useEffect(() => {
-    if (!selectedUniversityDetails || !programId) return;
-    const selectedProgram = selectedUniversityDetails.programs.find((program) => program.id === programId);
-    if (selectedProgram?.degree) {
-      setProgramDegree((current) => current || selectedProgram.degree || '');
-    }
-    if (selectedProgram?.facultyId) {
-      setFacultyId((current) => current || selectedProgram.facultyId || '');
-    }
-  }, [programId, selectedUniversityDetails]);
+  const selectedProgram = programId
+    ? selectedUniversityDetails?.programs.find((program) => program.id === programId)
+    : undefined;
+  if (selectedProgram?.degree && !programDegree) setProgramDegree(selectedProgram.degree);
+  if (selectedProgram?.facultyId && !facultyId) setFacultyId(selectedProgram.facultyId);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

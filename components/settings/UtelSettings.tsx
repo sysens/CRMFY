@@ -87,11 +87,6 @@ export function UtelSettings() {
   }
 
   const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
     setRefreshing(true)
     setError(null)
     try {
@@ -107,26 +102,28 @@ export function UtelSettings() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [isAdmin])
+  }, [])
 
   useEffect(() => {
-    if (isAdmin === null) return
-    void loadStatus()
-  }, [isAdmin, loadStatus])
-
-  useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
         const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = await readJsonSafe(res)
+        if (!active) return
         // Utel route'lari faqat workspace admin roliga ochiq, platforma isAdmin bayrog'iga emas
-        setIsAdmin(res.ok && body?.membership?.role === "admin")
+        const admin = res.ok && body?.membership?.role === "admin"
+        setIsAdmin(admin)
+        if (admin) void loadStatus()
       } catch {
         setIsAdmin(false)
       }
     }
     void loadMe()
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [loadStatus])
 
   const handleTest = async () => {
     if (!subdomain.trim() || !email.trim() || !password.trim()) {

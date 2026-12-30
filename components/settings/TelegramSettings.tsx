@@ -93,16 +93,19 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
-  const isRealtimeWarningSuppressed =
-    suppressRealtimeWarningUntil !== null && suppressRealtimeWarningUntil > Date.now()
+  // Muddat tugaganda quyidagi taymer qiymatni null qiladi
+  const isRealtimeWarningSuppressed = suppressRealtimeWarningUntil !== null
 
-  const loadStatus = useCallback(async () => {
-    if (!workspaceId) return
-
-    setError(null)
+  // Workspace almashsa, eski akkaunt yoki xato emas, yana yuklanish ko'rinadi
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState(workspaceId)
+  if (prevWorkspaceId !== workspaceId) {
+    setPrevWorkspaceId(workspaceId)
     setLoading(true)
-    try {
-      const { res, body } = await fetchTelegramStatus()
+    setError(null)
+  }
+
+  const fetchStatus = useCallback(() =>
+    fetchTelegramStatus().then(({ res, body }) => {
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
@@ -140,12 +143,19 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           setStep("idle")
         }
       }
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [workspaceId])
+    }), [])
+
+  const loadStatus = useCallback(async () => {
+    if (!workspaceId) return
+
+    setError(null)
+    setLoading(true)
+    await fetchStatus()
+  }, [workspaceId, fetchStatus])
 
   const handleSessionTerminated = useCallback((accountId?: string | null) => {
     setAccount(null)
@@ -188,8 +198,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }, [workspaceId, handleSessionTerminated, channelAccountId, account?.id])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
+    if (workspaceId) void fetchStatus()
+  }, [workspaceId, fetchStatus])
 
   useEffect(() => {
     if (!waitSeconds || waitSeconds <= 0) return
@@ -201,16 +211,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
   useEffect(() => {
     if (!suppressRealtimeWarningUntil) return
-    const remainingMs = suppressRealtimeWarningUntil - Date.now()
-    if (remainingMs <= 0) {
-      setSuppressRealtimeWarningUntil(null)
-      return
-    }
-
     const timeoutId = setTimeout(() => {
       setSuppressRealtimeWarningUntil(null)
       void loadStatus()
-    }, remainingMs)
+    }, suppressRealtimeWarningUntil - Date.now())
     return () => clearTimeout(timeoutId)
   }, [suppressRealtimeWarningUntil, loadStatus])
 

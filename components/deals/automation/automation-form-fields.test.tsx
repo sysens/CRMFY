@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -21,7 +21,9 @@ function Harness({ initial }: { initial: Partial<AutomationDraft> }) {
     enabled: true,
     ...initial,
   })
-  latest = draft
+  useEffect(() => {
+    latest = draft
+  }, [draft])
   return (
     <AutomationRuleForm draft={draft} stage={stage} saving={false} onDraftChange={setDraft} onCancel={vi.fn()} onSave={vi.fn()} />
   )

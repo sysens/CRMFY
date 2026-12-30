@@ -30,7 +30,8 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
   const { confirmAsync } = useConfirmDialog()
   const [sources, setSources] = useState<LeadSource[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [newSource, setNewSource] = useState<SourceDraft>(defaultNewSource)
@@ -43,25 +44,27 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
 
   const activeCount = useMemo(() => sources.filter((s) => s.active).length, [sources])
 
-  useEffect(() => {
-    void loadSources()
-  }, [])
-
-  const loadSources = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError('/api/lead-sources?includeCounts=true')
+  const fetchSources = () =>
+    fetchWithNetworkError('/api/lead-sources?includeCounts=true').then(async (res) => {
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Manbalarni yuklab bo'lmadi")
       setSources(body.sources || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Manbalarni yuklab bo'lmadi")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    })
+
+  const loadSources = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchSources()
   }
+
+  useEffect(() => {
+    void fetchSources()
+  }, [])
 
     const handleCreate = async () => {
       if (!newSource.name.trim()) {

@@ -43,6 +43,22 @@ it("shows a ready-to-paste Sipuni webhook URL with the saved account ID and secr
   expect(screen.getByRole("button", { name: "Webhook URL: nusxa olish" })).toBeEnabled()
 })
 
+it("loads the status once and never leaves the webhook secret empty in the open form", async () => {
+  const fetchMock = vi.fn(
+    async (url: string) =>
+      new Response(JSON.stringify(url === "/api/me" ? { membership: { role: "admin" } } : { accounts: [] }))
+  )
+  vi.stubGlobal("fetch", fetchMock)
+
+  render(<SipTelephonySettings />)
+  fireEvent.click(await screen.findByRole("button", { name: "Ulash" }))
+  const secret = screen.getByLabelText<HTMLInputElement>(/^Webhook secret/)
+  expect(secret.value).toMatch(/^[0-9a-f]{48}$/)
+  fireEvent.change(secret, { target: { value: "" } })
+  expect(secret.value).toMatch(/^[0-9a-f]{48}$/)
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/me", "/api/integrations/sip/status"])
+})
+
 it("explains a rejected connection inside the open form", async () => {
   vi.stubGlobal(
     "fetch",

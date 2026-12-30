@@ -41,7 +41,8 @@ export function HttpsmsSettings() {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<HttpsmsAccount[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [connectError, setConnectError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
@@ -66,50 +67,50 @@ export function HttpsmsSettings() {
     return status || "Noma'lum"
   }
 
-  const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/integrations/httpsms/status")
+  const fetchStatus = useCallback(() =>
+    fetchWithNetworkError("/api/integrations/httpsms/status").then(async (res) => {
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
       setAccounts(body.accounts || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [isAdmin])
+    }), [])
+
+  const loadStatus = useCallback(() => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }, [fetchStatus])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
-
-  useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
         const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = await readJsonSafe(res)
-        if (res.ok) {
+        if (active && res.ok) {
           const name = (body?.user?.name || body?.user?.email || "").trim()
+          const admin = Boolean(body?.user?.isAdmin || body?.membership?.role === "admin")
           setAdminName(name)
-          setIsAdmin(Boolean(body?.user?.isAdmin || body?.membership?.role === "admin"))
+          setIsAdmin(admin)
+          if (admin) void loadStatus()
         }
       } catch {
         setIsAdmin(false)
       }
     }
 
+    void fetchStatus()
     void loadMe()
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [fetchStatus, loadStatus])
 
   const handleDialogOpenChange = (open: boolean) => {
     setDialogOpen(open)

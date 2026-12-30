@@ -55,14 +55,8 @@ const WhatsAppSettings = () => {
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    void loadStatus()
-  }, [])
-
-  const loadStatus = async () => {
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/integrations/whatsapp/status")
+  const loadStatus = () =>
+    fetchWithNetworkError("/api/integrations/whatsapp/status").then(async (res) => {
       const body: StatusResponse = await res.json().catch(() => ({} as StatusResponse))
       if (res.status === 403) {
         setForbidden(true)
@@ -78,12 +72,15 @@ const WhatsAppSettings = () => {
       setAccount(body.account || null)
       if (body.account?.name) setName(body.account.name)
       if (body.account?.phoneNumber) setPhoneNumber(body.account.phoneNumber)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }
+    })
+
+  useEffect(() => {
+    void loadStatus()
+  }, [])
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -54,32 +54,30 @@ export function PresenceToggle() {
   const [presence, setPresence] = useState<PresenceData | null>(null)
   const [loading, setLoading] = useState(false)
   const [pollingEnabled, setPollingEnabled] = useState(true)
-  const [lastFetchedAt, setLastFetchedAt] = useState<number>(Date.now())
-  const [now, setNow] = useState<number>(Date.now())
-
-  const fetchPresence = useCallback(async () => {
-    if (!pollingEnabled) return
-
-    try {
-      const res = await fetch('/api/presence', { credentials: 'include' })
-      if (res.status === 401) {
-        setPresence(null)
-        setPollingEnabled(false)
-        return
-      }
-
-      if (res.ok) {
-        const data = await res.json()
-        setPresence(data)
-        setLastFetchedAt(Date.now())
-      }
-    } catch {
-      // Ignore
-    }
-  }, [pollingEnabled])
+  const [lastFetchedAt, setLastFetchedAt] = useState(() => Date.now())
+  const [now, setNow] = useState(() => Date.now())
 
   useEffect(() => {
     if (!pollingEnabled) return
+
+    const fetchPresence = async () => {
+      try {
+        const res = await fetch('/api/presence', { credentials: 'include' })
+        if (res.status === 401) {
+          setPresence(null)
+          setPollingEnabled(false)
+          return
+        }
+
+        if (res.ok) {
+          const data = await res.json()
+          setPresence(data)
+          setLastFetchedAt(Date.now())
+        }
+      } catch {
+        // Ignore
+      }
+    }
 
     let lastActivityAt = Date.now()
     const isIdle = () => Date.now() - lastActivityAt > IDLE_LIMIT_MS
@@ -99,7 +97,7 @@ export function PresenceToggle() {
       clearInterval(interval)
       ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, markActive))
     }
-  }, [fetchPresence, pollingEnabled])
+  }, [pollingEnabled])
 
   useEffect(() => {
     const interval = setInterval(() => setNow(Date.now()), 1000)

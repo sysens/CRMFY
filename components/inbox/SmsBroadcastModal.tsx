@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { MessageSquareText, Search, Users } from "lucide-react"
 import { toast } from "sonner"
 
@@ -98,23 +98,25 @@ export function SmsBroadcastModal({
   const messageLength = message.trim().length
   const isTooLong = messageLength > MAX_SMS_LENGTH
 
-  const resetState = useCallback(() => {
-    requestIdRef.current += 1
-    setQuery("")
-    setContacts([])
-    setTotalContacts(0)
-    setPage(1)
-    setSelectedIds(new Set())
-    setSendToAll(false)
-    setMessage("")
-    setError(null)
-  }, [])
-
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open)
+  if (open !== prevOpen) {
+    setPrevOpen(open)
     if (!open) {
-      resetState()
+      setQuery("")
+      setContacts([])
+      setTotalContacts(0)
+      setPage(1)
+      setSelectedIds(new Set())
+      setSendToAll(false)
+      setMessage("")
+      setError(null)
     }
-  }, [open, resetState])
+  }
+
+  // Yopilgandan keyin kelgan javob tozalangan ro'yxatni qayta to'ldirmasin
+  useLayoutEffect(() => {
+    if (!open) requestIdRef.current += 1
+  }, [open])
 
   const fetchContacts = useCallback(async (search: string, nextPage = 1) => {
     const requestId = ++requestIdRef.current

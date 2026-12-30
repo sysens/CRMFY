@@ -70,13 +70,13 @@ function SheetContent({
   side?: keyof typeof sheetVariants
   showCloseButton?: boolean
 }) {
-  const returnFocus = useReturnFocus(props.onCloseAutoFocus)
+  const { ref, onCloseAutoFocus } = useReturnFocus(props.onCloseAutoFocus)
 
   return (
     <SheetPortal>
       <SheetOverlay />
       <DialogPrimitive.Content
-        ref={returnFocus.ref}
+        ref={ref}
         data-slot="sheet-content"
         className={cn(
           "bg-neutral-50 dark:bg-neutral-950 data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 overflow-hidden p-6 shadow-xl transition ease-in-out data-[state=closed]:duration-200 data-[state=open]:duration-300",
@@ -84,7 +84,7 @@ function SheetContent({
           className
         )}
         {...props}
-        onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {children}
         {showCloseButton ? (

@@ -110,33 +110,36 @@ export function AutomationBuilderDialog({
     [activeStageId, stages]
   )
 
-  const loadData = useCallback(async () => {
-    if (!open || !pipelineId) return
-    setLoading(true)
-    try {
-      const [catalog, ruleList, testRuns] = await Promise.all([
-        fetchAutomationCatalog(),
-        fetchAutomationRules(pipelineId),
-        fetchAutomationTestRuns(),
-      ])
-      setGroups(catalog.groups)
-      setItems(catalog.items)
-      setRules(ruleList)
-      setRuns(testRuns)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Automation ma’lumotlari yuklanmadi")
-    } finally {
-      setLoading(false)
-    }
-  }, [open, pipelineId])
+  const loadData = useCallback(
+    () =>
+      Promise.all([fetchAutomationCatalog(), fetchAutomationRules(pipelineId), fetchAutomationTestRuns()])
+        .then(([catalog, ruleList, testRuns]) => {
+          setGroups(catalog.groups)
+          setItems(catalog.items)
+          setRules(ruleList)
+          setRuns(testRuns)
+        })
+        .catch((error: unknown) => {
+          toast.error(error instanceof Error ? error.message : "Automation ma’lumotlari yuklanmadi")
+        })
+        .finally(() => setLoading(false)),
+    [pipelineId]
+  )
 
-  useEffect(() => {
-    // stages bu yerda ishlatilmaydi: boardlar uni har renderda yangi massiv qilib beradi.
+  // stages bu yerda ishlatilmaydi: boardlar uni har renderda yangi massiv qilib beradi.
+  const loadKey = open ? `${pipelineId}|${initialStageId ?? ""}` : null
+  const [prevLoadKey, setPrevLoadKey] = useState<string | null>(null)
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey)
     if (open) {
       setActiveStageId(initialStageId ?? "")
-      void loadData()
+      if (pipelineId) setLoading(true)
     }
-  }, [initialStageId, loadData, open])
+  }
+
+  useEffect(() => {
+    if (open && pipelineId) void loadData()
+  }, [initialStageId, loadData, open, pipelineId])
 
   const handleAdd = (stageId: string) => {
     setActiveStageId(stageId)
@@ -195,6 +198,7 @@ export function AutomationBuilderDialog({
       }
       toast.success("Robot saqlandi")
       setDraft(null)
+      setLoading(true)
       await loadData()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Robot saqlanmadi")

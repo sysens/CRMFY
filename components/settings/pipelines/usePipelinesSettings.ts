@@ -89,14 +89,10 @@ export function usePipelinesSettings() {
       })
   }, [])
 
-  useEffect(() => {
-    if (selectedPipelineId && !pipelines.some((p) => p.id === selectedPipelineId)) {
-      setSelectedPipelineId(pipelines[0]?.id ?? null)
-    }
-    if (!selectedPipelineId && pipelines.length > 0) {
-      setSelectedPipelineId(pipelines[0].id)
-    }
-  }, [pipelines, selectedPipelineId])
+  const fallbackPipelineId = pipelines[0]?.id ?? null
+  if (selectedPipelineId !== fallbackPipelineId && !pipelines.some((p) => p.id === selectedPipelineId)) {
+    setSelectedPipelineId(fallbackPipelineId)
+  }
 
   const revalidate = () => mutate()
 

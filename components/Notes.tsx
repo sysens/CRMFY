@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Send, User, Clock, Loader2, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MemberPicker } from '@/components/ui/MemberPicker';
@@ -40,27 +40,35 @@ export function Notes({ entityType, entityId, canAdd = true }: NotesProps) {
   const [sending, setSending] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
-  const fetchNotes = useCallback(async () => {
+  const [attempt, setAttempt] = useState(0);
+
+  const requestKey = `${entityType}/${entityId}#${attempt}`;
+  const [prevRequestKey, setPrevRequestKey] = useState(requestKey);
+  if (requestKey !== prevRequestKey) {
+    setPrevRequestKey(requestKey);
     setLoading(true);
     setLoadFailed(false);
-    try {
-      const res = await fetch(`/api/${entityType}s/${entityId}/notes`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      setNotes(data.notes || []);
-    } catch (err) {
-      console.error('Failed to load notes:', err);
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [entityType, entityId]);
+  }
 
   useEffect(() => {
+    const fetchNotes = async () => {
+      try {
+        const res = await fetch(`/api/${entityType}s/${entityId}/notes`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        setNotes(data.notes || []);
+      } catch (err) {
+        console.error('Failed to load notes:', err);
+        setLoadFailed(true);
+      } finally {
+        setLoading(false);
+      }
+    };
+
     if (entityId) {
-      fetchNotes();
+      void fetchNotes();
     }
-  }, [entityId, fetchNotes]);
+  }, [entityType, entityId, attempt]);
 
   const handleAddNote = async () => {
     if (!body.trim() || sending) return;
@@ -147,7 +155,7 @@ export function Notes({ entityType, entityId, canAdd = true }: NotesProps) {
           ) : loadFailed && notes.length === 0 ? (
             <div role="alert" className="py-8 text-center text-neutral-500 dark:text-neutral-400">
               <p className="text-sm">Eslatmalarni yuklab bo&apos;lmadi</p>
-              <Button variant="outline" size="sm" className="mt-3" onClick={() => void fetchNotes()}>
+              <Button variant="outline" size="sm" className="mt-3" onClick={() => setAttempt((count) => count + 1)}>
                 Qayta urinish
               </Button>
             </div>

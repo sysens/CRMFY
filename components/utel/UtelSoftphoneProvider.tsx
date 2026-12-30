@@ -48,7 +48,7 @@ const MICROPHONE_ERROR = "Mikrofon ochilmadi. Mikrofon ulanganini va brauzerda u
 const UtelSoftphoneContext = createContext<UtelSoftphoneContextValue | null>(null)
 
 export function UtelSoftphoneProvider({ children }: { children: React.ReactNode }) {
-  const tabId = useMemo(createUtelSoftphoneTabId, [])
+  const [tabId] = useState(createUtelSoftphoneTabId)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const managerRef = useRef<SipSessionManager | null>(null)
   /** Operator boshqarayotgan yagona qo'ng'iroq; qolgan kiruvchilar rad etiladi. */

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { SWRConfig } from 'swr'
@@ -38,7 +38,9 @@ function Harness({ initial }: { initial: Partial<AutomationDraft> }) {
     enabled: true,
     ...initial,
   })
-  current = draft
+  useEffect(() => {
+    current = draft
+  }, [draft])
   return (
     <SWRConfig value={{ provider: () => new Map() }}>
       <AutomationRuleForm

@@ -82,6 +82,17 @@ describe("TelegramSettings", () => {
     expect(await screen.findByText("Sizda bu amalni bajarish huquqi yo'q.")).toBeInTheDocument()
   })
 
+  it("drops the old error and loads again when the workspace changes", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: "Eski xato" }, { status: 500 }))
+    status = { account: { id: "tg-2", status: "active" }, isOnline: true }
+    const { rerender } = render(<TelegramSettings workspaceId="ws-1" />)
+    await screen.findByText("Eski xato")
+
+    rerender(<TelegramSettings workspaceId="ws-2" />)
+    expect(screen.queryByText("Eski xato")).not.toBeInTheDocument()
+    expect(await screen.findByText("Online")).toBeInTheDocument()
+  })
+
   it("cancels the login on the server too", async () => {
     status = { account: { id: "tg-1", status: "pending_code" } }
     render(<TelegramSettings workspaceId="ws-1" />)

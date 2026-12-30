@@ -131,6 +131,7 @@ export function useUniversities() {
   const [permissions, setPermissions] = useState<UniversityPermissions>(EMPTY_PERMISSIONS)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [refreshCount, setRefreshCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
   const loadPermissions = useCallback(async () => {
@@ -166,50 +167,43 @@ export function useUniversities() {
     return Array.isArray(data.degrees) ? data.degrees : []
   }, [])
 
-  const hydrate = useCallback(async (options?: { silent?: boolean }) => {
-    if (!options?.silent) {
-      setLoading(true)
-    } else {
-      setRefreshing(true)
-    }
-    setError(null)
+  useEffect(() => {
+    const hydrate = async () => {
+      try {
+        const nextPermissions = await loadPermissions()
+        setPermissions(nextPermissions)
 
-    try {
-      const nextPermissions = await loadPermissions()
-      setPermissions(nextPermissions)
+        if (!nextPermissions.canView) {
+          setUniversities([])
+          setProgramDegrees([])
+          setCustomFieldDefinitions([])
+          setError("Bu bo'limga kirish huquqingiz yo'q.")
+          return
+        }
 
-      if (!nextPermissions.canView) {
+        const [universityList, definitions, degreeOptions] = await Promise.all([
+          loadUniversities(),
+          loadCustomFieldDefinitions(),
+          loadProgramDegrees(),
+        ])
+
+        setUniversities(universityList)
+        setProgramDegrees(degreeOptions)
+        setCustomFieldDefinitions(definitions)
+      } catch (loadError) {
+        const message = getErrorMessage(loadError, "Universitetlarni yuklashda xatolik")
+        setError(message)
         setUniversities([])
         setProgramDegrees([])
         setCustomFieldDefinitions([])
-        setError("Bu bo'limga kirish huquqingiz yo'q.")
-        return
+      } finally {
+        setLoading(false)
+        setRefreshing(false)
       }
-
-      const [universityList, definitions, degreeOptions] = await Promise.all([
-        loadUniversities(),
-        loadCustomFieldDefinitions(),
-        loadProgramDegrees(),
-      ])
-
-      setUniversities(universityList)
-      setProgramDegrees(degreeOptions)
-      setCustomFieldDefinitions(definitions)
-    } catch (loadError) {
-      const message = getErrorMessage(loadError, "Universitetlarni yuklashda xatolik")
-      setError(message)
-      setUniversities([])
-      setProgramDegrees([])
-      setCustomFieldDefinitions([])
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
     }
-  }, [loadCustomFieldDefinitions, loadPermissions, loadProgramDegrees, loadUniversities])
 
-  useEffect(() => {
     void hydrate()
-  }, [hydrate])
+  }, [loadCustomFieldDefinitions, loadPermissions, loadProgramDegrees, loadUniversities, refreshCount])
 
   const refreshUniversityById = useCallback(
     async (universityId: string) => {
@@ -548,7 +542,11 @@ export function useUniversities() {
     loading,
     refreshing,
     error,
-    refresh: () => hydrate({ silent: true }),
+    refresh: () => {
+      setRefreshing(true)
+      setError(null)
+      setRefreshCount((count) => count + 1)
+    },
     refreshUniversityById,
     handleCreate,
     handleUpdate,

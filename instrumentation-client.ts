@@ -3,6 +3,7 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { config as configureZod } from "zod/v4/core";
 import {
   getBrowserSentryDsn,
   getSentryEnvironment,
@@ -16,6 +17,9 @@ import {
   shouldDropSentryTransaction,
 } from "@/lib/shared/sentry-performance";
 import { shouldDropClientSentryEvent } from "@/lib/shared/sentry-event-filter";
+
+// CSP eval'ni taqiqlaydi: zod uni sinab ko'rmasin, aks holda Firefox konsolida xato chiqadi
+configureZod({ jitless: true })
 
 const sentryEnabled = isSentryEnabledForCurrentRuntime()
 const replayEnabled = isBrowserReplayEnabled()

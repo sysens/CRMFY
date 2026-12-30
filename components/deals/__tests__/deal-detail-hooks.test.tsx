@@ -21,6 +21,7 @@ const fields: CustomFieldDefinition[] = [
   { id: "tags", label: "Teglar", type: "multi_select", optionsJson: ["A", "B"] },
   { id: "city", label: "Shahar", type: "text" },
   { id: "note", label: "Izoh", type: "text" },
+  { id: "budget", label: "Byudjet", type: "number" },
 ]
 
 const textValue = (fieldId: string, valueString: string): CustomFieldValue => ({
@@ -113,6 +114,24 @@ describe("deal custom fields", () => {
     }
   })
 
+  it("raqam bo'lmagan matn yopilganda saqlangan raqamni o'chirmaydi, tozalangan maydon esa o'chiradi", () => {
+    const deal = makeDeal({ customFields: [{ ...textValue("budget", ""), valueString: null, valueNumber: 5000 }] })
+    const clearBudget = (badInput: boolean) => {
+      const { unmount } = render(<CustomFieldsHarness deal={deal} />)
+      const input = screen.getByLabelText("Byudjet")
+      // Brauzer "5000-6000" uchun ham, bo'sh maydon uchun ham "" beradi; farqi faqat badInput'da
+      Object.defineProperty(input, "validity", { value: { badInput } })
+      fireEvent.change(input, { target: { value: "" } })
+      unmount()
+    }
+
+    clearBudget(true)
+    expect(mocks.fetchWithCsrf).not.toHaveBeenCalled()
+
+    clearBudget(false)
+    expect(sentBodies()).toEqual([expect.objectContaining({ fieldId: "budget", valueNumber: null })])
+  })
+
   it("bitim qayta yuklanganda boshqa maydondagi saqlanmagan matn o'chmaydi", async () => {
     const { rerender } = render(<CustomFieldsHarness deal={makeDeal()} />)
     fireEvent.change(screen.getByLabelText("Shahar"), { target: { value: "Buxoro" } })
@@ -123,6 +142,22 @@ describe("deal custom fields", () => {
     rerender(<CustomFieldsHarness deal={makeDeal({ customFields: [textValue("city", "Buxoro")] })} />)
     expect(screen.getByLabelText<HTMLInputElement>("Shahar").value).toBe("Buxoro")
     expect(screen.getByLabelText<HTMLInputElement>("Izoh").value).toBe("yozilmoqda")
+  })
+
+  it("saqlangan qiymat o'rniga keyingi server qiymati chiqadi, saqlanmagani boshqa bitimga o'tmaydi", async () => {
+    const { rerender } = render(<CustomFieldsHarness deal={makeDeal()} />)
+    const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value
+    fireEvent.change(screen.getByLabelText("Shahar"), { target: { value: "Buxoro" } })
+    fireEvent.blur(screen.getByLabelText("Shahar"))
+    await waitFor(() => expect(onRefetch).toHaveBeenCalledOnce())
+    expect(value("Shahar")).toBe("Buxoro")
+    rerender(<CustomFieldsHarness deal={makeDeal({ customFields: [textValue("city", "Xiva")] })} />)
+    expect(value("Shahar")).toBe("Xiva")
+
+    fireEvent.change(screen.getByLabelText("Izoh"), { target: { value: "yozilmoqda" } })
+    rerender(<CustomFieldsHarness deal={makeDeal({ id: "deal-2" })} />)
+    expect([value("Shahar"), value("Izoh")]).toEqual(["", ""])
+    expect(sentBodies()[1]).toMatchObject({ entityId: "deal-1", fieldId: "note", valueString: "yozilmoqda" })
   })
 
   it("server rad etgan qiymat sababini ko'rsatadi va yopilganda qayta yubormaydi", async () => {

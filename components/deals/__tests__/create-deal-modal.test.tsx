@@ -158,6 +158,37 @@ describe("useCreateDealForm", () => {
     expect(result.current.faculties.map((faculty) => faculty.id)).toEqual(["fac-B"])
   })
 
+  it("daraja, universitet yoki yo'nalish almashsa unga bog'liq tanlovni tozalaydi", async () => {
+    vi.spyOn(api, "request").mockResolvedValue({ definitions: [] } as never)
+    vi.mocked(fetchServiceTypes).mockResolvedValueOnce([
+      { id: "st-1", key: "university", name: "Universitet" },
+      { id: "st-2", key: "general", name: "Umumiy" },
+    ])
+    vi.mocked(fetchUniversityDetails).mockResolvedValue(null)
+    const { result } = renderHook(() => useCreateDealForm({ educationEnabled: true }))
+    await waitFor(() => expect(result.current.serviceTypes).toHaveLength(2))
+    const chosen = () => [
+      result.current.universityId,
+      result.current.facultyId,
+      result.current.programDegree,
+      result.current.programId,
+    ]
+
+    act(() => result.current.setServiceTypeId("st-1"))
+    act(() => result.current.setUniversityId("A"))
+    act(() => result.current.setFacultyId("f"))
+    act(() => result.current.setProgramId("p"))
+    act(() => result.current.setProgramDegree("bachelor"))
+    expect(chosen()).toEqual(["A", "f", "bachelor", ""])
+
+    act(() => result.current.setProgramId("p"))
+    act(() => result.current.setUniversityId("B"))
+    expect(chosen()).toEqual(["B", "", "", ""])
+
+    act(() => result.current.setServiceTypeId("st-2"))
+    expect(chosen()).toEqual(["", "", "", ""])
+  })
+
   it("xizmat yo'nalishlari yuklanmasa xabar beradi", async () => {
     vi.mocked(fetchServiceTypes).mockRejectedValueOnce(new Error("network"))
     renderHook(() => useCreateDealForm())

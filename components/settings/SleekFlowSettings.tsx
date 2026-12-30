@@ -20,7 +20,8 @@ export const SleekFlowSettings = () => {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<SleekFlowAccount[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -28,27 +29,29 @@ export const SleekFlowSettings = () => {
   const [apiKey, setApiKey] = useState("")
   const [accountName, setAccountName] = useState("")
 
-  const loadStatus = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch("/api/integrations/sleekflow/status")
+  const fetchStatus = useCallback(() =>
+    fetch("/api/integrations/sleekflow/status").then(async (res) => {
       const body = await res.json()
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
       setAccounts(body.accounts || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
+
+  const loadStatus = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
+    void fetchStatus()
+  }, [fetchStatus])
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()

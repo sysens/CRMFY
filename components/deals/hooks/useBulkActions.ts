@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
@@ -45,11 +45,9 @@ export function useBulkActions(
     return pruned.length === rawSelectedDeals.size ? rawSelectedDeals : new Set(pruned)
   }, [availableDealIds, rawSelectedDeals])
 
-  useEffect(() => {
-    if (!canSelectDeals && rawSelectedDeals.size > 0) {
-      setSelectedDeals(new Set())
-    }
-  }, [canSelectDeals, rawSelectedDeals.size])
+  if (!canSelectDeals && rawSelectedDeals.size > 0) {
+    setSelectedDeals(new Set())
+  }
 
   const toggleDealSelection = useCallback((id: string, selected: boolean) => {
     if (!canSelectDeals) return

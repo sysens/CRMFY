@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
 vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: async () => true }) }))
@@ -36,6 +36,25 @@ it("shows the real total, loads more pages and keeps contacts picked in an earli
   await screen.findByText("Mijoz v1")
   fireEvent.click(screen.getByRole("button", { name: "Ko'ringanlarni tanlash" }))
   await waitFor(() => expect(screen.getByText("3 tanlandi")).toBeInTheDocument())
+})
+
+it("starts clean after it is reopened and ignores an answer that came while it was closed", async () => {
+  let answer = () => {}
+  const fetchMock = vi.fn(
+    () => new Promise<Response>((resolve) => (answer = () => resolve(Response.json({ contacts: [row("old")], total: 60 }))))
+  )
+  vi.stubGlobal("fetch", fetchMock)
+  const modal = (open: boolean) => <SmsBroadcastModal open={open} onOpenChange={vi.fn()} templates={[]} isAdmin />
+  const { rerender } = render(modal(true))
+  fireEvent.change(screen.getByLabelText("SMS matni"), { target: { value: "Aksiya" } })
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+  rerender(modal(false))
+  await act(async () => answer())
+  rerender(modal(true))
+  expect(screen.getByLabelText("SMS matni")).toHaveValue("")
+  expect(screen.queryByText("Mijoz old")).not.toBeInTheDocument()
+  expect(screen.queryByText("Jami: 60")).not.toBeInTheDocument()
 })
 
 it("counts the text and blocks sending when it is over the limit", async () => {

@@ -86,6 +86,18 @@ it("kontakt qidiruvida sekin kelgan eski javob yangi natijani almashtirmaydi", a
   expect(screen.getByRole('button', { name: 'Vali' })).toBeDefined()
 })
 
+it("kontakt qidiruviga yarim emoji tushib qolsa ham forma yiqilmaydi", async () => {
+  const search = vi.fn(async (_url: string) => Response.json({ contacts: [{ id: 'c-1', name: 'Ali' }] }))
+  vi.stubGlobal('fetch', search)
+  render(<ContactPicker value={null} onChange={vi.fn()} />)
+  const input = screen.getByLabelText('Kontakt tanlash')
+
+  fireEvent.focus(input)
+  fireEvent.change(input, { target: { value: 'Ali\uD83D' } })
+  expect(await screen.findByRole('button', { name: 'Ali' })).toBeDefined()
+  expect(search).toHaveBeenCalledTimes(1)
+})
+
 it("xodimlar ro'yxati members:view huquqisiz manzildan olinadi, xatosi bo'sh ro'yxat deb ko'rsatilmaydi", async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   const load = vi.fn(async (_url: string) => Response.json({ error: "Ruxsat yo'q" }, { status: 403 }))

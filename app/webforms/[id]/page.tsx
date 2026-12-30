@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Script from 'next/script'
 
@@ -82,13 +82,13 @@ export default function PublicWebformPage() {
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null)
   const [turnstileScriptReady, setTurnstileScriptReady] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState('')
-  const [turnstileWidgetId, setTurnstileWidgetId] = useState<string | null>(null)
+  const turnstileWidgetIdRef = useRef<string | null>(null)
   const [submissionToken, setSubmissionToken] = useState<string>("")
   const [values, setValues] = useState<Record<string, string>>({})
   const [honeypotValue, setHoneypotValue] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(Boolean(formId))
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(formId ? null : "Forma identifikatori topilmadi")
   const [success, setSuccess] = useState<string | null>(null)
 
   const refreshSubmissionContext = useCallback(async (): Promise<WebformResponse> => {
@@ -112,6 +112,8 @@ export default function PublicWebformPage() {
   }, [formId])
 
   useEffect(() => {
+    if (!formId) return
+
     let active = true
 
     async function loadWebform() {
@@ -142,14 +144,6 @@ export default function PublicWebformPage() {
       }
     }
 
-    if (!formId) {
-      setLoading(false)
-      setError("Forma identifikatori topilmadi")
-      return () => {
-        active = false
-      }
-    }
-
     void loadWebform()
 
     return () => {
@@ -165,11 +159,11 @@ export default function PublicWebformPage() {
     }
 
     const widgetContainer = document.getElementById('webform-turnstile')
-    if (!widgetContainer || turnstileWidgetId || !window.turnstile) {
+    if (!widgetContainer || turnstileWidgetIdRef.current || !window.turnstile) {
       return
     }
 
-    const widgetId = window.turnstile.render(widgetContainer, {
+    turnstileWidgetIdRef.current = window.turnstile.render(widgetContainer, {
       sitekey: turnstileSiteKey,
       action: 'webform_submit',
       cData: formId,
@@ -177,15 +171,13 @@ export default function PublicWebformPage() {
       'expired-callback': () => setTurnstileToken(''),
       'error-callback': () => setTurnstileToken(''),
     })
-
-    setTurnstileWidgetId(widgetId)
-  }, [formId, turnstileRequired, turnstileScriptReady, turnstileSiteKey, turnstileWidgetId])
+  }, [formId, turnstileRequired, turnstileScriptReady, turnstileSiteKey])
 
   /** Yuborish tokeni va Turnstile javobi bir martalik — har urinishdan keyin ikkalasi yangilanadi. */
   async function renewSubmission(): Promise<boolean> {
     setTurnstileToken('')
-    if (turnstileWidgetId && window.turnstile) {
-      window.turnstile.reset(turnstileWidgetId)
+    if (turnstileWidgetIdRef.current && window.turnstile) {
+      window.turnstile.reset(turnstileWidgetIdRef.current)
     }
     return refreshSubmissionContext().then(() => true, () => false)
   }

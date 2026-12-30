@@ -263,7 +263,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
   const [taskDueAt, setTaskDueAt] = useState(getDefaultTaskDueAt)
   const [taskOwner, setTaskOwner] = useState<{ id: string; name: string | null } | null>(null)
   const [pendingTasks, setPendingTasks] = useState<LeadTask[]>([])
-  const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>([])
+  const [loadedDefinitions, setLoadedDefinitions] = useState<{ key: string; items: CustomFieldDefinition[] } | null>(null)
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
   const [serviceTypeId, setServiceTypeId] = useState('')
@@ -292,6 +292,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ??
     (lead?.serviceType?.id === serviceTypeId ? lead.serviceType : null)
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general'
+  const customFieldDefinitions = loadedDefinitions?.key === selectedServiceTypeKey ? loadedDefinitions.items : []
   // Universitet/fakultet/dastur tanlovi faqat "education" moduli yoqilgan workspace'larda.
   const isUniversityServiceType = isEducationEnabled && selectedServiceTypeKey === 'university'
   const faculties = selectedUniversityDetails?.faculties ?? []
@@ -367,72 +368,81 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     setProgramDegree(leadData.program?.degree || '')
   }, [])
 
-  const fetchLead = React.useCallback(async () => {
+  // fetchLead qayta ishlaydigan holatlar (leadId yoki onClose almashsa) yana yuklanish belgisi bilan boshlanadi
+  const [loadedFor, setLoadedFor] = useState({ leadId, onClose })
+  if (loadedFor.leadId !== leadId || loadedFor.onClose !== onClose) {
+    setLoadedFor({ leadId, onClose })
     setIsLoading(true)
-    try {
-      const res = await fetch(`/api/leads/${leadId}`)
-      if (!res.ok) throw new Error('Not found')
-      const data = await res.json()
-      const leadData = (data?.lead ?? data) as Lead
-      applyLeadSnapshot(leadData)
+  }
 
-      // Webform submission payload'ni va robot izohlarini timeline event'lardan yuklaymiz
-      try {
-        const tlRes = await fetch(`/api/leads/${leadId}/timeline?limit=200`)
-        if (tlRes.ok) {
-          const tlData = await tlRes.json()
-          const events: Array<{ id: string; type: string; createdAt: string; payloadJson: Record<string, unknown> }> =
-            tlData.events ?? tlData ?? []
-          setRobotComments(
-            events
-              .filter((e) => e.type === 'automation.comment_added' && typeof e.payloadJson?.comment === 'string')
-              .map((e) => ({
-                id: e.id,
-                body: String(e.payloadJson.comment),
-                createdAt: e.createdAt,
-                author: { name: 'Robot' },
-              }))
-          )
-          const webformEvent = events.find(
-            (e) => e.type === 'webform_webhook_submission' || e.type === 'webform_submission'
-          )
-          if (webformEvent?.payloadJson?.payload && typeof webformEvent.payloadJson.payload === 'object') {
-            setWebformEntries(
-              buildWebformEntries(
-                webformEvent.payloadJson.payload as Record<string, unknown>,
-                (webformEvent.payloadJson.fieldLabels ?? {}) as Record<string, string>,
-                leadData
+  const fetchLead = React.useCallback(
+    () =>
+      fetch(`/api/leads/${leadId}`)
+        .then(async (res) => {
+          if (!res.ok) throw new Error('Not found')
+          const data = await res.json()
+          const leadData = (data?.lead ?? data) as Lead
+          applyLeadSnapshot(leadData)
+
+          // Webform submission payload'ni va robot izohlarini timeline event'lardan yuklaymiz
+          try {
+            const tlRes = await fetch(`/api/leads/${leadId}/timeline?limit=200`)
+            if (tlRes.ok) {
+              const tlData = await tlRes.json()
+              const events: Array<{ id: string; type: string; createdAt: string; payloadJson: Record<string, unknown> }> =
+                tlData.events ?? tlData ?? []
+              setRobotComments(
+                events
+                  .filter((e) => e.type === 'automation.comment_added' && typeof e.payloadJson?.comment === 'string')
+                  .map((e) => ({
+                    id: e.id,
+                    body: String(e.payloadJson.comment),
+                    createdAt: e.createdAt,
+                    author: { name: 'Robot' },
+                  }))
               )
-            )
+              const webformEvent = events.find(
+                (e) => e.type === 'webform_webhook_submission' || e.type === 'webform_submission'
+              )
+              if (webformEvent?.payloadJson?.payload && typeof webformEvent.payloadJson.payload === 'object') {
+                setWebformEntries(
+                  buildWebformEntries(
+                    webformEvent.payloadJson.payload as Record<string, unknown>,
+                    (webformEvent.payloadJson.fieldLabels ?? {}) as Record<string, string>,
+                    leadData
+                  )
+                )
+              }
+            }
+          } catch {
+            // Timeline yuklanmasa ham modal ishlayveradi
           }
-        }
-      } catch {
-        // Timeline yuklanmasa ham modal ishlayveradi
-      }
-    } catch {
-      toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
-      onClose()
-    } finally {
-      setIsLoading(false)
-    }
-  }, [applyLeadSnapshot, leadId, onClose])
+        })
+        .catch(() => {
+          toast.error('Lid maʼlumotlarini yuklab boʻlmadi')
+          onClose()
+        })
+        .finally(() => setIsLoading(false)),
+    [applyLeadSnapshot, leadId, onClose]
+  )
 
-  const fetchPipelines = React.useCallback(async () => {
-    try {
-      const res = await fetch('/api/pipelines?purpose=deals')
-      const data = await res.json()
-      setPipelines(data.pipelines || [])
-      if (data.pipelines?.length > 0) {
-        setSelectedPipelineId(data.pipelines[0].id)
-        if (data.pipelines[0].stages?.length > 0) {
-          setSelectedStageId(data.pipelines[0].stages[0].id)
-        }
-        setSelectedDealOwnerId('')
-      }
-    } catch {
-      setPipelines([])
-    }
-  }, [])
+  const fetchPipelines = React.useCallback(
+    () =>
+      fetch('/api/pipelines?purpose=deals')
+        .then((res) => res.json())
+        .then((data) => {
+          setPipelines(data.pipelines || [])
+          if (data.pipelines?.length > 0) {
+            setSelectedPipelineId(data.pipelines[0].id)
+            if (data.pipelines[0].stages?.length > 0) {
+              setSelectedStageId(data.pipelines[0].stages[0].id)
+            }
+            setSelectedDealOwnerId('')
+          }
+        })
+        .catch(() => setPipelines([])),
+    []
+  )
 
   useEffect(() => {
     // Kechikkan javob boshqa voronka bosqichlarini qaytarib qo'ymasligi uchun
@@ -456,24 +466,25 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     }
   }, [leadPipelineId])
 
-  const fetchPermissions = React.useCallback(async () => {
-    try {
-      const [permissionsRes, meRes] = await Promise.all([
+  const fetchPermissions = React.useCallback(
+    () =>
+      Promise.all([
         fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' }),
         fetch('/api/me', { credentials: 'include' }),
       ])
-      if (meRes.ok) {
-        const me = (await meRes.json()) as { user?: { id?: string } }
-        setCurrentUserId(me.user?.id ?? null)
-      }
-      if (permissionsRes.ok) {
-        const data = (await permissionsRes.json()) as { permissions?: Record<string, Record<string, boolean>> }
-        setPermissions(data.permissions ?? {})
-      }
-    } catch {
-      setPermissions({})
-    }
-  }, [])
+        .then(async ([permissionsRes, meRes]) => {
+          if (meRes.ok) {
+            const me = (await meRes.json()) as { user?: { id?: string } }
+            setCurrentUserId(me.user?.id ?? null)
+          }
+          if (permissionsRes.ok) {
+            const data = (await permissionsRes.json()) as { permissions?: Record<string, Record<string, boolean>> }
+            setPermissions(data.permissions ?? {})
+          }
+        })
+        .catch(() => setPermissions({})),
+    []
+  )
 
   useEffect(() => {
     void fetchLead()
@@ -497,34 +508,39 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
 
   // Yo'nalishsiz lid (inbox, veb-forma) serverdagi kabi "general" maydonlari bilan ishlaydi
   useEffect(() => {
-    setCustomFieldDefinitions([])
-
     // Kechikkan javob endi tanlanmagan yo'nalish maydonlarini qaytarib qo'ymasligi uchun
     let cancelled = false
     void api.request<{ definitions?: CustomFieldDefinition[] }>(
       `/api/custom-fields/definitions?entityType=lead&serviceTypeKey=${encodeURIComponent(selectedServiceTypeKey)}`
     )
       .then((data) => {
-        if (!cancelled) setCustomFieldDefinitions(data.definitions || [])
+        if (!cancelled) setLoadedDefinitions({ key: selectedServiceTypeKey, items: data.definitions || [] })
       })
       .catch(() => {
-        if (!cancelled) setCustomFieldDefinitions([])
+        if (!cancelled) setLoadedDefinitions(null)
       })
     return () => {
       cancelled = true
     }
   }, [selectedServiceTypeKey])
 
-  useEffect(() => {
-    if (!isUniversityServiceType) {
+  // Yo'nalish universitetdan boshqasiga o'tsa tanlov tozalanadi; lid yuklanganda saqlangan fakultet/dastur qoladi
+  const universityKey = isUniversityServiceType ? universityId : null
+  const [prevUniversityKey, setPrevUniversityKey] = useState(universityKey)
+  if (universityKey !== prevUniversityKey) {
+    setPrevUniversityKey(universityKey)
+    if (!universityKey) setSelectedUniversityDetails(null)
+    if (universityKey === null) {
       setUniversities([])
-      setSelectedUniversityDetails(null)
       setUniversityId('')
       setFacultyId('')
       setProgramDegree('')
       setProgramId('')
-      return
     }
+  }
+
+  useEffect(() => {
+    if (!isUniversityServiceType) return
 
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
@@ -532,23 +548,25 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
   }, [isUniversityServiceType])
 
   useEffect(() => {
-    if (!isUniversityServiceType || !universityId) {
-      setSelectedUniversityDetails(null)
-      return
-    }
+    if (!isUniversityServiceType || !universityId) return
 
+    let cancelled = false
     void fetchUniversityDetails(universityId)
-      .then((details) => setSelectedUniversityDetails(details))
-      .catch(() => setSelectedUniversityDetails(null))
+      .then((details) => {
+        if (!cancelled) setSelectedUniversityDetails(details)
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedUniversityDetails(null)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [isUniversityServiceType, universityId])
 
-  useEffect(() => {
-    if (!selectedUniversityDetails || !programId) return
-    const selectedProgram = selectedUniversityDetails.programs.find((program) => program.id === programId)
-    if (selectedProgram?.degree) {
-      setProgramDegree((current) => current || selectedProgram.degree || '')
-    }
-  }, [programId, selectedUniversityDetails])
+  const selectedProgram = programId
+    ? selectedUniversityDetails?.programs.find((program) => program.id === programId)
+    : undefined
+  if (selectedProgram?.degree && !programDegree) setProgramDegree(selectedProgram.degree)
 
   const handleSaveLead = async (options?: { silent?: boolean }) => {
     if (!lead) return null

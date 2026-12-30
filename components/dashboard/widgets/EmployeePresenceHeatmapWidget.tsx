@@ -91,21 +91,14 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   const [selectedUserId, setSelectedUserId] = React.useState<string | null>(employees[0]?.userId ?? null)
   const [tooltip, setTooltip] = React.useState<HeatmapTooltipState | null>(null)
 
-  React.useEffect(() => {
-    if (employees.length === 0) {
-      setSelectedUserId(null)
-      return
-    }
-
-    if (!selectedUserId || !employees.some((employee) => employee.userId === selectedUserId)) {
-      setSelectedUserId(employees[0].userId)
-    }
-  }, [employees, selectedUserId])
-
   const selectedEmployee = React.useMemo(
     () => employees.find((employee) => employee.userId === selectedUserId) ?? employees[0] ?? null,
     [employees, selectedUserId]
   )
+  // Ro'yxat ish vaqti bo'yicha saralanadi: ko'rsatilgan xodim yangilanishda o'zidan o'zi almashmasin
+  const selectedEmployeeId = selectedEmployee?.userId ?? null
+  if (selectedEmployeeId !== selectedUserId) setSelectedUserId(selectedEmployeeId)
+
   const activityByDate = React.useMemo(() => {
     const map = new Map<string, EmployeePresenceHeatmapEmployee['activities'][number]>()
     for (const activity of selectedEmployee?.activities ?? []) {

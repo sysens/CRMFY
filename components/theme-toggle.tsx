@@ -6,17 +6,16 @@ import { ThemeToggleButton2 } from '@/components/ui/skiper-ui/skiper4'
 import { useThemeToggle } from '@/components/ui/skiper-ui/skiper26'
 import { cn } from '@/lib/utils'
 
+const subscribeNoop = () => () => {}
+
 export function ThemeToggle() {
-  const [mounted, setMounted] = React.useState(false)
+  // Server mavzuni bilmaydi: tugma faqat brauzerda chiziladi
+  const mounted = React.useSyncExternalStore(subscribeNoop, () => true, () => false)
   const { isDark, toggleTheme } = useThemeToggle({
     blur: true,
     start: 'top-right',
     variant: 'circle-blur',
   })
-
-  React.useEffect(() => {
-    setMounted(true)
-  }, [])
 
   if (!mounted) return null
 

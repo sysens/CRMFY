@@ -106,22 +106,14 @@ export default function UniversitiesPage() {
     setFilters(buildInitialUniversityFilters(feeBounds))
   }, [feeBounds])
 
-  useEffect(() => {
-    if (!editingUniversityId) {
-      return
-    }
-
-    if (loadingEditUniversity) {
-      return
-    }
-
-    const nextEditingUniversity =
-      universities.find((university) => university.id === editingUniversityId) ?? null
-
-    if (nextEditingUniversity) {
-      setEditingUniversity(nextEditingUniversity)
-    }
-  }, [editingUniversityId, loadingEditUniversity, universities])
+  // Ochiq oyna ro'yxatning yangilangan nusxasini ko'rsatadi; ro'yxatdan chiqib ketsa oxirgisi qoladi
+  const listedUniversity =
+    editingUniversityId && !loadingEditUniversity
+      ? universities.find((university) => university.id === editingUniversityId)
+      : undefined
+  if (listedUniversity && listedUniversity !== editingUniversity) {
+    setEditingUniversity(listedUniversity)
+  }
 
   const handleUniversityClick = useCallback(
     (universityId: string) => {
@@ -203,7 +195,7 @@ export default function UniversitiesPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void refresh()} disabled={refreshing}>
+          <Button variant="outline" onClick={refresh} disabled={refreshing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>

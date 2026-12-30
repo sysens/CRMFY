@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 
@@ -151,6 +151,46 @@ it('lets the operator take back an optional choice', async () => {
     { fieldId: 'f-1', value: null },
     { fieldId: 'f-2', value: [] },
   ])
+})
+
+it('drops the stage when the pipeline changes and starts clean after it is reopened', async () => {
+  vi.mocked(api.request).mockImplementation((async (url: string) => {
+    if (url.includes('/p-2/stages')) return new Promise(() => {})
+    if (url.includes('/stages')) return { stages: [{ id: 's-1', name: 'Yangi' }] }
+    return { pipelines: [{ id: 'p-1', name: 'Sotuv' }, { id: 'p-2', name: 'Viza' }] }
+  }) as never)
+  const { rerender } = render(modal())
+  fireEvent.change(screen.getByPlaceholderText('Bitim nomini kiriting'), { target: { value: 'Kurs' } })
+  const pipeline = (await screen.findByText('Sotuv')).closest('select')!
+  const submit = screen.getByRole<HTMLButtonElement>('button', { name: 'Bitim yaratish' })
+  fireEvent.change(pipeline, { target: { value: 'p-1' } })
+  await waitFor(() => expect(submit.disabled).toBe(false))
+  fireEvent.change(pipeline, { target: { value: 'p-2' } })
+  expect(submit.disabled).toBe(true)
+
+  rerender(modal({ open: false }))
+  rerender(modal())
+  expect(screen.getByPlaceholderText<HTMLInputElement>('Bitim nomini kiriting').value).toBe('')
+  expect(screen.getByDisplayValue('Ali')).toBeTruthy()
+})
+
+it('ignores the stages of the earlier pipeline when they arrive last', async () => {
+  let answerFirst = (_data: { stages: { id: string; name: string }[] }) => {}
+  vi.mocked(api.request).mockImplementation((async (url: string) => {
+    if (url.includes('/p-1/stages')) return new Promise((resolve) => { answerFirst = resolve })
+    if (url.includes('/stages')) return { stages: [{ id: 's-2', name: 'Hujjatlar' }] }
+    return { pipelines: [{ id: 'p-1', name: 'Sotuv' }, { id: 'p-2', name: 'Viza' }] }
+  }) as never)
+  render(modal())
+  const pipeline = (await screen.findByText('Sotuv')).closest('select')!
+  fireEvent.change(pipeline, { target: { value: 'p-1' } })
+  fireEvent.change(pipeline, { target: { value: 'p-2' } })
+  await screen.findByText('Hujjatlar')
+
+  await act(async () => answerFirst({ stages: [{ id: 's-1', name: 'Yangi' }] }))
+
+  expect(screen.queryByText('Yangi')).toBeNull()
+  expect(screen.getByText('Hujjatlar').closest('select')!.value).toBe('s-2')
 })
 
 it('offers only what the role may create', () => {

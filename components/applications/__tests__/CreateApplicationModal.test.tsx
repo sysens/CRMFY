@@ -50,7 +50,7 @@ describe("CreateApplicationModal", () => {
 
   it("shows why the server refused the application", async () => {
     const reason = "Bu talaba uchun ushbu dastur bo'yicha faol ariza allaqachon mavjud"
-    vi.mocked(fetchUniversitiesForPreference).mockResolvedValue([{ id: "u-1", name: "Ankara" }])
+    vi.mocked(fetchUniversitiesForPreference).mockResolvedValue([{ id: "u-1", name: "Ankara" }, { id: "u-2", name: "Izmir" }])
     vi.mocked(fetchUniversityDetails).mockResolvedValue({
       id: "u-1",
       name: "Ankara",
@@ -76,6 +76,11 @@ describe("CreateApplicationModal", () => {
       fireEvent.change(option?.closest("select") as HTMLSelectElement, { target: { value } })
     }
     await pick("u-1")
+    await pick("p-1")
+    // Universitet almashsa, oldingisining dasturi tanlovda qolmaydi
+    await pick("u-2")
+    fireEvent.click(screen.getByRole("button", { name: "Yaratish" }))
+    expect(fetchWithCsrf).not.toHaveBeenCalled()
     await pick("p-1")
     fireEvent.click(screen.getByRole("button", { name: "Yaratish" }))
 

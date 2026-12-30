@@ -43,33 +43,30 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const loadScripts = async () => {
-    setError(null)
-    const response = await fetchWithNetworkError('/api/sales-scripts', { credentials: 'include', cache: 'no-store' })
-    const body = (await response.json().catch(() => ({}))) as SalesScriptsResponse
-    if (!response.ok) {
-      throw new Error(body.error || 'Skriptlarni yuklab bo\'lmadi')
-    }
-    const nextScripts = body.scripts ?? []
-    setScripts(nextScripts)
-    setSelectedId((current) => current && nextScripts.some((script) => script.id === current) ? current : (nextScripts[0]?.id ?? null))
-  }
+  const loadScripts = () =>
+    fetchWithNetworkError('/api/sales-scripts', { credentials: 'include', cache: 'no-store' }).then(async (response) => {
+      const body = (await response.json().catch(() => ({}))) as SalesScriptsResponse
+      if (!response.ok) {
+        throw new Error(body.error || 'Skriptlarni yuklab bo\'lmadi')
+      }
+      const nextScripts = body.scripts ?? []
+      setScripts(nextScripts)
+      setSelectedId((current) => current && nextScripts.some((script) => script.id === current) ? current : (nextScripts[0]?.id ?? null))
+    })
 
   useEffect(() => {
-    setLoading(true)
     loadScripts()
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Skriptlarni yuklab bo\'lmadi'))
       .finally(() => setLoading(false))
   }, [])
 
-  useEffect(() => {
-    if (!selectedId) {
-      setDraft(null)
-      return
-    }
-    const selectedScript = scripts.find((script) => script.id === selectedId) ?? null
-    setDraft(selectedScript ? cloneScript(selectedScript) : null)
-  }, [scripts, selectedId])
+  // Tanlangan skript almashsa yoki serverdan yangisi kelsa, qoralama undan qayta olinadi
+  const selectedScript = scripts.find((script) => script.id === selectedId) ?? null
+  const [draftSource, setDraftSource] = useState(selectedScript)
+  if (draftSource !== selectedScript) {
+    setDraftSource(selectedScript)
+    setDraft(selectedScript && cloneScript(selectedScript))
+  }
 
   /** Saqlanmagan o'zgarish bo'lsa so'raydi; davom etish mumkin bo'lsa true qaytaradi */
   const confirmDiscard = async () => {
@@ -87,6 +84,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
   const handleRefresh = async () => {
     if (!(await confirmDiscard())) return
     setLoading(true)
+    setError(null)
     try {
       await loadScripts()
     } catch (err) {

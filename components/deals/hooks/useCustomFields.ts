@@ -37,7 +37,7 @@ interface UseCustomFieldsProps {
 interface UseCustomFieldsReturn {
   customFieldValues: Record<string, EditableCustomFieldValue>
   savingFields: Set<string>
-  changeCustomFieldValue: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => void
+  changeCustomFieldValue: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue, isInvalid?: boolean) => void
   /** Maydonning oxirgi o'zgarishini saqlaydi; o'zgarish bo'lmasa hech narsa yubormaydi */
   saveCustomFieldValue: (fieldId: string) => void
 }
@@ -49,6 +49,9 @@ export function useCustomFields({
   const dealId = deal?.id
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, EditableCustomFieldValue>>({})
   const [savingFields, setSavingFields] = useState<Set<string>>(new Set())
+  const [prevDeal, setPrevDeal] = useState<Deal | null>(null)
+  // editsRef'dagi qiymatlarning nusxasi: renderda ref o'qilmaydi
+  const [unsavedValues, setUnsavedValues] = useState<Record<string, EditableCustomFieldValue>>({})
 
   // Ref: "o'zgardi" va "saqla" bitta hodisada ketma-ket chaqiriladi, state esa hali eski bo'ladi
   const editsRef = useRef<Map<string, FieldEdit>>(new Map())
@@ -60,7 +63,9 @@ export function useCustomFields({
     if (!edit || inFlightRef.current.has(edit)) return
 
     const discardEdit = () => {
-      if (editsRef.current.get(fieldId) === edit) editsRef.current.delete(fieldId)
+      if (editsRef.current.get(fieldId) !== edit) return
+      editsRef.current.delete(fieldId)
+      setUnsavedValues(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => id !== fieldId)))
     }
 
     inFlightRef.current.add(edit)
@@ -130,19 +135,25 @@ export function useCustomFields({
   }, [dealId, performSave])
 
   // Server qiymatlari yangilanganda saqlanmagan o'zgarishlar ustidan yozilmaydi
+  if (deal !== prevDeal) {
+    const isSameDeal = deal?.id === prevDeal?.id
+    setPrevDeal(deal)
+    if (!isSameDeal) setUnsavedValues({})
+    if (deal) {
+      setCustomFieldValues({ ...parseCustomFieldFormValues(deal.customFields), ...(isSameDeal ? unsavedValues : {}) })
+    }
+  }
+
   useEffect(() => {
     dealRef.current = deal
-    if (!deal) return
-    const values: Record<string, EditableCustomFieldValue> = parseCustomFieldFormValues(deal.customFields)
-    editsRef.current.forEach((edit, fieldId) => {
-      values[fieldId] = edit.value
-    })
-    setCustomFieldValues(values)
   }, [deal])
 
   const changeCustomFieldValue = useCallback(
-    (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => {
-      editsRef.current.set(fieldId, { fieldType, value })
+    (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue, isInvalid = false) => {
+      // Raqam bo'lmagan matn ("5000-6000") "" bo'lib keladi: oyna yopilganda u saqlangan raqamni o'chirmasin
+      if (isInvalid) editsRef.current.delete(fieldId)
+      else editsRef.current.set(fieldId, { fieldType, value })
+      setUnsavedValues(prev => ({ ...prev, [fieldId]: value }))
       setCustomFieldValues(prev => ({ ...prev, [fieldId]: value }))
     },
     []

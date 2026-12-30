@@ -232,51 +232,66 @@ export function CreateLeadModal({
       });
   }, [entityType, open]);
 
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-    if (!serviceTypeId) {
-      setCustomFields([]);
-      return;
-    }
+  if (!serviceTypeId && customFields.length > 0) setCustomFields([]);
 
+  useEffect(() => {
+    if (!open || !serviceTypeId) return;
+
+    // Kechikkan javob endi tanlanmagan yo'nalish, voronka yoki universitet ma'lumotini qaytarib qo'ymasligi uchun
+    let cancelled = false;
     void api.request<{ definitions?: CustomFieldDefinition[] }>(
       `/api/custom-fields/definitions?entityType=${entityType}&serviceTypeKey=${encodeURIComponent(selectedServiceTypeKey)}`
     )
-      .then((data) => setCustomFields(data.definitions || []))
+      .then((data) => {
+        if (!cancelled) setCustomFields(data.definitions || []);
+      })
       .catch((err) => {
         console.warn('[CreateLeadModal] Custom fields yuklashda xatolik:', err);
-        setCustomFields([]);
+        if (!cancelled) setCustomFields([]);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [entityType, open, selectedServiceTypeKey, serviceTypeId]);
 
   useEffect(() => {
-    if (pipelineId) {
-      setStageId('');
-      void api.request<{ stages?: Stage[] }>(`/api/pipelines/${pipelineId}/stages`)
-        .then((data) => {
-          const list = data.stages || [];
-          setStages(list);
-          if (list.length > 0) setStageId(list[0].id);
-        })
-        .catch((err) => {
-          setStages([]);
-          toast.error(getAccessErrorMessage(err, "Bosqichlarni yuklab bo'lmadi"));
-        });
-    }
+    if (!pipelineId) return;
+
+    let cancelled = false;
+    void api.request<{ stages?: Stage[] }>(`/api/pipelines/${pipelineId}/stages`)
+      .then((data) => {
+        if (cancelled) return;
+        const list = data.stages || [];
+        setStages(list);
+        if (list.length > 0) setStageId(list[0].id);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setStages([]);
+        toast.error(getAccessErrorMessage(err, "Bosqichlarni yuklab bo'lmadi"));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pipelineId]);
 
-  useEffect(() => {
-    if (!open || !isUniversityServiceType) {
+  // Xizmat turi yoki universitet almashsa, unga bog'liq tanlovlar tozalanadi
+  const universityKey = open && isUniversityServiceType ? universityId : null;
+  const [prevUniversityKey, setPrevUniversityKey] = useState(universityKey);
+  if (universityKey !== prevUniversityKey) {
+    setPrevUniversityKey(universityKey);
+    if (universityKey === null) {
       setUniversities([]);
-      setSelectedUniversityDetails(null);
       setUniversityId('');
-      setFacultyId('');
-      setProgramDegree('');
-      setProgramId('');
-      return;
     }
+    if (!universityKey) setSelectedUniversityDetails(null);
+    setFacultyId('');
+    setProgramDegree('');
+    setProgramId('');
+  }
+
+  useEffect(() => {
+    if (!open || !isUniversityServiceType) return;
 
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
@@ -284,29 +299,24 @@ export function CreateLeadModal({
   }, [isUniversityServiceType, open]);
 
   useEffect(() => {
-    if (!isUniversityServiceType || !universityId) {
-      setSelectedUniversityDetails(null);
-      setFacultyId('');
-      setProgramDegree('');
-      setProgramId('');
-      return;
-    }
+    if (!isUniversityServiceType || !universityId) return;
 
-    setFacultyId('');
-    setProgramDegree('');
-    setProgramId('');
+    let cancelled = false;
     void fetchUniversityDetails(universityId)
-      .then((details) => setSelectedUniversityDetails(details as UniversityDetails | null))
-      .catch(() => setSelectedUniversityDetails(null));
+      .then((details) => {
+        if (!cancelled) setSelectedUniversityDetails(details as UniversityDetails | null);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedUniversityDetails(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isUniversityServiceType, universityId]);
 
   const faculties = selectedUniversityDetails?.faculties ?? [];
   const programs = selectedUniversityDetails?.programs ?? [];
   const programDegreeOptions = deriveProgramDegreeOptions(programs);
-
-  useEffect(() => {
-    setProgramId('');
-  }, [programDegree]);
 
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true;
@@ -537,7 +547,13 @@ export function CreateLeadModal({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="create-lead-pipeline" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Voronka *</Label>
-                  <Select value={pipelineId} onValueChange={setPipelineId}>
+                  <Select
+                    value={pipelineId}
+                    onValueChange={(value) => {
+                      setPipelineId(value);
+                      setStageId('');
+                    }}
+                  >
                     <SelectTrigger id="create-lead-pipeline" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
@@ -624,7 +640,14 @@ export function CreateLeadModal({
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
                   <Label htmlFor="create-lead-degree" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur darajasi</Label>
-                  <Select value={programDegree} onValueChange={(value) => setProgramDegree(fromSelectValue(value))} disabled={!universityId}>
+                  <Select
+                    value={programDegree}
+                    onValueChange={(value) => {
+                      setProgramDegree(fromSelectValue(value));
+                      setProgramId('');
+                    }}
+                    disabled={!universityId}
+                  >
                     <SelectTrigger id="create-lead-degree" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>

@@ -71,6 +71,23 @@ describe('TrashPage', () => {
     expect(screen.queryByText('0 ta')).toBeNull()
   })
 
+  it('hides the old error while a retry is loading and asks the server once', async () => {
+    let resolveRetry: (value: unknown) => void = () => undefined
+    fetchMock
+      .mockResolvedValueOnce({ ok: false, json: async () => ({ error: "Yuklab bo'lmadi" }) })
+      .mockReturnValueOnce(new Promise((resolve) => { resolveRetry = resolve }))
+
+    render(<TrashPage />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Qayta urinish' }))
+
+    expect(screen.queryByText("Yuklab bo'lmadi")).toBeNull()
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Yangilash' }).disabled).toBe(true)
+
+    await act(async () => { resolveRetry(response(['Ali'])) })
+    expect(screen.getByText('Ali')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
   it('says that nothing was restored when the item is already gone', async () => {
     fetchMock.mockResolvedValue(response(['Ali']))
     request.mockResolvedValue({ success: true, count: 0 })

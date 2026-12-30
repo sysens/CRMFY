@@ -286,13 +286,14 @@ const LeadsBoardInner = () => {
 
   const searchParams = useSearchParams()
   const router = useRouter()
-  const urlLeadId = searchParams?.get('id')
+  const urlLeadId = searchParams?.get('id') ?? null
 
-  useEffect(() => {
-    if (urlLeadId) {
-      setSelectedLeadId(urlLeadId)
-    }
-  }, [urlLeadId])
+  // Havoladagi lid bir marta ochiladi: yopilganda manzil hali yangilanmagan bo'lsa ham qayta ochilmaydi
+  const [openedUrlLeadId, setOpenedUrlLeadId] = useState<string | null>(null)
+  if (urlLeadId !== openedUrlLeadId) {
+    setOpenedUrlLeadId(urlLeadId)
+    if (urlLeadId) setSelectedLeadId(urlLeadId)
+  }
 
   // Barqaror referens: LeadDetailModal fetchLead'i onClose'ga bog'liq — har renderda yangi
   // funksiya bo'lsa, doskadagi har bir yangilanish ochiq lidni qayta yuklab, tahrirlarni o'chirardi.
@@ -1075,7 +1076,7 @@ const LeadsBoardInner = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {boardActions.length > 0 ? (
+            {canCreateStage || canViewAutomations || canExportLeads ? (
               <SplitActionButton className="w-32" mainLabel="Amallar" items={boardActions} />
             ) : null}
             {canCreateLead ? (
@@ -1247,6 +1248,7 @@ const LeadsBoardInner = () => {
 
       {selectedLeadId && (
         <LeadDetailModal
+          key={selectedLeadId}
           leadId={selectedLeadId}
           pipelineId={activePipelineId}
           leadPipelines={pipelines}

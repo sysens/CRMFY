@@ -174,17 +174,17 @@ const TasksPageInner = () => {
   )
 
   // Handlers
-  const handleViewChange = useCallback((nextView: TaskView) => {
+  const handleViewChange = (nextView: TaskView) => {
     setSelectedTaskIds([])
     setView(nextView)
-  }, [setSelectedTaskIds])
+  }
 
-  const handleCreateSubmit = useCallback(async (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     await handleCreate(e, async () => {
       setShowCreate(false)
       await loadColumns()
     })
-  }, [handleCreate, loadColumns])
+  }
 
   const confirmDelete = async (task: Task) => {
     if ((await handleDelete(task)) && task.id === highlightId) closeLinkedTask()

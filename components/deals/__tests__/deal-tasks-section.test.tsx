@@ -120,6 +120,19 @@ it("bajarildi belgisini faqat vazifani tahrirlay oladigan xodimga beradi", async
   expect(within(foreign).getByRole("img", { name: "Bajarilmagan" })).toBeTruthy()
 })
 
+it("boshqa bitim ochilsa eski vazifalar yangi javob kelguncha ko'rinib turmaydi", async () => {
+  const list = vi.spyOn(api.tasks, "list").mockImplementation((async (query: { dealId: string }) => ({
+    tasks: [{ id: query.dealId, title: `Vazifa ${query.dealId}`, isDone: false, dueAt: null }],
+  })) as never)
+  const { rerender } = render(<DealTasksSection dealId="deal-1" dealTitle="Katta bitim" />)
+  await screen.findByText("Vazifa deal-1")
+
+  rerender(<DealTasksSection dealId="deal-2" dealTitle="Katta bitim" />)
+  expect(screen.queryByText("Vazifa deal-1")).toBeNull()
+  expect(await screen.findByText("Vazifa deal-2")).toBeTruthy()
+  expect(list).toHaveBeenCalledTimes(2)
+})
+
 it("Escape faqat yangi vazifa formasini yopadi", async () => {
   vi.spyOn(api.tasks, "list").mockResolvedValue({ tasks: [] } as never)
   render(<DealTasksSection dealId="deal-1" dealTitle="Katta bitim" />)

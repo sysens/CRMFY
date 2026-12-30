@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
@@ -53,8 +53,8 @@ const ITEM_GONE_MESSAGE = "Element topilmadi yoki uning holati allaqachon o'zgar
 
 export default function TrashPage() {
   const [items, setItems] = useState<TrashItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [refreshCount, setRefreshCount] = useState(0);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [page, setPage] = useState(1);
@@ -71,59 +71,70 @@ export default function TrashPage() {
   const debouncedSearch = useDebounce(search, 300);
   const requestIdRef = useRef(0);
 
-  const fetchTrash = useCallback(async () => {
-    // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const query = new URLSearchParams({
-        page: String(page),
-        limit: String(PAGE_SIZE),
-      });
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(PAGE_SIZE),
+  });
 
-      if (debouncedSearch.trim()) {
-        query.set('q', debouncedSearch.trim());
-      }
+  if (debouncedSearch.trim()) {
+    params.set('q', debouncedSearch.trim());
+  }
 
-      if (filterType !== 'all') {
-        query.set('type', filterType);
-      }
+  if (filterType !== 'all') {
+    params.set('type', filterType);
+  }
 
-      const res = await fetchWithNetworkError(`/api/admin/trash?${query.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const data = (await res.json().catch(() => ({}))) as Partial<TrashResponse> & { error?: string };
-      if (requestId !== requestIdRef.current) return;
+  const query = params.toString();
 
-      if (!res.ok) {
-        throw new Error(data.error || "O'chirilgan elementlarni yuklashda xatolik");
-      }
-
-      setItems(data.items ?? []);
-      setTotal(data.total ?? 0);
-      setTotalPages(data.totalPages ?? 1);
-      setTruncated(data.truncated === true);
-      setPage(data.page ?? 1);
-    } catch (fetchError) {
-      if (requestId !== requestIdRef.current) return;
-      const message =
-        fetchError instanceof Error
-          ? fetchError.message
-          : "O'chirilgan elementlarni yuklashda xatolik";
-      setItems([]);
-      setTotal(0);
-      setTotalPages(1);
-      setLoadError(message);
-    } finally {
-      if (requestId === requestIdRef.current) setLoading(false);
-    }
-  }, [debouncedSearch, filterType, page]);
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const requestKey = `${query}#${refreshCount}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const loading = settledKey !== requestKey;
+  const loadError = loading ? null : fetchError;
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledKey !== null) setSettledKey(null);
 
   useEffect(() => {
+    const fetchTrash = async () => {
+      // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
+      const requestId = ++requestIdRef.current;
+      try {
+        const res = await fetchWithNetworkError(`/api/admin/trash?${query}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<TrashResponse> & { error?: string };
+        if (requestId !== requestIdRef.current) return;
+
+        if (!res.ok) {
+          throw new Error(data.error || "O'chirilgan elementlarni yuklashda xatolik");
+        }
+
+        setItems(data.items ?? []);
+        setTotal(data.total ?? 0);
+        setTotalPages(data.totalPages ?? 1);
+        setTruncated(data.truncated === true);
+        setPage(data.page ?? 1);
+        setFetchError(null);
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "O'chirilgan elementlarni yuklashda xatolik";
+        setItems([]);
+        setTotal(0);
+        setTotalPages(1);
+        setFetchError(message);
+      } finally {
+        if (requestId === requestIdRef.current) setSettledKey(requestKey);
+      }
+    };
+
     void fetchTrash();
-  }, [fetchTrash]);
+  }, [query, requestKey]);
+
+  const refreshTrash = () => setRefreshCount((count) => count + 1);
 
   const handleRestore = async (type: string, id: string) => {
     setActionLoading(true);
@@ -138,7 +149,7 @@ export default function TrashPage() {
       } else {
         toast.success('Element muvaffaqiyatli tiklandi');
       }
-      void fetchTrash();
+      refreshTrash();
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : 'Tiklashda xatolik');
     } finally {
@@ -162,7 +173,7 @@ export default function TrashPage() {
       } else {
         toast.success('Element butunlay o\'chirildi');
       }
-      void fetchTrash();
+      refreshTrash();
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : 'O\'chirishda xatolik');
     } finally {
@@ -232,7 +243,7 @@ export default function TrashPage() {
               O'chirilgan elementlarni boshqaring va tiklang. O'chirilganidan {TRASH_RETENTION_DAYS} kun o'tgan elementlar, agar boshqa yozuvlarda ishlatilmayotgan bo'lsa, avtomatik ravishda butunlay o'chiriladi.
             </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => void fetchTrash()} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={refreshTrash} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>
@@ -294,7 +305,7 @@ export default function TrashPage() {
                 variant="outline"
                 size="sm"
                 className="mt-4"
-                onClick={() => void fetchTrash()}
+                onClick={refreshTrash}
                 disabled={loading}
               >
                 Qayta urinish

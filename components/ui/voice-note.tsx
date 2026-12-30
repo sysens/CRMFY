@@ -354,35 +354,27 @@ const digitVariants = {
 };
 
 export function AnimatedNumber({ value, className }: AnimatedNumberProps) {
-  const [direction, setDirection] = React.useState(0);
-  const prevValueRef = React.useRef(value);
-
-  React.useEffect(() => {
-    const prev = prevValueRef.current;
-    if (value > prev) setDirection(1);
-    else if (value < prev) setDirection(-1);
-    prevValueRef.current = value;
-  }, [value]);
-
   const digits = value.toString().split("");
-
-  const [prevDigits, setPrevDigits] = React.useState<string[]>([]);
-  const [prevTicks, setPrevTicks] = React.useState<number[]>([]);
-
   const len = digits.length;
-  const lenDiff = len - prevDigits.length;
 
-  const nextTicks = digits.map((digit, i) => {
-    const prevI = i - lenDiff;
-    const prevDigit = prevI >= 0 ? prevDigits[prevI] : undefined;
-    const prevTick = prevI >= 0 ? prevTicks[prevI] : 0;
-    return digit !== prevDigit ? (prevTick ?? 0) + 1 : prevTick ?? 0;
+  const [shown, setShown] = React.useState({
+    value,
+    direction: 0,
+    ticks: digits.map(() => 0),
   });
 
-  React.useEffect(() => {
-    setPrevTicks(nextTicks);
-    setPrevDigits(digits);
-  }, [digits, nextTicks]);
+  if (value !== shown.value) {
+    const prevDigits = shown.value.toString().split("");
+    const lenDiff = len - prevDigits.length;
+    setShown({
+      value,
+      direction: value > shown.value ? 1 : -1,
+      ticks: digits.map((digit, i) => {
+        const prevTick = shown.ticks[i - lenDiff] ?? 0;
+        return digit === prevDigits[i - lenDiff] ? prevTick : prevTick + 1;
+      }),
+    });
+  }
 
   return (
     <div
@@ -392,11 +384,15 @@ export function AnimatedNumber({ value, className }: AnimatedNumberProps) {
     >
       {digits.map((digit, index) => (
         <div key={`${index}-${len}`} className="relative w-3">
-          <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+          <AnimatePresence
+            mode="popLayout"
+            initial={false}
+            custom={shown.direction}
+          >
             <motion.span
               layout
-              key={nextTicks[index]}
-              custom={direction}
+              key={shown.ticks[index]}
+              custom={shown.direction}
               variants={digitVariants}
               initial="initial"
               animate="animate"

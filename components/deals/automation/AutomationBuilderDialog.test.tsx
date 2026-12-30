@@ -75,9 +75,9 @@ const rule = {
 }
 
 // Boardlar har renderda yangi massiv beradi
-const dialog = () => (
+const dialog = (open = true) => (
   <AutomationBuilderDialog
-    open
+    open={open}
     pipelineId="pipe-1"
     stages={[{ id: 'stage-1', name: 'Yangi bosqich' }, { id: 'stage-2', name: 'Shartnoma' }]}
     onOpenChange={() => undefined}
@@ -88,6 +88,18 @@ describe('AutomationBuilderDialog', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  it('loads the rules again, behind the loader, each time it is reopened', async () => {
+    vi.mocked(fetchAutomationRules).mockResolvedValueOnce([rule] as never)
+    const { rerender } = render(dialog())
+    await screen.findByText('SMS robot')
+
+    rerender(dialog(false))
+    rerender(dialog())
+    expect(screen.queryByText('SMS robot')).toBeNull()
+    await screen.findAllByText('Robot yoki trigger')
+    expect(fetchAutomationRules).toHaveBeenCalledTimes(2)
   })
 
   it('edits an existing robot and keeps the actions the form does not show', async () => {

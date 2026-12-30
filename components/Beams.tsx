@@ -1,10 +1,11 @@
-import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo, FC, ReactNode } from 'react';
+import { forwardRef, useImperativeHandle, useEffect, useRef, useMemo, useSyncExternalStore, FC, ReactNode } from 'react';
 
 import * as THREE from 'three';
 
 import { Canvas, useFrame } from '@react-three/fiber';
 import { PerspectiveCamera } from '@react-three/drei';
 import { degToRad } from 'three/src/math/MathUtils.js';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 type UniformValue = THREE.IUniform<unknown> | unknown;
 
@@ -75,11 +76,33 @@ function extendMaterial<T extends THREE.Material = THREE.Material>(
   return mat;
 }
 
-const CanvasWrapper: FC<{ children: ReactNode }> = ({ children }) => (
-  <Canvas dpr={[1, 2]} frameloop="always" className="w-full h-full relative">
-    {children}
-  </Canvas>
-);
+const subscribeNoop = () => () => {};
+
+let webGL2Supported: boolean | undefined;
+
+const supportsWebGL2 = () => {
+  if (webGL2Supported === undefined) {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    webGL2Supported = Boolean(gl);
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  }
+  return webGL2Supported;
+};
+
+// three faqat WebGL2 bilan ishlaydi, brauzer esa uni bermasligi mumkin (masalan, Firefox eski videokartada).
+// Bu shunchaki bezak: chiqmasa, sahifaning qolgan qismi ishlayveradi.
+const CanvasWrapper: FC<{ children: ReactNode }> = ({ children }) => {
+  const hasWebGL2 = useSyncExternalStore(subscribeNoop, supportsWebGL2, () => false);
+  if (!hasWebGL2) return null;
+
+  return (
+    <ErrorBoundary fallback={<></>}>
+      <Canvas dpr={[1, 2]} frameloop="always" className="w-full h-full relative">
+        {children}
+      </Canvas>
+    </ErrorBoundary>
+  );
+};
 
 const hexToNormalizedRGB = (hex: string): [number, number, number] => {
   const clean = hex.replace('#', '');

@@ -220,17 +220,13 @@ const MembersSettings = () => {
     return true
   }
 
-  useEffect(() => {
-    if (inviteRoleSelection) return
-    const firstRole = selectableCustomRoles[0]
-    if (firstRole) {
-      setInviteRoleSelection(`role:${firstRole.id}`)
-    }
-  }, [inviteRoleSelection, selectableCustomRoles])
+  const firstRole = selectableCustomRoles[0]
+  if (!inviteRoleSelection && firstRole) {
+    setInviteRoleSelection(`role:${firstRole.id}`)
+  }
 
-  const loadPermissions = useCallback(async () => {
-    try {
-      const res = await fetchWithNetworkError('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
+  const loadPermissions = useCallback(() =>
+    fetchWithNetworkError('/api/me/permissions', { credentials: 'include', cache: 'no-store' }).then(async (res) => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -243,15 +239,13 @@ const MembersSettings = () => {
       setMembersPermissions(data.permissions?.members || {})
       // Yangi rol yaratish (members sahifasidan ham) rollarni boshqarish huquqini talab qiladi
       setCanManageRoles(Boolean(data.permissions?.settings?.edit))
-    } catch {
+    }).catch(() => {
       setMembersPermissions({})
       setCanManageRoles(false)
-    }
-  }, [showForbiddenToast])
+    }), [showForbiddenToast])
 
-  const loadCurrentUser = useCallback(async () => {
-    try {
-      const res = await fetchWithNetworkError('/api/me', { credentials: 'include', cache: 'no-store' })
+  const loadCurrentUser = useCallback(() =>
+    fetchWithNetworkError('/api/me', { credentials: 'include', cache: 'no-store' }).then(async (res) => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -264,14 +258,12 @@ const MembersSettings = () => {
         setCurrentUserRole(data.membership.role as WorkspaceRole)
       }
       setCurrentUserId(typeof data.user?.id === 'string' ? data.user.id : null)
-    } catch {
+    }).catch(() => {
       setCurrentUserRole(null)
-    }
-  }, [showForbiddenToast])
+    }), [showForbiddenToast])
 
-  const loadCustomRoles = useCallback(async () => {
-    try {
-      const res = await fetchWithNetworkError('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' })
+  const loadCustomRoles = useCallback(() =>
+    fetchWithNetworkError('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' }).then(async (res) => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -280,14 +272,12 @@ const MembersSettings = () => {
         return
       }
       setCustomRoles(Array.isArray(data.roles) ? data.roles : [])
-    } catch {
+    }).catch(() => {
       setCustomRoles([])
-    }
-  }, [showForbiddenToast])
+    }), [showForbiddenToast])
 
-  const loadOrgUnits = useCallback(async () => {
-    try {
-      const res = await fetchWithNetworkError('/api/org-structure', { credentials: 'include', cache: 'no-store' })
+  const loadOrgUnits = useCallback(() =>
+    fetchWithNetworkError('/api/org-structure', { credentials: 'include', cache: 'no-store' }).then(async (res) => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -300,16 +290,12 @@ const MembersSettings = () => {
       setInviteOrgUnitId((prev) =>
         prev === 'none' || nextUnits.some((unit) => unit.id === prev && isAssignableOrgUnit(unit)) ? prev : null
       )
-    } catch {
+    }).catch(() => {
       setOrgUnits([])
-    }
-  }, [showForbiddenToast])
+    }), [showForbiddenToast])
 
-  const loadMembers = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' })
+  const fetchMembers = useCallback(() =>
+    fetchWithNetworkError('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' }).then(async (res) => {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -318,15 +304,20 @@ const MembersSettings = () => {
         throw new Error(data.error || "A'zolar ro'yxatini yuklab bo'lmadi")
       }
       setMembers(data.members)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "A'zolar ro'yxatini yuklab bo'lmadi")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [showForbiddenToast])
+    }), [showForbiddenToast])
+
+  const loadMembers = useCallback(() => {
+    setLoading(true)
+    setError(null)
+    return fetchMembers()
+  }, [fetchMembers])
 
   useEffect(() => {
-    void Promise.all([loadMembers(), loadCurrentUser(), loadCustomRoles(), loadPermissions(), loadOrgUnits()])
+    void Promise.all([fetchMembers(), loadCurrentUser(), loadCustomRoles(), loadPermissions(), loadOrgUnits()])
 
     const handleUpdate = () => {
       void loadCurrentUser()
@@ -349,7 +340,7 @@ const MembersSettings = () => {
       window.removeEventListener('crm:branches-updated', handleUpdate)
       window.removeEventListener('crm:profile-updated', handleProfileUpdate)
     }
-  }, [loadCurrentUser, loadCustomRoles, loadMembers, loadOrgUnits, loadPermissions])
+  }, [fetchMembers, loadCurrentUser, loadCustomRoles, loadMembers, loadOrgUnits, loadPermissions])
 
   const buildRolePayload = (selection: string, newRoleName?: string) => {
     if (selection === 'admin') {

@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   request: vi.fn(),
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn(), loading: vi.fn(() => 'toast-1') },
   dnd: { current: null as DndHandlers | null },
+  search: { params: new URLSearchParams() },
 }))
 
 vi.mock('@dnd-kit/core', async (importOriginal) => ({
@@ -35,8 +36,7 @@ vi.mock('@dnd-kit/core', async (importOriginal) => ({
 }))
 vi.mock('next/navigation', () => {
   const router = { replace: vi.fn() }
-  const params = new URLSearchParams()
-  return { useRouter: () => router, useSearchParams: () => params }
+  return { useRouter: () => router, useSearchParams: () => mocks.search.params }
 })
 vi.mock('sonner', () => ({ toast: mocks.toast }))
 vi.mock('@/lib/client/api', () => ({ api: { request: mocks.request }, ApiError: class extends Error {} }))
@@ -59,7 +59,15 @@ vi.mock('@/components/ui/split-action-button', () => ({
     <>{items.map((item) => <button key={item.label} onClick={item.onClick}>{item.label}</button>)}</>
   ),
 }))
-vi.mock('../LeadDetailModal', () => ({ LeadDetailModal: ({ leadId }: { leadId: string }) => <p>Ochiq lid: {leadId}</p> }))
+vi.mock('../LeadDetailModal', async () => {
+  const { useState } = await import('react')
+  return {
+    LeadDetailModal: ({ leadId, onClose }: { leadId: string; onClose: () => void }) => {
+      const [mountedFor] = useState(leadId)
+      return <p onClick={onClose}>Ochiq lid: {mountedFor}</p>
+    },
+  }
+})
 vi.mock('../CreateLeadModal', () => ({ CreateLeadModal: () => null }))
 vi.mock('@/components/deals/StageAutomationModal', () => ({ StageAutomationModal: () => null }))
 vi.mock('@/components/kanban/WorkflowBoardEditDialog', () => ({ WorkflowBoardEditDialog: () => null }))
@@ -135,6 +143,7 @@ describe('LeadsBoard', () => {
     permissions = allPermissions
     pipelines = [leadPipeline]
     contactedLeads = []
+    mocks.search.params = new URLSearchParams()
     mocks.request.mockReset().mockResolvedValue({})
     Object.values(mocks.toast).forEach((fn) => fn.mockClear())
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
@@ -259,10 +268,24 @@ describe('LeadsBoard', () => {
     expect(card?.style.touchAction).toBe('manipulation')
   })
 
-  it('opens a lead with Enter', () => {
-    const card = screen.getByText('Birinchi').closest<HTMLElement>('[aria-roledescription="sortable"]')!
-    fireEvent.keyDown(card, { key: 'Enter', code: 'Enter' })
+  it('opens a lead with Enter and starts a new dialog for another lead', () => {
+    const open = (title: string) =>
+      fireEvent.keyDown(screen.getByText(title).closest<HTMLElement>('[aria-roledescription="sortable"]')!, { key: 'Enter', code: 'Enter' })
+    open('Birinchi')
     expect(screen.getByText('Ochiq lid: l1')).toBeTruthy()
+
+    // Eski oyna qolsa, birinchi lidning kechikkan javobi ikkinchisining ustiga saqlanishi mumkin
+    open('Ikkinchi')
+    expect(screen.getByText('Ochiq lid: l2')).toBeTruthy()
+  })
+
+  it('opens the lead of a link once: closing it holds while the address still has the id', async () => {
+    cleanup()
+    mocks.search.params = new URLSearchParams('id=l2')
+    await renderBoard()
+
+    fireEvent.click(await screen.findByText('Ochiq lid: l2'))
+    expect(screen.queryByText('Ochiq lid: l2')).toBeNull()
   })
 
   it('hides the actions the role may not do', async () => {
