@@ -31,6 +31,10 @@ vi.mock("@/lib/server/services/org-structure/org-structure.repository", () => ({
   resolveOrgUnitIdForMembership,
 }))
 
+const invalidateCache = vi.fn()
+const bumpDashboardCacheVersion = vi.fn()
+vi.mock("@/lib/server/cache", () => ({ bumpDashboardCacheVersion, invalidateCache }))
+
 function createUnit(overrides: Partial<OrgUnitRecord>): OrgUnitRecord {
   const now = new Date("2026-04-22T09:00:00.000Z")
   return {
@@ -45,6 +49,7 @@ function createUnit(overrides: Partial<OrgUnitRecord>): OrgUnitRecord {
     createdAt: overrides.createdAt ?? now,
     updatedAt: overrides.updatedAt ?? now,
     manager: overrides.manager ?? null,
+    address: overrides.address ?? null,
     compatibility: overrides.compatibility ?? {
       branchId: null,
       departmentId: null,
@@ -121,6 +126,47 @@ describe("OrgStructureService", () => {
     )
   })
 
+  it("rebuilds the pipelines list and the dashboard after a unit is created, renamed or deleted", async () => {
+    listOrgUnits.mockResolvedValue([createUnit({ id: "team-org", type: "TEAM", name: "Eski" })])
+    const { orgStructureService } = await import("@/lib/server/services/org-structure")
+
+    await orgStructureService.create({ workspaceId: "ws-1", type: "TEAM", name: "Sotuv" })
+    await orgStructureService.update("ws-1", "team-org", { name: "Yangi" })
+    await orgStructureService.delete("ws-1", "team-org")
+
+    expect(invalidateCache.mock.calls).toEqual([["pipelines:ws-1"], ["pipelines:ws-1"], ["pipelines:ws-1"]])
+    expect(bumpDashboardCacheVersion.mock.calls).toEqual([["ws-1"], ["ws-1"], ["ws-1"]])
+  })
+
+  it("rejects a name already used in the same place, but keeps old duplicates editable", async () => {
+    const root = createUnit({ id: "root", type: "ROOT", name: "Acme" })
+    const branch = createUnit({
+      id: "branch-org",
+      parentId: "root",
+      name: "Chilonzor",
+      compatibility: { branchId: "branch-1", departmentId: null },
+    })
+    const sales = createUnit({ id: "sales", type: "DEPARTMENT", parentId: "root", name: "Sotuv" })
+    const salesCopy = createUnit({ id: "sales-copy", type: "DEPARTMENT", parentId: "root", name: "Sotuv" })
+    const docs = createUnit({ id: "docs", type: "DEPARTMENT", parentId: "root", name: "Hujjatlar" })
+    listOrgUnits.mockResolvedValue([root, branch, sales, salesCopy, docs])
+
+    const { orgStructureService } = await import("@/lib/server/services/org-structure")
+    const taken = "allaqachon bor"
+
+    await expect(
+      orgStructureService.create({ workspaceId: "ws-1", type: "DEPARTMENT", name: " sotuv " })
+    ).rejects.toThrow(taken)
+    await expect(orgStructureService.update("ws-1", "docs", { name: "SOTUV" })).rejects.toThrow(taken)
+    expect(createOrgUnit).not.toHaveBeenCalled()
+    expect(updateOrgUnit).not.toHaveBeenCalled()
+
+    await orgStructureService.create({ workspaceId: "ws-1", type: "DEPARTMENT", name: "Sotuv", branchId: "branch-1" })
+    await orgStructureService.update("ws-1", "sales-copy", { name: "Sotuv", sortOrder: 5 })
+    expect(createOrgUnit).toHaveBeenCalledTimes(1)
+    expect(updateOrgUnit).toHaveBeenCalledTimes(1)
+  })
+
   it("resolves manager through parent chain", async () => {
     const branch = createUnit({
       id: "branch-org",
@@ -175,5 +221,21 @@ describe("OrgStructureService", () => {
       "Tuzilma o'z ichiga ko'chirilishi mumkin emas"
     )
     expect(updateOrgUnit).not.toHaveBeenCalled()
+  })
+
+  it("lets a unit be edited while its saved manager is no longer a member, but rejects a new non-member manager", async () => {
+    listOrgUnits.mockResolvedValue([createUnit({ id: "department-org", type: "DEPARTMENT", managerUserId: "user-gone" })])
+    listOrgStructureMembers.mockResolvedValue([createMember({ userId: "user-1" })])
+
+    const { orgStructureService } = await import("@/lib/server/services/org-structure")
+    const input: OrgUnitUpdateInput = { name: "Savdo", managerUserId: "user-gone" }
+
+    await orgStructureService.update("ws-1", "department-org", input)
+    expect(updateOrgUnit).toHaveBeenCalledWith("ws-1", "department-org", expect.objectContaining({ name: "Savdo" }))
+
+    await expect(
+      orgStructureService.update("ws-1", "department-org", { managerUserId: "user-stranger" })
+    ).rejects.toThrow("Manager workspace a'zosi emas")
+    expect(updateOrgUnit).toHaveBeenCalledTimes(1)
   })
 })

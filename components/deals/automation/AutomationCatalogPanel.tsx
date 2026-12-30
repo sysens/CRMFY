@@ -27,18 +27,16 @@ export function AutomationCatalogPanel({
   searchQuery,
 }: AutomationCatalogPanelProps) {
   const normalizedSearch = searchQuery.trim().toLowerCase()
-  const filteredItems = items.filter((item) => {
-    const matchesGroup = item.groupKey === activeGroup
-    const matchesSearch =
-      normalizedSearch.length === 0 ||
-      item.title.toLowerCase().includes(normalizedSearch) ||
-      item.description.toLowerCase().includes(normalizedSearch)
-    return matchesGroup && matchesSearch
-  })
+  // Qidiruv barcha guruhlar bo‘yicha: robot qaysi guruhda turganini bilish shart emas
+  const filteredItems = items.filter((item) =>
+    normalizedSearch
+      ? item.title.toLowerCase().includes(normalizedSearch) || item.description.toLowerCase().includes(normalizedSearch)
+      : item.groupKey === activeGroup
+  )
 
   return (
-    <div className="grid min-h-0 flex-1 grid-cols-[minmax(280px,340px)_1fr] overflow-hidden border-t border-border bg-neutral-200/20 dark:bg-neutral-800/20">
-      <ScrollArea className="h-full min-h-0 border-r border-border bg-neutral-50/90 dark:bg-neutral-950/90">
+    <div className="grid min-h-0 flex-1 grid-rows-[minmax(0,2fr)_minmax(0,3fr)] overflow-hidden md:grid-cols-[minmax(280px,340px)_1fr] md:grid-rows-1 border-t border-border bg-neutral-200/20 dark:bg-neutral-800/20">
+      <ScrollArea className="h-full min-h-0 border-b border-border md:border-b-0 md:border-r bg-neutral-50/90 dark:bg-neutral-950/90">
         <div className="space-y-2 p-3">
           {groups.map((group) => (
             <Button
@@ -47,9 +45,12 @@ export function AutomationCatalogPanel({
               variant="ghost"
               className={cn(
                 "h-auto w-full items-start justify-start whitespace-normal rounded-xl px-3 py-3 text-left",
-                activeGroup === group.key && "bg-orange-500/10 text-orange-500 hover:bg-orange-500/15"
+                !normalizedSearch && activeGroup === group.key && "bg-primary/10 text-primary hover:bg-primary/15"
               )}
-              onClick={() => onGroupChange(group.key)}
+              onClick={() => {
+                onGroupChange(group.key)
+                onSearchChange("")
+              }}
             >
               <span className="block min-w-0 overflow-hidden">
                 <span className="block whitespace-normal text-sm font-semibold leading-5">{group.title}</span>
@@ -68,6 +69,7 @@ export function AutomationCatalogPanel({
               value={searchQuery}
               onChange={(event) => onSearchChange(event.target.value)}
               placeholder="Robot yoki trigger qidirish"
+              aria-label="Robot yoki trigger qidirish"
               className="pl-9"
             />
           </div>
@@ -78,12 +80,12 @@ export function AutomationCatalogPanel({
               <button
                 key={item.id}
                 type="button"
-                className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 text-left shadow-sm transition hover:border-orange-500/40 hover:bg-orange-500/5"
+                className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 text-left shadow-sm transition hover:border-primary/40 hover:bg-primary/5"
                 onClick={() => onSelectItem(item)}
               >
                 <div className="mb-2 flex items-start justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <span className="flex size-9 items-center justify-center rounded-full bg-orange-500/10 text-orange-500">
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
                       <Zap className="size-4" />
                     </span>
                     <span className="font-semibold text-neutral-950 dark:text-neutral-50">{item.title}</span>
@@ -91,7 +93,7 @@ export function AutomationCatalogPanel({
                   <div className="flex items-center gap-1">
                     {item.badge === "works" ? (
                       <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">
-                        works
+                        ishlaydi
                       </span>
                     ) : null}
                     <span className="rounded-full bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-500 dark:text-neutral-400">
@@ -104,7 +106,7 @@ export function AutomationCatalogPanel({
             ))}
             {filteredItems.length === 0 ? (
               <div className="col-span-full rounded-xl border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 p-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
-                Bu guruhda qidiruvga mos robot topilmadi.
+                {normalizedSearch ? "Qidiruvga mos robot topilmadi." : "Bu guruhda robot yo‘q."}
               </div>
             ) : null}
           </div>

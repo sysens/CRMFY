@@ -95,17 +95,18 @@ function getDefaultCookieOptions(req?: NextRequest): CookieOptions {
   }
 }
 
+/** `expiresAt: null` — cookie brauzer yopilguncha yashaydi ("Meni eslab qol" belgilanmagan). */
 export function setSessionCookie(
   res: NextResponse,
   sessionId: string,
-  expiresAt: Date,
+  expiresAt: Date | null,
   req?: NextRequest
 ): void {
   res.cookies.set({
     name: SESSION_COOKIE_NAME,
     value: sessionId,
     ...getDefaultCookieOptions(req),
-    expires: expiresAt,
+    expires: expiresAt ?? undefined,
   })
 }
 

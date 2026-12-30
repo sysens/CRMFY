@@ -47,11 +47,25 @@ const TASK_SELECT = {
   leadId: true,
   ownerId: true,
   contact: { select: { id: true, name: true, email: true } },
-  deal: { select: { id: true, title: true, valueCents: true, currency: true } },
+  // Summa yo'q: vazifani bitimlarni ko'rish huquqi yo'q xodim ham ochadi
+  deal: { select: { id: true, title: true } },
   lead: { select: { id: true, title: true, name: true } },
   owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
   assignees: { select: { id: true, name: true, email: true, avatarUrl: true } },
 } as const
+
+/**
+ * Vazifa o'zi tegishli yozuv (bitim, bo'lmasa lid, bo'lmasa kontakt) bilan birga yo'qoladi va u savatchadan
+ * qaytsa, qaytib ko'rinadi. Lid va kontakt o'chirilganda vazifa qatoriga tegilmaydi, shuning uchun o'qishda filtrlanadi.
+ */
+export const LIVE_PARENT_TASK_WHERE = {
+  OR: [
+    { deal: { deletedAt: null } },
+    { dealId: null, lead: { deletedAt: null } },
+    { dealId: null, leadId: null, contact: { deletedAt: null } },
+    { dealId: null, leadId: null, contactId: null },
+  ],
+} satisfies TaskWhereClause
 
 export async function findTasks(
   where: TaskWhereClause,
@@ -85,6 +99,7 @@ export async function findTaskBuckets(baseWhere: TaskWhereClause, dateBoundaries
     today: { ...baseWhere, dueAt: { gte: startOfToday, lt: startOfTomorrow } },
     tomorrow: { ...baseWhere, dueAt: { gte: startOfTomorrow, lt: startOfDayAfterTomorrow } },
     next_week: { ...baseWhere, dueAt: { gte: startOfDayAfterTomorrow, lt: startOfNextWeek } },
+    later: { ...baseWhere, dueAt: { gte: startOfNextWeek } },
   } satisfies Record<string, TaskWhereClause>
 
   const loadBucket = (where: TaskWhereClause) =>
@@ -96,33 +111,41 @@ export async function findTaskBuckets(baseWhere: TaskWhereClause, dateBoundaries
     })
 
   // Parallel queries for buckets
-  const [overdue, today, tomorrow, nextWeek] = await Promise.all([
+  const [overdue, today, tomorrow, nextWeek, later] = await Promise.all([
     loadBucket(bucketWheres.overdue),
     loadBucket(bucketWheres.today),
     loadBucket(bucketWheres.tomorrow),
     loadBucket(bucketWheres.next_week),
+    loadBucket(bucketWheres.later),
   ])
 
   // To'liq son faqat limitga yetgan bucket'lar uchun alohida sanaladi
   const countIfTruncated = async (rows: unknown[], where: TaskWhereClause) =>
     rows.length >= TASK_BUCKET_LIMIT ? prisma.task.count({ where }) : rows.length
 
-  const [overdueTotal, todayTotal, tomorrowTotal, nextWeekTotal] = await Promise.all([
+  const [overdueTotal, todayTotal, tomorrowTotal, nextWeekTotal, laterTotal] = await Promise.all([
     countIfTruncated(overdue, bucketWheres.overdue),
     countIfTruncated(today, bucketWheres.today),
     countIfTruncated(tomorrow, bucketWheres.tomorrow),
     countIfTruncated(nextWeek, bucketWheres.next_week),
+    countIfTruncated(later, bucketWheres.later),
   ])
 
   return {
-    buckets: { overdue, today, tomorrow, next_week: nextWeek },
-    totals: { overdue: overdueTotal, today: todayTotal, tomorrow: tomorrowTotal, next_week: nextWeekTotal },
+    buckets: { overdue, today, tomorrow, next_week: nextWeek, later },
+    totals: {
+      overdue: overdueTotal,
+      today: todayTotal,
+      tomorrow: tomorrowTotal,
+      next_week: nextWeekTotal,
+      later: laterTotal,
+    },
   }
 }
 
 export async function findTaskById(id: string, workspaceId: string) {
   return prisma.task.findFirst({
-    where: { id, workspaceId, deletedAt: null },
+    where: { id, workspaceId, deletedAt: null, ...LIVE_PARENT_TASK_WHERE },
     select: TASK_SELECT,
   })
 }
@@ -145,6 +168,14 @@ export async function updateTask(id: string, workspaceId: string, data: TaskUpda
   })
 }
 
+/** Qayta ochiladigan vazifaning vaqti o'tib ketgan eslatmasi darhol yuborilib ketmasin */
+export async function silencePastReminders(ids: string[], workspaceId: string) {
+  return prisma.task.updateMany({
+    where: { id: { in: ids }, workspaceId, reminderAt: { lte: new Date() } },
+    data: { reminderSent: true },
+  })
+}
+
 export async function deleteTask(id: string, workspaceId: string) {
   return prisma.task.update({
     where: { id, workspaceId },
@@ -155,15 +186,15 @@ export async function deleteTask(id: string, workspaceId: string) {
 // --- Validation Helpers ---
 
 export async function findContact(id: string, workspaceId: string) {
-  return prisma.contact.findFirst({ where: { id, workspaceId } })
+  return prisma.contact.findFirst({ where: { id, workspaceId, deletedAt: null } })
 }
 
 export async function findDeal(id: string, workspaceId: string) {
-  return prisma.deal.findFirst({ where: { id, workspaceId } })
+  return prisma.deal.findFirst({ where: { id, workspaceId, deletedAt: null } })
 }
 
 export async function findLead(id: string, workspaceId: string) {
-  return prisma.lead.findFirst({ where: { id, workspaceId } })
+  return prisma.lead.findFirst({ where: { id, workspaceId, deletedAt: null } })
 }
 
 export async function createTaskAssignmentNotifications(input: TaskAssignmentNotificationInput) {
@@ -171,7 +202,8 @@ export async function createTaskAssignmentNotifications(input: TaskAssignmentNot
     data: input.userIds.map((userId) => ({
       workspaceId: input.workspaceId,
       userId,
-      dedupeKey: `task_created:${input.taskId}:${userId}`,
+      // Vaqt qismi: vazifadan chiqarilib, keyin qayta biriktirilgan xodimga ham xabar boradi
+      dedupeKey: `task_created:${input.taskId}:${userId}:${Date.now()}`,
       type: "task_created",
       title: "Yangi vazifa biriktirildi",
       body: input.title,

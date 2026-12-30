@@ -14,7 +14,7 @@ vi.mock("@/lib/server/db", () => ({
       findMany: findDeals,
     },
     notification: {
-      createMany: createManyNotifications,
+      createManyAndReturn: createManyNotifications,
     },
   },
 }))
@@ -56,7 +56,7 @@ describe("GET /api/cron/check-stale-leads", () => {
         ownerId: "user-1",
       },
     ])
-    createManyNotifications.mockResolvedValueOnce({ count: 1 })
+    createManyNotifications.mockResolvedValueOnce([{ id: "n-1", workspaceId: "ws-1", userId: "user-1", createdAt: new Date() }])
 
     const { GET } = await import("@/app/api/cron/check-stale-leads/route")
 
@@ -124,7 +124,7 @@ describe("GET /api/cron/check-stale-leads", () => {
         ownerId: "user-2",
       },
     ])
-    createManyNotifications.mockResolvedValueOnce({ count: 1 })
+    createManyNotifications.mockResolvedValueOnce([{ id: "n-1", workspaceId: "ws-1", userId: "user-1", createdAt: new Date() }])
 
     const { GET } = await import("@/app/api/cron/check-stale-leads/route")
     const response = await GET(new NextRequest("http://localhost:3000/api/cron/check-stale-leads"))

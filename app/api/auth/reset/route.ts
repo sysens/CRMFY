@@ -11,6 +11,7 @@ import {
   invalidateAllUserSessions,
   revokeRefreshTokenValue,
 } from "@/lib/server/auth"
+import { resetLoginAccountLimit } from "@/lib/server/auth/login-rate-limit"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { validatePassword } from "@/lib/server/password-policy"
 import { checkRateLimit, getIP, getRateLimitHeaders } from "@/lib/server/rate-limit"
@@ -23,7 +24,7 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+    return NextResponse.json({ error: "CSRF token noto'g'ri. Sahifani yangilab, qayta urinib ko'ring." }, { status: 403 })
   }
 
   const ip = getIP(req)
@@ -37,14 +38,18 @@ export async function POST(req: NextRequest) {
 
   if (!ipLimiter.allowed) {
     return NextResponse.json(
-      { error: `Too many requests. Please try again in ${ipLimiter.retryAfter || 60} seconds.` },
+      { error: `Juda ko'p urinish. ${ipLimiter.retryAfter || 60} soniyadan keyin qayta urinib ko'ring.` },
       { status: 429, headers }
     )
   }
 
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400, headers })
+    const issues = parsed.error.flatten()
+    const error = issues.fieldErrors.token
+      ? "Havola yaroqsiz yoki muddati o'tgan"
+      : "Kiritilgan ma'lumotlar noto'g'ri"
+    return NextResponse.json({ error, issues }, { status: 400, headers })
   }
 
   const { token, password } = parsed.data
@@ -64,7 +69,7 @@ export async function POST(req: NextRequest) {
 
   if (!tokenLimiter.allowed) {
     return NextResponse.json(
-      { error: `Too many attempts. Please try again in ${tokenLimiter.retryAfter || 60} seconds.` },
+      { error: `Juda ko'p urinish. ${tokenLimiter.retryAfter || 60} soniyadan keyin qayta urinib ko'ring.` },
       { status: 429, headers }
     )
   }
@@ -78,13 +83,17 @@ export async function POST(req: NextRequest) {
   })
 
   if (!reset) {
-    return NextResponse.json({ error: "Invalid or expired token" }, { status: 400, headers })
+    return NextResponse.json({ error: "Havola yaroqsiz yoki muddati o'tgan" }, { status: 400, headers })
   }
 
   const passwordHash = await hashPassword(password)
 
-  await prisma.$transaction(async (tx: TransactionClient) => {
-    await tx.user.update({ where: { id: reset.userId }, data: { passwordHash } })
+  const user = await prisma.$transaction(async (tx: TransactionClient) => {
+    const updatedUser = await tx.user.update({
+      where: { id: reset.userId },
+      data: { passwordHash },
+      select: { email: true },
+    })
     await tx.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } })
     await tx.passwordResetToken.deleteMany({
       where: {
@@ -92,9 +101,14 @@ export async function POST(req: NextRequest) {
         id: { not: reset.id },
       },
     })
+    // Hisob faollashdi: eski taklif havolasi ishlamasin va a'zo "taklifni kutmoqda" bo'lib ko'rinmasin.
+    await tx.onboardingToken.deleteMany({ where: { userId: reset.userId, usedAt: null } })
+    return updatedUser
   })
 
   await invalidateAllUserSessions(reset.userId)
+  // Eski parol bilan to'lgan login limiti yangi parolni ham bloklab turmasin.
+  await resetLoginAccountLimit(user.email)
 
   const res = NextResponse.json(
     {

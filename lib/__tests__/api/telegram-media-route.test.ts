@@ -5,6 +5,20 @@ const getAuth = vi.fn()
 const findFirstChannelAccount = vi.fn()
 const redisGet = vi.fn()
 const mediaRateLimiter = vi.fn()
+const findFirstMessage = vi.fn()
+const waitForMediaResponse = vi.fn()
+const publish = vi.fn()
+
+vi.hoisted(() => {
+  process.env.REDIS_URL = "redis://127.0.0.1:6379"
+})
+
+vi.mock("ioredis", () => ({
+  Redis: class {
+    on = vi.fn()
+    publish = publish
+  },
+}))
 
 vi.mock("@/lib/server/auth", () => ({
   getAuth,
@@ -16,6 +30,7 @@ vi.mock("@/lib/server/db", () => ({
       findFirst: findFirstChannelAccount,
     },
     message: {
+      findFirst: findFirstMessage,
       updateMany: vi.fn(),
     },
   },
@@ -31,9 +46,9 @@ vi.mock("@/lib/server/redis", () => ({
 vi.mock("@/lib/server/telegram-media-handler", () => ({
   buildTelegramMediaCacheKey: (channelAccountId: string, fileId: string) =>
     `telegram:media-url:${channelAccountId}:${fileId}`,
-  cacheTelegramMediaResponse: vi.fn(),
+  cacheTelegramMediaResponse: vi.fn(async () => {}),
   TELEGRAM_MEDIA_WAIT_TIMEOUT_MS: 180_000,
-  waitForMediaResponse: vi.fn(),
+  waitForMediaResponse,
 }))
 
 vi.mock("@/lib/server/logger", () => ({
@@ -84,5 +99,25 @@ describe("GET /api/media/telegram", () => {
 
     expect(response.status).toBe(307)
     expect(response.headers.get("location")).toBe("https://cdn.crmfy.test/file.webp")
+  })
+
+  it("sends the stored media type with the download request", async () => {
+    findFirstChannelAccount.mockResolvedValueOnce({ id: "account-1" })
+    redisGet.mockResolvedValueOnce(null)
+    findFirstMessage.mockResolvedValueOnce({ mediaType: "audio/ogg" })
+    waitForMediaResponse.mockResolvedValueOnce({ success: true, url: "https://cdn.crmfy.test/voice" })
+
+    const { GET } = await import("@/app/api/media/telegram/route")
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/media/telegram?url=tg://account-1/file-1")
+    )
+
+    expect(response.status).toBe(307)
+    expect(findFirstMessage).toHaveBeenCalledWith({
+      where: { workspaceId: "ws-1", mediaUrl: "tg://account-1/file-1" },
+      select: { mediaType: true },
+    })
+    expect(JSON.parse(publish.mock.calls[0]?.[1] as string)).toMatchObject({ fileId: "file-1", mediaType: "audio/ogg" })
   })
 })

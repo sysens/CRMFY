@@ -1,6 +1,11 @@
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
-import { TIMELINE_ENTITY_DEAL, toPrismaJson } from "./crm-action-utils"
+import { broadcastRealtime } from "../realtime"
+import { bumpDashboardCacheVersion } from "../cache"
+import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import { isClosingStatus, type DealStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
+import { ensureWorkspaceUserIds, TIMELINE_ENTITY_DEAL, toPrismaJson } from "./crm-action-utils"
 import { renderAutomationTemplate } from "./templates"
 import type { CopyDealActionConfig, CreateRepeatLeadActionConfig } from "./schemas"
 import type { AutomationContext } from "./types"
@@ -35,7 +40,7 @@ type CopyableDeal = {
   utmContent: string | null
 }
 
-async function findDealForCopy(workspaceId: string, dealId: string): Promise<CopyableDeal | null> {
+export async function findDealForCopy(workspaceId: string, dealId: string): Promise<CopyableDeal | null> {
   return prisma.deal.findFirst({
     where: { id: dealId, workspaceId, deletedAt: null },
     select: {
@@ -85,9 +90,53 @@ async function hasRepeatSalesException(workspaceId: string, contactId: string | 
   return Boolean(exception)
 }
 
+/** Sozlamadagi xodim workspace'dan chiqib ketgan bo'lsa, element bitim mas'uliga biriktiriladi. */
+export async function resolveNewItemOwnerId(
+  workspaceId: string,
+  configuredOwnerId: string | undefined,
+  dealOwnerId: string | null
+): Promise<string | null> {
+  const [ownerId] = await ensureWorkspaceUserIds(workspaceId, configuredOwnerId ? [configuredOwnerId] : [])
+  return ownerId ?? dealOwnerId
+}
+
+/** Robot yaratgan lid ham qo'lda yaratilgani kabi robotlarga, webhook'larga va ochiq doskalarga yetib boradi. */
+export async function announceCreatedLead(input: {
+  workspaceId: string
+  ruleId: string
+  lead: { id: string; status: string; ownerId: string | null; contactId: string | null }
+}) {
+  const { workspaceId, ruleId, lead } = input
+  await bumpDashboardCacheVersion(workspaceId)
+  await emitEvent({
+    name: "lead.created",
+    workspaceId,
+    entityType: "lead",
+    entityId: lead.id,
+    payload: {
+      leadId: lead.id,
+      source: "automation",
+      status: lead.status,
+      contactId: lead.contactId,
+      via: "automation",
+      ruleId,
+    },
+  })
+  await broadcastRealtime(workspaceId, {
+    type: "lead.created",
+    payload: {
+      leadId: lead.id,
+      source: "automation",
+      status: lead.status,
+      ownerId: lead.ownerId,
+      sourceTs: Date.now(),
+    },
+  })
+}
+
 export async function handleCreateRepeatLeadAction(
   config: CreateRepeatLeadActionConfig,
-  { ctx, deal }: AutomationContext
+  { ctx, rule, deal }: AutomationContext
 ) {
   const sourceDeal = await findDealForCopy(ctx.workspaceId, deal.id)
   if (!sourceDeal) return
@@ -113,7 +162,7 @@ export async function handleCreateRepeatLeadAction(
     data: {
       workspaceId: ctx.workspaceId,
       orgUnitId: sourceDeal.orgUnitId,
-      ownerId: config.ownerId ?? sourceDeal.ownerId,
+      ownerId: await resolveNewItemOwnerId(ctx.workspaceId, config.ownerId, sourceDeal.ownerId),
       contactId: config.copyContact ? sourceDeal.contactId : null,
       serviceTypeId: config.copyEducationFields ? sourceDeal.serviceTypeId : null,
       universityId: config.copyEducationFields ? sourceDeal.universityId : null,
@@ -133,7 +182,7 @@ export async function handleCreateRepeatLeadAction(
       utmTerm: sourceDeal.utmTerm,
       utmContent: sourceDeal.utmContent,
     },
-    select: { id: true },
+    select: { id: true, status: true, ownerId: true, contactId: true },
   })
 
   await recordTimelineEvent({
@@ -143,32 +192,42 @@ export async function handleCreateRepeatLeadAction(
     type: "automation.repeat_lead_created",
     payload: { leadId: lead.id, sourceDealId: deal.id, via: "automation" },
   })
+  await announceCreatedLead({ workspaceId: ctx.workspaceId, ruleId: rule.id, lead })
 }
 
-async function resolveCopyTarget(input: {
+/**
+ * Robot yaratadigan bitimning o'rni: voronka har doim bosqichnikidan olinadi (boshqa voronka bosqichidagi
+ * bitim doskada ko'rinmaydi), status esa bosqich turidan (yutilgan bitim nusxasi yutilgan bo'lib qolmaydi).
+ */
+export async function resolveNewDealTarget(input: {
   workspaceId: string
-  sourceDeal: CopyableDeal
+  sourceDeal: Pick<CopyableDeal, "stageId" | "orgUnitId">
   targetPipelineId?: string
   targetStageId?: string
-}): Promise<{ pipelineId: string; stageId: string } | null> {
-  if (input.targetStageId) {
-    const stage = await prisma.stage.findFirst({
-      where: { id: input.targetStageId, workspaceId: input.workspaceId, deletedAt: null },
-      select: { id: true, pipelineId: true },
-    })
-    return stage ? { pipelineId: stage.pipelineId, stageId: stage.id } : null
-  }
+}): Promise<{ pipelineId: string; stageId: string; orgUnitId: string | null; status: DealStatus; closedAt: Date | null }> {
+  const stage = await prisma.stage.findFirst({
+    where: {
+      workspaceId: input.workspaceId,
+      deletedAt: null,
+      // Voronka o'chirilganda bosqichlari o'chirilmaydi
+      pipeline: { deletedAt: null, entityType: "deals" },
+      ...(!input.targetStageId && input.targetPipelineId
+        ? { pipelineId: input.targetPipelineId }
+        : { id: input.targetStageId ?? input.sourceDeal.stageId }),
+    },
+    orderBy: { order: "asc" },
+    select: { id: true, name: true, stageType: true, pipelineId: true, pipeline: { select: { orgUnitId: true } } },
+  })
+  if (!stage) throw new Error("target_stage_not_found")
 
-  if (input.targetPipelineId) {
-    const stage = await prisma.stage.findFirst({
-      where: { workspaceId: input.workspaceId, pipelineId: input.targetPipelineId, deletedAt: null },
-      orderBy: { order: "asc" },
-      select: { id: true, pipelineId: true },
-    })
-    return stage ? { pipelineId: stage.pipelineId, stageId: stage.id } : null
+  const status = getEffectiveDealStatus(stage.stageType, stage.name)
+  return {
+    pipelineId: stage.pipelineId,
+    stageId: stage.id,
+    orgUnitId: stage.pipeline.orgUnitId ?? input.sourceDeal.orgUnitId,
+    status,
+    closedAt: isClosingStatus(status) ? new Date() : null,
   }
-
-  return { pipelineId: input.sourceDeal.pipelineId, stageId: input.sourceDeal.stageId }
 }
 
 async function copyLatestPaymentProducts(input: {
@@ -204,27 +263,24 @@ async function copyLatestPaymentProducts(input: {
   })
 }
 
-export async function handleCopyDealAction(config: CopyDealActionConfig, { ctx, deal }: AutomationContext) {
+export async function handleCopyDealAction(config: CopyDealActionConfig, { ctx, rule, deal }: AutomationContext) {
   const sourceDeal = await findDealForCopy(ctx.workspaceId, deal.id)
   if (!sourceDeal) return
 
-  const target = await resolveCopyTarget({
+  const target = await resolveNewDealTarget({
     workspaceId: ctx.workspaceId,
     sourceDeal,
     targetPipelineId: config.targetPipelineId,
     targetStageId: config.targetStageId,
   })
-  if (!target) return
 
   const copied = await prisma.deal.create({
     data: {
+      ...target,
       workspaceId: ctx.workspaceId,
       branchId: sourceDeal.branchId,
-      orgUnitId: sourceDeal.orgUnitId,
-      pipelineId: target.pipelineId,
-      stageId: target.stageId,
       contactId: config.copyContact ? sourceDeal.contactId : null,
-      ownerId: config.ownerId ?? sourceDeal.ownerId,
+      ownerId: await resolveNewItemOwnerId(ctx.workspaceId, config.ownerId, sourceDeal.ownerId),
       serviceTypeId: config.copyEducationFields ? sourceDeal.serviceTypeId : null,
       universityId: config.copyEducationFields ? sourceDeal.universityId : null,
       facultyId: config.copyEducationFields ? sourceDeal.facultyId : null,
@@ -235,7 +291,6 @@ export async function handleCopyDealAction(config: CopyDealActionConfig, { ctx, 
         : `${sourceDeal.title ?? "Bitim"} nusxa`,
       valueCents: sourceDeal.valueCents,
       currency: sourceDeal.currency,
-      status: sourceDeal.status,
       priority: sourceDeal.priority,
       leadSource: sourceDeal.leadSource,
       leadSourceId: sourceDeal.leadSourceId,
@@ -252,6 +307,7 @@ export async function handleCopyDealAction(config: CopyDealActionConfig, { ctx, 
   if (config.copyPaymentProducts) {
     await copyLatestPaymentProducts({ workspaceId: ctx.workspaceId, sourceDeal, targetDealId: copied.id })
   }
+  await invalidateDealCaches(ctx.workspaceId, [copied.id], [copied.pipelineId])
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -266,6 +322,12 @@ export async function handleCopyDealAction(config: CopyDealActionConfig, { ctx, 
     workspaceId: ctx.workspaceId,
     entityType: TIMELINE_ENTITY_DEAL,
     entityId: copied.id,
-    payload: { copiedFromDealId: deal.id, stageId: copied.stageId, pipelineId: copied.pipelineId, via: "automation" },
+    payload: {
+      copiedFromDealId: deal.id,
+      stageId: copied.stageId,
+      pipelineId: copied.pipelineId,
+      via: "automation",
+      ruleId: rule.id,
+    },
   })
 }

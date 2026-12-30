@@ -59,13 +59,14 @@ export function SplitActionButton({
           <motion.div
             layout
             transition={SPRING}
-            className="absolute z-20 flex items-center justify-center gap-1.5"
+            className="absolute right-0 z-20 flex w-max max-w-[calc(100vw-2rem)] origin-right flex-wrap items-center justify-end gap-1.5 rounded-2xl bg-popover"
             initial={{ opacity: 0, scaleX: 0.2, scaleY: 0.9, filter: "blur(8px)" }}
             animate={{ opacity: 1, scaleX: 1, scaleY: 1, filter: "blur(0px)" }}
             exit={{ opacity: 0, scaleX: 0.2, scaleY: 0.9, filter: "blur(8px)" }}
           >
             <motion.button
               type="button"
+              aria-label="Amallarni yopish"
               onClick={() => setOpen(false)}
               className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-200"
               whileTap={{ scale: 0.92 }}

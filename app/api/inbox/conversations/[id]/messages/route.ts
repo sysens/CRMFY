@@ -3,7 +3,9 @@ import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
 import { resolveAllowedOutboundAttachmentUrl } from "@/lib/server/inbox/attachment-url"
+import { conversationErrorResponse, INVALID_CONVERSATION_INPUT } from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { MAX_MESSAGE_ATTACHMENTS } from "@/lib/shared/upload-policy"
 import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
 
 interface RouteParamsResolved {
@@ -24,13 +26,12 @@ export const GET = withAuth<RouteParamsResolved>(async (req, auth, params) => {
     const result = await conversationMessageService.listMessages(auth, params!.id, limit, cursor)
     return NextResponse.json(result)
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Conversation not found"
-    return NextResponse.json({ error: message }, { status: message === "Forbidden" ? 403 : 404 })
+    return conversationErrorResponse(error, 500)
   }
 })
 
 const sendSchema = z.object({
-  text: z.string().trim().max(4096).optional().default(""),
+  text: z.string().trim().max(4096, "Xabar juda uzun: ko'pi bilan 4096 belgi yuborish mumkin").optional().default(""),
   attachments: z
     .array(
       z.object({
@@ -39,7 +40,7 @@ const sendSchema = z.object({
         fileName: z.string().trim().min(1).max(255).optional().nullable(),
       })
     )
-    .max(10)
+    .max(MAX_MESSAGE_ATTACHMENTS, `Bitta xabarga ko'pi bilan ${MAX_MESSAGE_ATTACHMENTS} ta fayl biriktirish mumkin`)
     .optional()
     .default([]),
 }).refine((value) => value.text.length > 0 || value.attachments.length > 0, {
@@ -53,8 +54,10 @@ export const POST = withAuth<RouteParamsResolved>(async (req, auth, params) => {
 
   const parsed = sendSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
+    // Uzunlik/soni chegarasi operatorga tushunarli bo'lishi kerak; qolgan xatolar texnik
+    const limitIssue = parsed.error.issues.find((issue) => issue.code === "too_big" && issue.path.length === 1)
     return NextResponse.json(
-      { error: "Invalid body", issues: parsed.error.flatten() },
+      { error: limitIssue?.message ?? INVALID_CONVERSATION_INPUT, issues: parsed.error.flatten() },
       { status: 400 }
     )
   }
@@ -65,7 +68,7 @@ export const POST = withAuth<RouteParamsResolved>(async (req, auth, params) => {
   for (const attachment of parsed.data.attachments) {
     const safeUrl = resolveAllowedOutboundAttachmentUrl(attachment.url, auth.workspace.id)
     if (!safeUrl) {
-      return NextResponse.json({ error: "Attachment URL is not allowed" }, { status: 400 })
+      return NextResponse.json({ error: "Faylni qaytadan biriktiring: bu havoladagi faylni yuborib bo'lmaydi." }, { status: 400 })
     }
     attachments.push({ ...attachment, url: safeUrl })
   }
@@ -79,13 +82,6 @@ export const POST = withAuth<RouteParamsResolved>(async (req, auth, params) => {
     )
     return NextResponse.json(result)
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to send message"
-    const status =
-      message === "Forbidden"
-        ? 403
-        : message === "Conversation not found"
-          ? 404
-          : 400
-    return NextResponse.json({ error: message }, { status })
+    return conversationErrorResponse(error)
   }
 })

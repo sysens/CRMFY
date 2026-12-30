@@ -2,8 +2,8 @@ import Link from "next/link"
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
-  title: "Privacy Policy",
-  description: "CRMFY Privacy Policy",
+  title: "Maxfiylik siyosati",
+  description: "CRMFY maxfiylik siyosati (Privacy Policy)",
 }
 
 export default function PrivacyPolicyPage() {
@@ -13,7 +13,7 @@ export default function PrivacyPolicyPage() {
     <main className="min-h-screen bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50">
       <div className="mx-auto w-full max-w-4xl px-4 py-10 md:px-6 md:py-14">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Privacy Policy</h1>
+          <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Maxfiylik siyosati</h1>
           <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
             Oxirgi yangilangan sana: {updatedAt}
           </p>

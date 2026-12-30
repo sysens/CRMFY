@@ -16,8 +16,10 @@ import type {
   Pipeline,
   Note,
 } from "@/lib/types/api"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
+import { redirectIfSessionExpired } from "@/lib/client/session-expired"
 import { t } from "@/lib/i18n"
-import { toast } from "sonner"
+import { apiErrorText } from "@/lib/shared/api-error-text"
 
 type ApiErrorBody = {
   error?: string
@@ -40,6 +42,11 @@ class ApiError extends Error {
     super(message)
     this.name = "ApiError"
   }
+}
+
+/** Ruxsat yoki sessiya xatosida aniq sabab, qolgan xatolarda sahifaning o'z matni */
+export function getAccessErrorMessage(error: unknown, fallback: string): string {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403) ? error.message : fallback
 }
 
 let csrfToken: string | null = null
@@ -89,35 +96,6 @@ export function clearCsrfToken(): void {
 
 const MUTATING_METHODS = ["POST", "PUT", "PATCH", "DELETE"]
 
-const RESOURCE_LABELS: Record<string, string> = {
-  settings: "sozlamalar",
-  pipelines: "voronkalar",
-  deal_stages: "bitim bosqichlari",
-  lead_stages: "lid bosqichlari",
-  stages: "bosqichlar",
-  deals: "bitimlar",
-  contacts: "kontaktlar",
-  leads: "lidlar",
-  inbox: "xabarlar",
-  analytics: "analitika",
-  members: "xodimlar",
-  workflows: "workflowlar",
-  reports: "hisobotlar",
-  universities: "universitetlar",
-  applications: "arizalar",
-  automations: "avtomatizatsiyalar",
-  tasks: "vazifalar",
-}
-
-const ACTION_LABELS: Record<string, string> = {
-  view: "ko'rish",
-  view_all: "barchasini ko'rish",
-  create: "yaratish",
-  edit: "tahrirlash",
-  delete: "o'chirish",
-  export: "eksport qilish",
-}
-
 function parseRetryAfterSeconds(value: string | null | undefined): number | undefined {
   if (!value) return undefined
   const parsed = Number.parseInt(value, 10)
@@ -125,24 +103,13 @@ function parseRetryAfterSeconds(value: string | null | undefined): number | unde
   return undefined
 }
 
-function normalizePermissionMessage(message: string | undefined, status: number): string | undefined {
-  if (!message) return message
+function getFallbackErrorMessage(status: number): string {
+  if (status === 401) return t("auth.sessionExpired")
+  return t(status === 403 ? "errors.forbidden" : "errors.serverError")
+}
 
-  const trimmed = message.trim()
-  const missingPermissionMatch = /missing permission:?\s*([a-z_]+):([a-z_]+)/i.exec(trimmed)
-  if (missingPermissionMatch) {
-    const resourceKey = missingPermissionMatch[1].toLowerCase()
-    const actionKey = missingPermissionMatch[2].toLowerCase()
-    const resource = RESOURCE_LABELS[resourceKey] ?? resourceKey
-    const action = ACTION_LABELS[actionKey] ?? actionKey
-    return `Sizda ${resource} bo'limini ${action} huquqi yo'q.`
-  }
-
-  if (status === 403 || /forbidden/i.test(trimmed) || /permission/i.test(trimmed)) {
-    return "Sizda bu amalni bajarish huquqi yo'q."
-  }
-
-  return message
+async function readErrorBody(res: Response): Promise<ApiErrorBody> {
+  return ((await res.json().catch(() => null)) ?? {}) as ApiErrorBody
 }
 
 async function request<T>(
@@ -164,70 +131,37 @@ async function request<T>(
     }
   }
 
-  const res = await fetch(url, {
+  let res = await fetchWithNetworkError(url, {
     ...options,
     credentials: "include",
     headers,
   })
+  let errorData = res.ok ? null : await readErrorBody(res)
 
-  const retryAfter = parseRetryAfterSeconds(res.headers.get("retry-after"))
-
-  if (res.status === 403) {
-    const errorData = (await res.json().catch(() => ({}))) as ApiErrorBody
-    const normalizedError = normalizePermissionMessage(errorData.error, res.status)
-    if (errorData.error?.toLowerCase().includes("csrf")) {
-      csrfToken = null
-      const newToken = await fetchCsrfToken()
-      if (newToken) {
-        headers.set("x-csrf-token", newToken)
-      }
-      
-      const retryRes = await fetch(url, {
-        ...options,
-        credentials: "include",
-        headers,
-      })
-      
-      if (!retryRes.ok) {
-        const retryError = (await retryRes.json().catch(() => ({}))) as ApiErrorBody
-        const normalizedRetryError = normalizePermissionMessage(retryError.error, retryRes.status)
-        if (retryRes.status === 401 || retryRes.status === 403) {
-          toast.warning(normalizedRetryError || t("errors.forbidden"))
-        }
-        throw new ApiError(
-          normalizedRetryError || t("errors.serverError"),
-          retryRes.status,
-          retryError.issues,
-          parseRetryAfterSeconds(retryRes.headers.get("retry-after")),
-          retryError.code,
-          retryError
-        )
-      }
-      
-      return retryRes.json()
+  if (res.status === 403 && errorData?.error?.toLowerCase().includes("csrf")) {
+    csrfToken = null
+    const newToken = await fetchCsrfToken()
+    if (newToken) {
+      headers.set("x-csrf-token", newToken)
     }
-    toast.warning(normalizedError || t("errors.forbidden"))
-    throw new ApiError(
-      normalizedError || t("errors.forbidden"),
-      res.status,
-      errorData.issues,
-      retryAfter,
-      errorData.code,
-      errorData
-    )
+
+    res = await fetchWithNetworkError(url, {
+      ...options,
+      credentials: "include",
+      headers,
+    })
+    errorData = res.ok ? null : await readErrorBody(res)
   }
 
-  if (!res.ok) {
-    const errorData = (await res.json().catch(() => ({}))) as ApiErrorBody
-    const normalizedError = normalizePermissionMessage(errorData.error, res.status)
-    if (res.status === 401 || res.status === 403) {
-      toast.warning(normalizedError || t("errors.forbidden"))
-    }
+  if (errorData) {
+    if (res.status === 401) void redirectIfSessionExpired()
+
+    // Sababni chaqiruvchi ko'rsatadi: bu yerda ham toast chiqarilsa, bitta xato ikki marta ko'rinadi
     throw new ApiError(
-      normalizedError || t("errors.serverError"),
+      errorData.error ? apiErrorText(errorData.error, res.status) : getFallbackErrorMessage(res.status),
       res.status,
       errorData.issues,
-      retryAfter,
+      parseRetryAfterSeconds(res.headers.get("retry-after")),
       errorData.code,
       errorData
     )
@@ -374,12 +308,10 @@ export const api = {
   },
 
   upload: {
-    file: async (file: File, entityType?: string, entityId?: string): Promise<{ url: string; processing?: boolean }> => {
+    file: async (file: File): Promise<{ url: string }> => {
       const formData = new FormData()
       formData.append("file", file)
-      if (entityType) formData.append("entityType", entityType)
-      if (entityId) formData.append("entityId", entityId)
-      return request<{ url: string; processing?: boolean }>("/api/upload", {
+      return request<{ url: string }>("/api/upload", {
         method: "POST",
         body: formData,
       })

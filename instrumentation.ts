@@ -22,6 +22,11 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     await import('./sentry.server.config')
 
+    // Formalar API'ning zod xabarlarini foydalanuvchiga ko'rsatadi: standart inglizcha o'rniga o'zbekcha bo'lsin
+    const { z } = await import('zod')
+    const { zodUzbekError } = await import('./lib/shared/zod-locale')
+    z.config({ localeError: zodUzbekError })
+
     if (!shouldStartTelegramBridgeInWebProcess()) {
       logger.info("[instrumentation] Telegram bridge startup skipped in web process")
       return

@@ -1,5 +1,5 @@
 import { TimelineEntityType } from "@/lib/shared/prisma-enums";
-import type { InputJsonValue } from "@prisma/client/runtime/library";
+import type { InputJsonValue } from "@prisma/client/runtime/client";
 import { prisma } from './db';
 import { redis } from './redis';
 import { logger } from './logger';
@@ -125,6 +125,7 @@ type QueuedAppEvent = AppEvent & {
 const EVENT_CHANNEL_PREFIX = 'events:workspace:';
 const EVENT_TTL = 60;
 const appEventsQueue = createQueue<QueuedAppEvent>(APP_EVENTS_QUEUE);
+/** Faqat kodda haqiqatan chiqariladigan eventlar (webhook obunasida ham shular taklif qilinadi). Yangi event chiqarilsa, nomini shu yerga qo'shing. */
 const QUEUED_APP_EVENT_NAMES = new Set<string>([
   "deal.created",
   "deal.stage_changed",
@@ -145,10 +146,8 @@ const QUEUED_APP_EVENT_NAMES = new Set<string>([
   "chat.accept_timeout",
   "email.opened",
   "email.link_clicked",
-  "email.inbound",
   "email.outbound_sent",
   "task.status_changed",
-  "document.sender_signed",
   "document.recipient_signed",
   "document.all_signed",
   "document.viewed",
@@ -156,13 +155,8 @@ const QUEUED_APP_EVENT_NAMES = new Set<string>([
   "payment.invoice_paid",
   "payment.order_paid",
   "payment.link_paid",
-  "delivery.status_changed",
-  "delivery.order_delivered",
   "qr_code.used",
   "resource.reserved",
-  "crm_form.submitted",
-  "customer_meeting.recorded",
-  "customer.returning",
 ]);
 
 function shouldQueueAppEvent(event: AppEvent): boolean {

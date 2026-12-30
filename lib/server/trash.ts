@@ -1,7 +1,12 @@
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
+
+import { TRASH_RETENTION_DAYS } from "../constants"
 import { AuditAction, recordAuditLog } from "./audit-logger"
 import { prisma } from "./db"
 import type { TransactionClient } from "./db/transaction-client"
+import { findFallbackLeadStageId, isDefaultLeadStageId } from "./lead-stages"
 import { logger } from "./logger"
+import { LIVE_PARENT_TASK_WHERE } from "./services/task/task.repository"
 
 export type TrashableModel = 'contact' | 'deal' | 'task' | 'pipeline' | 'stage' | 'webform' | 'note' | 'lead'
 
@@ -19,7 +24,6 @@ const PURGE_ORDER: TrashableModel[] = [
   'note', 'task', 'deal', 'webform', 'lead', 'contact', 'stage', 'pipeline'
 ]
 
-const TRASH_RETENTION_DAYS = 30
 const PURGE_BATCH_SIZE = 200
 const PURGE_MAX_BATCHES_PER_MODEL = 50
 
@@ -71,7 +75,7 @@ function trashDelegate(db: TransactionClient | typeof prisma, model: TrashableMo
 export interface TrashSkippedItem {
   id: string
   /** Nima sababdan o'chirilmadi: hali ham shu yozuvga murojaat qilayotgan bog'liqliklar */
-  referencedBy: Array<'deal' | 'webform' | 'automation_rule' | 'lead'>
+  referencedBy: Array<'deal' | 'webform' | 'automation_rule' | 'lead' | 'application'>
 }
 
 export interface TrashPurgeResult {
@@ -79,7 +83,7 @@ export interface TrashPurgeResult {
   skipped: TrashSkippedItem[]
 }
 
-/** Tiklash bloklandi: ota yozuv (voronka/bosqich) o'chirilgan yoki mavjud emas. */
+/** Tiklash bloklandi: ota yozuv (voronka/bosqich/bitim...) o'chirilgan yoki kontaktning telefoni/emaili band. */
 export class TrashRestoreBlockedError extends Error {
   readonly blockedIds: string[]
 
@@ -118,6 +122,50 @@ async function findLiveParentIds(
 }
 
 /**
+ * Izoh faqat bitim/lid/kontakt ichida ko'rinadi — ularning hammasi savatchada bo'lsa, tiklangan izoh
+ * hech qayerda topilmasdi. Vazifa ham o'zi tegishli yozuv savatchada turganda hech qayerda ko'rinmaydi
+ * (LIVE_PARENT_TASK_WHERE).
+ */
+async function assertRestorableActivity(
+  tx: TransactionClient,
+  type: 'note' | 'task',
+  itemIds: string[],
+  workspaceId: string
+): Promise<void> {
+  const where = { id: { in: itemIds }, workspaceId, deletedAt: { not: null } }
+
+  if (type === 'task') {
+    const tasks: Array<{ id: string }> = await tx.task.findMany({
+      where: { ...where, NOT: LIVE_PARENT_TASK_WHERE },
+      select: { id: true },
+    })
+    if (tasks.length === 0) return
+    throw new TrashRestoreBlockedError(
+      "Vazifani tiklab bo'lmaydi: u bog'langan bitim, lid yoki kontakt savatchada. Avval o'shani tiklang.",
+      tasks.map((task) => task.id)
+    )
+  }
+
+  const parent = { select: { deletedAt: true } } as const
+  const notes: Array<{ id: string } & Record<'deal' | 'lead' | 'contact', { deletedAt: Date | null } | null>> =
+    await tx.note.findMany({
+      where,
+      select: { id: true, deal: parent, lead: parent, contact: parent },
+    })
+  const blockedIds = notes
+    .filter((note) => {
+      const parents = [note.deal, note.lead, note.contact].filter((item) => item !== null)
+      return parents.length > 0 && parents.every((item) => item.deletedAt !== null)
+    })
+    .map((note) => note.id)
+  if (blockedIds.length === 0) return
+  throw new TrashRestoreBlockedError(
+    "Eslatmani tiklab bo'lmaydi: u bog'langan bitim, lid yoki kontakt savatchada. Avval o'shani tiklang.",
+    blockedIds
+  )
+}
+
+/**
  * Bitim / bosqich / veb-formani tiklashdan oldin uning voronkasi va bosqichi hali
  * mavjud (o'chirilmagan) ekanini tekshiradi. Aks holda tiklangan yozuv ko'rinmas
  * (o'chirilgan voronkada) qolib ketardi.
@@ -128,6 +176,7 @@ async function assertRestorableParents(
   itemIds: string[],
   workspaceId: string
 ): Promise<void> {
+  if (type === 'note' || type === 'task') return assertRestorableActivity(tx, type, itemIds, workspaceId)
   if (type !== 'deal' && type !== 'stage' && type !== 'webform') return
 
   let rows: Array<{ id: string; pipelineId: string; stageId?: string }>
@@ -175,6 +224,65 @@ async function assertRestorableParents(
   throw new TrashRestoreBlockedError(message, blockedIds)
 }
 
+/**
+ * Bitim o'chirilganda vazifa va izohlari ham aynan shu `deletedAt` bilan o'chiriladi
+ * (softDeleteDealCascade). Faqat o'shalar tiklanadi — oldinroq alohida o'chirilganlari emas.
+ */
+async function restoreDealChildren(
+  tx: TransactionClient,
+  dealIds: string[],
+  workspaceId: string
+): Promise<void> {
+  const deals: Array<{ id: string; deletedAt: Date | null }> = await tx.deal.findMany({
+    where: { id: { in: dealIds }, workspaceId, deletedAt: { not: null } },
+    select: { id: true, deletedAt: true },
+  })
+
+  for (const deal of deals) {
+    const where = { workspaceId, dealId: deal.id, deletedAt: deal.deletedAt }
+    await tx.task.updateMany({ where, data: { deletedAt: null } })
+    await tx.note.updateMany({ where, data: { deletedAt: null } })
+  }
+}
+
+/**
+ * Lid savatchada yotganda uning maxsus bosqichi o'chirilgan bo'lishi mumkin (deleteLeadStage faqat jonli
+ * lidlarni ko'chiradi) — u holda lid hech qaysi ustunda ko'rinmasdi, shuning uchun o'sha qoida bilan ko'chiriladi.
+ */
+async function moveLeadsFromDeletedStages(
+  tx: TransactionClient,
+  leadIds: string[],
+  workspaceId: string
+): Promise<void> {
+  const where = { id: { in: leadIds }, workspaceId, deletedAt: { not: null } }
+  const leads: Array<{ status: string }> = await tx.lead.findMany({
+    where,
+    select: { status: true },
+    distinct: ["status"],
+  })
+  const customStageIds = leads.map((lead) => lead.status).filter((status) => !isDefaultLeadStageId(status))
+  if (customStageIds.length === 0) return
+
+  const stages = await tx.stage.findMany({
+    where: { workspaceId, id: { in: customStageIds } },
+    select: { id: true, pipelineId: true, stageType: true, deletedAt: true, pipeline: { select: { deletedAt: true } } },
+  })
+
+  for (const stageId of customStageIds) {
+    const stage = stages.find((item) => item.id === stageId)
+    const pipelineIsLive = stage !== undefined && stage.pipeline.deletedAt === null
+    if (pipelineIsLive && stage.deletedAt === null) continue
+
+    await tx.lead.updateMany({
+      where: { ...where, status: stageId },
+      data: {
+        status: (pipelineIsLive && (await findFallbackLeadStageId(tx, workspaceId, stage))) || "NEW",
+        statusChangedAt: new Date(),
+      },
+    })
+  }
+}
+
 export async function restoreTrashItems(
   tx: TransactionClient,
   type: TrashableModel,
@@ -186,11 +294,23 @@ export async function restoreTrashItems(
   }
 
   await assertRestorableParents(tx, type, itemIds, workspaceId)
+  if (type === 'deal') await restoreDealChildren(tx, itemIds, workspaceId)
+  if (type === 'lead') await moveLeadsFromDeletedStages(tx, itemIds, workspaceId)
 
-  return trashDelegate(tx, type).updateMany({
-    where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
-    data: { deletedAt: null },
-  })
+  try {
+    return await trashDelegate(tx, type).updateMany({
+      where: { id: { in: itemIds }, workspaceId, deletedAt: { not: null } },
+      data: { deletedAt: null },
+    })
+  } catch (error) {
+    if (type === 'contact' && error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
+      throw new TrashRestoreBlockedError(
+        "Kontaktni tiklab bo'lmaydi: uning telefoni yoki emaili boshqa kontaktda ishlatilmoqda.",
+        itemIds
+      )
+    }
+    throw error
+  }
 }
 
 function addReference(
@@ -305,11 +425,30 @@ async function findPipelineReferences(
   return references
 }
 
+/** Kontakt o'chsa arizalari (to'lov, viza va muddatlari bilan) cascade orqali yo'qoladi. */
+async function findContactReferences(
+  tx: TransactionClient,
+  workspaceId: string,
+  contactIds: string[]
+): Promise<Map<string, Set<TrashSkippedItem['referencedBy'][number]>>> {
+  const references = new Map<string, Set<TrashSkippedItem['referencedBy'][number]>>()
+  if (contactIds.length === 0) return references
+
+  const applications: Array<{ contactId: string }> = await tx.application.findMany({
+    where: { workspaceId, contactId: { in: contactIds } },
+    select: { contactId: true },
+    distinct: ["contactId"],
+  })
+  for (const row of applications) addReference(references, row.contactId, 'application')
+
+  return references
+}
+
 /**
  * Trash'dagi yozuvlarni butunlay o'chiradi. Voronka/bosqichlar hali biror bitim
  * (o'chirilgan bitimlar ham), veb-forma, avtomatlashtirish qoidasi yoki lid tomonidan
- * ishlatilayotgan bo'lsa O'CHIRILMAYDI (cascade orqali jonli bitimlar yo'qolmasligi
- * uchun) — ular `skipped` ro'yxatida qaytariladi.
+ * ishlatilayotgan bo'lsa, kontaktda esa ariza bo'lsa O'CHIRILMAYDI (cascade orqali jonli
+ * yozuvlar yo'qolmasligi uchun) — ular `skipped` ro'yxatida qaytariladi.
  */
 export async function permanentlyDeleteTrashItems(
   tx: TransactionClient,
@@ -326,7 +465,7 @@ export async function permanentlyDeleteTrashItems(
   let candidateIds = Array.from(new Set(itemIds))
   const skipped: TrashSkippedItem[] = []
 
-  if (type === 'pipeline' || type === 'stage') {
+  if (type === 'pipeline' || type === 'stage' || type === 'contact') {
     const trashed = await trashDelegate(tx, type).findMany({
       where: { id: { in: candidateIds }, workspaceId, deletedAt: deletedAtFilter },
       select: { id: true, workspaceId: true },
@@ -337,7 +476,9 @@ export async function permanentlyDeleteTrashItems(
     const references =
       type === 'pipeline'
         ? await findPipelineReferences(tx, workspaceId, trashedIds)
-        : await findStageReferences(tx, workspaceId, trashedIds)
+        : type === 'stage'
+          ? await findStageReferences(tx, workspaceId, trashedIds)
+          : await findContactReferences(tx, workspaceId, trashedIds)
 
     candidateIds = []
     for (const id of trashedIds) {
@@ -359,6 +500,37 @@ export async function permanentlyDeleteTrashItems(
     if (candidateIds.length === 0) {
       return { count: 0, skipped }
     }
+  }
+
+  if (type === 'deal') {
+    // Bitim bilan savatchaga tushgan vazifa va izohlar RESTRICT FK orqali uni o'chirishga qo'ymaydi
+    const where = {
+      workspaceId,
+      dealId: { in: candidateIds },
+      deal: { deletedAt: deletedAtFilter },
+      deletedAt: deletedAtFilter,
+    }
+    await tx.task.deleteMany({ where })
+    await tx.note.deleteMany({ where })
+  }
+
+  // Savatchadagi lid/kontaktning o'chirilmagan vazifalari hech qayerda ko'rinmaydi: foydalanuvchi ularni
+  // o'zi o'chira olmaydi, RESTRICT FK esa lid yoki kontaktni abadiy savatchada ushlab turardi
+  if (type === 'lead') {
+    await tx.task.deleteMany({
+      where: { workspaceId, deletedAt: null, dealId: null, leadId: { in: candidateIds }, lead: { deletedAt: deletedAtFilter } },
+    })
+  } else if (type === 'contact') {
+    await tx.task.deleteMany({
+      where: {
+        workspaceId,
+        deletedAt: null,
+        dealId: null,
+        leadId: null,
+        contactId: { in: candidateIds },
+        contact: { deletedAt: deletedAtFilter },
+      },
+    })
   }
 
   const result = await trashDelegate(tx, type).deleteMany({

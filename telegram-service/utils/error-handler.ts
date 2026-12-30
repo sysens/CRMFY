@@ -3,6 +3,8 @@ import { logger } from './logger'
 export enum TelegramErrorCode {
   AUTH_KEY_UNREGISTERED = 'AUTH_KEY_UNREGISTERED',
   SESSION_EXPIRED = 'SESSION_EXPIRED',
+  PHONE_NUMBER_INVALID = 'PHONE_NUMBER_INVALID',
+  PHONE_NUMBER_BANNED = 'PHONE_NUMBER_BANNED',
   PHONE_CODE_INVALID = 'PHONE_CODE_INVALID',
   PHONE_CODE_EXPIRED = 'PHONE_CODE_EXPIRED',
   PASSWORD_HASH_INVALID = 'PASSWORD_HASH_INVALID',
@@ -18,6 +20,8 @@ export interface SafeError {
   code: TelegramErrorCode
   message: string
   retryable: boolean
+  /** Known only for rate limits: the next attempt before that fails too. */
+  waitSeconds?: number
 }
 
 interface ToSafeErrorOptions {
@@ -106,19 +110,52 @@ export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): S
     return safeError
   }
 
-  // Rate limiting
-  if (errorMessage.includes('FLOOD_WAIT')) {
-    const match = errorMessage.match(/FLOOD_WAIT_(\d+)/)
-    const seconds = match ? parseInt(match[1]) : 60
+  if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
     safeError = {
-      code: TelegramErrorCode.FLOOD_WAIT,
-      message: `Juda ko'p so'rov. ${seconds} soniyadan keyin qayta urinib ko'ring.`,
-      retryable: true,
+      code: TelegramErrorCode.PHONE_NUMBER_INVALID,
+      message: 'Telefon raqami noto\'g\'ri. Uni davlat kodi bilan kiriting.',
+      retryable: false,
     }
     logSafeError(error, safeError, shouldLog)
     return safeError
   }
-  
+
+  if (errorMessage.includes('PHONE_NUMBER_BANNED')) {
+    safeError = {
+      code: TelegramErrorCode.PHONE_NUMBER_BANNED,
+      message: 'Telegram bu raqamni bloklagan. Boshqa raqamni ulang.',
+      retryable: false,
+    }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
+  // Rate limiting. GramJS words a flood wait as "A wait of N seconds is required" and keeps N in `seconds`.
+  const waitSeconds =
+    error instanceof Error && 'seconds' in error && typeof error.seconds === 'number' ? error.seconds : undefined
+
+  if (errorMessage.includes('TOO_MANY_REQUESTS') || errorMessage.includes('PHONE_NUMBER_FLOOD')) {
+    safeError = {
+      code: TelegramErrorCode.FLOOD_WAIT,
+      message: 'Bu raqamga kod yaqinda so\'ralgan. Birozdan keyin qayta urinib ko\'ring.',
+      retryable: true,
+      waitSeconds,
+    }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
+  if (waitSeconds !== undefined) {
+    safeError = {
+      code: TelegramErrorCode.FLOOD_WAIT,
+      message: `Juda ko'p so'rov. ${waitSeconds} soniyadan keyin qayta urinib ko'ring.`,
+      retryable: true,
+      waitSeconds,
+    }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
   // Network errors
   if (errorMessage.includes('ETIMEDOUT') || errorMessage.includes('ECONNREFUSED') || errorMessage.includes('ENOTFOUND')) {
     safeError = {
@@ -182,6 +219,9 @@ export function isAuthError(error: unknown): boolean {
     errorMessage.includes('AUTH_KEY') ||
     errorMessage.includes('Session not authorized') ||
     errorMessage.includes('SESSION_REVOKED') ||
+    errorMessage.includes('SESSION_EXPIRED') ||
+    // \b: INPUT_USER_DEACTIVATED is about the recipient, not about this account.
+    /\bUSER_DEACTIVATED/.test(errorMessage) ||
     errorMessage.includes('SESSION_PASSWORD') ||
     errorMessage.includes('PHONE_CODE') ||
     errorMessage.includes('PASSWORD_HASH')

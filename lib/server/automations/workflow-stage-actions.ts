@@ -1,5 +1,7 @@
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
+import { moveDealToStage } from "@/lib/server/services/deal/deal-transition"
+import { softDeleteDealCascade } from "@/lib/server/services/deal/deal.repository"
 import { TIMELINE_ENTITY_DEAL } from "./crm-action-utils"
 import type {
   ChangePipelineActionConfig,
@@ -9,26 +11,10 @@ import type {
 import type { AutomationContext } from "./types"
 
 export async function handleChangeStageAction(config: ChangeStageActionConfig, { ctx, deal }: AutomationContext) {
-  if (deal.stageId === config.stageId) return
+  const move = await moveDealToStage({ workspaceId: ctx.workspaceId, dealId: deal.id, stageId: config.stageId })
+  if (!move) return
 
-  const stage = await prisma.stage.findFirst({
-    where: { id: config.stageId, workspaceId: ctx.workspaceId, deletedAt: null },
-    select: { id: true, pipelineId: true },
-  })
-  if (!stage) return
-
-  await prisma.deal.update({
-    where: { id: deal.id, workspaceId: ctx.workspaceId },
-    data: { stageId: stage.id, pipelineId: stage.pipelineId, stageChangedAt: new Date() },
-  })
-
-  const payload = {
-    fromStageId: deal.stageId,
-    toStageId: stage.id,
-    fromPipelineId: deal.pipelineId,
-    toPipelineId: stage.pipelineId,
-    via: "automation",
-  }
+  const payload = { ...move, via: "automation" }
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -71,10 +57,8 @@ export async function handleChangePipelineAction(config: ChangePipelineActionCon
 }
 
 export async function handleDeleteCrmItemAction(_config: DeleteCrmItemActionConfig, { ctx, deal }: AutomationContext) {
-  await prisma.deal.update({
-    where: { id: deal.id, workspaceId: ctx.workspaceId },
-    data: { deletedAt: new Date() },
-  })
+  // Qo'lda o'chirishdagi kabi vazifa va izohlari ham savatchaga tushadi (va bitim bilan birga tiklanadi)
+  if ((await softDeleteDealCascade(ctx.workspaceId, deal.id, new Date())) === 0) return
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,

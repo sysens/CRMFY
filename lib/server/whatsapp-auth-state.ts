@@ -228,7 +228,11 @@ export async function getPrismaAuthState(channelAccountId: string): Promise<What
         return data
       },
       set: async (data: SignalDataSet) => {
-        const categories = data as unknown as Record<string, Record<string, unknown> | null | undefined>
+        // Baileys 7.2+ har bir xabar uchun muddatsiz sir yozadi. Bu yerda barcha kalitlar bitta blob
+        // bo'lib qayta yoziladi, shuning uchun ular saqlanmaydi (Baileys oxirgilarini xotirada tutadi).
+        const { "message-secret": _messageSecrets, ...stored } = data
+        if (Object.keys(stored).length === 0) return
+        const categories = stored as unknown as Record<string, Record<string, unknown> | null | undefined>
         for (const category in categories) {
           const entries = categories[category]
           if (!entries) continue

@@ -144,7 +144,9 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
         const safe = toSafeError(error)
         const status = safe.code === 'NETWORK_ERROR' ? 503 : 500
         res.writeHead(status, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ success: false, error: safe.message, code: safe.code }))
+        res.end(
+          JSON.stringify({ success: false, error: safe.message, code: safe.code, waitSeconds: safe.waitSeconds })
+        )
         return
       }
     }

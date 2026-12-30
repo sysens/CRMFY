@@ -1,8 +1,9 @@
 import { validateActionConfig } from "@/lib/server/automations"
+import { NotFoundError } from "@/lib/server/errors"
 import { automationRuleService } from "@/lib/server/services/automation-rule"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import type { ActionType } from "@/lib/types/automation"
-import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import * as repository from "./automation-test-run.repository"
 import type { AutomationDryRunInput, AutomationRunListFilters } from "./automation-test-run.types"
 
@@ -31,6 +32,18 @@ function summarizeAction(actionType: string): string {
   switch (actionType) {
     case "create_task":
       return "Vazifa yaratilardi"
+    case "add_tag":
+      return "Bitimga teg qo‘shilardi"
+    case "remove_tag":
+      return "Bitimdan teg olib tashlanardi"
+    case "complete_task":
+      return "Vazifa yakunlanardi"
+    case "send_ad_event":
+      return "Reklama kabinetiga hodisa yuborilardi"
+    case "send_telegram_to_employee":
+      return "Xodimga Telegram xabari yuborilardi"
+    case "validate_application_documents":
+      return "Ariza hujjatlari to‘liqligi tekshirilardi"
     case "complete_deal_tasks":
       return "Bitimga bog‘langan ochiq vazifalar yakunlanardi"
     case "schedule_activity":
@@ -172,7 +185,7 @@ export class AutomationTestRunService {
   async createDryRun(input: AutomationDryRunInput) {
     const rule = await automationRuleService.getById(input.workspaceId, input.ruleId)
     if (!rule) {
-      throw new Error("Automation rule not found")
+      throw new NotFoundError("Automation rule")
     }
 
     if (rule.kind === "trigger") {
@@ -227,7 +240,7 @@ export class AutomationTestRunService {
           ].includes(action.type),
           summary: summarizeAction(action.type),
         },
-        error: parsed.success ? null : parsed.error.message,
+        error: parsed.success ? null : `Sozlamasi noto‘g‘ri: ${parsed.error.issues.map((issue) => issue.path.join(".")).join(", ")}`,
       }
     })
 
@@ -242,7 +255,7 @@ export class AutomationTestRunService {
         steps: steps.length,
         externalDeliverySkipped: true,
       },
-      hasInvalidStep ? "One or more actions have invalid configuration" : null
+      hasInvalidStep ? "Ayrim amallarning sozlamasi noto‘g‘ri" : null
     )
   }
 }

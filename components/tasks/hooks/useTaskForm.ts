@@ -5,18 +5,11 @@
  */
 
 import { useState } from 'react'
+import { format } from 'date-fns'
 import { toast } from 'sonner'
 import type { Task } from '../types'
 import { logger } from '@/lib/utils/logger'
-import { api } from '@/lib/client/api'
-
-// Simple sanitization function (alternative to DOMPurify for server-side rendering)
-function sanitizeInput(input: string): string {
-  return input
-    .trim()
-    .replace(/[<>]/g, '') // Remove < and > to prevent basic XSS
-    .slice(0, 1000) // Limit length
-}
+import { api, ApiError } from '@/lib/client/api'
 
 interface TaskFormData {
   title: string
@@ -32,19 +25,20 @@ interface TaskFormData {
   reminderTime: string
 }
 
-const initialFormState: TaskFormData = {
+const createInitialFormState = (): TaskFormData => ({
   title: '',
   description: '',
   type: 'call',
-  dueDate: new Date().toISOString().slice(0, 10),
-  dueTime: '09:00',
+  dueDate: format(new Date(), 'yyyy-MM-dd'),
+  // Kun oxiri: bugungi vazifa saqlangan zahoti "Kechikkan" bo'lib qolmasin (lid oynasida ham shunday)
+  dueTime: '23:59',
   contact: null,
   deal: null,
   owner: null,
   assignees: [],
   reminderDate: '',
   reminderTime: '',
-}
+})
 
 interface UseTaskFormReturn {
   form: TaskFormData
@@ -55,11 +49,11 @@ interface UseTaskFormReturn {
 }
 
 export function useTaskForm(): UseTaskFormReturn {
-  const [form, setForm] = useState<TaskFormData>(initialFormState)
+  const [form, setForm] = useState<TaskFormData>(createInitialFormState)
   const [saving, setSaving] = useState(false)
 
   const resetForm = () => {
-    setForm(initialFormState)
+    setForm(createInitialFormState())
   }
 
   const handleCreate = async (e: React.FormEvent, onSuccess: () => void) => {
@@ -81,8 +75,8 @@ export function useTaskForm(): UseTaskFormReturn {
 
       const payload = {
         type: form.type,
-        title: form.title ? sanitizeInput(form.title) : undefined,
-        description: form.description ? sanitizeInput(form.description) : undefined,
+        title: form.title.trim() || undefined,
+        description: form.description.trim() || undefined,
         dueAt: dueAt.toISOString(),
         contactId: form.contact?.id,
         dealId: form.deal?.id,
@@ -92,11 +86,12 @@ export function useTaskForm(): UseTaskFormReturn {
       }
       await api.tasks.create(payload as Parameters<typeof api.tasks.create>[0])
 
+      toast.success('Vazifa yaratildi')
       resetForm()
       onSuccess()
     } catch (err) {
       logger.error('Vazifa yaratishda xatolik', err, { form })
-      toast.error('Vazifa yaratishda xatolik')
+      toast.error(err instanceof ApiError ? err.message : 'Vazifa yaratishda xatolik')
     } finally {
       setSaving(false)
     }

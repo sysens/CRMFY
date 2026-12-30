@@ -1,7 +1,8 @@
 // Test script to check what the kanban API actually returns
 import { PrismaClient } from '@prisma/client'
+import { createPgAdapter } from '../lib/server/db/adapter'
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 interface TestStageRow {
   id: string

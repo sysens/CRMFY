@@ -1,7 +1,8 @@
 import { PrismaClient } from '@prisma/client'
+import { createPgAdapter } from "@/lib/server/db/adapter"
 import { StageType } from "@/lib/shared/prisma-enums"
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 async function main() {
   console.log('Creating default pipelines for workspaces...')

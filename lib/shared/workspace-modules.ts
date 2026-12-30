@@ -31,7 +31,7 @@ export const WORKSPACE_MODULES: Record<WorkspaceModuleKey, WorkspaceModuleDefini
     key: "tr_residence",
     label: "Turkiya yashash ruxsatnomasi",
     description:
-      "e-ikamet randevu holatini tekshirish, mijoz randevu ma'lumotlari va Ozpermit mijoz portali integratsiyasi.",
+      "e-ikamet randevu PDF'idan ma'lumotlarni o'qish, mijoz randevu ma'lumotlari va Ozpermit mijoz portali integratsiyasi.",
     permissionResources: [],
   },
 }

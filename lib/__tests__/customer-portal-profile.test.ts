@@ -61,16 +61,35 @@ function profile(): CustomerProfile {
     ],
     leads: [],
     deals: [],
-    applications: [],
-    stats: { leads: 0, deals: 0, applications: 0, documents: 0, files: 2, calls: 1 },
+    applications: [
+      {
+        id: "a1",
+        status: "SUBMITTED",
+        statusLabel: "Topshirildi",
+        visaStatus: null,
+        notes: "@Ali mijoz to'lovni kechiktiryapti",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        statusChangedAt: "2026-01-01T00:00:00.000Z",
+        submittedAt: null,
+        acceptedAt: null,
+        university: { id: "un1", name: "Universitet" },
+        program: { id: "p1", name: "Dastur", degree: "bachelor" },
+        deal: null,
+        paymentCount: 0,
+        deadlineCount: 0,
+      },
+    ],
+    stats: { leads: 0, deals: 0, applications: 1, documents: 0, files: 2, calls: 1 },
   }
 }
 
 describe("toCustomerPortalProfile", () => {
-  it("strips custom fields, call recordings, extensions and staff emails", () => {
+  it("strips custom fields, call recordings, extensions, staff emails and application notes", () => {
     const staff = profile()
     const portal = toCustomerPortalProfile(staff)
 
+    expect(portal.applications[0]).toMatchObject({ id: "a1", status: "SUBMITTED", notes: null })
     expect(portal.customFields).toEqual([])
     expect(portal.files.map((file) => file.id)).toEqual(["d1"])
     expect(portal.stats.files).toBe(1)

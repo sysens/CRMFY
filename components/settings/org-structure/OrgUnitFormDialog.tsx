@@ -80,8 +80,9 @@ export function OrgUnitFormDialog({
           ) : null}
 
           <div className="space-y-2">
-            <Label>Nomi</Label>
+            <Label htmlFor="org-unit-name">Nomi</Label>
             <Input
+              id="org-unit-name"
               value={values.name}
               onChange={(event) => onChange({ ...values, name: event.target.value })}
               placeholder="Nom kiriting"
@@ -114,8 +115,9 @@ export function OrgUnitFormDialog({
 
           {effectiveType === "BRANCH" ? (
             <div className="space-y-2">
-              <Label>Manzil</Label>
+              <Label htmlFor="org-unit-address">Manzil</Label>
               <Input
+                id="org-unit-address"
                 value={values.address ?? ""}
                 onChange={(event) => onChange({ ...values, address: event.target.value || null })}
                 placeholder="Ixtiyoriy manzil"
@@ -168,9 +170,12 @@ export function OrgUnitFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>Tartib raqami</Label>
+            <Label htmlFor="org-unit-sort-order">Tartib raqami</Label>
             <Input
+              id="org-unit-sort-order"
               type="number"
+              min={-100000}
+              max={100000}
               value={String(values.sortOrder)}
               onChange={(event) =>
                 onChange({ ...values, sortOrder: Number.parseInt(event.target.value || "0", 10) || 0 })
@@ -180,10 +185,10 @@ export function OrgUnitFormDialog({
 
           <div className="flex items-center justify-between rounded-lg border px-3 py-2 sm:col-span-2">
             <div className="space-y-0.5">
-              <Label>Faol holat</Label>
+              <Label htmlFor="org-unit-active">Faol holat</Label>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">O'chirilsa, ro'yxatda ko'rinadi, lekin faol hisoblanmaydi.</p>
             </div>
-            <Switch checked={values.isActive} onCheckedChange={(isActive) => onChange({ ...values, isActive })} />
+            <Switch id="org-unit-active" checked={values.isActive} onCheckedChange={(isActive) => onChange({ ...values, isActive })} />
           </div>
         </div>
 

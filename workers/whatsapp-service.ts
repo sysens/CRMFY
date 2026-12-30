@@ -50,6 +50,7 @@ const connectSchema = z.object({
 
 const disconnectSchema = z.object({
   channelAccountId: channelAccountIdSchema,
+  logout: z.boolean().optional(),
 })
 
 const loadTestInboundSchema = z.object({
@@ -146,7 +147,9 @@ app.post("/api/whatsapp/send", verifyInternalRequest, async (req, res) => {
     res.json({ success: true, messageId: result?.key?.id })
   } catch (error) {
     logger.error({ err: error }, "WhatsApp send error")
-    res.status(500).json({ error: "Failed to send message" })
+    // 503 = xabar WhatsApp'ga umuman ketmagan, navbat xavfsiz qayta urinishi mumkin.
+    const notConnected = error instanceof Error && error.message === "WhatsApp client not connected"
+    res.status(notConnected ? 503 : 500).json({ error: "Failed to send message" })
   }
 })
 
@@ -173,7 +176,7 @@ app.post("/api/whatsapp/disconnect", verifyInternalRequest, async (req, res) => 
   }
 
   try {
-    await disconnectClient(parsed.data.channelAccountId)
+    await disconnectClient(parsed.data.channelAccountId, { logout: parsed.data.logout })
     res.json({ success: true })
   } catch (error) {
     logger.error({ err: error }, "WhatsApp disconnect error")

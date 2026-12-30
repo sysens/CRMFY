@@ -1,4 +1,3 @@
-import { randomUUID } from "crypto"
 import { emitEvent } from "../events"
 import type {
   CancelReservationActionConfig,
@@ -22,7 +21,8 @@ export async function handleReserveResourceAction(
   config: ReserveResourceActionConfig,
   { ctx, deal }: AutomationContext
 ) {
-  const reservationKey = config.reservationKey ? renderAutomationTemplate(config.reservationKey, deal) : randomUUID()
+  // Bekor qilish roboti ham kalitsiz holatda bitim ID'sini qidiradi.
+  const reservationKey = config.reservationKey ? renderAutomationTemplate(config.reservationKey, deal) : deal.id
   const resourceKey = renderAutomationTemplate(config.resourceKey, deal)
   const startsAt = new Date(Date.now() + config.startsInMinutes * 60_000)
   const endsAt = new Date(startsAt.getTime() + config.durationMinutes * 60_000)

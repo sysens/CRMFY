@@ -41,6 +41,7 @@ import { Notes } from '@/components/Notes';
 import { cn } from '@/lib/utils';
 import { Timeline } from '@/components/Timeline';
 import { downloadFile, printFile } from '@/lib/client/file-actions';
+import { formatUzDate } from '@/lib/shared/uz-date';
 import { SipCallButton } from '@/components/telephony/SipCallButton';
 import { getContactIdentityDisplayValue } from '@/components/contacts/hooks/useContacts';
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
@@ -48,6 +49,7 @@ import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 interface ContactDetailModalProps {
   contact: Contact;
   customFields: CustomFieldDefinition[];
+  canEdit: boolean;
   onClose: () => void;
   onEdit: () => void;
   onArchive: () => void;
@@ -56,6 +58,7 @@ interface ContactDetailModalProps {
 export function ContactDetailModal({
   contact,
   customFields,
+  canEdit,
   onClose,
   onEdit,
   onArchive,
@@ -92,15 +95,7 @@ export function ContactDetailModal({
 
   const getInitials = () => displayName.slice(0, 2).toUpperCase();
 
-  const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleDateString('uz-UZ', {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
+  const formatDate = (dateStr: string) => formatUzDate(dateStr, { month: 'long', time: true, year: true });
 
   const getCustomFieldValue = (field: CustomFieldDefinition) => {
     const cf = contact.customFields.find((current) => current.fieldId === field.id);
@@ -119,7 +114,7 @@ export function ContactDetailModal({
     if (cf.valueString !== null) return cf.valueString;
     if (cf.valueNumber !== null) return cf.valueNumber;
     if (cf.valueBool !== null) return cf.valueBool ? 'Ha' : 'Yo\'q';
-    if (cf.valueDate !== null) return new Date(cf.valueDate).toLocaleDateString();
+    if (cf.valueDate !== null) return formatUzDate(cf.valueDate, { month: 'long', year: true });
     if (cf.valueJson !== null) {
       if (
         typeof cf.valueJson === 'object' &&
@@ -162,24 +157,29 @@ export function ContactDetailModal({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" onClick={onEdit} className="rounded-xl gap-2">
-                <Edit2 size={14} />
-                Tahrirlash
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={onArchive}
-                className={cn(
-                  'rounded-xl',
-                  isArchived
-                    ? 'text-emerald-600 hover:text-emerald-700'
-                    : 'text-amber-600 hover:text-amber-700'
-                )}
-              >
-                {isArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
-              </Button>
-              <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full">
+              {canEdit && (
+                <>
+                  <Button variant="outline" size="sm" onClick={onEdit} className="rounded-xl gap-2">
+                    <Edit2 size={14} />
+                    Tahrirlash
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={onArchive}
+                    aria-label={isArchived ? 'Tiklash' : 'Arxivlash'}
+                    className={cn(
+                      'rounded-xl',
+                      isArchived
+                        ? 'text-emerald-600 hover:text-emerald-700'
+                        : 'text-amber-600 hover:text-amber-700'
+                    )}
+                  >
+                    {isArchived ? <ArchiveRestore size={14} /> : <Archive size={14} />}
+                  </Button>
+                </>
+              )}
+              <Button variant="ghost" size="icon" onClick={onClose} aria-label="Yopish" className="rounded-full">
                 <X size={20} />
               </Button>
             </div>
@@ -223,7 +223,7 @@ export function ContactDetailModal({
                       <Mail size={18} className="text-neutral-500 dark:text-neutral-400 mt-0.5" />
                       <div>
                         <p className="text-xs text-neutral-500 dark:text-neutral-400">Elektron pochta</p>
-                        <a href={`mailto:${contact.email}`} className="text-orange-500 hover:underline">
+                        <a href={`mailto:${contact.email}`} className="text-primary hover:underline">
                           {contact.email}
                         </a>
                       </div>
@@ -282,7 +282,7 @@ export function ContactDetailModal({
                     <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3">
                       <ArrowRight size={18} className="text-neutral-500 dark:text-neutral-400 mt-0.5" />
                       <div>
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Lead manbasi</p>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Lid manbasi</p>
                         <p className="text-sm text-neutral-950 dark:text-neutral-50">{contact.leadSource.name}</p>
                       </div>
                     </div>
@@ -324,6 +324,21 @@ export function ContactDetailModal({
                       <div>
                         <p className="text-xs text-neutral-500 dark:text-neutral-400">Dastur</p>
                         <p className="text-sm text-neutral-950 dark:text-neutral-50">{contact.program.name}</p>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isEnabled('tr_residence') && (contact.randevuRegistrationNumber || contact.randevuDocumentNumber) ? (
+                    <div className="flex items-start gap-3 rounded-xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3">
+                      <FileText size={18} className="text-neutral-500 dark:text-neutral-400 mt-0.5" />
+                      <div>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400">Randevu</p>
+                        <p className="text-sm text-neutral-950 dark:text-neutral-50">
+                          Ro&apos;yxat raqami: {contact.randevuRegistrationNumber || '—'}
+                        </p>
+                        <p className="text-sm text-neutral-950 dark:text-neutral-50">
+                          Hujjat raqami: {contact.randevuDocumentNumber || '—'}
+                        </p>
                       </div>
                     </div>
                   ) : null}
@@ -376,7 +391,7 @@ export function ContactDetailModal({
                                         href={(value as { url: string }).url}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="flex min-w-0 items-center gap-2 text-orange-500 hover:underline"
+                                        className="flex min-w-0 items-center gap-2 text-primary hover:underline"
                                       >
                                         <FileText size={14} className="shrink-0" />
                                         <span className="truncate">
@@ -435,7 +450,7 @@ export function ContactDetailModal({
               <TabsContent value="notes" className="mt-0 animate-in fade-in slide-in-from-bottom-4 duration-300">
                 <Card className="rounded-2xl border-border/70 shadow-sm">
                   <CardContent className="pt-6">
-                    <Notes entityType="contact" entityId={contact.id} />
+                    <Notes entityType="contact" entityId={contact.id} canAdd={canEdit} />
                   </CardContent>
                 </Card>
               </TabsContent>

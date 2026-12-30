@@ -68,8 +68,9 @@ function parseDate(value: string | number | null | undefined): Date | null {
     return parseDate(numeric)
   }
 
-  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(trimmed)
-    ? trimmed.replace(" ", "T")
+  // Utel vaqtni mintaqasiz, Toshkent vaqti bilan yuboradi (server UTC'da ishlasa ham 5 soatga surilmasin).
+  const normalized = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)
+    ? `${trimmed.replace(" ", "T")}+05:00`
     : trimmed
   const date = new Date(normalized)
   return Number.isNaN(date.getTime()) ? null : date
@@ -135,7 +136,7 @@ export function phoneSearchCandidates(value: string | null): string[] {
   if (digits.length >= 9) {
     candidates.add(digits.slice(-9))
   }
-  if (digits.length >= 12) {
+  if (digits.length > UZ_NATIONAL_NUMBER_LENGTH) {
     candidates.add(`+${digits}`)
   }
   if (digits.length === UZ_NATIONAL_NUMBER_LENGTH) {
@@ -182,6 +183,8 @@ function inferDirection(input: {
     if (fromCdr) return fromCdr
   }
   const cdrTypeText = typeof cdrType === "object" && cdrType !== null ? null : stringValue(cdrType)
+  // "internal" ham "in"ni o'z ichiga oladi, shuning uchun birinchi tekshiriladi.
+  if (cdrTypeText?.toLowerCase().includes("internal")) return CallDirection.internal
   if (cdrTypeText?.toLowerCase().includes("out")) return CallDirection.outgoing
   if (cdrTypeText?.toLowerCase().includes("in")) return CallDirection.incoming
 
@@ -193,9 +196,13 @@ function inferDirection(input: {
 
 function statusFromHistory(history: UtelCallHistoryRecord | null): CallStatus | null {
   const statusNumber = history?.status?.number
-  const statusName = history?.status?.name?.toLowerCase()
-  if (statusNumber === 1 || statusName?.includes("answer")) return CallStatus.answered
-  if (statusNumber === 2 || statusName?.includes("not")) return CallStatus.missed
+  if (statusNumber === 1) return CallStatus.answered
+  if (statusNumber === 2) return CallStatus.missed
+
+  // "Not answered" ham "answer"ni o'z ichiga oladi, shuning uchun inkor birinchi tekshiriladi.
+  const statusName = history?.status?.name?.trim().toLowerCase() ?? ""
+  if (/\bnot\b|(not?\s*|un)answer|miss/.test(statusName)) return CallStatus.missed
+  if (statusName.includes("answer")) return CallStatus.answered
   return null
 }
 
@@ -204,7 +211,8 @@ function inferStatus(eventName: UtelWebhookEvent, data: UtelWebhookData, history
   if (fromHistory) return fromHistory
 
   if (eventName === "call_saved" || eventName === "call_ended" || eventName === "dial_ended") {
-    if (data.call?.connected === false) return CallStatus.missed
+    // Yakunda `connected: false` gaplashilgan qo'ng'iroqda ham keladi — gaplashish vaqti hal qiladi.
+    if (data.call?.connected === false && positiveInt(data.call.cdr?.conversation) === 0) return CallStatus.missed
     return CallStatus.ended
   }
   if (eventName === "dial_answered") return CallStatus.answered
@@ -231,19 +239,19 @@ function ownerExtensionFromData(input: {
   src: string | null
   dst: string | null
 }): string | null {
-  if (input.history) {
-    if (input.direction === CallDirection.incoming && isShortExtension(input.dst)) return input.dst
-    if (input.direction === CallDirection.outgoing && isShortExtension(input.src)) return input.src
-  }
-
-  return pickFirst(
-    input.call?.cdr?.last_answered,
-    channelCallerNumber(input.data.destChannel),
-    input.call?.exten,
-    input.call?.extension,
-    input.direction === CallDirection.incoming && isShortExtension(input.dst) ? input.dst : null,
-    input.direction === CallDirection.outgoing && isShortExtension(input.src) ? input.src : null,
-  )
+  // Chiquvchi qo'ng'iroqda operator — teruvchi tomon; destChannel/exten/last_answered mijoz raqamini saqlaydi.
+  const candidates =
+    input.direction === CallDirection.outgoing
+      ? [input.src, input.call?.src, channelCallerNumber(input.data.channel)]
+      : [
+          input.history ? input.dst : null,
+          input.call?.cdr?.last_answered,
+          channelCallerNumber(input.data.destChannel),
+          input.call?.exten,
+          input.call?.extension,
+          input.dst,
+        ]
+  return candidates.map((value) => stringValue(value)).find(isShortExtension) ?? null
 }
 
 function transferFields(data: UtelWebhookData): {

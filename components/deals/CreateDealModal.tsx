@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect } from 'react'
+import React, { useEffect, useState } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import { X, Loader2 } from 'lucide-react'
@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CustomFieldInput } from './components/CustomFieldInput'
 import { useCreateDealForm } from './hooks/useCreateDealForm'
 import type { EditableCustomFieldValue } from './types'
-import { api } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import type { DealCreateInput } from '@/lib/validations/schemas'
 import {
@@ -28,6 +28,8 @@ import {
 } from '@/lib/client/custom-fields'
 import { parseMoneyInputToCents } from './utils/formatters'
 import {
+  VALIDATION_STAGE_REQUIRED,
+  VALIDATION_TITLE_REQUIRED,
   VALIDATION_VALUE_NON_NEGATIVE,
   TITLE_NEW_DEAL,
   LABEL_DEAL_NAME,
@@ -39,6 +41,7 @@ import {
   LABEL_STAGE,
   LABEL_CUSTOM_FIELDS,
   LABEL_CANCEL,
+  DEAL_ERROR_TEXT,
   ERROR_CREATE_DEAL,
   SUCCESS_DEAL_CREATED,
   ARIA_CLOSE,
@@ -56,12 +59,15 @@ interface CreateDealModalProps {
   pipelineId: string
   stages: Stage[]
   initialStageId?: string | null
+  /** Boshqa xodimga bitim ochish huquqi (deals:edit_all). Bo'lmasa server bitimni faqat o'ziga biriktiradi */
+  canAssignOwner: boolean
   onClose: () => void
   onCreated: () => void
 }
 
 export function CreateDealModal({
   initialStageId,
+  canAssignOwner,
   pipelineId,
   stages,
   onClose,
@@ -74,6 +80,7 @@ export function CreateDealModal({
     defaultCurrency: workspaceSettings?.defaultCurrency,
   })
   const { stageId, setStageId } = form
+  const [owner, setOwner] = useState<{ id: string; name: string | null } | null>(null)
   const presetStage = initialStageId
     ? stages.find((stage) => stage.id === initialStageId) ?? null
     : null
@@ -91,7 +98,16 @@ export function CreateDealModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!form.title || !form.stageId) return
+    if (form.uploading) return
+    if (!form.stageId) {
+      toast.error(VALIDATION_STAGE_REQUIRED)
+      return
+    }
+    const title = form.title.trim()
+    if (!title) {
+      toast.error(VALIDATION_TITLE_REQUIRED)
+      return
+    }
 
     const scopedCustomValues = Object.fromEntries(
       Object.entries(form.customFieldValues).filter(([fieldId]) =>
@@ -117,7 +133,7 @@ export function CreateDealModal({
     form.setLoading(true)
     try {
       const payload: DealCreateInput = {
-        title: form.title,
+        title,
         pipelineId,
         stageId: form.stageId,
         ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
@@ -133,7 +149,7 @@ export function CreateDealModal({
               programId: form.isUniversityServiceType ? form.programId || null : null,
             }
           : {}),
-        customFields: buildCustomFieldPayload(scopedCustomValues),
+        customFields: buildCustomFieldPayload(scopedCustomValues, form.customFields),
       }
       await api.deals.create(payload)
 
@@ -145,7 +161,9 @@ export function CreateDealModal({
         tags: { component: 'CreateDealModal', action: 'create-deal' },
         extra: { title: form.title, pipelineId, stageId: form.stageId },
       })
-      toast.error(ERROR_CREATE_DEAL)
+      toast.error(
+        err instanceof ApiError && err.status < 500 ? DEAL_ERROR_TEXT[err.message] ?? err.message : ERROR_CREATE_DEAL
+      )
     } finally {
       form.setLoading(false)
     }
@@ -156,7 +174,7 @@ export function CreateDealModal({
       <DialogContent showCloseButton={false} className="max-w-xl overflow-hidden rounded-xl border-border/80 p-0 shadow-xl">
         <DialogHeader className="border-b border-border/70 px-6 py-5">
           <div className="flex items-center justify-between gap-3">
-            <DialogTitle id="create-deal-title" className="text-lg font-bold text-neutral-950 dark:text-neutral-50">
+            <DialogTitle className="text-lg font-bold text-neutral-950 dark:text-neutral-50">
               {TITLE_NEW_DEAL}
             </DialogTitle>
             <Button variant="ghost" size="icon" onClick={onClose} aria-label={ARIA_CLOSE}>
@@ -169,17 +187,20 @@ export function CreateDealModal({
           <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_DEAL_NAME}</label>
+              <label htmlFor="deal-title" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_DEAL_NAME}</label>
               <Input
-                required
+                id="deal-title"
+                aria-required="true"
+                maxLength={255}
                 placeholder={PLACEHOLDER_DEAL_NAME}
                 value={form.title}
                 onChange={(e) => form.setTitle(e.target.value)}
               />
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CONTACT_NAME}</label>
+              <label htmlFor="deal-contact-name" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CONTACT_NAME}</label>
               <Input
+                id="deal-contact-name"
                 placeholder={PLACEHOLDER_CONTACT_NAME}
                 value={form.contactName}
                 onChange={(e) => form.setContactName(e.target.value)}
@@ -189,9 +210,9 @@ export function CreateDealModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
+              <label htmlFor="deal-service-type" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
               <Select value={form.serviceTypeId || undefined} onValueChange={form.setServiceTypeId}>
-                <SelectTrigger className="h-10">
+                <SelectTrigger id="deal-service-type" className="h-10" aria-label="Xizmat yo'nalishi">
                   <SelectValue placeholder="Yo'nalishni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -204,19 +225,21 @@ export function CreateDealModal({
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_VALUE} / {LABEL_CURRENCY.toLowerCase()}</label>
+              <label htmlFor="deal-value" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_VALUE} / {LABEL_CURRENCY.toLowerCase()}</label>
               <div className="flex">
                 <Input
+                  id="deal-value"
                   type="number"
                   step="0.01"
                   min="0"
+                  aria-label={LABEL_VALUE}
                   placeholder="0.00"
                   value={form.value}
                   onChange={(e) => form.setValue(e.target.value)}
                   className="rounded-r-none border-r-0"
                 />
                 <Select value={form.currency} onValueChange={form.setCurrency}>
-                  <SelectTrigger className="h-10 w-28 shrink-0 rounded-l-none">
+                  <SelectTrigger className="h-10 w-28 shrink-0 rounded-l-none" aria-label={LABEL_CURRENCY}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -231,12 +254,12 @@ export function CreateDealModal({
 
           {educationEnabled && form.isUniversityServiceType ? (
             <div className="space-y-3 rounded-md border border-border p-3">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet tanlovi</label>
+              <p className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet tanlovi</p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2 col-span-2">
-                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
+                  <label htmlFor="deal-university" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
                   <Select value={form.universityId || undefined} onValueChange={form.setUniversityId}>
-                    <SelectTrigger className="h-10">
+                    <SelectTrigger id="deal-university" className="h-10" aria-label="Universitet">
                       <SelectValue placeholder="Universitetni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -249,7 +272,7 @@ export function CreateDealModal({
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
+                  <label htmlFor="deal-faculty" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
                   <Select
                     value={form.facultyId || undefined}
                     onValueChange={(value) => {
@@ -258,7 +281,7 @@ export function CreateDealModal({
                     }}
                     disabled={!form.universityId}
                   >
-                    <SelectTrigger className="h-10">
+                    <SelectTrigger id="deal-faculty" className="h-10" aria-label="Fakultet">
                       <SelectValue placeholder="Fakultet" />
                     </SelectTrigger>
                     <SelectContent>
@@ -271,13 +294,13 @@ export function CreateDealModal({
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
+                  <label htmlFor="deal-degree" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
                   <Select
                     value={form.programDegree || undefined}
                     onValueChange={form.setProgramDegree}
                     disabled={!form.universityId}
                   >
-                    <SelectTrigger className="h-10">
+                    <SelectTrigger id="deal-degree" className="h-10" aria-label="Daraja">
                       <SelectValue placeholder="Daraja" />
                     </SelectTrigger>
                     <SelectContent>
@@ -290,13 +313,13 @@ export function CreateDealModal({
                   </Select>
                 </div>
                 <div className="space-y-2 col-span-2">
-                  <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
+                  <label htmlFor="deal-program" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
                   <Select
                     value={form.programId || undefined}
                     onValueChange={form.setProgramId}
                     disabled={!form.universityId || form.programsByDegree.length === 0}
                   >
-                    <SelectTrigger className="h-10">
+                    <SelectTrigger id="deal-program" className="h-10" aria-label="Dastur">
                       <SelectValue placeholder="Dastur" />
                     </SelectTrigger>
                     <SelectContent>
@@ -314,9 +337,9 @@ export function CreateDealModal({
 
           {!presetStage ? (
             <div className="space-y-2">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_STAGE}</label>
+              <label htmlFor="deal-stage" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_STAGE}</label>
               <Select value={form.stageId} onValueChange={form.setStageId}>
-                <SelectTrigger className="h-10">
+                <SelectTrigger id="deal-stage" className="h-10" aria-label={LABEL_STAGE}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -331,27 +354,37 @@ export function CreateDealModal({
           ) : null}
 
           <div className="space-y-2">
-            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
-            <MemberPicker
-              value={form.ownerId ? { id: form.ownerId, name: null } : null}
-              onChange={(member) => form.setOwnerId(member?.id || '')}
-              placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
-              purpose="mentions"
-            />
+            <label htmlFor="deal-owner" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
+            {canAssignOwner ? (
+              <MemberPicker
+                id="deal-owner"
+                value={owner}
+                onChange={(member) => {
+                  setOwner(member)
+                  form.setOwnerId(member?.id || '')
+                }}
+                placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
+                purpose="deal_owner"
+              />
+            ) : (
+              <p className="text-sm text-neutral-500 dark:text-neutral-400">Bitim sizga biriktiriladi.</p>
+            )}
           </div>
 
           {form.customFields.length > 0 && (
             <div className="space-y-3 pt-2 border-t border-border">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CUSTOM_FIELDS}</label>
+              <p className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CUSTOM_FIELDS}</p>
               <div className="grid grid-cols-2 gap-3">
                 {form.customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
+                    <label htmlFor={`custom-field-${field.id}`} className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
                     <CustomFieldInput
+                      id={`custom-field-${field.id}`}
                       field={field}
                       value={form.customFieldValues[field.id] as EditableCustomFieldValue}
                       onChange={(val) => form.setCustomFieldValue(field.id, val)}
                       disabled={form.loading}
+                      onUploadingChange={form.handleUploadingChange}
                     />
                   </div>
                 ))}
@@ -363,8 +396,8 @@ export function CreateDealModal({
               <Button type="button" variant="outline" onClick={onClose} disabled={form.loading}>
                 {LABEL_CANCEL}
               </Button>
-              <Button type="submit" disabled={form.loading}>
-                {form.loading && <Loader2 size={16} className="mr-2 animate-spin" />}
+              <Button type="submit" disabled={form.loading || form.uploading}>
+                {(form.loading || form.uploading) && <Loader2 size={16} className="mr-2 animate-spin" />}
                 {LABEL_CREATE}
               </Button>
             </DialogFooter>

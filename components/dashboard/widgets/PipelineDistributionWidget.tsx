@@ -15,6 +15,8 @@ interface PipelineDistributionWidgetProps {
   className?: string
   compact?: boolean
   data: ChartData[]
+  subtitle?: string
+  title?: string
 }
 
 interface RadialPoint {
@@ -38,7 +40,13 @@ const PALETTE = [
   { dark: '#9CA3AF', light: '#6B7280' },
 ]
 
-export function PipelineDistributionWidget({ className, compact = false, data }: PipelineDistributionWidgetProps) {
+export function PipelineDistributionWidget({
+  className,
+  compact = false,
+  data,
+  subtitle = "Bitimlar soni bo'yicha",
+  title = 'Voronkalar taqsimoti',
+}: PipelineDistributionWidgetProps) {
   const chartData = buildRadialData(data)
   const chartConfig = buildChartConfig(data)
   const pipelineRows = buildPipelineRows(data)
@@ -47,9 +55,9 @@ export function PipelineDistributionWidget({ className, compact = false, data }:
     <Card className={cn('h-full overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm', className)}>
       <CardContent className={cn('flex h-full min-h-0 flex-col', compact ? 'px-2.5' : 'px-4')}>
         <div className="mb-1.5 min-w-0">
-          <h3 className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">Voronkalar taqsimoti</h3>
+          <h3 className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">{title}</h3>
           <p className="truncate text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
-            Bitimlar soni bo'yicha
+            {subtitle}
           </p>
         </div>
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(124px,0.95fr)_minmax(0,1.05fr)] gap-2">

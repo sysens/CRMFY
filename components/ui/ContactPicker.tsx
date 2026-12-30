@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Search, X, Check } from 'lucide-react'
 import { Input } from './input'
 import { Button } from './button'
+import { useDropdownDismiss } from './use-dropdown-dismiss'
 
 interface Contact {
   id: string
@@ -17,14 +18,23 @@ interface ContactPickerProps {
   onChange: (contact: Contact | null) => void
   placeholder?: string
   className?: string
+  /** `?q=` qabul qilib `{ contacts }` qaytaradigan qidiruv manzili */
+  searchUrl?: string
 }
 
-export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash', className }: ContactPickerProps) {
+export function ContactPicker({
+  value,
+  onChange,
+  placeholder = 'Kontakt tanlash',
+  className,
+  searchUrl = '/api/contacts/search',
+}: ContactPickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [contacts, setContacts] = useState<Contact[]>([])
   const [loading, setLoading] = useState(false)
+  const [searchFailed, setSearchFailed] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -34,45 +44,37 @@ export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash'
     return () => clearTimeout(timer)
   }, [searchText])
 
-  const fetchContacts = useCallback(async (query: string) => {
-    if (!query.trim()) {
+  const fetchContacts = useCallback(async (query: string, signal: AbortSignal) => {
+    setLoading(true)
+    setSearchFailed(false)
+    try {
+      const res = await fetch(`${searchUrl}?q=${encodeURIComponent(query)}`, { signal })
+      if (!res.ok) throw new Error(`Contact search failed: ${res.status}`)
+      const data = await res.json()
+      if (!signal.aborted) setContacts(data.contacts || [])
+    } catch (err) {
+      if (signal.aborted) return
+      console.error(err)
       setContacts([])
+      setSearchFailed(true)
+    } finally {
+      if (!signal.aborted) setLoading(false)
+    }
+  }, [searchUrl])
+
+  useEffect(() => {
+    if (!debouncedSearch.trim()) {
+      setContacts([])
+      setLoading(false)
       return
     }
-
-    setLoading(true)
-    try {
-      const res = await fetch(`/api/contacts/search?q=${encodeURIComponent(query)}`)
-      if (res.ok) {
-        const data = await res.json()
-        setContacts(data.contacts || [])
-      }
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (debouncedSearch) {
-      fetchContacts(debouncedSearch)
-    } else {
-      setContacts([])
-    }
+    // Sekin kelgan eski javob yangi qidiruv natijasini almashtirib qo'ymasin
+    const controller = new AbortController()
+    void fetchContacts(debouncedSearch, controller.signal)
+    return () => controller.abort()
   }, [debouncedSearch, fetchContacts])
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [isOpen])
+  useDropdownDismiss(containerRef, isOpen, setIsOpen, setSearchText)
 
   const handleSelect = (contact: Contact) => {
     onChange(contact)
@@ -93,18 +95,22 @@ export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash'
       <div className="relative">
         <Input
           type="text"
+          aria-label={placeholder}
           placeholder={value ? displayName(value) : placeholder}
-          value={value ? displayName(value) : searchText}
+          // Ochiqligida yozilgan matn, yopilganda faqat tanlov ko'rinadi: tanlanmagan matn tanlovga o'xshab qolmasin
+          value={isOpen ? searchText : value ? displayName(value) : ''}
           onChange={(e) => {
-            setSearchText(e.target.value)
+            // Escape'dan keyin fokus qoladi va maydonda tanlangan nom turadi: u qidiruvga qo'shilmasin
+            setSearchText(value && !isOpen ? e.target.value.replace(displayName(value), '') : e.target.value)
             if (!isOpen) setIsOpen(true)
           }}
           onFocus={() => setIsOpen(true)}
+          onClick={() => setIsOpen(true)}
           className="pr-20"
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
           {value ? (
-            <Button type="button" variant="ghost" size="icon" className="h-6 w-6" onClick={handleClear}>
+            <Button type="button" variant="ghost" size="icon" className="h-6 w-6" onClick={handleClear} aria-label="Tanlovni bekor qilish">
               <X size={14} className="text-neutral-500 dark:text-neutral-400" />
             </Button>
           ) : null}
@@ -112,7 +118,7 @@ export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash'
         </div>
       </div>
 
-      {isOpen && (searchText || value) ? (
+      {isOpen && searchText.trim() ? (
         <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto">
           {loading ? (
             <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Qidirilmoqda...</div>
@@ -122,7 +128,7 @@ export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash'
                 <button
                   key={contact.id}
                   type="button"
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:bg-neutral-800 flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:hover:bg-neutral-800 flex items-center justify-between"
                   onClick={() => handleSelect(contact)}
                 >
                   <div>
@@ -131,13 +137,15 @@ export function ContactPicker({ value, onChange, placeholder = 'Contact tanlash'
                       <div className="text-xs text-neutral-500 dark:text-neutral-400">{contact.phone || contact.email}</div>
                     ) : null}
                   </div>
-                  {value?.id === contact.id ? <Check size={16} className="text-orange-500" /> : null}
+                  {value?.id === contact.id ? <Check size={16} className="text-primary" /> : null}
                 </button>
               ))}
             </div>
-          ) : searchText.trim() ? (
+          ) : searchFailed ? (
+            <div role="alert" className="px-3 py-2 text-xs text-red-600 dark:text-red-400">Qidirib bo&apos;lmadi. Qayta urinib ko&apos;ring.</div>
+          ) : (
             <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Natija topilmadi</div>
-          ) : null}
+          )}
         </div>
       ) : null}
     </div>

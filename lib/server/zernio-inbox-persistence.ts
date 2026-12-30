@@ -179,6 +179,47 @@ function topLevelMessageAttachment(message: ZernioInboxMessage): ZernioInboxAtta
   }
 }
 
+/** `attachments` ichida CRM ko'rsatadigan fayl o'rni; topilmasa -1. */
+export function zernioPrimaryAttachmentIndex(message: ZernioInboxMessage): number {
+  return (
+    message.attachments?.findIndex((item) => attachmentMediaUrl(item) || attachmentSemanticType(item)) ?? -1
+  )
+}
+
+/** CRM'da bitta xabar bo'ladigan qism: Zernio xabarining o'zi yoki uning qo'shimcha fayli. */
+export interface ZernioMessagePart extends ZernioInboxMessage {
+  mediaGroupId?: string
+  /** Faqat qo'shimcha faylda: u Zernio'dagi qaysi xabarning nechanchi fayli. */
+  attachmentSource?: { messageId: string; index: number }
+}
+
+/**
+ * CRM xabari bitta fayl saqlaydi, Zernio xabarida esa bir nechta fayl bo'lishi mumkin: birinchisi xabarning
+ * o'zida qoladi, qolganlari umumiy `mediaGroupId` bilan alohida xabarlar (albom) bo'ladi.
+ */
+export function splitZernioMessageAttachments(message: ZernioInboxMessage): ZernioMessagePart[] {
+  const primaryIndex = zernioPrimaryAttachmentIndex(message)
+  const extras = (message.attachments ?? []).flatMap((attachment, index) =>
+    primaryIndex >= 0 && index > primaryIndex && attachment.type !== "fallback" && attachmentMediaUrl(attachment)
+      ? [{ attachment, index }]
+      : []
+  )
+  if (extras.length === 0) return [message]
+
+  return [
+    { ...message, mediaGroupId: message.id },
+    ...extras.map(({ attachment, index }) => ({
+      ...message,
+      id: `${message.id}#${index}`,
+      message: undefined,
+      subject: undefined,
+      attachments: [attachment],
+      mediaGroupId: message.id,
+      attachmentSource: { messageId: message.id, index },
+    })),
+  ]
+}
+
 export interface ZernioMessageContent {
   text: string
   mediaUrl: string | null
@@ -187,8 +228,7 @@ export interface ZernioMessageContent {
 
 export function zernioMessageContentFromMessage(message: ZernioInboxMessage): ZernioMessageContent {
   const firstAttachment =
-    message.attachments?.find((item) => attachmentMediaUrl(item) || attachmentSemanticType(item)) ??
-    topLevelMessageAttachment(message)
+    message.attachments?.[zernioPrimaryAttachmentIndex(message)] ?? topLevelMessageAttachment(message)
   const mediaUrl = attachmentMediaUrl(firstAttachment)
 
   return {
@@ -421,12 +461,12 @@ export async function upsertZernioConversation(
         externalChatId: conversation.id,
       },
     },
+    // unreadCount yangilanmaydi: Zernio soni CRM'da o'qilganini bilmaydi, uni sync faqat oshiradi.
+    // deletedAt ham: o'chirilgan chatni har qanday o'zgarish emas, faqat yangi xabar qaytaradi.
     update: {
       contactId,
       lastMessageAt: messageAt,
-      unreadCount: conversation.unreadCount ?? 0,
       archivedAt,
-      deletedAt: null,
     },
     create: {
       workspaceId: account.workspaceId,
@@ -438,13 +478,15 @@ export async function upsertZernioConversation(
       archivedAt,
       deletedAt: null,
     },
-    select: { id: true },
+    select: { id: true, deletedAt: true },
   })
 }
 
 export interface SyncZernioMessageOutcome {
   /** True yangi kiruvchi xabar yozilgan bo‘lsa (read receipt KPI). */
   createdIncoming: boolean
+  /** Albomning ikkinchi va keyingi fayli: avtomatlashtirish xabar uchun bir marta ishga tushadi. */
+  isExtraAttachment?: boolean
   /** Yangi CRM Message yozilganda real-time uchun (kiruvchi yoki ketuvchi). */
   newRealtimeMessage?: {
     id: string
@@ -456,18 +498,42 @@ export interface SyncZernioMessageOutcome {
     createdAt: Date
     hasMedia: boolean
   }
+  /** Saqlangan xabar o'chirilgan, tahrirlangan yoki o'qilganda (o'chirilgan albomda bir nechta ID). */
+  changedMessage?: { ids: string[]; deleted: boolean; editedText?: string; read: boolean }
+}
+
+/** O'z storage'imizdagi fayl: havolasi muddatsiz, uni almashtirish yoki qayta ko'chirish kerak emas. */
+export function isOwnStorageUrl(workspaceId: string, url: string): boolean {
+  return url.includes(`${workspaceId}/`)
+}
+
+// shortcut: "delivered" holati saqlanmaydi, chunki MessageStatus enum'ida yo'q; kerak bo'lsa enum'ga qo'shing.
+function zernioMessageStatus(message: ZernioInboxMessage, current: MessageStatus | undefined): MessageStatus {
+  const isRead =
+    message.direction === "outgoing" &&
+    (Boolean(message.readAt) || message.deliveryStatus === "read" || message.deliveryStatus === "played")
+  if (isRead) return MessageStatus.read
+  // Zernio javobidagi eskiroq holat CRM'dagi "o'qildi" yoki "xato" belgisini o'chirib yubormaydi.
+  return !current || current === MessageStatus.pending ? MessageStatus.sent : current
 }
 
 export async function syncZernioMessage(
   tx: TransactionClient,
   account: ZernioSyncChannelAccount,
   conversationId: string,
-  message: ZernioInboxMessage
+  message: ZernioMessagePart,
+  /** Faylning o'z storage'imizdagi nusxasi (Zernio havolasi vaqtinchalik). */
+  copiedMediaUrl?: string
 ): Promise<SyncZernioMessageOutcome> {
   const externalMessageId = message.id.trim()
   if (!externalMessageId) return { createdIncoming: false }
 
   const { text, mediaUrl, mediaType } = zernioMessageContentFromMessage(message)
+  const createdAt = zernioDate(message.createdAt ?? message.sentAt)
+  if (message.attachmentSource) {
+    // Inbox xabarlarni vaqti bo'yicha tartiblaydi, albom fayllari yuborilgan tartibda tursin.
+    createdAt.setMilliseconds(createdAt.getMilliseconds() + message.attachmentSource.index)
+  }
 
   const existing = await tx.message.findUnique({
     where: {
@@ -483,28 +549,55 @@ export async function syncZernioMessage(
       text: true,
       mediaUrl: true,
       mediaType: true,
+      mediaGroupId: true,
       status: true,
       createdAt: true,
       deletedAt: true,
     },
   })
+  // Albom qismlari saqlanmagan davrda CRM'da o'chirilgan xabarning fayllari endi chatda paydo bo'lib qolmasin.
+  const source =
+    !existing && message.attachmentSource
+      ? await tx.message.findUnique({
+          where: {
+            workspaceId_conversationId_externalMessageId: {
+              workspaceId: account.workspaceId,
+              conversationId,
+              externalMessageId: message.attachmentSource.messageId,
+            },
+          },
+          select: { deletedAt: true },
+        })
+      : null
 
   const data = {
     direction: message.direction === "outgoing" ? Direction.out : Direction.in,
-    text,
-    mediaUrl,
+    // Albom matni birinchi faylda turadi, qolganlarida "[Image]" takrorlanmasin.
+    text: message.attachmentSource ? "" : text,
+    mediaUrl: copiedMediaUrl ?? mediaUrl,
     mediaType,
-    status: MessageStatus.sent,
-    createdAt: zernioDate(message.createdAt ?? message.sentAt),
-    deletedAt: message.isDeleted ? zernioDate(message.deletedAt) : null,
+    mediaGroupId: message.mediaGroupId ?? existing?.mediaGroupId ?? null,
+    status: zernioMessageStatus(message, existing?.status),
+    createdAt,
+    // CRM'da o'chirilgan xabar qayta sync'da tiklanmaydi.
+    deletedAt:
+      existing?.deletedAt ?? source?.deletedAt ?? (message.isDeleted ? zernioDate(message.deletedAt) : null),
   }
 
   if (existing) {
+    // "[Image]" kabi o'rinbosar matn va vaqtinchalik havola saqlangan matn/faylni almashtirmaydi.
+    data.text = firstNonEmpty(message.message, message.subject) ?? existing.text
+    if (existing.mediaUrl && (!data.mediaUrl || isOwnStorageUrl(account.workspaceId, existing.mediaUrl))) {
+      data.mediaUrl = existing.mediaUrl
+      data.mediaType = existing.mediaType
+    }
+
     const hasChanges =
       existing.direction !== data.direction ||
       existing.text !== data.text ||
       existing.mediaUrl !== data.mediaUrl ||
       existing.mediaType !== data.mediaType ||
+      (existing.mediaGroupId ?? null) !== data.mediaGroupId ||
       existing.status !== data.status ||
       !isSameOptionalDate(existing.createdAt, data.createdAt) ||
       !isSameOptionalDate(existing.deletedAt, data.deletedAt)
@@ -512,7 +605,30 @@ export async function syncZernioMessage(
     if (hasChanges) {
       await tx.message.update({ where: { id: existing.id }, data })
     }
-    return { createdIncoming: false }
+
+    const isEdited = existing.text !== data.text
+    const isReadNow = existing.status !== data.status && data.status === MessageStatus.read
+    if (existing.deletedAt || !(data.deletedAt || isEdited || isReadNow)) return { createdIncoming: false }
+
+    const ids = [existing.id]
+    if (data.deletedAt && existing.mediaGroupId === externalMessageId) {
+      // O'chirilgan xabar Zernio'dan fayllarsiz qaytishi mumkin, albomning qolgan qismlari ham yashirilsin.
+      const albumParts = await tx.message.findMany({
+        where: { workspaceId: account.workspaceId, conversationId, mediaGroupId: externalMessageId, deletedAt: null },
+        select: { id: true },
+      })
+      ids.push(...albumParts.map((part) => part.id))
+      await tx.message.updateMany({ where: { id: { in: ids } }, data: { deletedAt: data.deletedAt } })
+    }
+    return {
+      createdIncoming: false,
+      changedMessage: {
+        ids,
+        deleted: data.deletedAt !== null,
+        ...(isEdited && { editedText: data.text }),
+        read: isReadNow,
+      },
+    }
   }
 
   // Interaktiv tranzaksiya ichida P2002 ni ushlab bo'lmaydi: Postgres xatodan
@@ -530,7 +646,8 @@ export async function syncZernioMessage(
     ],
     skipDuplicates: true,
   })
-  if (inserted.count === 0) {
+  // Mijoz o'chirib ulgurgan xabar saqlanadi, lekin "yangi xabar" sifatida e'lon qilinmaydi.
+  if (inserted.count === 0 || data.deletedAt) {
     return { createdIncoming: false }
   }
 
@@ -560,6 +677,7 @@ export async function syncZernioMessage(
   const hasMedia = Boolean(saved.mediaUrl || saved.mediaType || saved.mediaGroupId)
   return {
     createdIncoming: saved.direction === Direction.in,
+    ...(message.attachmentSource && { isExtraAttachment: true }),
     newRealtimeMessage: {
       id: saved.id,
       direction: directionUi,

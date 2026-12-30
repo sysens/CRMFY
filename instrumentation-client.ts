@@ -9,6 +9,7 @@ import {
   getSentryRelease,
   isBrowserReplayEnabled,
   isSentryEnabledForCurrentRuntime,
+  SENTRY_DATA_COLLECTION,
 } from "@/lib/shared/sentry-runtime";
 import {
   getSentryTraceSampleRateForName,
@@ -30,10 +31,12 @@ if (sentryEnabled) {
     integrations: replayEnabled ? [Sentry.replayIntegration()] : [],
 
     tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
-    enableLogs: process.env.NODE_ENV !== 'production',
+    // The default 'stream' mode ignores beforeSendTransaction, which drops health and cron traces
+    traceLifecycle: 'static',
+    beforeSendLog: (log) => (process.env.NODE_ENV === 'production' ? null : log),
     replaysSessionSampleRate: replayEnabled ? 0.1 : 0,
     replaysOnErrorSampleRate: replayEnabled ? 1.0 : 0,
-    sendDefaultPii: process.env.NODE_ENV !== 'production',
+    dataCollection: { ...SENTRY_DATA_COLLECTION, userInfo: process.env.NODE_ENV !== 'production' },
     
     beforeSend(event) {
       if (shouldDropClientSentryEvent(event)) {

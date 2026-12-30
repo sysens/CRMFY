@@ -42,6 +42,7 @@ const ClickSpark: React.FC<ClickSparkProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sparksRef = useRef<Spark[]>([]);
   const startTimeRef = useRef<number | null>(null);
+  const startRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -95,7 +96,7 @@ const ClickSpark: React.FC<ClickSparkProps> = ({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let animationId: number;
+    let animationId = 0;
 
     const draw = (timestamp: number) => {
       if (!startTimeRef.current) {
@@ -131,10 +132,14 @@ const ClickSpark: React.FC<ClickSparkProps> = ({
         return true;
       });
 
-      animationId = requestAnimationFrame(draw);
+      // Uchqun qolmasa to'xtaydi: aks holda har bir sahifada butun ekran har kadrda bekorga qayta chiziladi
+      animationId = sparksRef.current.length > 0 ? requestAnimationFrame(draw) : 0;
     };
 
-    animationId = requestAnimationFrame(draw);
+    startRef.current = () => {
+      if (!animationId) animationId = requestAnimationFrame(draw);
+    };
+    startRef.current();
 
     return () => {
       cancelAnimationFrame(animationId);
@@ -157,6 +162,7 @@ const ClickSpark: React.FC<ClickSparkProps> = ({
     }));
 
     sparksRef.current.push(...newSparks);
+    startRef.current?.();
   };
 
   return (

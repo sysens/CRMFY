@@ -16,7 +16,8 @@ function ScrollArea({
       className={cn("relative", className)}
       {...props}
     >
-      <ScrollAreaPrimitive.Viewport className="size-full rounded-[inherit] overflow-x-scroll!">
+      {/* max-h-[inherit]: faqat max-h berilgan ildizda 100% balandlik hisoblanmaydi va ro'yxat aylanmay qoladi */}
+      <ScrollAreaPrimitive.Viewport className="size-full max-h-[inherit] rounded-[inherit] overflow-x-scroll!">
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />

@@ -1,9 +1,16 @@
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
+
 import { prisma } from "@/lib/server/db"
+import { findLeadSourceIncludingDeleted } from "@/lib/server/lead-sources"
 import {
   LeadSourceFilters,
   LeadSourceCreateInput,
   LeadSourceUpdateMutationData,
 } from "./lead-source.types"
+
+const live = { where: { deletedAt: null } }
+/** O'chirilgan yozuvlar sanalmaydi — raqamlar ro'yxatlardagi bilan bir xil */
+export const LEAD_SOURCE_COUNTS = { select: { contacts: live, deals: live, leads: live } }
 
 export async function findLeadSources(filters: LeadSourceFilters) {
   const { workspaceId, active, includeCounts = false } = filters
@@ -15,13 +22,7 @@ export async function findLeadSources(filters: LeadSourceFilters) {
       ...(active !== undefined && { active }),
     },
     orderBy: { name: "asc" },
-    ...(includeCounts && { 
-      include: { 
-        _count: { 
-          select: { contacts: true, deals: true } 
-        } 
-      } 
-    }),
+    ...(includeCounts && { include: { _count: LEAD_SOURCE_COUNTS } }),
   })
 }
 
@@ -37,55 +38,23 @@ export async function findLeadSourceBySlug(slug: string, workspaceId: string) {
   })
 }
 
-export async function createLeadSource(data: LeadSourceCreateInput) {
-  const existing = await prisma.leadSource.findFirst({
-    where: {
-      workspaceId: data.workspaceId,
-      slug: data.slug,
-    },
-  })
+/** Slug band bo'lsa null: mavjud manba jimgina qayta nomlanmaydi */
+export async function createLeadSource({ workspaceId, slug, name, active = true }: LeadSourceCreateInput) {
+  const existing = await findLeadSourceIncludingDeleted(workspaceId, slug)
+  if (existing && !existing.deletedAt) return null
 
-  if (existing) {
-    return prisma.leadSource.update({
-      where: { id: existing.id, workspaceId: data.workspaceId },
-      data: {
-        name: data.name,
-        slug: data.slug,
-        active: data.active ?? true,
-        deletedAt: null,
-      },
-    })
+  try {
+    if (existing) {
+      return await prisma.leadSource.update({
+        where: { id: existing.id, workspaceId },
+        data: { name, active, deletedAt: null },
+      })
+    }
+    return await prisma.leadSource.create({ data: { workspaceId, slug, name, active } })
+  } catch (error) {
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") return null
+    throw error
   }
-
-  return prisma.leadSource.create({
-    data: {
-      workspaceId: data.workspaceId,
-      name: data.name,
-      slug: data.slug,
-      active: data.active ?? true,
-    },
-  })
-}
-
-export async function upsertLeadSource(workspaceId: string, slug: string, name: string) {
-  const existing = await prisma.leadSource.findFirst({
-    where: { workspaceId, slug },
-  })
-
-  if (existing) {
-    return prisma.leadSource.update({
-      where: { id: existing.id, workspaceId },
-      data: {
-        name,
-        active: true,
-        deletedAt: null,
-      },
-    })
-  }
-
-  return prisma.leadSource.create({
-    data: { workspaceId, slug, name, active: true },
-  })
 }
 
 export async function updateLeadSource(

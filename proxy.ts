@@ -8,7 +8,8 @@ function getApiRateLimitConfig(pathname: string): { limit: number; windowSeconds
     pathname === '/api/dashboard/stats' ||
     pathname === '/api/me/dashboard-config' ||
     pathname.startsWith('/api/analytics') ||
-    pathname.startsWith('/api/inbox')
+    pathname.startsWith('/api/inbox') ||
+    pathname.startsWith('/api/media')
   ) {
     return { limit: 300, windowSeconds: 60 }
   }
@@ -45,7 +46,7 @@ function getProxyApiRateLimitIdentity(sessionId: string | undefined, ip: string)
  * - /api/customer-portal/access-requests, /profile → isCustomerPortalAuthorized (CRMFY_PORTAL_SECRET)
  * - /api/integrations/{facebook,instagram}/callback → faqat code/state ni fragment orqali
  *   /settings ga uzatadi (almashinuv autentifikatsiyalangan client so'rovida bo'ladi)
- * - /api/integrations/tiktok/callback   → HMAC-imzolangan state + PKCE cookie
+ * - /api/integrations/tiktok/callback   → HMAC-imzolangan state
  * - /api/integrations/zernio/callback   → bir martalik connect token
  * /api/customer-portal/admin/* bu ro'yxatga kirmaydi (withAuth, sid talab qilinadi).
  */
@@ -74,6 +75,9 @@ function getApiRateLimitBucket(pathname: string): string {
   if (pathname.startsWith('/api/tasks')) return 'tasks'
   if (pathname.startsWith('/api/deals')) return 'deals'
   if (pathname.startsWith('/api/leads')) return 'leads'
+  // Rasmi ko'p sahifa yoki realtime ulanishlari boshqa API limitini yeb qo'ymasin
+  if (pathname.startsWith('/api/media')) return 'media'
+  if (pathname.startsWith('/api/pusher')) return 'pusher'
   return 'default'
 }
 
@@ -109,6 +113,9 @@ function generateNonce(): string {
   return btoa(binary)
 }
 
+// Ommaviy veb-formalardagi Turnstile vidjeti shu manzildagi skript va iframe orqali ishlaydi.
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com'
+
 function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | undefined): string {
   const connectSources = new Set<string>([
     "'self'",
@@ -137,7 +144,7 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
 
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com${isProduction ? '' : " 'unsafe-eval'"}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval' blob: https://*.sentry.io https://static.cloudflareinsights.com ${TURNSTILE_ORIGIN}${isProduction ? '' : " 'unsafe-eval'"}`,
     // Sileo/Next dev overlay kabi client-side UI kutubxonalari runtime style tag inject qiladi.
     // Sentry Session Replay ham runtime'da <style> tag inject qiladi.
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
@@ -150,8 +157,8 @@ function buildCsp(nonce: string, isProduction: boolean, pusherCluster: string | 
     // Sentry Session Replay Web Worker'i blob: orqali ishlaydi. Safari 15.4
     // va eski versiyalar `child-src` ni ham tekshiradi, shuning uchun ikkalasi ham bor.
     "worker-src 'self' blob:",
-    "frame-src 'self' blob: https://www.openstreetmap.org",
-    "child-src 'self' blob: https://www.openstreetmap.org",
+    `frame-src 'self' blob: https://www.openstreetmap.org ${TURNSTILE_ORIGIN}`,
+    `child-src 'self' blob: https://www.openstreetmap.org ${TURNSTILE_ORIGIN}`,
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
@@ -171,7 +178,7 @@ function applySecurityHeaders(
   response.headers.set('X-XSS-Protection', '1; mode=block')
   response.headers.set(
     'Permissions-Policy',
-    'camera=(), microphone=(self), geolocation=(), payment=(), usb=()'
+    'camera=(), microphone=(self), geolocation=(self), payment=(), usb=()'
   )
   response.headers.set('Content-Security-Policy', buildCsp(nonce, isProduction, pusherCluster))
   response.headers.set('x-nonce', nonce)
@@ -208,6 +215,9 @@ export async function proxy(request: NextRequest) {
   const nonce = generateNonce()
   const requestHeaders = new Headers(request.headers)
   requestHeaders.set('x-nonce', nonce)
+  // Dashboard layout sessiya tugaganda shu manzilni login sahifasiga uzatadi
+  const returnUrl = `${pathname}${request.nextUrl.search}`
+  requestHeaders.set('x-return-url', returnUrl)
 
   // 1. Security Headers
   const response = applySecurityHeaders(
@@ -252,7 +262,7 @@ export async function proxy(request: NextRequest) {
     if (!rl.allowed) {
       return applySecurityHeaders(
         NextResponse.json(
-          { error: `Too many requests. Try again in ${rl.retryAfter || 60}s` },
+          { error: `Juda ko'p so'rov yuborildi. ${rl.retryAfter || 60} soniyadan keyin qayta urinib ko'ring.` },
           {
             status: 429,
             headers: {
@@ -301,14 +311,14 @@ export async function proxy(request: NextRequest) {
   if (!(isPublicPath || isPublicAsset) && !sessionId) {
     if (pathname.startsWith('/api')) {
       return applySecurityHeaders(
-        NextResponse.json({ error: 'Unauthorized' }, { status: 401 }),
+        NextResponse.json({ error: 'Autentifikatsiya talab qilinadi' }, { status: 401 }),
         nonce,
         isProduction,
         pusherCluster
       )
     }
     return applySecurityHeaders(
-      NextResponse.redirect(new URL('/login', request.url)),
+      NextResponse.redirect(new URL(`/login?returnUrl=${encodeURIComponent(returnUrl)}`, request.url)),
       nonce,
       isProduction,
       pusherCluster

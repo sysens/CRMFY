@@ -7,7 +7,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { internalMessageService } from "@/lib/server/services"
 
 const internalMessageSchema = z.object({
-  body: z.string().min(1, "Message body is required").max(10000),
+  body: z.string().min(1, "Xabar matnini yozing").max(10000),
   mentions: z.array(z.string()).max(50).optional(),
 })
 

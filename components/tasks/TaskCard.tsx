@@ -7,14 +7,15 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { WorkflowKanbanCard } from "@/components/kanban/WorkflowKanbanCard"
 import { formatTaskRatio, getInitials, toWorkflowCustomer } from "@/components/kanban/workflow-kanban-utils"
+import { formatUzDate } from "@/lib/shared/uz-date"
 import { cn } from "@/lib/utils"
-import { TaskEditPanel } from "./TaskEditPanel"
+import { stopCardDrag, TaskEditPanel } from "./TaskEditPanel"
 import type { Task, TaskUpdatePayload } from "./types"
 
 function formatDateParts(dueAt: string) {
   const date = new Date(dueAt)
-  const dateLabel = Number.isNaN(date.getTime()) ? "Sana yo'q" : date.toLocaleDateString("uz-UZ", { day: "2-digit", month: "short" })
-  const timeLabel = Number.isNaN(date.getTime()) ? "Vaqt yo'q" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  const dateLabel = Number.isNaN(date.getTime()) ? "Sana yo'q" : formatUzDate(date)
+  const timeLabel = Number.isNaN(date.getTime()) ? "Vaqt yo'q" : date.toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit" })
   const startOfToday = new Date()
   startOfToday.setHours(0, 0, 0, 0)
   return { dateLabel, isOverdue: date < startOfToday, timeLabel }
@@ -28,9 +29,10 @@ function taskTypeLabel(type: Task["type"]): string {
 }
 
 function taskTypeTone(type: Task["type"]): string {
-  if (type === "call") return "bg-[#FF7A3F]"
-  if (type === "email") return "bg-amber-500"
-  if (type === "message") return "bg-emerald-500"
+  // Oq yozuv o'qilishi uchun to'q ranglar
+  if (type === "call") return "bg-orange-700"
+  if (type === "email") return "bg-amber-700"
+  if (type === "message") return "bg-emerald-700"
   return "bg-neutral-500"
 }
 
@@ -59,8 +61,9 @@ export function TaskCard({
 }) {
   const [editing, setEditing] = useState(false)
   const { dateLabel, isOverdue, timeLabel } = formatDateParts(task.dueAt)
-  const contactName = task.contact?.name || "Kontakt biriktirilmagan"
-  const taskTitle = task.title || contactName
+  // Liddan yaratilgan vazifada kontakt bo'lmaydi — lidning nomi ko'rsatiladi
+  const customer = task.contact ?? (task.lead ? { name: task.lead.name || task.lead.title } : null)
+  const taskTitle = task.title || customer?.name || "Kontakt biriktirilmagan"
   const ownerName = task.owner?.name || "Biriktirilmagan"
 
   return (
@@ -68,14 +71,16 @@ export function TaskCard({
       <WorkflowKanbanCard
         badges={[
           { label: taskTypeLabel(task.type), toneClassName: taskTypeTone(task.type) },
-          { label: task.isDone ? "Bajarildi" : isOverdue ? "Kechikkan" : dateLabel, toneClassName: task.isDone ? "bg-emerald-500" : isOverdue ? "bg-destructive" : "bg-neutral-500" },
+          { label: task.isDone ? "Bajarildi" : isOverdue ? `Kechikkan, ${dateLabel}` : dateLabel, toneClassName: task.isDone ? "bg-emerald-700" : isOverdue ? "bg-red-700" : "bg-neutral-500" },
         ]}
         className={cn(
-          isSelected && "border-orange-500/50 bg-orange-500/5",
-          isHighlighted && "border-[#FF7A3F] ring-2 ring-[#FF7A3F]/20"
+          // Belgilagandan keyin kursor kartada turadi: hover ranglari tanlovni yashirmasin
+          isSelected &&
+            "border-primary/50 bg-primary/5 hover:border-primary/50 hover:bg-primary/5 dark:border-primary/50 dark:bg-primary/5 dark:hover:bg-primary/5",
+          isHighlighted && "border-primary ring-2 ring-primary/20"
         )}
         corner={
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1" {...stopCardDrag}>
             {onSelectToggle ? (
               <button
                 type="button"
@@ -83,8 +88,7 @@ export function TaskCard({
                   event.stopPropagation()
                   onSelectToggle(task.id)
                 }}
-                onPointerDown={(event) => event.stopPropagation()}
-                className={cn("text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50", isSelected && "text-orange-500")}
+                className={cn("text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50", isSelected && "text-primary dark:text-primary")}
                 aria-label="Vazifani tanlash"
               >
                 {isSelected ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
@@ -97,7 +101,6 @@ export function TaskCard({
                   event.stopPropagation()
                   setEditing((value) => !value)
                 }}
-                onPointerDown={(event) => event.stopPropagation()}
                 className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50"
                 aria-label="Vazifani tahrirlash"
               >
@@ -106,12 +109,8 @@ export function TaskCard({
             ) : null}
           </div>
         }
-        customer={toWorkflowCustomer(task.contact, "Kontakt biriktirilmagan")}
-        metrics={{
-          documents: task.deal ? 1 : 0,
-          mentions: task.assignees?.length ?? 0,
-          tasksLabel: formatTaskRatio(task.isDone ? 1 : 0, 1),
-        }}
+        customer={toWorkflowCustomer(customer, "Kontaktsiz")}
+        metrics={{ tasksLabel: formatTaskRatio(task.isDone ? 1 : 0, 1) }}
         owner={{
           avatarUrl: null,
           initials: getInitials(ownerName),
@@ -130,28 +129,32 @@ export function TaskCard({
       ) : null}
 
       {task.reminderAt && !task.isDone && !editing ? (
-        <div className="flex items-center gap-1 text-[10px] font-medium text-[#FF7A3F]">
+        <div className="flex items-center gap-1 text-[10px] font-medium text-primary-strong">
           <Bell size={10} />
-          Eslatma: {new Date(task.reminderAt).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+          Eslatma: {formatUzDate(task.reminderAt, { time: true })}
         </div>
       ) : null}
 
       {editing && onUpdate ? <TaskEditPanel task={task} onUpdate={onUpdate} onCancel={() => setEditing(false)} /> : null}
 
       <div className="flex items-center gap-2">
-        <Button
-          size="sm"
-          variant={task.isDone ? "outline" : "secondary"}
-          className={cn("h-8 rounded-xl text-xs", task.isDone ? "text-neutral-500 dark:text-neutral-400" : "bg-[#FF7A3F]/10 text-[#FF7A3F] hover:bg-[#FF7A3F]/15")}
-          onClick={() => onCompleteToggle?.(task, !task.isDone)}
-        >
-          <TaskTypeIcon type={task.type} />
-          {task.isDone ? "Qayta ochish" : "Bajarildi"}
-        </Button>
-        <Button size="sm" variant="ghost" className="h-8 rounded-xl text-xs text-neutral-500 dark:text-neutral-400" onClick={() => onDelete?.(task)}>
-          O'chirish
-        </Button>
-        {task.deal ? <Badge variant="outline" className="ml-auto max-w-28 truncate rounded-md text-[10px]">{task.deal.title}</Badge> : null}
+        {onCompleteToggle ? (
+          <Button
+            size="sm"
+            variant={task.isDone ? "outline" : "secondary"}
+            className={cn("h-8 rounded-xl text-xs", task.isDone ? "text-neutral-500 dark:text-neutral-400" : "bg-primary/10 text-primary-strong hover:bg-primary/15")}
+            onClick={() => onCompleteToggle(task, !task.isDone)}
+          >
+            <TaskTypeIcon type={task.type} />
+            {task.isDone ? "Qayta ochish" : "Bajarildi"}
+          </Button>
+        ) : null}
+        {onDelete ? (
+          <Button size="sm" variant="ghost" className="h-8 rounded-xl text-xs text-neutral-500 dark:text-neutral-400" onClick={() => onDelete(task)}>
+            O'chirish
+          </Button>
+        ) : null}
+        {task.deal ? <Badge variant="outline" className="ml-auto block max-w-28 truncate rounded-md text-[10px]">{task.deal.title}</Badge> : null}
       </div>
     </div>
   )

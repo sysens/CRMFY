@@ -28,6 +28,8 @@ export interface TaskCalendarItem {
   id: string
   title: string
   dueAt: string
+  /** Muddat workspace timezone'ida: "YYYY-MM-DD HH:mm" */
+  dueAtLocal: string
   isDone: boolean
   createdAt: string
 }
@@ -39,6 +41,7 @@ export interface TaskCalendarStats {
 }
 
 export interface ManagerStats {
+  /** Mas'ulsiz bitimlar qatorida — bo'sh satr */
   id: string
   name: string
   dealCount: number
@@ -54,6 +57,7 @@ export interface BranchStats {
 }
 
 export interface SourceStats {
+  /** Manbasiz bitimlar qatorida — bo'sh satr */
   id: string
   name: string
   dealCount: number
@@ -82,7 +86,11 @@ export interface TargetStats {
   actualCents: number
   fulfillment: number
   period: string
-  chartData?: { date: string; actual: number; target: number }[]
+  /** Rejaning o'z sanalari (YYYY-MM-DD) — tanlangan davrdan farq qilishi mumkin */
+  startDate: string
+  endDate: string
+  /** `actual` hali kelmagan kunlarda null */
+  chartData?: { date: string; actual: number | null; target: number }[]
   performers?: {
     userId: string
     name: string
@@ -122,6 +130,7 @@ export interface EmployeePresenceHeatmapStats {
 
 export interface TopDeal {
   id: string
+  pipelineId: string
   name: string
   valueCents: number
   currency?: string
@@ -163,15 +172,19 @@ export interface DashboardStatsResponse {
   /** Faqat `currency` valyutasidagi ochiq bitimlar summasi */
   totalOpenValueCents: number
   totalOpenCount: number
-  totalOpenCountTrend: number
+  /** Davrda yaratilgan barcha bitimlar (keyin yopilganlari ham) */
+  createdCount: number
+  createdCountTrend: number
+  createdValueCents: number
   winRate: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
   topDeals: TopDeal[]
   /** Workspace asosiy valyutasi (pul summalari shu valyutada) */
   currency?: string
-  /** Summaga qo'shilmagan, boshqa valyutadagi bitimlar soni */
-  otherCurrencyDealCount?: number
+  /** Summaga qo'shilmagan, boshqa valyutadagi yaratilgan/yutilgan bitimlar soni */
+  otherCurrencyCreatedCount?: number
+  otherCurrencyWonCount?: number
 }
 
 export interface DashboardWidgetConfig {
@@ -185,8 +198,8 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
   { id: 'target_vs_actual', label: 'Reja va Haqiqat', visible: true },
   { id: 'sales_activity', label: 'Bitimlar faolligi', visible: true },
   { id: 'conversion_funnel', label: 'Konversiya voronkasi', visible: true },
-  { id: 'employee_presence_heatmap', label: 'Hodim ish vaqti', visible: true },
-  { id: 'task_calendar', label: 'Vazifalar calendari', visible: true },
+  { id: 'employee_presence_heatmap', label: 'Xodim ish vaqti', visible: true },
+  { id: 'task_calendar', label: 'Vazifalar kalendari', visible: true },
   { id: 'top_deals', label: 'Eng yaxshi bitimlar', visible: true },
   { id: 'manager_performance', label: 'Menejerlar samaradorligi', visible: true },
   { id: 'branch_performance', label: 'Filiallar samaradorligi', visible: true },
@@ -195,7 +208,7 @@ export const DEFAULT_CONFIG: DashboardWidgetConfig[] = [
 export const PERIOD_LABEL_MAP: Record<string, string> = {
   today: 'kechagiga nisbatan',
   yesterday: 'oldingi kunga nisbatan',
-  last7days: 'oxirgi 7 kunga nisbatan',
+  last7days: 'oldingi 7 kunga nisbatan',
   thisMonth: 'o\'tgan oyga nisbatan',
   lastMonth: 'oldingi oyga nisbatan',
   thisYear: 'o\'tgan yilga nisbatan',

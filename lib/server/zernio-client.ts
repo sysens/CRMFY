@@ -46,6 +46,10 @@ export interface ZernioAccount {
   displayName?: string
   profilePicture?: string
   status?: string
+  /** false — Zernio'da akkaunt bor, lekin platforma bilan ulanishi uzilgan */
+  isActive?: boolean
+  /** true — platforma tokeni o'lgan, akkauntni qayta ulash kerak (isActive hali true bo'lishi mumkin) */
+  needsReconnection?: boolean
 }
 
 export interface ZernioConnectUrlResult {
@@ -244,13 +248,15 @@ export async function getAccountsHealth(
 
 // ─── Validate API Key ────────────────────────────────────────────────────────
 
+/** false: Zernio kalitni rad etdi. Tarmoq xatosi, limit yoki Zernio'dagi uzilish esa xato bo'lib chiqadi. */
 export async function validateApiKey(
   apiKey: string
 ): Promise<boolean> {
   try {
     await listProfiles(apiKey)
     return true
-  } catch {
-    return false
+  } catch (error) {
+    if (error instanceof ZernioApiError && (error.status === 401 || error.status === 403)) return false
+    throw error
   }
 }

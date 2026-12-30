@@ -54,7 +54,7 @@ const IntegrationCard = React.forwardRef<HTMLDivElement, IntegrationCardProps>(
   ) => {
     const hasChildren = !!children
     return (
-      <Card ref={ref} className={cn('w-full', compact && 'max-w-70 py-0 p-1.5', className)}>
+      <Card ref={ref} className={cn('w-full', compact && 'py-0 p-1.5 sm:max-w-70', className)}>
         <CardContent className={cn(compact ? 'p-3' : 'p-5')}>
           <div className={cn('flex justify-between', compact ? 'gap-2 mb-2' : 'mb-4 gap-3')}>
             <div className={cn('flex items-center min-w-0', compact ? 'gap-2' : 'gap-3')}>
@@ -187,7 +187,7 @@ const TikTokCard = React.forwardRef<HTMLDivElement, Omit<IntegrationCardProps, '
   (props, ref) => (
     <IntegrationCard
       ref={ref}
-      gradientClass="from-gray-800 via-gray-700 to-gray-900 dark:from-gray-200 dark:via-gray-300 dark:to-gray-100"
+      gradientClass="from-gray-800 via-gray-700 to-gray-900 dark:from-gray-200 dark:via-gray-300 dark:to-gray-100 dark:text-gray-900"
       {...props}
     />
   )

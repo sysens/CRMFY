@@ -17,10 +17,21 @@ export interface FrontendCustomFieldDefinition {
 export interface FrontendCustomFieldEntry {
   fieldId: string
   valueString: string | null
-  valueNumber: string | number | null
+  valueNumber: unknown
   valueBool: boolean | null
   valueDate: string | Date | null
   valueJson: string[] | { url: string; text?: string } | null
+}
+
+export function generateCustomFieldKey(label: string) {
+  return label
+    .trim()
+    .toLowerCase()
+    .normalize("NFKD")
+    // Kirillcha nomlar ham kalit bo'la olsin; \p{Lm} — oʻ/gʻ dagi tutuq belgisi
+    .replace(/[^\p{L}\p{N}_\s-]|\p{Lm}/gu, "")
+    .replace(/[\s-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
 }
 
 export function parseCustomFieldFormValues(
@@ -29,6 +40,11 @@ export function parseCustomFieldFormValues(
   const values: Record<string, CustomFieldFormValue> = {}
 
   for (const field of customFields ?? []) {
+    // Fayl maydonida valueString — faqat fayl nomi, havola valueJson ichida saqlanadi
+    if (field.valueJson && !Array.isArray(field.valueJson)) {
+      values[field.fieldId] = field.valueJson
+      continue
+    }
     if (field.valueString !== null) {
       values[field.fieldId] = field.valueString
       continue
@@ -74,15 +90,28 @@ export function getMissingRequiredCustomFields(
   values: Record<string, CustomFieldFormValue>
 ) {
   return definitions
-    .filter((definition) => definition.required)
+    .filter((definition) => definition.required && !isUncheckedBoolean(definition, values))
     .filter((definition) => !hasFilledCustomFieldValue(values[definition.id]))
     .map((definition) => definition.label)
 }
 
-export function buildCustomFieldPayload(
+/** Belgilanmagan katakcha ekranda "Yo'q" deb turadi, demak javob berilgan: `false` */
+function isUncheckedBoolean(
+  definition: FrontendCustomFieldDefinition,
   values: Record<string, CustomFieldFormValue>
 ) {
-  return Object.entries(values)
+  return definition.type === "boolean" && !hasFilledCustomFieldValue(values[definition.id])
+}
+
+export function buildCustomFieldPayload(
+  values: Record<string, CustomFieldFormValue>,
+  definitions: FrontendCustomFieldDefinition[]
+) {
+  const uncheckedRequired = definitions
+    .filter((definition) => definition.required && isUncheckedBoolean(definition, values))
+    .map((definition) => [definition.id, false] as const)
+
+  return Object.entries<CustomFieldFormValue>({ ...values, ...Object.fromEntries(uncheckedRequired) })
     .filter(([, value]) => value !== undefined)
     .map(([fieldId, value]) => ({ fieldId, value }))
 }

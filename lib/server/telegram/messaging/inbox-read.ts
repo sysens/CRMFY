@@ -2,23 +2,24 @@
  * Inbox Read Handler
  *
  * Foydalanuvchi Telegram ilovasida kiruvchi xabarlarni o'qiganda,
- * CRM dagi conversation.unreadCount ni nolga tushiramiz va realtime yangilaymiz.
+ * CRM dagi conversation.unreadCount ni qolgan o'qilmaganlar soniga tenglaymiz va realtime yangilaymiz.
  */
 
 import { logger } from '../../logger'
-import { resetConversationUnreadCount, setConversationUnreadCount } from '../../inbox/read-state'
+import { setConversationUnreadCount } from '../../inbox/read-state'
 import type { InboxReadUpdate, InboxUnreadSnapshotUpdate } from '../types'
 import { buildTelegramChatIdVariants } from '../chat-id'
 
 export async function handleInboxRead(data: InboxReadUpdate): Promise<void> {
-  const { channelAccountId, workspaceId, chatId } = data
+  const { channelAccountId, workspaceId, chatId, stillUnreadCount = 0 } = data
 
   try {
     const chatIdVariants = buildTelegramChatIdVariants(chatId)
-    const conversationId = await resetConversationUnreadCount({
+    const conversationId = await setConversationUnreadCount({
       workspaceId,
       channelAccountId,
       externalChatIds: chatIdVariants,
+      unreadCount: stillUnreadCount,
       source: 'telegram_inbox_read',
     })
 
@@ -27,8 +28,8 @@ export async function handleInboxRead(data: InboxReadUpdate): Promise<void> {
     }
 
     logger.info(
-      { conversationId, workspaceId, chatId },
-      'Inbox read applied – unreadCount set to 0'
+      { conversationId, workspaceId, chatId, unreadCount: stillUnreadCount },
+      'Inbox read applied'
     )
   } catch (error) {
     logger.error({ err: error, data }, 'Failed to handle inbox read')

@@ -113,6 +113,7 @@ describe('Contact Repository', () => {
             { name: { contains: 'john', mode: 'insensitive' } },
             { email: { contains: 'john', mode: 'insensitive' } },
             { phone: { contains: 'john' } },
+            { identities: { some: expect.any(Object) } },
           ],
         }),
         select: expect.any(Object),
@@ -458,10 +459,10 @@ describe('Contact Service Helpers', () => {
   })
 
   describe('formatName', () => {
-    it('should capitalize each word in name', () => {
+    it('should capitalize only words typed in lowercase', () => {
       expect(formatName('john doe')).toBe('John Doe')
-      expect(formatName('MARY SMITH')).toBe('Mary Smith')
-      expect(formatName('jAnE dOe')).toBe('Jane Doe')
+      expect(formatName('Abdul-Aziz McDonald')).toBe('Abdul-Aziz McDonald')
+      expect(formatName('OOO TEXNO servis')).toBe('OOO TEXNO Servis')
     })
 
     it('should handle single names', () => {

@@ -43,7 +43,6 @@ export async function sendAutomationSms(input: {
       from,
       to,
       content: input.body,
-      encrypted: Boolean(account.credentials?.encrypted),
       requestId: input.requestId,
     })
     return { success: true, to, messageId: response.id ?? null }

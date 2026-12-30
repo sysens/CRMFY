@@ -267,7 +267,7 @@ export const FunnelChart = ({ data = [], onClickStage }: FunnelChartProps) => {
               {i < data.length - 1 && safeConversionRate !== null && (
                 <div className="flex items-center justify-center -my-1 z-10">
                   <div className="bg-neutral-50 dark:bg-neutral-950 border border-border px-1.5 sm:px-2 py-0.5 rounded-full shadow-sm">
-                    <span className="text-[8px] sm:text-[9px] font-black text-orange-500">
+                    <span className="text-[8px] sm:text-[9px] font-black text-primary">
                       {safeConversionRate}% konversiya
                     </span>
                   </div>

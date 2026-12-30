@@ -65,11 +65,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   })
 
   await createMentionNotifications({
-    authorId: auth.user.id,
-    authorName: auth.user.name,
-    authorRole: auth.membership.role,
+    auth,
     body: parsed.data.body,
-    entityId: deal.id,
+    entity: deal,
     entityTitle: deal.title,
     entityType: "deal",
     workspaceId: auth.workspace.id,

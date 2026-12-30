@@ -1,14 +1,18 @@
+import type { AuthContext } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
-import { broadcastRealtime } from "@/lib/server/realtime"
+import { createNotifications } from "@/lib/server/notifications"
+import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { canAccessLead } from "@/lib/server/services/lead-access"
 
-type MentionEntityType = "deal" | "lead" | "application"
+type MentionEntityType = "deal" | "lead" | "application" | "contact"
 
 interface CreateMentionNotificationsInput {
-  authorId: string
-  authorName: string | null
-  authorRole: string
+  /** Eslatma muallifi */
+  auth: AuthContext
   body: string
-  entityId: string
+  /** Bitta eslatma tahrirlanganda eski matni: unda allaqachon belgilanganlarga qayta xabar bormaydi */
+  previousBody?: string | null
+  entity: { id: string; ownerId?: string | null; status?: string | null }
   entityTitle: string
   entityType: MentionEntityType
   workspaceId: string
@@ -21,6 +25,7 @@ interface MentionToken {
 
 const LINK_BY_ENTITY: Record<MentionEntityType, (id: string) => string> = {
   application: (id) => `/applications?id=${id}`,
+  contact: (id) => `/contacts/${id}`,
   deal: (id) => `/deals?id=${id}`,
   lead: (id) => `/leads?id=${id}`,
 }
@@ -50,11 +55,26 @@ function uniqueValues(values: string[]): string[] {
 function entityLabel(entityType: MentionEntityType): string {
   if (entityType === "deal") return "bitim"
   if (entityType === "lead") return "lid"
+  if (entityType === "contact") return "kontakt"
   return "ariza"
 }
 
+/** Yozuvni ochadigan GET route'lar bilan bir xil qoida: aks holda havola 403 bo'lib ochilardi */
+async function canOpenEntity(
+  recipient: AuthContext,
+  { entity, entityType }: Pick<CreateMentionNotificationsInput, "entity" | "entityType">
+): Promise<boolean> {
+  if (!(await hasResourceActionForAuth(recipient, `${entityType}s`, "view"))) return false
+  if (entityType === "application") return true
+  if (entityType === "lead") return canAccessLead(recipient, entity, "leads:view_all")
+  return canAccessEntity(recipient, entity, `${entityType}s:view_all`)
+}
+
 export async function createMentionNotifications(input: CreateMentionNotificationsInput): Promise<void> {
-  const tokens = extractMentionTokens(input.body)
+  const previousTokens = extractMentionTokens(input.previousBody ?? "")
+  const tokens = extractMentionTokens(input.body).filter(
+    (token) => !previousTokens.some((previous) => previous.userId === token.userId && previous.email === token.email)
+  )
   if (tokens.length === 0) return
 
   const userIds = uniqueValues(tokens.map((token) => token.userId ?? ""))
@@ -72,43 +92,40 @@ export async function createMentionNotifications(input: CreateMentionNotificatio
       id: true,
       memberships: {
         where: { workspaceId: input.workspaceId },
-        select: { role: true },
+        select: {
+          workspaceId: true,
+          userId: true,
+          role: true,
+          branchId: true,
+          departmentId: true,
+          customRoleId: true,
+        },
         take: 1,
       },
     },
   })
 
-  const notifications = users
-    .filter((user) => user.id !== input.authorId)
-    .map((user) => {
-      const recipientRole = user.memberships[0]?.role ?? ""
-      const canOpenEntity = recipientRole === input.authorRole || input.authorRole === "admin" || recipientRole === "admin"
-      return {
-        workspaceId: input.workspaceId,
-        userId: user.id,
-        type: "mention",
-        title: "Sizni eslatmada belgilashdi",
-        body: `${input.authorName || "Xodim"} sizni "${input.entityTitle}" ${entityLabel(input.entityType)} eslatmasida belgiladi.`,
-        link: canOpenEntity ? LINK_BY_ENTITY[input.entityType](input.entityId) : null,
-        dedupeKey: `mention:${input.entityType}:${input.entityId}:${user.id}:${Date.now()}`,
-      }
-    })
-
-  if (notifications.length === 0) return
-
-  await prisma.notification.createMany({ data: notifications, skipDuplicates: true })
-  await Promise.all(
-    notifications.map((notification) =>
-      broadcastRealtime(input.workspaceId, {
-        type: "notification",
-        payload: {
-          body: notification.body,
-          link: notification.link,
-          title: notification.title,
-          type: "info",
-          userId: notification.userId,
-        },
+  const author = input.auth.user
+  const notifications = await Promise.all(
+    users
+      .filter((user) => user.id !== author.id)
+      .map(async (user) => {
+        const recipient: AuthContext = {
+          ...input.auth,
+          user: { ...author, id: user.id, isAdmin: false },
+          membership: user.memberships[0] ?? null,
+        }
+        return {
+          workspaceId: input.workspaceId,
+          userId: user.id,
+          type: "mention",
+          title: "Sizni eslatmada belgilashdi",
+          body: `${author.name || "Xodim"} sizni "${input.entityTitle}" ${entityLabel(input.entityType)} eslatmasida belgiladi.`,
+          link: (await canOpenEntity(recipient, input)) ? LINK_BY_ENTITY[input.entityType](input.entity.id) : null,
+          dedupeKey: `mention:${input.entityType}:${input.entity.id}:${user.id}:${Date.now()}`,
+        }
       })
-    )
   )
+
+  await createNotifications(notifications)
 }

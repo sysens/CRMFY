@@ -1,14 +1,16 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden, conflict } from "@/lib/server/responses"
 import { ApplicationStatus, VisaStatus } from "@/lib/shared/prisma-enums"
 
 type ApplicationListWhere = {
   workspaceId: string
+  contact: { deletedAt: null }
   contactId?: string
   universityId?: string
   status?: ApplicationStatus
@@ -49,7 +51,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const skip = (page - 1) * limit
   const workspaceId = auth.workspace.id
 
-  const where: ApplicationListWhere = { workspaceId }
+  const where: ApplicationListWhere = { workspaceId, contact: { deletedAt: null } }
   if (contactId) where.contactId = contactId
   if (universityId) where.universityId = universityId
   if (status) where.status = status
@@ -117,25 +119,27 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const statusTimestamp = new Date()
 
   const contact = await auth.db.contact.findFirst({
-    where: { id: contactId, workspaceId },
+    where: { id: contactId, workspaceId, deletedAt: null },
   })
-  if (!contact) return notFound("Contact not found")
+  if (!contact) return notFound("Kontakt topilmadi")
 
   const university = await auth.db.university.findFirst({
     where: { id: universityId, workspaceId },
   })
-  if (!university) return notFound("University not found")
+  if (!university) return notFound("Universitet topilmadi")
+  if (!university.isActive) return badRequest("Tanlangan universitet faol emas")
 
   const program = await auth.db.program.findFirst({
     where: { id: programId, universityId, workspaceId },
   })
-  if (!program) return notFound("Program not found")
+  if (!program) return notFound("Dastur topilmadi")
+  if (!program.isActive) return badRequest("Tanlangan dastur faol emas")
 
   if (dealId) {
     const deal = await auth.db.deal.findFirst({
       where: { id: dealId, workspaceId },
     })
-    if (!deal) return notFound("Deal not found")
+    if (!deal) return notFound("Bitim topilmadi")
   }
 
   const existingActiveApplication = await auth.db.application.findFirst({
@@ -176,6 +180,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         university: { select: { id: true, name: true } },
         program: { select: { id: true, name: true, degree: true } },
       },
+    })
+
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "application",
+      entityId: application.id,
+      payload: parsed.data,
+      userId: auth.user.id,
+      workspaceId,
+      req,
     })
 
     return jsonSuccess({ application }, 201)

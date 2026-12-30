@@ -15,6 +15,8 @@ export type ApplicationBoardItem = {
     email: string | null
     phone: string | null
     avatarUrl: string | null
+    randevuRegistrationNumber: string | null
+    randevuDocumentNumber: string | null
   }
   university: {
     id: string

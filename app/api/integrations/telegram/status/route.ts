@@ -9,13 +9,13 @@ import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { findTelegramAccountForUser, unlinkTelegramAccountFromUser } from "@/lib/server/telegram-accounts"
 import { activateTelegramClient, disconnectTelegramClient, getMe } from "@/lib/server/telegram-client"
 import {
-  deleteRedisValue,
+  abandonPendingTelegramLogin,
   getRedisValue,
+  isPendingTelegramLoginStale,
   REDIS_KEY_PREFIX,
   REDIS_SESSION_ID_PREFIX,
   resetTelegramAuthState,
 } from "@/lib/server/telegram/auth/handlers/utils"
-import { Role } from "@/lib/shared/workspace-role"
 
 interface ConnectedUserPayload {
   id: string
@@ -75,7 +75,7 @@ async function disconnectInvalidTelegramSession(
 
   logger.warn({ accountId: validAccount.id, error: message }, "Telegram auth invalid, disconnecting shared account")
 
-  await disconnectTelegramClient(validAccount.id, true).catch(() => {})
+  await disconnectTelegramClient(validAccount.id).catch(() => {})
   await resetTelegramAuthState(validAccount.id)
   void notifyIntegrationActivity({
     event: "session_expired",
@@ -156,46 +156,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  let account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id, {
-    claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
-  })
+  let account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id)
 
   if (!account) {
-    return NextResponse.json({ account: null }, { status: 404 })
+    return NextResponse.json({ connected: false, account: null })
   }
 
   if (account.status === "pending_code" || account.status === "pending_2fa") {
-    const pendingTtlMs = 10 * 60 * 1000
-    const pendingUpdatedAt = account.telegramSession?.updatedAt
     const redisSession = await getRedisValue<string>(`${REDIS_KEY_PREFIX}${account.id}`)
     const redisSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
 
-    const isStalePending =
-      pendingUpdatedAt ? Date.now() - new Date(pendingUpdatedAt).getTime() > pendingTtlMs : false
-
-    if ((!redisSession && !redisSessionId) || isStalePending) {
-      await prisma.channelAccount.update({
-        where: { id: account.id },
-        data: { status: "disconnected" },
-      })
-
-      if (account.telegramSession) {
-        await prisma.telegramSession.update({
-          where: { channelAccountId: account.id },
-          data: { status: "disconnected" },
-        })
-      }
-
-      await deleteRedisValue(`${REDIS_KEY_PREFIX}${account.id}`)
-      await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${account.id}`)
-
-      account = {
-        ...account,
-        status: "disconnected",
-        telegramSession: account.telegramSession
-          ? { ...account.telegramSession, status: "disconnected" }
-          : account.telegramSession,
-      }
+    if ((!redisSession && !redisSessionId) || isPendingTelegramLoginStale(account.telegramSession?.updatedAt)) {
+      await abandonPendingTelegramLogin(account.id)
+      // Read again: the login may have gone through in the meantime.
+      account = (await findTelegramAccountForUser(auth.workspace.id, auth.user.id)) ?? account
     }
   }
 
@@ -212,13 +186,8 @@ export async function GET(req: NextRequest) {
       }
     : null
 
-  const storedConnectedUser = buildConnectedUserFromSession(account.telegramSession)
-  if (storedConnectedUser) {
-    connectedUser = storedConnectedUser
-    if (account.status === "connected" || account.status === "active") {
-      isOnline = true
-    }
-  }
+  // Only names the account: whether it is online is decided by the live check below.
+  connectedUser = buildConnectedUserFromSession(account.telegramSession)
 
   if ((account.status === "connected" || account.status === "active") && account.telegramSession) {
     try {
@@ -335,9 +304,7 @@ export async function GET(req: NextRequest) {
               connectionError: connectionError ?? undefined,
             })
           }
-          if (!storedConnectedUser) {
-            connectionError = getConnectionErrorMessage(activationError)
-          }
+          connectionError = getConnectionErrorMessage(activationError)
         }
       } else if (isAuthErrorMessage(message)) {
         const disconnected = await disconnectInvalidTelegramSession(account, message)
@@ -348,9 +315,7 @@ export async function GET(req: NextRequest) {
         telegramSessionPayload = disconnected.telegramSessionPayload
       } else {
         logger.warn({ accountId: account.id, err: error }, "Telegram live getMe failed")
-        if (!storedConnectedUser) {
-          connectionError = getConnectionErrorMessage(error)
-        }
+        connectionError = getConnectionErrorMessage(error)
       }
     }
   }
@@ -381,9 +346,7 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
-  const account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id, {
-    claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
-  })
+  const account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id)
 
   if (!account) {
     return NextResponse.json({ error: "Telegram akkaunt topilmadi" }, { status: 404 })
@@ -407,7 +370,14 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ success: true, mode: "unlinked" })
   }
 
-  await disconnectTelegramClient(account.id, true).catch(() => {})
+  // The saved session is cleared next, so a failed log out can only be finished on the phone.
+  const loggedOut = await disconnectTelegramClient(account.id, true).then(
+    () => true,
+    (error: unknown) => {
+      logger.warn({ err: error, channelAccountId: account.id }, "Telegram log out failed")
+      return false
+    }
+  )
   await resetTelegramAuthState(account.id)
 
   await prisma.channelAccount.update({
@@ -429,5 +399,11 @@ export async function DELETE(req: NextRequest) {
     logger.warn({ err: error, channelAccountId: account.id }, "[monitoring-bot] failed to report telegram disconnect")
   })
 
-  return NextResponse.json({ success: true, mode: "deactivated" })
+  return NextResponse.json({
+    success: true,
+    mode: "deactivated",
+    message: loggedOut
+      ? undefined
+      : "Akkaunt CRM'dan uzildi, lekin Telegram'dagi seans yopilmadi. Uni telefoningizdagi Telegram ilovasida Sozlamalar → Qurilmalar bo'limidan o'chiring.",
+  })
 }

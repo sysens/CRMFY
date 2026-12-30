@@ -23,16 +23,16 @@ export default function WorkspaceAdminPage() {
     },
     {
       title: "Webhook jurnallari",
-      description: "Tashqi provayderlardan kelgan eventlar holatini tekshiring.",
+      description: "Tashqi provayderlardan kelgan hodisalar holatini tekshiring.",
       icon: Webhook,
       status: "Integratsiya",
       href: "/admin/webhooks"
     },
     {
-      title: "Axlat qutisi",
+      title: "Savatcha",
       description: "O'chirilgan elementlarni tiklash yoki butunlay tozalash.",
       icon: Trash2,
-      status: "Recovery",
+      status: "Tiklash",
       href: "/admin/trash"
     },
   ];
@@ -50,11 +50,11 @@ export default function WorkspaceAdminPage() {
           const Icon = item.icon;
           return (
             <Link key={item.title} href={item.href} className="block">
-              <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none transition-colors hover:bg-neutral-200/40 dark:bg-neutral-800/40">
+              <Card className="h-full border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none transition-colors hover:bg-neutral-200/40 dark:hover:bg-neutral-800/40">
                 <CardHeader className="pb-3">
                   <div className="flex items-start justify-between gap-3">
                     <div className="rounded-lg border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 p-2">
-                      <Icon className="h-5 w-5 text-orange-500" />
+                      <Icon className="h-5 w-5 text-primary" />
                     </div>
                     <Badge variant="secondary">{item.status}</Badge>
                   </div>

@@ -7,6 +7,9 @@ interface CreateUserData {
   email: string
   companyName: string
   hasBranches: boolean
+  industry: string
+  timezone: string
+  defaultCurrency: string
 }
 
 export function useCreateUser(onSuccess: () => void) {

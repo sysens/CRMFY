@@ -13,17 +13,16 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { IntegrationCard } from "@/components/ui/integration-card"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 type HttpsmsAccount = {
   id: string
   name: string
   phoneNumber: string | null
   status: string
-  encrypted: boolean
 }
 
 type HttpsmsStatus = "online" | "offline"
@@ -44,6 +43,7 @@ export function HttpsmsSettings() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [connectError, setConnectError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -52,7 +52,6 @@ export function HttpsmsSettings() {
 
   const [phoneNumber, setPhoneNumber] = useState("")
   const [apiKey, setApiKey] = useState("")
-  const [encrypted, setEncrypted] = useState(false)
 
   const resolveCardStatus = (status: string): HttpsmsStatus => {
     const normalized = status.toLowerCase()
@@ -76,7 +75,7 @@ export function HttpsmsSettings() {
     setRefreshing(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/httpsms/status")
+      const res = await fetchWithNetworkError("/api/integrations/httpsms/status")
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
@@ -97,7 +96,7 @@ export function HttpsmsSettings() {
   useEffect(() => {
     const loadMe = async () => {
       try {
-        const res = await fetch("/api/me", { credentials: "include" })
+        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = await readJsonSafe(res)
         if (res.ok) {
           const name = (body?.user?.name || body?.user?.email || "").trim()
@@ -112,15 +111,20 @@ export function HttpsmsSettings() {
     void loadMe()
   }, [])
 
+  const handleDialogOpenChange = (open: boolean) => {
+    setDialogOpen(open)
+    setConnectError(null)
+  }
+
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!phoneNumber.trim() || !apiKey.trim()) {
-      setError("Telefon raqam va API key talab qilinadi")
+      setConnectError("Telefon raqam va API key talab qilinadi")
       return
     }
 
     setConnecting(true)
-    setError(null)
+    setConnectError(null)
     try {
       const resolvedName = adminName.trim() || "Admin"
       const res = await fetchWithCsrf("/api/integrations/httpsms/connect", {
@@ -130,7 +134,6 @@ export function HttpsmsSettings() {
           phoneNumber: phoneNumber.trim(),
           apiKey: apiKey.trim(),
           name: resolvedName,
-          encrypted,
         }),
       })
       const body = await readJsonSafe(res)
@@ -139,11 +142,10 @@ export function HttpsmsSettings() {
       }
       setPhoneNumber("")
       setApiKey("")
-      setEncrypted(false)
       await loadStatus()
       setDialogOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ulanishda xatolik")
+      setConnectError(err instanceof Error ? err.message : "Ulanishda xatolik")
     } finally {
       setConnecting(false)
     }
@@ -211,7 +213,7 @@ export function HttpsmsSettings() {
         </IntegrationCard>
       ))}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>httpSMS ulash</DialogTitle>
@@ -251,18 +253,16 @@ export function HttpsmsSettings() {
                 httpSMS panelidan Account API Key oling.
               </p>
             </div>
-            <div className="flex items-center justify-between rounded-md border border-border p-3">
-              <div>
-                <p className="text-sm font-medium">Encrypted SMS</p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">httpSMS encrypted flag ishlatiladi</p>
-              </div>
-              <Switch checked={encrypted} onCheckedChange={setEncrypted} />
-            </div>
+            {connectError && (
+              <p role="alert" className="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                {connectError}
+              </p>
+            )}
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setDialogOpen(false)}
+                onClick={() => handleDialogOpenChange(false)}
                 disabled={connecting}
               >
                 Bekor qilish

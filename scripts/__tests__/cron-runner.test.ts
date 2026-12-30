@@ -59,6 +59,14 @@ describe("cron-runner job resolution", () => {
     expect(jobs.find((job) => job.name === "weekly-reports")?.schedule).toBe("30 6 * * 1")
   })
 
+  it("runs weekly reports again the same Monday so that failed emails are retried", () => {
+    const { schedule } = CRON_JOBS.find((job) => job.name === "weekly-reports")!
+    const runs = (time: string) => cronMatches(parseCronExpression(schedule), new Date(time))
+    expect(runs("2026-10-05T08:00:00Z")).toBe(true)
+    expect(runs("2026-10-05T09:00:00Z")).toBe(true)
+    expect(runs("2026-10-06T09:00:00Z")).toBe(false)
+  })
+
   it("only targets /api/cron routes", () => {
     for (const job of CRON_JOBS) {
       expect(job.path.startsWith("/api/cron/")).toBe(true)

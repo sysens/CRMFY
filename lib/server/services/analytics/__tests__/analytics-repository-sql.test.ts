@@ -2,10 +2,14 @@ import type { Prisma } from "@prisma/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const queryRaw = vi.fn()
+const findPipelines = vi.fn()
+const findStages = vi.fn()
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
     $queryRaw: queryRaw,
+    pipeline: { findMany: findPipelines },
+    stage: { findMany: findStages },
   },
 }))
 
@@ -69,6 +73,16 @@ describe("analytics repository raw SQL", () => {
     expect(sql.values).toContain("user-1")
   })
 
+  it("keeps the ringing time of missed calls out of the operators' talk time", async () => {
+    const { groupCallMetricsByAssignee } = await import("@/lib/server/services/analytics/analytics.repository")
+
+    await groupCallMetricsByAssignee({ workspaceId: "ws-1" })
+
+    const filters = normalize(lastSql().sql).match(/FILTER \(WHERE [^)]*\)/g)
+    expect(filters).toHaveLength(2)
+    for (const filter of filters ?? []) expect(filter).toContain(`m."callType" <> 'missed'`)
+  })
+
   it("skips conversation joins for full-access heatmaps", async () => {
     const { groupHeatmapMessageBuckets } = await import("@/lib/server/services/analytics/analytics.repository")
 
@@ -90,17 +104,47 @@ describe("analytics repository raw SQL", () => {
       workspaceId: "ws-1",
       from: new Date("2026-04-01T00:00:00.000Z"),
       userId: "user-1",
-      scope: { orgUnitIds: ["org-a"] },
+      scope: { orgUnitIds: ["org-a"], departmentId: "dep-1" },
     })
 
     const sql = lastSql()
     const text = normalize(sql.sql)
-    expect(text).toContain('GROUP BY c."assignedUserId", m."callType"')
+    // Suhbat boshqa bo'limga o'tsa ham operator o'z qo'ng'irog'ini ko'raveradi
+    expect(text).toContain('WHERE wm."userId" = COALESCE(uc."ownerUserId", c."assignedUserId") AND wm."workspaceId" = ?')
+    // Utel qo'ng'irog'i suhbatning hozirgi egasiga emas, qabul qilgan operatorga yoziladi
+    expect(text).toContain('SELECT COALESCE(uc."ownerUserId", c."assignedUserId") AS "userId", m."callType"')
+    expect(text).toContain('LEFT JOIN "Call" uc ON uc."workspaceId" = m."workspaceId"')
+    expect(text).toContain('uc."utelCallId" = SUBSTRING(m."externalMessageId" FROM 6)')
+    expect(text).toContain("GROUP BY 1, 2")
     expect(text).toContain('AND m."createdAt" >= (?::timestamptz AT TIME ZONE \'UTC\')')
     expect(text).not.toContain('m."createdAt" <=')
-    expect(text).toContain('AND c."assignedUserId" = ?')
+    expect(text).toContain('AND COALESCE(uc."ownerUserId", c."assignedUserId") = ?')
     expect(text).toContain('c."orgUnitId" IN (?)')
-    expect(sql.values).toEqual(["ws-1", "ws-1", "2026-04-01T00:00:00.000Z", "user-1", "org-a"])
+    expect(sql.values).toEqual(["ws-1", "ws-1", "2026-04-01T00:00:00.000Z", "user-1", "org-a", "ws-1", "dep-1"])
+  })
+
+  it("offers only live deal pipelines to the funnel and the velocity chart", async () => {
+    const { findFunnelPipelinesWithStages, findVelocityStages } = await import(
+      "@/lib/server/services/analytics/analytics.repository"
+    )
+    findPipelines.mockResolvedValue([{ id: "p-deals", name: "Savdo" }])
+    findStages.mockResolvedValue([
+      { id: "s-1", pipelineId: "p-deals" },
+      { id: "s-2", pipelineId: "p-leads" },
+    ])
+
+    await findFunnelPipelinesWithStages({ workspaceId: "ws-1" })
+    const stages = await findVelocityStages("ws-1")
+
+    for (const [{ where }] of findPipelines.mock.calls) {
+      expect(where).toEqual({
+        workspaceId: "ws-1",
+        deletedAt: null,
+        entityType: "deals",
+        NOT: { name: { startsWith: "__crmfy_" } },
+      })
+    }
+    expect(stages.map((stage) => stage.pipelineName)).toEqual(["Savdo", null])
   })
 
   it("treats deals in won-type stages as won for velocity and handles empty stage lists", async () => {

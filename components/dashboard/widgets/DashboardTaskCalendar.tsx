@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+import Link from 'next/link'
+import { Button } from '@/components/ui/button'
 import { SubscriptionCalendar, type SubscriptionDay } from '@/components/ui/subscription-calendar'
 import { useTaskCalendarMonth } from '../hooks/useDashboardWidgetData'
 import type { TaskCalendarItem } from '../types'
@@ -33,9 +35,10 @@ export function DashboardTaskCalendar({ branchId }: DashboardTaskCalendarProps) 
     const now = new Date()
     return { year: now.getFullYear(), monthIndex: now.getMonth() }
   })
+  const [selectedDay, setSelectedDay] = React.useState<number | null>(null)
   const { year, monthIndex } = cursor
   // Faqat ko'rinayotgan oy serverdan so'raladi (butun yil emas)
-  const { data } = useTaskCalendarMonth(year, monthIndex, branchId)
+  const { data, error, isLoading, mutate } = useTaskCalendarMonth(year, monthIndex, branchId)
 
   const visibleTasks = React.useMemo(
     () => filterTasksByMonth(data?.tasks ?? [], year, monthIndex),
@@ -49,44 +52,96 @@ export function DashboardTaskCalendar({ branchId }: DashboardTaskCalendarProps) 
     () => visibleTasks.filter((task) => isSameMonth(task.createdAt, year, monthIndex)).length,
     [monthIndex, visibleTasks, year]
   )
+  const selectedTasks = visibleTasks.filter((task) => localDay(task) === selectedDay)
+  // keepPreviousData: oy almashganda `data` hali oldingi oyniki bo'lishi mumkin
+  const isMonthLoaded = data?.year === year && data?.monthIndex === monthIndex
+
+  const showMonth = (offset: number) => {
+    const next = new Date(year, monthIndex + offset, 1)
+    setCursor({ year: next.getFullYear(), monthIndex: next.getMonth() })
+    setSelectedDay(null)
+  }
+  const showToday = () => {
+    const now = new Date()
+    setCursor({ year: now.getFullYear(), monthIndex: now.getMonth() })
+    setSelectedDay(now.getDate())
+  }
 
   return (
-    <SubscriptionCalendar
-      days={days}
-      month={MONTHS[monthIndex]}
-      monthlyTotal={visibleTasks.length}
-      newCount={newTasksCount}
-      onNextMonth={() =>
-        setCursor((previous) =>
-          previous.monthIndex === 11
-            ? { year: previous.year + 1, monthIndex: 0 }
-            : { year: previous.year, monthIndex: previous.monthIndex + 1 }
-        )
-      }
-      onPrevMonth={() =>
-        setCursor((previous) =>
-          previous.monthIndex === 0
-            ? { year: previous.year - 1, monthIndex: 11 }
-            : { year: previous.year, monthIndex: previous.monthIndex - 1 }
-        )
-      }
-      showActions={false}
-      subscriptionsCount={visibleTasks.length}
-      year={year}
-    />
+    <div aria-busy={isLoading}>
+      {/* Yuklanmagan oy "0 ta vazifa" bo'lib ko'rinmasin */}
+      {error ? (
+        <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 text-xs text-destructive">
+          Vazifalarni yuklab bo&apos;lmadi.
+          <Button type="button" variant="outline" size="sm" onClick={() => void mutate()}>
+            Qayta urinish
+          </Button>
+        </div>
+      ) : isLoading ? (
+        <p role="status" className="mb-2 text-xs text-neutral-500 dark:text-neutral-400">
+          Yuklanmoqda...
+        </p>
+      ) : null}
+      <SubscriptionCalendar
+        days={days}
+        month={MONTHS[monthIndex]}
+        monthlyTotal={visibleTasks.length}
+        newCount={newTasksCount}
+        onNextMonth={() => showMonth(1)}
+        onPrevMonth={() => showMonth(-1)}
+        onSelectDay={setSelectedDay}
+        onToday={showToday}
+        selectedDay={selectedDay}
+        showActions={false}
+        subscriptionsCount={visibleTasks.length}
+        year={year}
+      />
+      {isMonthLoaded && data?.truncated ? (
+        <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+          Vazifalar juda ko&apos;p: oyning faqat birinchi {visibleTasks.length} ta vazifasi ko&apos;rsatilgan.
+        </p>
+      ) : null}
+      {selectedDay !== null && isMonthLoaded ? (
+        <div
+          aria-live="polite"
+          className="mt-2 rounded-2xl border border-border/70 bg-neutral-50/85 p-3 text-xs text-neutral-950 shadow-sm dark:bg-neutral-900/65 dark:text-neutral-50"
+        >
+          <p className="font-semibold">
+            {selectedDay}-{MONTHS[monthIndex].toLowerCase()}:{' '}
+            {selectedTasks.length > 0 ? `${selectedTasks.length} ta vazifa` : "vazifa yo'q"}
+          </p>
+          {selectedTasks.length > 0 ? (
+            <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+              {selectedTasks.map((task) => (
+                <li key={task.id} className="flex items-center justify-between gap-2">
+                  <Link href={`/tasks?id=${encodeURIComponent(task.id)}`} className="min-w-0 truncate underline-offset-4 hover:underline">
+                    {localTime(task)} - {task.title}
+                  </Link>
+                  <span className="shrink-0 text-neutral-500 dark:text-neutral-400">{task.isDone ? 'bajarilgan' : 'ochiq'}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   )
 }
 
+// Kun va vaqt server hisoblagan workspace vaqtidan olinadi: brauzer mintaqasida vazifa boshqa kunga tushib qolardi
+const localDay = (task: TaskCalendarItem) => Number(task.dueAtLocal.slice(8, 10))
+const localTime = (task: TaskCalendarItem) => task.dueAtLocal.slice(11)
+
 function filterTasksByMonth(tasks: TaskCalendarItem[], year: number, monthIndex: number): TaskCalendarItem[] {
-  return tasks.filter((task) => isSameMonth(task.dueAt, year, monthIndex))
+  const monthPrefix = `${year}-${String(monthIndex + 1).padStart(2, '0')}-`
+  return tasks.filter((task) => task.dueAtLocal.startsWith(monthPrefix))
 }
 
 function buildCalendarDays(year: number, monthIndex: number, tasks: TaskCalendarItem[]): SubscriptionDay[] {
   const tasksByDay = new Map<number, TaskCalendarItem[]>()
 
   for (const task of tasks) {
-    const dueAt = new Date(task.dueAt)
-    const day = dueAt.getDate()
+    const day = localDay(task)
     const current = tasksByDay.get(day) ?? []
     current.push(task)
     tasksByDay.set(day, current)
@@ -136,11 +191,7 @@ function buildDayTooltip(dayNumber: number, tasks: TaskCalendarItem[]): string {
   const openCount = tasks.length - completedCount
   const taskLines = tasks
     .slice(0, 4)
-    .map((task) => {
-      const dueAt = new Date(task.dueAt)
-      const time = dueAt.toLocaleTimeString('uz-UZ', { hour: '2-digit', minute: '2-digit' })
-      return `${time} - ${task.title} (${task.isDone ? 'bajarilgan' : 'ochiq'})`
-    })
+    .map((task) => `${localTime(task)} - ${task.title} (${task.isDone ? 'bajarilgan' : 'ochiq'})`)
 
   const hiddenCount = tasks.length - taskLines.length
   if (hiddenCount > 0) {

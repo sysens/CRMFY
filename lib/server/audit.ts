@@ -1,7 +1,7 @@
 import { prisma } from "./db"
 import { logger } from "./logger"
 import { getIP } from "./rate-limit"
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 
 export type JsonValue = InputJsonValue
 export type AuditPayload = Record<string, unknown>

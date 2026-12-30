@@ -23,7 +23,8 @@ export interface WorkflowBoardEditValue {
 
 interface WorkflowBoardEditDialogProps {
   initialColor: string
-  initialOrder: number
+  /** Berilmasa "Tartib raqami" maydoni ko'rsatilmaydi (ustunlar tartibi o'zgarmaydigan doska) */
+  initialOrder?: number
   initialTitle: string
   isSaving?: boolean
   onOpenChange: (open: boolean) => void
@@ -68,12 +69,12 @@ function WorkflowBoardEditForm({
   onSave,
 }: Omit<WorkflowBoardEditDialogProps, "open">) {
   const [title, setTitle] = useState(initialTitle)
-  const [order, setOrder] = useState(String(initialOrder))
+  const [order, setOrder] = useState(String(initialOrder ?? 0))
   const [color, setColor] = useState(initialColor || WORKFLOW_BOARD_COLORS[0])
 
   const parsedOrder = useMemo(() => {
     const value = Number.parseInt(order, 10)
-    return Number.isFinite(value) ? value : initialOrder
+    return Number.isFinite(value) ? value : initialOrder ?? 0
   }, [initialOrder, order])
 
   const handleSave = () => {
@@ -87,26 +88,29 @@ function WorkflowBoardEditForm({
   }
 
   return (
-    <DialogContent className="max-w-xl rounded-2xl border-border/70 bg-neutral-50/80 dark:bg-neutral-900/60 backdrop-blur-xl">
+    <DialogContent className="max-w-xl rounded-2xl border-border/70 dark:bg-neutral-900/60 backdrop-blur-xl">
         <DialogHeader>
           <DialogTitle>Boardni tahrirlash</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="grid gap-2">
-            <Label>Nomi</Label>
-            <Input value={title} onChange={(event) => setTitle(event.target.value)} />
+            <Label htmlFor="board-edit-title">Nomi</Label>
+            <Input id="board-edit-title" value={title} onChange={(event) => setTitle(event.target.value)} />
           </div>
 
-          <div className="grid gap-2">
-            <Label>Tartib raqami</Label>
-            <Input
-              min={0}
-              type="number"
-              value={order}
-              onChange={(event) => setOrder(event.target.value)}
-            />
-          </div>
+          {initialOrder !== undefined ? (
+            <div className="grid gap-2">
+              <Label htmlFor="board-edit-order">Tartib raqami</Label>
+              <Input
+                id="board-edit-order"
+                min={0}
+                type="number"
+                value={order}
+                onChange={(event) => setOrder(event.target.value)}
+              />
+            </div>
+          ) : null}
 
           <div className="grid gap-2">
             <Label>Rangi</Label>
@@ -116,6 +120,7 @@ function WorkflowBoardEditForm({
                   key={item}
                   type="button"
                   aria-label={`Rang ${item}`}
+                  aria-pressed={color.toLowerCase() === item.toLowerCase()}
                   className={cn(
                     "h-7 w-7 rounded-full border border-white/30 shadow-sm ring-offset-background transition-transform hover:scale-110",
                     color.toLowerCase() === item.toLowerCase() && "ring-2 ring-primary ring-offset-2"

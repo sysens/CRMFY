@@ -80,7 +80,9 @@ export function SipCallButton({
 
       if (!response.ok || !result.success) {
         const reason = result.success ? 'pbx_response_invalid' : result.reason
-        toast.error(failureMessages[reason] ?? 'Qo‘ng‘iroqni boshlashda xatolik yuz berdi.')
+        toast.error(failureMessages[reason] ?? 'Qo‘ng‘iroqni boshlashda xatolik yuz berdi.', {
+          description: result.success ? undefined : result.detail,
+        })
         return
       }
 

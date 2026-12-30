@@ -28,6 +28,18 @@ describe("zernio inbox client retry policy", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it("sends the idempotency key and exposes the HTTP status of a refusal", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("window closed", { status: 400 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(
+      sendInboxMessage("zernio-token", "conv-1", { accountId: "acc-1", message: "salom" }, "msg-1:job-1")
+    ).rejects.toMatchObject({ status: 400 })
+
+    const headers = (fetchMock.mock.calls[0][1] as RequestInit).headers as Headers
+    expect(headers.get("Idempotency-Key")).toBe("msg-1:job-1")
+  })
+
   it("does not auto-retry a POST on 429", async () => {
     const fetchMock = vi
       .fn()

@@ -1,6 +1,7 @@
 import type { Redis } from 'ioredis'
 import { prisma } from '../config'
 import { activeClients, healthCheckIntervals } from '../state'
+import { isAuthError } from './error-handler'
 import { logger } from './logger'
 import { safeRedisPublish, telegramChannels } from './redis'
 
@@ -65,7 +66,7 @@ export async function handleSessionTerminated(params: SessionTerminatedParams): 
 
     if (client) {
       try {
-        await client.disconnect()
+        await client.destroy()
       } catch (err) {
         logger.debug(`Client disconnect error (expected): ${err}`)
       }
@@ -73,6 +74,46 @@ export async function handleSessionTerminated(params: SessionTerminatedParams): 
   } finally {
     terminatingClients.delete(channelAccountId)
   }
+}
+
+export function resolveTerminationReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+
+  if (/AUTH_KEY_DUPLICATED/i.test(message)) {
+    return 'auth_key_duplicated'
+  }
+  if (/AUTH_KEY_UNREGISTERED/i.test(message)) {
+    return 'auth_key_unregistered'
+  }
+  if (/SESSION_REVOKED/i.test(message)) {
+    return 'session_revoked'
+  }
+  if (/Session not authorized/i.test(message)) {
+    return 'session_not_authorized'
+  }
+
+  return 'auth_error'
+}
+
+/** For requests that know only the account: ends and announces the session if the error says it is dead. */
+export async function terminateSessionOnAuthError(
+  channelAccountId: string,
+  error: unknown,
+  publisher: Redis | null
+): Promise<void> {
+  if (!isAuthError(error)) return
+
+  const account = await prisma.channelAccount
+    .findUnique({ where: { id: channelAccountId }, select: { workspaceId: true } })
+    .catch(() => null)
+  if (!account) return
+
+  await handleSessionTerminated({
+    channelAccountId,
+    workspaceId: account.workspaceId,
+    reason: resolveTerminationReason(error),
+    publisher,
+  })
 }
 
 export function isTerminating(channelAccountId: string): boolean {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { forbidden, noWorkspace, unauthorized } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
 import { Role } from "@/lib/shared/workspace-role"
 
@@ -203,15 +204,15 @@ function compareByDeletedAtDesc(a: TrashItem, b: TrashItem): number {
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth) return unauthorized()
 
   try {
     requireRole(auth, Role.admin)
   } catch {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return forbidden()
   }
 
-  if (!auth.workspace) return NextResponse.json({ error: "Workspace not found" }, { status: 400 })
+  if (!auth.workspace) return noWorkspace()
   const url = new URL(req.url)
   const workspaceId = auth.workspace.id
   const search = (url.searchParams.get("q")?.trim() ?? "").slice(0, 200)

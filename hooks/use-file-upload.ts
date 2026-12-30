@@ -87,14 +87,8 @@ export const useFileUpload = (
 
   const validateFile = useCallback(
     (file: File | FileMetadata): string | null => {
-      if (file instanceof File) {
-        if (file.size > maxSize) {
-          return `File "${file.name}" exceeds the maximum size of ${formatBytes(maxSize)}.`
-        }
-      } else {
-        if (file.size > maxSize) {
-          return `File "${file.name}" exceeds the maximum size of ${formatBytes(maxSize)}.`
-        }
+      if (file.size > maxSize) {
+        return `"${file.name}" fayli juda katta: ko'pi bilan ${formatBytes(maxSize)} bo'lishi kerak.`
       }
 
       if (accept !== "*") {
@@ -114,7 +108,7 @@ export const useFileUpload = (
         })
 
         if (!isAccepted) {
-          return `File "${file instanceof File ? file.name : file.name}" is not an accepted file type.`
+          return `"${file.name}" fayl turi mos emas.`
         }
       }
 
@@ -156,10 +150,10 @@ export const useFileUpload = (
         inputRef.current.value = ""
       }
 
+      // Errors stay until the next pick or clearErrors: they name the files that were skipped
       const newState = {
         ...prev,
         files: [],
-        errors: [],
       }
 
       onFilesChange?.(newState.files)
@@ -173,6 +167,11 @@ export const useFileUpload = (
 
       const newFilesArray = Array.from(newFiles)
       const errors: string[] = []
+
+      // Reset the input first, so the same file can be picked again after any outcome
+      if (inputRef.current) {
+        inputRef.current.value = ""
+      }
 
       // Clear existing errors when new files are uploaded
       setState((prev) => ({ ...prev, errors: [] }))
@@ -188,7 +187,7 @@ export const useFileUpload = (
         maxFiles !== Number.POSITIVE_INFINITY &&
         state.files.length + newFilesArray.length > maxFiles
       ) {
-        errors.push(`You can only upload a maximum of ${maxFiles} files.`)
+        errors.push(`Ko'pi bilan ${maxFiles} ta fayl yuklash mumkin.`)
         onError?.(errors)
         setState((prev) => ({ ...prev, errors }))
         return
@@ -205,20 +204,10 @@ export const useFileUpload = (
               existingFile.file.size === file.size
           )
 
-          // Skip duplicate files silently
           if (isDuplicate) {
-            return
+            errors.push(`"${file.name}" allaqachon ro'yxatda bor, o'tkazib yuborildi.`)
+            continue
           }
-        }
-
-        // Check file size
-        if (file.size > maxSize) {
-          errors.push(
-            multiple
-              ? `Some files exceed the maximum size of ${formatBytes(maxSize)}.`
-              : `File exceeds the maximum size of ${formatBytes(maxSize)}.`
-          )
-          continue
         }
 
         const error = validateFile(file)
@@ -256,17 +245,11 @@ export const useFileUpload = (
           errors,
         }))
       }
-
-      // Reset input value after handling files
-      if (inputRef.current) {
-        inputRef.current.value = ""
-      }
     },
     [
       state.files,
       maxFiles,
       multiple,
-      maxSize,
       validateFile,
       createPreview,
       generateUniqueId,
@@ -373,6 +356,9 @@ export const useFileUpload = (
   const getInputProps = useCallback(
     (props: InputHTMLAttributes<HTMLInputElement> = {}) => {
       return {
+        // Yashirin maydon: yonidagi tugma shu oynani ochadi, Tab bilan nomsiz ikkinchi tugmaga tushilmasin
+        "aria-hidden": true,
+        tabIndex: -1,
         ...props,
         type: "file" as const,
         onChange: handleFileChange,

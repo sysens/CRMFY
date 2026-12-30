@@ -18,8 +18,10 @@ import {
   setRedisValue,
   getRedisValue,
   deleteRedisValue,
+  findFinishedTelegramLogin,
   resetTelegramAuthState,
-  extractWaitSeconds,
+  getPendingAuthSessionId,
+  isTelegramLoginLost,
   REDIS_KEY_PREFIX,
   REDIS_SESSION_ID_PREFIX,
   type TelegramError,
@@ -58,6 +60,9 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
   }
 
   if (telegramSession.status !== "pending_2fa") {
+    const connectedUser = await findFinishedTelegramLogin(channelAccountId)
+    if (connectedUser) return { success: true, step: "connected", user: connectedUser }
+
     await resetTelegramAuthState(channelAccountId)
     return {
       success: false,
@@ -87,42 +92,22 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
       }
     }
 
-    const storedSessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
-
-    let client: TelegramClientStub
-    if (storedSessionId) {
-      client = {
-        sessionId: storedSessionId,
-        phone: telegramSession.phone,
-        sessionString,
-      }
-    } else {
-      const fallbackSessionId = `auth-${telegramSession.phone}-${Date.now()}`
-      await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`, fallbackSessionId, 600)
-      client = {
-        sessionId: fallbackSessionId,
-        phone: telegramSession.phone,
-        sessionString,
-      }
+    let sessionId =
+      (await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)) ||
+      getPendingAuthSessionId(account?.credentials)
+    if (!sessionId) {
+      // The service accepts only letters, digits, "-" and "_", so not the phone with its "+".
+      sessionId = `auth-${channelAccountId}-${Date.now()}`
+      await setRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`, sessionId, 600)
     }
+    const client: TelegramClientStub = { sessionId, phone: telegramSession.phone, sessionString }
 
     const user = await signInWith2FA(client, password)
 
     const finalSessionString = getSessionString(client)
     const phoneNormalized = normalizeTelegramPhone(telegramSession.phone)
 
-    await prisma.telegramSession.update({
-      where: { channelAccountId },
-      data: {
-        sessionString: encryptTelegramSession(finalSessionString),
-        phoneNormalized: phoneNormalized || null,
-        status: "connected",
-        connectedUserId: user.id?.toString(),
-        connectedUsername: user.username,
-        connectedFirstName: user.firstName,
-      },
-    })
-
+    // First: the phone and the Telegram id are unique per workspace and may still be on the old account.
     await mergeTelegramChannelAccountDuplicates({
       workspaceId,
       keepChannelAccountId: channelAccountId,
@@ -132,22 +117,36 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
 
     await linkTelegramAccountToUser(workspaceId, userId, channelAccountId, userId)
 
-    await prisma.channelAccount.update({
-      where: { id: channelAccountId },
-      data: {
-        status: "active",
-        name: user.firstName || user.username || "Telegram Account",
-        externalId: user.id?.toString(),
-        accessTokenEncrypted: encryptSecret(finalSessionString),
-        credentials: {
-          id: user.id?.toString(),
-          phone: telegramSession.phone,
-          username: user.username,
-          firstName: user.firstName,
-          lastName: user.lastName,
+    // Together: a repeated request treats a "connected" session as a finished login.
+    await prisma.$transaction([
+      prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: {
+          sessionString: encryptTelegramSession(finalSessionString),
+          phoneNormalized: phoneNormalized || null,
+          status: "connected",
+          connectedUserId: user.id?.toString(),
+          connectedUsername: user.username,
+          connectedFirstName: user.firstName,
         },
-      },
-    })
+      }),
+      prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: {
+          status: "active",
+          name: user.firstName || user.username || "Telegram Account",
+          externalId: user.id?.toString(),
+          accessTokenEncrypted: encryptSecret(finalSessionString),
+          credentials: {
+            id: user.id?.toString(),
+            phone: telegramSession.phone,
+            username: user.username,
+            firstName: user.firstName,
+            lastName: user.lastName,
+          },
+        },
+      }),
+    ])
 
     await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
     await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
@@ -178,6 +177,9 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
       user: currentUser,
     }
   } catch (error) {
+    const connectedUser = await findFinishedTelegramLogin(channelAccountId)
+    if (connectedUser) return { success: true, step: "connected", user: connectedUser }
+
     logger.error({ error, channelAccountId }, "Telegram 2FA error")
 
     const errorObj = error as TelegramError
@@ -185,7 +187,7 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
 
     if (errorObj?.message?.includes("PASSWORD_HASH_INVALID")) {
       errorMessage = "Noto'g'ri 2FA paroli kiritildi."
-    } else if (errorObj?.message?.includes("AUTH_KEY_UNREGISTERED")) {
+    } else if (isTelegramLoginLost(errorObj)) {
       errorMessage = "Telegram ulanishi uzildi yoki sessiya yaroqsiz bo'ldi. Iltimos, kodni qaytadan yuboring va yana urinib ko'ring."
       await resetTelegramAuthState(channelAccountId)
       return {
@@ -196,13 +198,10 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
       }
     }
 
-    const waitSeconds = extractWaitSeconds(errorMessage)
-    const responseMessage = waitSeconds ? `Telegram limit. ${waitSeconds} soniya kuting.` : errorMessage
-
     return {
       success: false,
-      error: responseMessage,
-      waitSeconds,
+      error: errorMessage,
+      waitSeconds: errorObj?.details?.waitSeconds ?? null,
       status: 400,
     }
   }

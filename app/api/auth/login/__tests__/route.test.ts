@@ -24,10 +24,11 @@ vi.mock('@/lib/server/auth', () => ({
   setRefreshCookie: vi.fn(),
   clearRefreshCookie: vi.fn(),
   revokeRefreshTokenValue: vi.fn(),
+  deleteSession: vi.fn(),
+  getSessionId: vi.fn((req: NextRequest) => req.cookies.get('sid')?.value),
 }))
 
 vi.mock('@/lib/server/rate-limit', () => ({
-  rateLimit: vi.fn(),
   getIP: vi.fn(() => '127.0.0.1'),
   resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
   checkRateLimit: vi.fn(async () => ({ allowed: true, remaining: 9, resetAt: new Date() })),
@@ -50,7 +51,17 @@ vi.mock('@/lib/server/csrf', () => ({
 }))
 
 import { validateCsrfToken } from '@/lib/server/csrf'
-import { clearRefreshCookie, revokeRefreshTokenValue } from '@/lib/server/auth'
+import { prisma } from '@/lib/server/db'
+import {
+  clearRefreshCookie,
+  createRefreshToken,
+  createSession,
+  deleteSession,
+  revokeRefreshTokenValue,
+  setRefreshCookie,
+  setSessionCookie,
+  verifyPassword,
+} from '@/lib/server/auth'
 
 describe('POST /api/auth/login', () => {
   beforeEach(async () => {
@@ -77,16 +88,17 @@ describe('POST /api/auth/login', () => {
     const data = await response.json()
 
     expect(response.status).toBe(403)
-    expect(data.error).toContain('Security validation failed')
+    // fetchWithCsrf tokenni aynan shu so'z bo'yicha yangilab, so'rovni qayta yuboradi
+    expect(data.error).toMatch(/csrf/i)
   })
 
   it('should reject request when rate limit exceeded', async () => {
-    const { rateLimit } = await import('@/lib/server/rate-limit')
-    vi.mocked(rateLimit).mockResolvedValue({
-      isAllowed: false,
-      reset: 300,
+    const { peekRateLimit } = await import('@/lib/server/rate-limit')
+    vi.mocked(peekRateLimit).mockResolvedValueOnce({
+      allowed: false,
       resetAt: new Date(Date.now() + 300000),
       remaining: 0,
+      retryAfter: 300,
     })
 
     const req = new NextRequest('http://localhost:3000/api/auth/login', {
@@ -105,20 +117,15 @@ describe('POST /api/auth/login', () => {
     const data = await response.json()
 
     expect(response.status).toBe(429)
-    expect(data.error).toContain('Too many login attempts')
+    expect(data.error).toContain("Juda ko'p urinish")
+    expect(data.retryAfter).toBe(300)
+    expect(response.headers.get('Retry-After')).toBe('300')
+    expect(peekRateLimit).toHaveBeenCalledWith('127.0.0.1', expect.objectContaining({ maxRequests: 30 }))
   })
 
   it('should reject invalid credentials', async () => {
-    const { rateLimit } = await import('@/lib/server/rate-limit')
     const { prisma } = await import('@/lib/server/db')
     const { verifyPassword } = await import('@/lib/server/auth')
-
-    vi.mocked(rateLimit).mockResolvedValue({
-      isAllowed: true,
-      reset: 900,
-      resetAt: new Date(Date.now() + 900000),
-      remaining: 4,
-    })
 
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: 'user-1',
@@ -153,20 +160,12 @@ describe('POST /api/auth/login', () => {
     const data = await response.json()
 
     expect(response.status).toBe(401)
-    expect(data.error).toBe('Invalid credentials')
+    expect(data.error).toBe("Email yoki parol noto'g'ri")
   })
 
   it('should successfully login with valid credentials', async () => {
-    const { rateLimit } = await import('@/lib/server/rate-limit')
     const { prisma } = await import('@/lib/server/db')
     const { verifyPassword, createSession } = await import('@/lib/server/auth')
-
-    vi.mocked(rateLimit).mockResolvedValue({
-      isAllowed: true,
-      reset: 900,
-      resetAt: new Date(Date.now() + 900000),
-      remaining: 4,
-    })
 
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: 'user-1',
@@ -239,16 +238,8 @@ describe('POST /api/auth/login', () => {
   })
 
   it('revokes stale refresh cookie before issuing a new session', async () => {
-    const { rateLimit } = await import('@/lib/server/rate-limit')
     const { prisma } = await import('@/lib/server/db')
     const { verifyPassword, createSession } = await import('@/lib/server/auth')
-
-    vi.mocked(rateLimit).mockResolvedValue({
-      isAllowed: true,
-      reset: 900,
-      resetAt: new Date(Date.now() + 900000),
-      remaining: 4,
-    })
 
     vi.mocked(prisma.user.findUnique).mockResolvedValue({
       id: 'user-1',
@@ -312,6 +303,77 @@ describe('POST /api/auth/login', () => {
     expect(vi.mocked(revokeRefreshTokenValue)).toHaveBeenCalledWith('old-refresh-token')
     expect(vi.mocked(clearRefreshCookie)).toHaveBeenCalled()
   })
+
+  describe('sessions', () => {
+    const expiresAt = new Date(Date.now() + 86400000)
+    const login = (body: Record<string, unknown> = {}, cookie = 'csrf_token=test-token') =>
+      POST(new NextRequest('http://localhost:3000/api/auth/login', {
+        method: 'POST',
+        headers: { 'x-csrf-token': 'test-token', Cookie: cookie },
+        body: JSON.stringify({ email: 'test@example.com', password: 'right', ...body }),
+      }))
+
+    beforeEach(() => {
+      vi.mocked(prisma.user.findUnique).mockResolvedValue({
+        id: 'user-1', email: 'test@example.com', passwordHash: 'hash', name: null, isAdmin: false,
+      } as never)
+      vi.mocked(verifyPassword).mockResolvedValue(true)
+      vi.mocked(createRefreshToken).mockResolvedValue({ token: 'refresh', expiresAt } as never)
+      vi.mocked(createSession).mockResolvedValue({
+        session: { id: 'session-1', expiresAt }, ipAddress: '127.0.0.1', userAgent: 'test-agent',
+      })
+      vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([{
+        workspaceId: 'workspace-1',
+        role: Role.custom,
+        workspace: { id: 'workspace-1', name: 'Test Workspace' },
+        customRole: null,
+      }] as never)
+    })
+
+    it('boshqa qurilmalarni chiqarib yubormaydi, faqat shu brauzerning eski sessiyasini o\'chiradi', async () => {
+      const response = await login({}, 'csrf_token=test-token; sid=old-session')
+
+      expect(response.status).toBe(200)
+      expect(createSession).toHaveBeenCalledWith('user-1', 'workspace-1', expect.anything(), {
+        invalidateExisting: false,
+        browserSession: true,
+      })
+      expect(deleteSession).toHaveBeenCalledTimes(1)
+      expect(deleteSession).toHaveBeenCalledWith('old-session')
+    })
+
+    it('"Eslab qolish" belgilanmasa cookie brauzer yopilguncha yashaydi', async () => {
+      await login({ rememberMe: false })
+      expect(setSessionCookie).toHaveBeenLastCalledWith(expect.anything(), 'session-1', null, expect.anything())
+      expect(setRefreshCookie).not.toHaveBeenCalled()
+
+      await login({ rememberMe: true })
+      expect(createSession).toHaveBeenLastCalledWith('user-1', 'workspace-1', expect.anything(), {
+        invalidateExisting: false,
+        browserSession: false,
+      })
+      expect(setSessionCookie).toHaveBeenLastCalledWith(expect.anything(), 'session-1', expiresAt, expect.anything())
+      expect(setRefreshCookie).toHaveBeenCalledTimes(1)
+    })
+
+    it('ish maydoni qolmagan foydalanuvchi ham tizimga kiradi', async () => {
+      vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([])
+
+      const response = await login()
+
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ workspace: null, membership: null })
+      expect(createSession).toHaveBeenCalledWith('user-1', null, expect.anything(), expect.anything())
+    })
+
+    it('begona ish maydoni so\'ralsa 403 qaytaradi', async () => {
+      const response = await login({ workspaceId: 'workspace-2' })
+
+      expect(response.status).toBe(403)
+      expect(createSession).not.toHaveBeenCalled()
+    })
+  })
+
   describe('per-account throttling and timing', () => {
     const buildLoginRequest = (email: string, password: string) =>
       new NextRequest('http://localhost:3000/api/auth/login', {
@@ -323,26 +385,18 @@ describe('POST /api/auth/login', () => {
         body: JSON.stringify({ email, password }),
       })
 
-    beforeEach(async () => {
-      const { rateLimit } = await import('@/lib/server/rate-limit')
-      vi.mocked(rateLimit).mockResolvedValue({
-        isAllowed: true,
-        reset: 900,
-        resetAt: new Date(Date.now() + 900000),
-        remaining: 4,
-      })
-    })
-
     it('returns 429 when the account has too many failed attempts, even from a fresh IP', async () => {
       const { peekRateLimit } = await import('@/lib/server/rate-limit')
       const { prisma } = await import('@/lib/server/db')
       const { verifyPassword } = await import('@/lib/server/auth')
-      vi.mocked(peekRateLimit).mockResolvedValue({
-        allowed: false,
-        remaining: 0,
-        resetAt: new Date(Date.now() + 600000),
-        retryAfter: 600,
-      })
+      vi.mocked(peekRateLimit)
+        .mockResolvedValueOnce({ allowed: true, remaining: 30, resetAt: new Date() })
+        .mockResolvedValueOnce({
+          allowed: false,
+          remaining: 0,
+          resetAt: new Date(Date.now() + 600000),
+          retryAfter: 600,
+        })
 
       const response = await POST(buildLoginRequest('Victim@Example.com', 'guess'))
       const data = await response.json()
@@ -352,7 +406,7 @@ describe('POST /api/auth/login', () => {
       expect(data.retryAfter).toBe(600)
       expect(prisma.user.findUnique).not.toHaveBeenCalled()
       expect(verifyPassword).not.toHaveBeenCalled()
-      expect(vi.mocked(peekRateLimit).mock.calls[0]?.[1]).toMatchObject({
+      expect(vi.mocked(peekRateLimit).mock.calls[1]?.[1]).toMatchObject({
         maxRequests: 10,
         windowMs: 15 * 60 * 1000,
       })
@@ -368,7 +422,8 @@ describe('POST /api/auth/login', () => {
       await POST(buildLoginRequest('Victim@Example.com', 'guess'))
       await POST(buildLoginRequest('victim@example.com', 'guess'))
 
-      const [first, second] = vi.mocked(peekRateLimit).mock.calls
+      // Har bir so'rovda birinchi peek — IP, ikkinchisi — account limiti.
+      const [, first, , second] = vi.mocked(peekRateLimit).mock.calls
       expect(first?.[0]).toBeDefined()
       expect(first?.[0]).toBe(second?.[0])
       expect(first?.[0]).not.toContain('victim')
@@ -387,7 +442,7 @@ describe('POST /api/auth/login', () => {
       expect(getDummyPasswordHash).toHaveBeenCalled()
       const hashUsed = vi.mocked(verifyPassword).mock.calls[0]?.[1]
       expect(hashUsed).toHaveLength(60)
-      expect(checkRateLimit).toHaveBeenCalledTimes(1)
+      expect(checkRateLimit).toHaveBeenCalledTimes(2)
       expect(resetRateLimit).not.toHaveBeenCalled()
     })
 
@@ -413,7 +468,8 @@ describe('POST /api/auth/login', () => {
       vi.mocked(verifyPassword).mockResolvedValueOnce(false)
       const failed = await POST(buildLoginRequest('test@example.com', 'wrong'))
       expect(failed.status).toBe(401)
-      expect(checkRateLimit).toHaveBeenCalledTimes(1)
+      expect(checkRateLimit).toHaveBeenCalledWith('127.0.0.1', expect.objectContaining({ keyPrefix: 'ratelimit:login:ip' }))
+      expect(checkRateLimit).toHaveBeenCalledTimes(2)
 
       vi.mocked(verifyPassword).mockResolvedValueOnce(true)
       vi.mocked(prisma.workspaceMember.findMany).mockResolvedValue([{
@@ -430,7 +486,10 @@ describe('POST /api/auth/login', () => {
 
       const succeeded = await POST(buildLoginRequest('test@example.com', 'right'))
       expect(succeeded.status).toBe(200)
+      // Muvaffaqiyatli login IP limitini sarflamaydi va uni tozalamaydi.
+      expect(checkRateLimit).toHaveBeenCalledTimes(2)
       expect(resetRateLimit).toHaveBeenCalledTimes(1)
+      expect(resetRateLimit).toHaveBeenCalledWith(expect.any(String), 'ratelimit:login:account')
     })
   })
 })

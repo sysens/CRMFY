@@ -1,6 +1,3 @@
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { config as loadDotenv } from 'dotenv'
 import { handleAuthRequest } from './handlers/auth'
 import { handleActivateClient } from './handlers/activate-client'
 import { initializeTelegramClients, startTempClientCleanup } from './clients'
@@ -19,19 +16,7 @@ import { handleGetPeerInfo } from './handlers/get-peer-info'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
 import { updateActivity } from './utils/connection-manager'
-function loadEnvironment(): void {
-  const candidates = [
-    resolve(process.cwd(), '.env'),
-    resolve(process.cwd(), '..', '.env'),
-  ]
 
-  for (const envPath of candidates) {
-    if (!existsSync(envPath)) continue
-    loadDotenv({ path: envPath, override: false })
-  }
-}
-
-loadEnvironment()
 process.env.CRMFY_SERVICE_NAME = process.env.CRMFY_SERVICE_NAME || "telegram"
 
 

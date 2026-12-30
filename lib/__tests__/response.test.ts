@@ -47,9 +47,10 @@ describe('Response Helpers', () => {
     })
 
     it('should accept custom message', async () => {
-      const response = unauthorized('Custom unauthorized message')
+      // Inglizcha "unauthorized" matnlari ataylab o'zbekchaga almashadi (api-error-text)
+      const response = unauthorized("Havola muddati tugagan")
       const data = await response.json()
-      expect(data.error).toBe('Custom unauthorized message')
+      expect(data.error).toBe("Havola muddati tugagan")
     })
   })
 

@@ -3,6 +3,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { checkPermission } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
@@ -29,7 +30,7 @@ export async function PATCH(req: NextRequest) {
 
   const parsed = bulkUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Kiritilgan ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const { ids, ownerId, leadSourceId } = parsed.data
@@ -52,7 +53,7 @@ export async function PATCH(req: NextRequest) {
       select: { userId: true },
     })
     if (!ownerMembership) {
-      return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+      return NextResponse.json({ error: "Tanlangan mas'ul endi xodimlar ro'yxatida yo'q" }, { status: 400 })
     }
   }
 
@@ -62,7 +63,7 @@ export async function PATCH(req: NextRequest) {
       select: { id: true },
     })
     if (!source) {
-      return NextResponse.json({ error: "Lead source not found" }, { status: 400 })
+      return NextResponse.json({ error: "Lid manbasi topilmadi" }, { status: 400 })
     }
   }
 
@@ -74,13 +75,33 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "No changes provided" }, { status: 400 })
   }
 
-  const result = await prisma.contact.updateMany({
-    where: {
-      id: { in: uniqueIds },
-      workspaceId,
-      deletedAt: null,
-    },
-    data,
+  const contacts = await prisma.contact.findMany({
+    where: { id: { in: uniqueIds }, workspaceId, deletedAt: null },
+    select: { id: true, ownerId: true, leadSourceId: true },
+  })
+  // Tarixga faqat qiymati haqiqatan o'zgarganlar yoziladi (bitta mijozni tahrirlashdagi hodisa bilan bir xil)
+  const events = contacts.flatMap((contact) => {
+    const fields = (["ownerId", "leadSourceId"] as const).filter(
+      (field) => data[field] !== undefined && data[field] !== contact[field]
+    )
+    return fields.length === 0
+      ? []
+      : [{
+          workspaceId,
+          entityType: TimelineEntityType.contact,
+          entityId: contact.id,
+          type: "contact.updated",
+          payloadJson: { fields },
+        }]
+  })
+
+  const result = await prisma.$transaction(async (tx: TransactionClient) => {
+    const updated = await tx.contact.updateMany({
+      where: { id: { in: contacts.map((contact) => contact.id) }, workspaceId, deletedAt: null },
+      data,
+    })
+    await tx.timelineEvent.createMany({ data: events })
+    return updated
   })
   await invalidateEntityCache("contacts", workspaceId)
 
@@ -103,7 +124,7 @@ export async function DELETE(req: NextRequest) {
 
   const parsed = bulkDeleteSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Kiritilgan ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
@@ -158,6 +179,8 @@ export async function DELETE(req: NextRequest) {
       })
 
   await invalidateEntityCache("contacts", workspaceId)
+  // Kontaktning vazifalari ham sanoqdan chiqadi
+  await bumpDashboardCacheVersion(workspaceId)
 
   return NextResponse.json({ count })
 }

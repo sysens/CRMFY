@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import useSWR, { mutate } from 'swr'
+import { differenceInCalendarDays } from 'date-fns'
+import useSWR from 'swr'
 import { 
   Calendar, Clock, Check, AlertTriangle, Plus, Loader2, Trash2 
 } from 'lucide-react'
@@ -19,8 +20,10 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { DeadlineType } from '@/lib/shared/prisma-enums'
+import { formatUzDate } from '@/lib/shared/uz-date'
 
 interface DeadlineTrackerResponse {
   deadlines: Deadline[]
@@ -31,7 +34,7 @@ interface ErrorPayload {
 }
 
 async function fetchDeadlines(url: string): Promise<DeadlineTrackerResponse> {
-  const response = await fetch(url)
+  const response = await fetchWithNetworkError(url)
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({ error: "Muddatlar yuklanmadi" }))) as ErrorPayload
     throw new Error(payload.error || "Muddatlar yuklanmadi")
@@ -43,7 +46,7 @@ async function fetchDeadlines(url: string): Promise<DeadlineTrackerResponse> {
 const TYPE_CONFIG: Record<DeadlineType, { label: string; color: string }> = {
   APPLICATION_DEADLINE: { label: 'Ariza muddati', color: 'bg-orange-500' },
   DOCUMENT_DEADLINE: { label: 'Hujjat muddati', color: 'bg-yellow-500' },
-  VISA_APPOINTMENT: { label: 'Viza uchrashvi', color: 'bg-orange-500' },
+  VISA_APPOINTMENT: { label: 'Viza uchrashuvi', color: 'bg-orange-500' },
   PAYMENT_DUE: { label: 'To\'lov muddati', color: 'bg-green-500' },
   ENROLLMENT_DEADLINE: { label: 'Ro\'yxatdan o\'tish', color: 'bg-orange-500' },
   OTHER: { label: 'Boshqa', color: 'bg-gray-500' },
@@ -61,16 +64,30 @@ interface Deadline {
 
 interface Props {
   applicationId: string
+  canDelete: boolean
+  canEdit: boolean
 }
 
-export default function DeadlineTracker({ applicationId }: Props) {
+export function formatDeadlineDate(dueDate: string, now: Date): string {
+  const date = new Date(dueDate)
+  const days = differenceInCalendarDays(date, now)
+
+  if (days < 0) return `${-days} kun o'tgan`
+  if (days === 0) return 'Bugun'
+  if (days === 1) return 'Ertaga'
+  if (days <= 7) return `${days} kun qoldi`
+  return formatUzDate(date, { year: true })
+}
+
+export default function DeadlineTracker({ applicationId, canDelete, canEdit }: Props) {
+  const deadlinesUrl = `/api/applications/${applicationId}/deadlines`
   const { confirmAsync } = useConfirmDialog()
   const {
     data,
     error,
     isLoading,
     mutate: refreshDeadlines,
-  } = useSWR<DeadlineTrackerResponse, Error>(`/api/applications/${applicationId}/deadlines`, fetchDeadlines)
+  } = useSWR<DeadlineTrackerResponse, Error>(deadlinesUrl, fetchDeadlines)
   
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -89,65 +106,64 @@ export default function DeadlineTracker({ applicationId }: Props) {
   const overdueDeadlines = deadlines.filter(d => !d.isCompleted && new Date(d.dueDate) <= now)
   const completedDeadlines = deadlines.filter(d => d.isCompleted)
 
-  const handleCreate = async () => {
+  const send = async (
+    url: string,
+    init: { method: 'POST' | 'PATCH' | 'DELETE'; body?: object },
+    successMessage: string,
+    errorMessage: string
+  ) => {
     setSaving(true)
     try {
-      const res = await fetchWithCsrf(`/api/applications/${applicationId}/deadlines`, {
-        method: 'POST',
+      const res = await fetchWithCsrf(url, {
+        method: init.method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...form,
-          dueDate: new Date(form.dueDate).toISOString(),
-        }),
+        body: init.body && JSON.stringify(init.body),
       })
-      
-      if (res.ok) {
-        mutate(`/api/applications/${applicationId}/deadlines`)
-        setIsDialogOpen(false)
-        setForm({ type: 'OTHER', title: '', dueDate: '', description: '' })
-        toast.success('Muddat qo\'shildi')
-      }
+      if (!res.ok) throw new Error(errorMessage)
+
+      void refreshDeadlines()
+      toast.success(successMessage)
+      return true
+    } catch {
+      toast.error(errorMessage)
+      return false
     } finally {
       setSaving(false)
     }
   }
 
-  const handleToggle = async (id: string, isCompleted: boolean) => {
-    await fetchWithCsrf(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isCompleted: !isCompleted }),
-    })
-    mutate(`/api/applications/${applicationId}/deadlines`)
-    toast.success(isCompleted ? 'Muddat qayta ochildi' : 'Muddat bajarildi')
+  const handleCreate = async () => {
+    const created = await send(
+      deadlinesUrl,
+      { method: 'POST', body: { ...form, dueDate: new Date(form.dueDate).toISOString() } },
+      "Muddat qo'shildi",
+      "Muddatni qo'shib bo'lmadi"
+    )
+    if (created) {
+      setIsDialogOpen(false)
+      setForm({ type: 'OTHER', title: '', dueDate: '', description: '' })
+    }
   }
+
+  const handleToggle = (id: string, isCompleted: boolean) =>
+    send(
+      `${deadlinesUrl}?deadlineId=${id}`,
+      { method: 'PATCH', body: { isCompleted: !isCompleted } },
+      isCompleted ? 'Muddat qayta ochildi' : 'Muddat bajarildi',
+      "Muddatni yangilab bo'lmadi"
+    )
 
   const handleDelete = async (id: string) => {
     const confirmed = await confirmAsync({
       title: "Muddatni o'chirish",
-      message: "Muddatni o'chirishni xohlaysizmi?",
+      message: `"${deadlines.find((deadline) => deadline.id === id)?.title}" muddatini o'chirishni xohlaysizmi?`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
     })
     if (!confirmed) return
-    
-    await fetchWithCsrf(`/api/applications/${applicationId}/deadlines?deadlineId=${id}`, {
-      method: 'DELETE',
-    })
-    mutate(`/api/applications/${applicationId}/deadlines`)
-    toast.success('Muddat o\'chirildi')
-  }
 
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr)
-    const diff = Math.ceil((date.getTime() - now.getTime()) / (1000 * 60 * 60 * 24))
-    
-    if (diff < 0) return `${Math.abs(diff)} kun o'tgan`
-    if (diff === 0) return 'Bugun'
-    if (diff === 1) return 'Ertaga'
-    if (diff <= 7) return `${diff} kun qoldi`
-    return date.toLocaleDateString('uz')
+    await send(`${deadlinesUrl}?deadlineId=${id}`, { method: 'DELETE' }, "Muddat o'chirildi", "Muddatni o'chirib bo'lmadi")
   }
 
   if (isLoading) {
@@ -177,17 +193,19 @@ export default function DeadlineTracker({ applicationId }: Props) {
     )
   }
 
-  const DeadlineItem = ({ deadline }: { deadline: Deadline }) => {
+  const renderDeadline = (deadline: Deadline) => {
     const config = TYPE_CONFIG[deadline.type]
     const isOverdue = !deadline.isCompleted && new Date(deadline.dueDate) <= now
-    
+
     return (
-      <div className={`flex items-center gap-3 p-3 border rounded-lg ${
+      <div key={deadline.id} className={`flex items-center gap-3 p-3 border rounded-lg ${
         deadline.isCompleted ? 'bg-neutral-200/50 dark:bg-neutral-800/50' : isOverdue ? 'border-red-300 bg-red-50 dark:bg-red-900/20' : ''
       }`}>
         <Checkbox
+          aria-label={`${deadline.title}: bajarildi`}
           checked={deadline.isCompleted}
-          onCheckedChange={() => handleToggle(deadline.id, deadline.isCompleted)}
+          disabled={!canEdit || saving}
+          onCheckedChange={() => void handleToggle(deadline.id, deadline.isCompleted)}
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -204,16 +222,20 @@ export default function DeadlineTracker({ applicationId }: Props) {
         </div>
         <div className="flex items-center gap-2">
           <span className={`text-xs ${isOverdue ? 'text-red-600 font-medium' : 'text-neutral-500 dark:text-neutral-400'}`}>
-            {formatDate(deadline.dueDate)}
+            {formatDeadlineDate(deadline.dueDate, now)}
           </span>
-          <Button 
-            variant="ghost" 
-            size="icon" 
-            className="h-7 w-7"
-            onClick={() => handleDelete(deadline.id)}
-          >
-            <Trash2 className="w-3 h-3 text-destructive" />
-          </Button>
+          {canDelete && (
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              aria-label={`${deadline.title}: o'chirish`}
+              disabled={saving}
+              onClick={() => void handleDelete(deadline.id)}
+            >
+              <Trash2 className="w-3 h-3 text-destructive" />
+            </Button>
+          )}
         </div>
       </div>
     )
@@ -231,10 +253,12 @@ export default function DeadlineTracker({ applicationId }: Props) {
             {upcomingDeadlines.length} ta kutilmoqda, {completedDeadlines.length} ta bajarilgan
           </p>
         </div>
-        <Button size="sm" onClick={() => setIsDialogOpen(true)}>
-          <Plus className="w-4 h-4 mr-1" />
-          Qo'shish
-        </Button>
+        {canEdit && (
+          <Button size="sm" onClick={() => setIsDialogOpen(true)}>
+            <Plus className="w-4 h-4 mr-1" />
+            Qo'shish
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
         {overdueDeadlines.length > 0 && (
@@ -244,7 +268,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
               <span className="text-sm font-medium">Muddati o'tgan ({overdueDeadlines.length})</span>
             </div>
             <div className="space-y-2">
-              {overdueDeadlines.map(d => <DeadlineItem key={d.id} deadline={d} />)}
+              {overdueDeadlines.map(renderDeadline)}
             </div>
           </div>
         )}
@@ -256,7 +280,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
               <span className="text-sm font-medium">Kelayotgan muddatlar ({upcomingDeadlines.length})</span>
             </div>
             <div className="space-y-2">
-              {upcomingDeadlines.map(d => <DeadlineItem key={d.id} deadline={d} />)}
+              {upcomingDeadlines.map(renderDeadline)}
             </div>
           </div>
         )}
@@ -268,7 +292,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
               <span className="text-sm font-medium">Bajarilgan ({completedDeadlines.length})</span>
             </div>
             <div className="space-y-2">
-              {completedDeadlines.map(d => <DeadlineItem key={d.id} deadline={d} />)}
+              {completedDeadlines.map(renderDeadline)}
             </div>
           </div>
         )}
@@ -287,12 +311,12 @@ export default function DeadlineTracker({ applicationId }: Props) {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Muddat turi</Label>
+              <Label htmlFor="deadline-type">Muddat turi</Label>
               <Select
                 value={form.type}
                 onValueChange={(v) => setForm({ ...form, type: v as DeadlineType })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="deadline-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -303,24 +327,28 @@ export default function DeadlineTracker({ applicationId }: Props) {
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Sarlavha</Label>
+              <Label htmlFor="deadline-title">Sarlavha</Label>
               <Input
+                id="deadline-title"
+                maxLength={200}
                 value={form.title}
                 onChange={(e) => setForm({ ...form, title: e.target.value })}
                 placeholder="Hujjatlarni topshirish"
               />
             </div>
             <div className="space-y-2">
-              <Label>Muddat sanasi</Label>
+              <Label htmlFor="deadline-due">Muddat sanasi</Label>
               <Input
+                id="deadline-due"
                 type="datetime-local"
                 value={form.dueDate}
                 onChange={(e) => setForm({ ...form, dueDate: e.target.value })}
               />
             </div>
             <div className="space-y-2">
-              <Label>Izoh</Label>
+              <Label htmlFor="deadline-description">Izoh</Label>
               <Textarea
+                id="deadline-description"
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
                 placeholder="Qo'shimcha ma'lumot"
@@ -332,7 +360,7 @@ export default function DeadlineTracker({ applicationId }: Props) {
             <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
               Bekor qilish
             </Button>
-            <Button onClick={handleCreate} disabled={!form.title || !form.dueDate || saving}>
+            <Button onClick={handleCreate} disabled={!form.title.trim() || !form.dueDate || saving}>
               {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               Qo'shish
             </Button>

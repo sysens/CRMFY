@@ -5,40 +5,11 @@
  */
 
 import type { 
-  CustomFieldValue, 
   EditableCustomFieldValue,
   CustomFieldSavePayload,
   CustomFieldType
 } from '../types'
 import { ENTITY_TYPE_DEAL } from '../constants'
-
-/**
- * Parse custom field values from API response
- * @param customFields - Custom fields from API
- * @returns Parsed custom field values
- */
-export function parseCustomFieldValues(
-  customFields: CustomFieldValue[]
-): Record<string, EditableCustomFieldValue> {
-  const values: Record<string, EditableCustomFieldValue> = {}
-  
-  customFields?.forEach((cf) => {
-    if (cf.valueString !== null) {
-      values[cf.fieldId] = cf.valueString
-    } else if (cf.valueNumber !== null) {
-      values[cf.fieldId] = Number(cf.valueNumber)
-    } else if (cf.valueBool !== null) {
-      values[cf.fieldId] = cf.valueBool
-    } else if (cf.valueDate !== null) {
-      const dateStr = cf.valueDate instanceof Date ? cf.valueDate.toISOString() : String(cf.valueDate)
-      values[cf.fieldId] = dateStr.split('T')[0]
-    } else if (cf.valueJson !== null) {
-      values[cf.fieldId] = cf.valueJson
-    }
-  })
-  
-  return values
-}
 
 /**
  * Get string value from custom field value
@@ -134,9 +105,6 @@ export function createCustomFieldPayload(
       
     case 'file':
       payload.valueJson = value as { url: string; text?: string } | null
-      if (value && typeof value === 'object' && 'text' in value && value.text) {
-        payload.valueString = value.text
-      }
       break
   }
 

@@ -10,6 +10,7 @@ import {
   programGroupPayloadSchema,
 } from "@/lib/server/university-program-groups"
 import { getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
+import { describeCatalogValidationError } from "@/lib/server/university-catalog"
 
 type Params = { id: string }
 
@@ -21,7 +22,10 @@ export const POST = withAuth(
 
     const parsed = programGroupPayloadSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+      return badRequest(
+        describeCatalogValidationError(parsed.error),
+        parsed.error.flatten().fieldErrors
+      )
     }
 
     try {
@@ -39,7 +43,9 @@ export const POST = withAuth(
           return badRequest(getProgramDegreeErrorMessage(error))
         }
 
-        return badRequest(getProgramGroupErrorMessage(error))
+        if (error.message.startsWith("program_group_")) {
+          return badRequest(getProgramGroupErrorMessage(error))
+        }
       }
 
       throw error

@@ -23,7 +23,9 @@ import { readZernioCredentials } from "@/lib/server/zernio-inbox-config"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 import {
   finalizeZernioConnection,
+  findZernioConnectedAccount,
   findZernioSetupChannelAccount,
+  zernioConnectErrorMessage,
 } from "../../_lib/zernio-account"
 
 const saveApiKeySchema = z.object({
@@ -40,7 +42,7 @@ const connectSchema = z.object({
 const callbackSchema = z.object({
   step: z.literal("callback"),
   platform: z.enum(["instagram", "facebook", "tiktok"]),
-  callbackParams: z.record(z.string()),
+  callbackParams: z.record(z.string(), z.string()),
 })
 
 const bodySchema = z.discriminatedUnion("step", [
@@ -92,7 +94,16 @@ export async function POST(req: NextRequest) {
 
     try {
       // Validate the API key
-      const isValid = await validateApiKey(apiKey)
+      const isValid = await validateApiKey(apiKey).catch((error: unknown) => {
+        logger.warn({ err: error, platform }, "Zernio API key could not be checked")
+        return null
+      })
+      if (isValid === null) {
+        return NextResponse.json(
+          { error: "Zernio hozir javob bermayapti, kalitni tekshirib bo'lmadi. Birozdan keyin qayta urinib ko'ring" },
+          { status: 503 }
+        )
+      }
       if (!isValid) {
         return NextResponse.json(
           { error: "Zernio API kalit noto'g'ri" },
@@ -264,6 +275,12 @@ export async function POST(req: NextRequest) {
   if (parsed.data.step === "callback") {
     const { platform, callbackParams } = parsed.data
     const provider = platform as ZernioPlatform
+    if (callbackParams.error) {
+      return NextResponse.json(
+        { error: zernioConnectErrorMessage(callbackParams.error) },
+        { status: 400 }
+      )
+    }
 
     try {
       const providerMap: Record<ZernioPlatform, Provider> = {
@@ -284,12 +301,10 @@ export async function POST(req: NextRequest) {
 
       // List accounts from Zernio to verify connection
       const { accounts } = await listAccounts(apiKey, provider)
-      const accountIdFromCallback = callbackParams.accountId?.trim()
-      const usernameFromCallback = callbackParams.username?.trim()
-      const connectedAccount =
-        accounts.find((account) => accountIdFromCallback && (account._id === accountIdFromCallback || account.accountId === accountIdFromCallback)) ??
-        accounts.find((account) => usernameFromCallback && account.username === usernameFromCallback) ??
-        accounts[0]
+      const connectedAccount = findZernioConnectedAccount(accounts, {
+        accountId: callbackParams.accountId,
+        username: callbackParams.username,
+      })
 
       if (!connectedAccount) {
         return NextResponse.json(

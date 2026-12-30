@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import {
   CONFIRM_DELETE_DEALS_TEXT,
+  DEAL_ERROR_TEXT,
   SUCCESS_DEAL_DELETED,
   SUCCESS_DEALS_MOVED,
   ERROR_BULK_ACTION_FAILED,
@@ -93,7 +94,7 @@ export function useBulkActions(
                 await onSuccess()
               } else {
                 const payload = (await res.json().catch(() => ({}))) as { error?: string }
-                toast.error(payload.error || ERROR_BULK_ACTION_FAILED)
+                toast.error(DEAL_ERROR_TEXT[payload.error ?? ''] ?? (payload.error || ERROR_BULK_ACTION_FAILED))
               }
             } catch (err) {
               Sentry.captureException(err, {
@@ -133,7 +134,7 @@ export function useBulkActions(
           await onSuccess()
         } else {
           const err = await res.json()
-          toast.error(err.error || ERROR_BULK_ACTION_FAILED)
+          toast.error(DEAL_ERROR_TEXT[err.error] ?? (err.error || ERROR_BULK_ACTION_FAILED))
         }
       } catch (err) {
         Sentry.captureException(err, {

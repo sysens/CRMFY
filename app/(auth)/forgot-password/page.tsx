@@ -88,6 +88,8 @@ export default function ForgotPasswordPage() {
       if (typeof data.resetLink === 'string' && data.resetLink.length > 0) {
         setDebugResetLink(data.resetLink)
       }
+    } catch {
+      setErrorMessage("Tarmoq xatosi yuz berdi. Qayta urinib ko'ring.")
     } finally {
       setLoading(false)
     }
@@ -103,7 +105,7 @@ export default function ForgotPasswordPage() {
           </CardDescription>
         </CardHeader>
 
-        <form onSubmit={handleSubmit} noValidate>
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="email">Email</Label>

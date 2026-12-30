@@ -1,10 +1,11 @@
 import { createHmac } from "node:crypto"
 
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest } from "next/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const { prismaMock } = vi.hoisted(() => ({
+const { prismaMock, ensureLeadForConversation } = vi.hoisted(() => ({
+  ensureLeadForConversation: vi.fn(),
   prismaMock: {
     webhookIdempotency: {
       create: vi.fn(),
@@ -42,6 +43,7 @@ vi.mock("@/lib/server/cache/workspace-cache", () => ({
   invalidateConversationsCache: vi.fn(async () => {}),
 }))
 vi.mock("@/lib/server/media-storage", () => ({ uploadRemoteMediaToR2: vi.fn(async () => null) }))
+vi.mock("@/lib/server/services/inbox-lead-bridge", () => ({ ensureLeadForConversation }))
 vi.mock("@/lib/server/whatsapp-accounts", () => ({
   resolveWhatsAppCloudWebhookAccount: vi.fn(async () => ({
     id: "ca-1",
@@ -55,6 +57,7 @@ vi.mock("@/lib/server/webhook-security", async (importOriginal) => {
 })
 
 import { GET, POST } from "@/app/api/public/whatsapp/webhook/route"
+import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 
 const APP_SECRET = "wa-app-secret"
 
@@ -167,6 +170,203 @@ describe("WhatsApp Cloud webhook route", () => {
 
     expect(res.status).toBe(200)
     expect(prismaMock.webhookIdempotency.delete).not.toHaveBeenCalled()
+  })
+
+  describe("contact matching and chat reopening", () => {
+    const tx = {
+      $executeRaw: vi.fn(async () => 1),
+      contactIdentity: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn() },
+      contact: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
+      timelineEvent: { create: vi.fn() },
+      conversation: { upsert: vi.fn(async () => ({ id: "conv-1" })), updateMany: vi.fn(async () => ({ count: 1 })) },
+      message: { create: vi.fn(async () => ({ id: "m-1", text: "salom", createdAt: new Date() })) },
+    }
+
+    beforeEach(() => {
+      prismaMock.contactIdentity.findUnique.mockResolvedValue(null)
+      tx.contactIdentity.findUnique.mockResolvedValue(null)
+      tx.contactIdentity.findFirst.mockResolvedValue(null)
+      tx.contact.findFirst.mockResolvedValue(null)
+      tx.contact.findUnique.mockResolvedValue({ phone: null, email: null, deletedAt: null })
+      tx.contact.create.mockResolvedValue({ id: "contact-new" })
+      prismaMock.$transaction.mockImplementation(async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx))
+    })
+
+    it("uses the CRM contact with the same phone and brings an archived chat back", async () => {
+      tx.contact.findFirst.mockImplementation(async ({ where }) =>
+        where.phone.in.includes("+998901112233") ? { id: "contact-crm" } : null
+      )
+
+      const res = await POST(signedRequest(inboundPayload))
+
+      expect(res.status).toBe(200)
+      expect(tx.contact.create).not.toHaveBeenCalled()
+      expect(tx.contactIdentity.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ contactId: "contact-crm", externalId: "998901112233", phone: "+998901112233" }),
+      })
+      expect(tx.conversation.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({ contactId: "contact-crm", archivedAt: null, deletedAt: null }),
+        })
+      )
+      expect(ensureLeadForConversation).toHaveBeenCalledWith(
+        expect.objectContaining({ workspaceId: "ws-1", conversationId: "conv-1", contactId: "contact-crm", provider: "whatsapp" })
+      )
+    })
+
+    it("reuses the WhatsApp Web identity without repeating its unique phone", async () => {
+      tx.contactIdentity.findFirst.mockResolvedValue({ contactId: "contact-web" })
+
+      const res = await POST(signedRequest(inboundPayload))
+
+      expect(res.status).toBe(200)
+      expect(tx.contact.create).not.toHaveBeenCalled()
+      expect(tx.contactIdentity.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ contactId: "contact-web", phone: undefined }),
+      })
+    })
+
+    it("restores a trashed contact and only moves the chat time forward", async () => {
+      tx.contactIdentity.findUnique.mockResolvedValue({ contactId: "contact-1" })
+      tx.contact.findUnique.mockResolvedValue({ phone: null, email: null, deletedAt: new Date() })
+      const payload = structuredClone(inboundPayload)
+      Object.assign(payload.entry[0]!.changes[0]!.value.messages[0]!, { timestamp: "1790000000" })
+
+      const res = await POST(signedRequest(payload))
+
+      expect(res.status).toBe(200)
+      expect(tx.contact.updateMany).toHaveBeenCalledWith({
+        where: { id: "contact-1", workspaceId: "ws-1", deletedAt: { not: null } },
+        data: { deletedAt: null },
+      })
+      const messageAt = new Date(1_790_000_000_000)
+      expect(tx.conversation.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: expect.not.objectContaining({ lastMessageAt: expect.anything() }) })
+      )
+      expect(tx.conversation.updateMany).toHaveBeenCalledWith({
+        where: { id: "conv-1", workspaceId: "ws-1", OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: messageAt } }] },
+        data: { lastMessageAt: messageAt },
+      })
+    })
+
+    it("downloads a file again when the first attempt fails", async () => {
+      vi.stubEnv("WHATSAPP_ACCESS_TOKEN", "token")
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(new Error("fetch failed"))
+        .mockResolvedValueOnce(Response.json({ url: "https://lookaside.example/p", mime_type: "image/jpeg" }))
+      vi.stubGlobal("fetch", fetchMock)
+      vi.mocked(uploadRemoteMediaToR2).mockResolvedValueOnce({
+        url: "https://cdn.example.uz/p.jpg",
+        mediaType: "image/jpeg",
+        key: "p.jpg",
+      })
+      const payload = structuredClone(inboundPayload)
+      Object.assign(payload.entry[0]!.changes[0]!.value.messages[0]!, {
+        type: "image",
+        text: undefined,
+        image: { id: "media-1", mime_type: "image/jpeg" },
+      })
+
+      const res = await POST(signedRequest(payload))
+      vi.unstubAllGlobals()
+
+      expect(res.status).toBe(200)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(tx.message.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ mediaUrl: "https://cdn.example.uz/p.jpg" }) })
+      )
+    })
+
+    it("stores a new contact phone as +digits", async () => {
+      await POST(signedRequest(inboundPayload))
+
+      expect(tx.contact.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ phone: "+998901112233" }) })
+      )
+    })
+
+    it.each([
+      [
+        "a location",
+        { type: "location", location: { latitude: 41.31, longitude: 69.24, name: "Ofis", address: "Chilonzor 5" } },
+        "Joylashuv: https://www.google.com/maps?q=41.31,69.24\nOfis, Chilonzor 5",
+      ],
+      [
+        "a contact card",
+        {
+          type: "contacts",
+          contacts: [{ name: { formatted_name: "Vali Aliyev" }, phones: [{ phone: "+998 90 555 44 33", wa_id: "1" }] }],
+        },
+        "Kontakt: Vali Aliyev, +998 90 555 44 33",
+      ],
+      ["a template button", { type: "button", button: { text: "Ha, kelaman", payload: "yes" } }, "Ha, kelaman"],
+      [
+        "a list choice",
+        { type: "interactive", interactive: { type: "list_reply", list_reply: { id: "1", title: "IELTS kursi" } } },
+        "IELTS kursi",
+      ],
+      ["an unknown type", { type: "order", location: "broken" }, "Bu turdagi xabarni CRM ko'rsata olmaydi"],
+    ])("stores readable text for %s", async (_case, message, text) => {
+      const res = await POST(
+        signedRequest({
+          entry: [{ changes: [{ value: { messages: [{ id: "wamid.2", from: "998901112233", ...message }] } }] }],
+        })
+      )
+
+      expect(res.status).toBe(200)
+      expect(tx.message.create).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ text }) })
+      )
+    })
+
+    it("does not turn a reaction into a message", async () => {
+      const res = await POST(
+        signedRequest({
+          entry: [
+            {
+              changes: [
+                {
+                  value: {
+                    messages: [
+                      {
+                        id: "wamid.3",
+                        from: "998901112233",
+                        type: "reaction",
+                        reaction: { message_id: "wamid.1", emoji: "👍" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        })
+      )
+
+      expect(res.status).toBe(200)
+      expect(tx.message.create).not.toHaveBeenCalled()
+    })
+  })
+
+  it.each([
+    ["delivered", "sent", ["pending"]],
+    ["failed", "failed", ["pending", "sent"]],
+    ["read", "read", ["pending", "sent", "failed"]],
+  ])("applies a %s event only to messages in an earlier state", async (event, status, previous) => {
+    prismaMock.message.findMany.mockResolvedValue([{ id: "m-1", conversationId: "conv-1" }])
+
+    await POST(
+      signedRequest({ entry: [{ changes: [{ value: { statuses: [{ id: "wamid.9", status: event }] } }] }] })
+    )
+
+    expect(prismaMock.message.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ status: { in: previous } }) })
+    )
+    expect(prismaMock.message.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ["m-1"] }, status: { in: previous } },
+      data: { status },
+    })
   })
 
   it("verifies the hub.verify_token handshake", async () => {

@@ -201,7 +201,7 @@ export default function LandingPage() {
         <main>
         <section className="relative -mt-16 overflow-hidden border-b border-border/60 bg-neutral-50 dark:bg-neutral-950 pt-16">
           <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.12),transparent_55%)]" />
-          <div className="relative z-10 mx-auto grid w-full max-w-7xl gap-10 px-4 py-16 md:px-6 md:py-24 lg:grid-cols-2 lg:py-28">
+          <div className="relative z-10 mx-auto grid w-full max-w-7xl grid-cols-1 gap-10 px-4 py-16 md:px-6 md:py-24 lg:grid-cols-2 lg:py-28">
             <div className="relative">
               <h1 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
                 Chatlar, bitimlar va mijozlarni bir joyda boshqaring
@@ -213,7 +213,7 @@ export default function LandingPage() {
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link
                   className="inline-flex h-11 items-center justify-center rounded-md bg-orange-500 px-8 text-sm font-semibold text-white shadow transition-colors hover:bg-orange-500/90"
-                  href="/login"
+                  href="/register"
                 >
                   Hozir boshlash
                 </Link>
@@ -225,12 +225,12 @@ export default function LandingPage() {
                 </Link>
               </div>
               <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-neutral-500 dark:text-neutral-400">
-                <span className="font-medium">Legal:</span>
+                <span className="font-medium">Huquqiy hujjatlar:</span>
                 <Link className="underline underline-offset-4 hover:text-neutral-950 dark:hover:text-neutral-50" href="/terms-of-service">
-                  Terms of Service
+                  Foydalanish shartlari
                 </Link>
                 <Link className="underline underline-offset-4 hover:text-neutral-950 dark:hover:text-neutral-50" href="/privacy-policy">
-                  Privacy Policy
+                  Maxfiylik siyosati
                 </Link>
               </div>
             </div>
@@ -334,7 +334,7 @@ export default function LandingPage() {
             </div>
 
             <div className="grid gap-6 md:grid-cols-3 md:gap-8 justify-items-center">
-              {/* 1: Oylik — 3 kishi, 3 oy oldindan 450$ */}
+              {/* 1: Oylik — 3 kishi, 3 oy oldindan 150$ */}
               <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
@@ -364,7 +364,7 @@ export default function LandingPage() {
                 </div>
               </article>
 
-              {/* 2: 3 oyga 700$ */}
+              {/* 2: 3 oyga 150$ */}
               <article className="flex min-h-105 w-full max-w-sm flex-col overflow-hidden rounded-3xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20">
                 <div className="px-8 pt-8 pb-6">
                   <p className="inline-flex items-center gap-2 rounded-full bg-orange-500/10 px-3 py-1 text-xs font-medium text-orange-500">
@@ -385,7 +385,7 @@ export default function LandingPage() {
                 </div>
                 <div className="mt-auto flex items-center justify-between border-t border-border/60 bg-orange-500 px-8 py-5 text-white">
                   <div>
-                    <p className="text-2xl font-bold tracking-tight">700$</p>
+                    <p className="text-2xl font-bold tracking-tight">150$</p>
                     <p className="text-xs opacity-90">3 oy davomida</p>
                   </div>
                   <SalesContactLink className="inline-flex items-center justify-center rounded-full bg-neutral-50 dark:bg-neutral-950 px-5 py-2 text-sm font-semibold text-orange-500 shadow-sm transition-colors hover:bg-neutral-50">
@@ -454,10 +454,10 @@ export default function LandingPage() {
           <p className="text-neutral-500 dark:text-neutral-400">© 2026 CRMFY. Barcha huquqlar himoyalangan.</p>
           <div className="md:ml-auto flex items-center gap-4">
             <Link className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 hover:underline" href="/terms-of-service">
-              Terms of Service
+              Foydalanish shartlari
             </Link>
             <Link className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 hover:underline" href="/privacy-policy">
-              Privacy Policy
+              Maxfiylik siyosati
             </Link>
           </div>
         </div>

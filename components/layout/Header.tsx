@@ -8,7 +8,8 @@ import {
   Loader2,
   Users,
   Briefcase,
-  CheckCircle2
+  CheckCircle2,
+  Zap
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
@@ -22,9 +23,13 @@ import { clearCsrfToken } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { toast } from 'sonner';
 import { formatCurrencyValue } from '@/lib/currency';
+import { formatUzDate } from '@/lib/shared/uz-date';
+import { CommandPalette } from '@/components/layout/CommandPalette';
 import { PresenceToggle } from '@/components/layout/PresenceToggle';
 import { MorphingDiscoveryBar } from '@/components/ui/morphing-discovery-bar';
 import { NotificationPopover } from '@/components/layout/NotificationPopover';
+import { useInboxUnread } from '@/components/layout/Sidebar';
+import { WorkspaceSwitcher } from '@/components/layout/WorkspaceSwitcher';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,8 +42,17 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 
 interface SearchContact {
   id: string;
-  name: string;
-  email?: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+}
+
+interface SearchLead {
+  id: string;
+  title: string | null;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
 }
 
 interface SearchDeal {
@@ -56,6 +70,7 @@ interface SearchTask {
 }
 
 interface SearchResults {
+  leads: SearchLead[];
   contacts: SearchContact[];
   deals: SearchDeal[];
   tasks: SearchTask[];
@@ -68,11 +83,13 @@ interface HeaderProps {
 
 export const Header = ({ title, userName }: HeaderProps) => {
   const router = useRouter();
-  const { notifications, unreadCount, markAllAsRead, markAsRead } = useRealtime();
+  const { notifications, unreadCount, loadOlderNotifications, markAllAsRead, markAsRead } = useRealtime();
+  const inboxUnread = useInboxUnread().data?.totalUnread ?? 0;
   const [searchQuery, setSearchQuery] = useState('');
   const [showDiscoverySearch, setShowDiscoverySearch] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
+  const [searchFailed, setSearchFailed] = useState(false);
   const [showSearchResults, setShowSearchResults] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -83,13 +100,15 @@ export const Header = ({ title, userName }: HeaderProps) => {
   useHotkeys('/', (e) => {
     e.preventDefault();
     setShowDiscoverySearch(true);
-  });
+    // useKey: kutubxona aks holda "/" ni event.code ("Slash") bilan solishtiradi va hech qachon topmaydi
+  }, { useKey: true });
 
   useHotkeys('esc', () => {
     setShowSearchResults(false);
     setShowDiscoverySearch(false);
+    setSearchQuery('');
     searchInputRef.current?.blur();
-  });
+  }, { enableOnFormTags: true });
 
   useEffect(() => {
     if (!showDiscoverySearch) return;
@@ -102,6 +121,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
     if (!query || query.length < 2) {
       searchAbortRef.current?.abort();
       setSearchResults(null);
+      setSearchFailed(false);
       setIsSearching(false);
       return;
     }
@@ -112,21 +132,26 @@ export const Header = ({ title, userName }: HeaderProps) => {
     searchAbortRef.current = controller;
 
     setIsSearching(true);
+    setSearchFailed(false);
     try {
       const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, {
         signal: controller.signal,
       });
-      if (res.ok) {
-        const data = await res.json();
-        if (requestId === searchRequestIdRef.current) {
-          setSearchResults(data.results);
-        }
+      if (!res.ok) throw new Error(`search ${res.status}`);
+      const data = await res.json();
+      if (requestId === searchRequestIdRef.current) {
+        setSearchResults(data.results);
       }
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         return;
       }
       console.error('Search failed:', err);
+      if (requestId === searchRequestIdRef.current) {
+        // Oldingi so'rov natijalari yangi matn ostida qolmasin
+        setSearchResults(null);
+        setSearchFailed(true);
+      }
     } finally {
       if (requestId === searchRequestIdRef.current) {
         setIsSearching(false);
@@ -135,13 +160,8 @@ export const Header = ({ title, userName }: HeaderProps) => {
   }, []);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (searchQuery) {
-        performSearch(searchQuery);
-      } else {
-        setSearchResults(null);
-      }
-    }, 300);
+    // Bo'sh matn ham shu yerdan o'tadi: ketayotgan so'rov bekor qilinmasa, javobi keyingi qidiruv ostida chiqib qoladi
+    const timer = setTimeout(() => void performSearch(searchQuery), 300);
 
     return () => clearTimeout(timer);
   }, [searchQuery, performSearch]);
@@ -178,7 +198,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(typeof data.error === 'string' ? data.error : 'Logout failed');
+        throw new Error(typeof data.error === 'string' ? data.error : 'Chiqishda xatolik yuz berdi');
       }
 
       clearCsrfToken();
@@ -190,11 +210,14 @@ export const Header = ({ title, userName }: HeaderProps) => {
     }
   };
 
-  const handleResultClick = (type: 'contact' | 'deal' | 'task', id: string) => {
+  const handleResultClick = (type: 'lead' | 'contact' | 'deal' | 'task', id: string) => {
     setShowSearchResults(false);
+    // Yopilmasa keyingi "/" holatni o'zgartirmaydi va maydonga fokus tushmaydi
+    setShowDiscoverySearch(false);
     setSearchQuery('');
-    
-    if (type === 'contact') router.push(`/contacts?id=${id}`);
+
+    if (type === 'contact') router.push(`/contacts/${id}`);
+    else if (type === 'lead') router.push(`/leads?id=${id}`);
     else if (type === 'deal') router.push(`/deals?id=${id}`);
     else if (type === 'task') router.push(`/tasks?id=${id}`);
   };
@@ -203,17 +226,16 @@ export const Header = ({ title, userName }: HeaderProps) => {
     <NotificationPopover
       notifications={notifications}
       unreadCount={unreadCount}
+      onLoadOlder={loadOlderNotifications}
       onMarkAllAsRead={markAllAsRead}
       onNotificationClick={(notification) => {
         markAsRead(notification)
-        // Bildirishnomaning o'z havolasi (faqat ilova ichidagi yo'llar), aks holda vazifalar sahifasi
+        // Faqat ilova ichidagi yo'llar; havolasiz bildirishnoma shunchaki o'qilgan bo'ladi
         const link = getSafeNotificationLink(notification.link)
         if (link) {
           router.push(link)
         } else if (notification.taskId) {
           router.push(`/tasks?id=${encodeURIComponent(notification.taskId)}`)
-        } else {
-          router.push('/tasks')
         }
       }}
     />
@@ -221,17 +243,25 @@ export const Header = ({ title, userName }: HeaderProps) => {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border/60 bg-neutral-50 dark:bg-neutral-900/55 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-[backdrop-filter]:bg-neutral-50 dark:bg-neutral-900/45 dark:bg-neutral-900/55">
-      <div className="flex h-14 items-center justify-between gap-4 px-3 lg:px-4">
+      <div className="flex h-14 items-center justify-between gap-2 px-3 sm:gap-4 lg:px-4">
         <div className="flex min-w-0 items-center gap-3">
-        <SidebarTrigger className="size-9 rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 text-neutral-500 dark:text-neutral-400 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:bg-neutral-800/80 [&_svg]:size-4" />
+        <div className="relative">
+          <SidebarTrigger className="size-9 rounded-xl border border-border/60 bg-neutral-50/70 dark:bg-neutral-950/70 text-neutral-500 dark:text-neutral-400 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:hover:bg-neutral-800/80 [&_svg]:size-4" />
+          {/* Telefonda menyu yopiq turadi: o'qilmagan xabarlar soni menyu tugmasida ko'rinadi */}
+          {inboxUnread > 0 ? (
+            <span className="pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-medium text-primary-foreground md:hidden">
+              {inboxUnread > 99 ? '99+' : inboxUnread}
+              <span className="sr-only"> ta o'qilmagan xabar</span>
+            </span>
+          ) : null}
+        </div>
         <Separator orientation="vertical" className="hidden h-4 sm:block" />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold tracking-tight text-neutral-950 dark:text-neutral-50">{title}</p>
-          <p className="hidden text-[10px] font-medium text-neutral-500 dark:text-neutral-400 sm:block">Dashboard</p>
         </div>
         </div>
 
-        <div className="flex min-w-0 items-center justify-end gap-2">
+        <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
           <div className="relative hidden md:block" ref={searchContainerRef}>
           <MorphingDiscoveryBar
             categories={[]}
@@ -267,9 +297,10 @@ export const Header = ({ title, userName }: HeaderProps) => {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 10 }}
-                className="absolute right-0 top-full z-50 mt-2 flex max-h-[70vh] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover/90 shadow-xl backdrop-blur-2xl"
+                className="absolute right-0 top-full z-50 mt-2 flex max-h-[70vh] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-border/70 bg-popover shadow-xl"
               >
-                <ScrollArea className="max-h-[62vh]">
+                {/* block!: Radix ichki qutisi matn bo'yicha kengayadi va uzun nom "…" siz kesiladi */}
+                <ScrollArea className="max-h-[62vh] [&>[data-radix-scroll-area-viewport]>div]:block!">
                   <div className="p-1.5">
                   {!searchResults && isSearching && (
                     <div className="p-6 text-center text-neutral-500 dark:text-neutral-400">
@@ -277,9 +308,39 @@ export const Header = ({ title, userName }: HeaderProps) => {
                       <p className="text-sm font-medium">Qidirilmoqda...</p>
                     </div>
                   )}
+
+                  {searchFailed && !isSearching && (
+                    <p role="alert" className="p-6 text-center text-sm font-medium text-destructive">
+                      Qidiruvda xatolik, qayta urinib ko'ring
+                    </p>
+                  )}
   
                   {searchResults && (
                     <div className="space-y-4">
+                      {/* Leads */}
+                      {searchResults.leads.length > 0 && (
+                        <div>
+                          <div className="flex items-center gap-2 px-3 py-1.5 text-[10px] font-black uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
+                            <Zap size={12} />
+                            Lidlar
+                          </div>
+                          {searchResults.leads.map((lead) => (
+                            <button
+                              key={lead.id}
+                              onClick={() => handleResultClick('lead', lead.id)}
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                            >
+                              <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary">
+                                <Zap size={14} />
+                              </div>
+                              <p className="min-w-0 flex-1 truncate text-sm font-medium">
+                                {lead.title || lead.name || lead.phone || lead.email || 'Nomsiz'}
+                              </p>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
                       {/* Contacts */}
                       {searchResults.contacts.length > 0 && (
                         <div>
@@ -287,21 +348,24 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             <Users size={12} />
                             Mijozlar
                           </div>
-                          {searchResults.contacts.map((contact) => (
-                            <button
-                              key={contact.id}
-                              onClick={() => handleResultClick('contact', contact.id)}
-                              className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
-                            >
-                              <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">
-                                {contact.name?.charAt(0).toUpperCase() || '?'}
-                              </div>
-                              <div className="flex-1 min-w-0">
-                                <p className="truncate text-sm font-medium">{contact.name}</p>
-                                <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{contact.email}</p>
-                              </div>
-                            </button>
-                          ))}
+                          {searchResults.contacts.map((contact) => {
+                            const [title, subtitle] = [contact.name, contact.phone, contact.email].filter((value) => !!value);
+                            return (
+                              <button
+                                key={contact.id}
+                                onClick={() => handleResultClick('contact', contact.id)}
+                                className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                              >
+                                <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">
+                                  {contact.name?.charAt(0).toUpperCase() || '?'}
+                                </div>
+                                <div className="flex-1 min-w-0">
+                                  <p className="truncate text-sm font-medium">{title || 'Nomsiz mijoz'}</p>
+                                  <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{subtitle}</p>
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
   
@@ -316,7 +380,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             <button
                               key={deal.id}
                               onClick={() => handleResultClick('deal', deal.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
                             >
                               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-green-500/10 text-[11px] font-bold text-green-600">
                                 $
@@ -345,7 +409,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             <button
                               key={task.id}
                               onClick={() => handleResultClick('task', task.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
                             >
                               <div className={cn(
                                 "flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-bold",
@@ -356,7 +420,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                               <div className="flex-1 min-w-0">
                                 <p className="truncate text-sm font-medium">{task.title}</p>
                                 <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">
-                                  {task.dueAt ? new Date(task.dueAt).toLocaleDateString() : 'Muddati yo\'q'}
+                                  {task.dueAt ? formatUzDate(task.dueAt, { year: true }) : 'Muddati yo\'q'}
                                 </p>
                               </div>
                             </button>
@@ -364,7 +428,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                         </div>
                       )}
   
-                      {searchResults.contacts.length === 0 && searchResults.deals.length === 0 && searchResults.tasks.length === 0 && !isSearching && (
+                      {searchResults.leads.length === 0 && searchResults.contacts.length === 0 && searchResults.deals.length === 0 && searchResults.tasks.length === 0 && !isSearching && (
                         <div className="p-8 text-center text-neutral-500 dark:text-neutral-400">
                           <Search className="mx-auto mb-2 opacity-20" size={32} />
                           <p className="text-sm font-medium">"{searchQuery}" bo'yicha natija topilmadi</p>
@@ -388,6 +452,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
           </AnimatePresence>
           </div>
   
+          <CommandPalette />
           <PresenceToggle />
           {notificationControl}
           <ThemeToggle />
@@ -397,7 +462,8 @@ export const Header = ({ title, userName }: HeaderProps) => {
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  className="h-9 rounded-xl border border-border/60 bg-neutral-50 dark:bg-neutral-900/55 px-1.5 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:bg-neutral-800/80"
+                  aria-label={`Hisob: ${userName}`}
+                  className="h-9 rounded-xl border border-border/60 bg-neutral-50 dark:bg-neutral-900/55 px-1.5 shadow-sm backdrop-blur-xl hover:bg-neutral-200 dark:hover:bg-neutral-800/80"
                 >
                   <div className="flex size-7 items-center justify-center rounded-lg bg-primary text-xs font-semibold text-primary-foreground shadow-none">
                     {userName.charAt(0).toUpperCase()}
@@ -415,6 +481,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                   <p className="mt-1 truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">{userName}</p>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
+                <WorkspaceSwitcher />
                 <DropdownMenuItem
                   disabled={isLoggingOut}
                   variant="destructive"

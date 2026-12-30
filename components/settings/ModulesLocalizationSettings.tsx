@@ -45,6 +45,7 @@ import {
   type WorkspaceModuleKey,
   type WorkspaceSettingsDto,
 } from '@/lib/shared/workspace-modules'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 
 const WORKSPACE_SETTINGS_KEY = '/api/settings/workspace'
 const AUTOMATION_SETTINGS_KEY = '/api/settings/automation'
@@ -61,7 +62,7 @@ class HttpError extends Error {
 }
 
 async function fetchJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: 'include', cache: 'no-store' })
+  const response = await fetchWithNetworkError(url, { credentials: 'include', cache: 'no-store' })
   const body = (await response.json().catch(() => ({}))) as { error?: string } & T
   if (!response.ok) {
     throw new HttpError(body.error || `So'rov bajarilmadi (${response.status})`, response.status)
@@ -277,6 +278,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
       await Promise.all([
         refreshWorkspaceSettings(),
         globalMutate(PERMISSIONS_KEY),
+        globalMutate(AUTOMATION_SETTINGS_KEY),
         onSaved(body.settings),
       ])
     } catch (err) {
@@ -297,7 +299,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
+            <Building2 className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400" />
             <div>
               <CardTitle>Soha (sanoat)</CardTitle>
               <CardDescription>
@@ -348,7 +350,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Puzzle className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
+            <Puzzle className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400" />
             <div>
               <CardTitle>Modullar</CardTitle>
               <CardDescription>
@@ -411,7 +413,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
       <Card>
         <CardHeader>
           <div className="flex items-center gap-2">
-            <Globe className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
+            <Globe className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400" />
             <div>
               <CardTitle>Lokalizatsiya</CardTitle>
               <CardDescription>Valyuta, vaqt mintaqasi, til va mamlakat.</CardDescription>
@@ -577,7 +579,7 @@ function LeadSlaSettingsCard({ canEdit, industry }: LeadSlaSettingsCardProps) {
     <Card>
       <CardHeader>
         <div className="flex items-center gap-2">
-          <Bot className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
+          <Bot className="h-5 w-5 shrink-0 text-neutral-500 dark:text-neutral-400" />
           <div>
             <CardTitle>Avtomatlashtirish</CardTitle>
             <CardDescription>Tizim tomonidan fonda bajariladigan avtomatik jarayonlar.</CardDescription>
@@ -596,8 +598,8 @@ function LeadSlaSettingsCard({ canEdit, industry }: LeadSlaSettingsCardProps) {
           </div>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
             Yangi lid bilan 2 soat ichida bog&apos;lanilmasa, mas&apos;ul xodim va adminlarga ogohlantirish
-            yuboriladi. &quot;Bog&apos;lanib bo&apos;lmadi&quot; holatida 7 kun, &quot;O&apos;ylab ko&apos;radi&quot;
-            holatida 20 kun turgan lidlar avtomatik ravishda &quot;Sifatsiz&quot; (yopilgan) holatiga o&apos;tkaziladi.
+            yuboriladi. Nomida &quot;Bog&apos;lanib bo&apos;lmadi&quot; bor bosqichda 7 kun, &quot;O&apos;ylab&quot; bor
+            bosqichda 20 kun turgan lidlar avtomatik ravishda &quot;Keraksiz&quot; (yopilgan) holatiga o&apos;tkaziladi.
           </p>
         </div>
 
@@ -631,7 +633,7 @@ function LeadSlaSettingsCard({ canEdit, industry }: LeadSlaSettingsCardProps) {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="default">
-                  {`Sanoat bo'yicha (default) — ${defaultEnabledForIndustry ? 'yoqilgan' : "o'chirilgan"}`}
+                  {`Sanoat bo'yicha (standart) — ${defaultEnabledForIndustry ? 'yoqilgan' : "o'chirilgan"}`}
                 </SelectItem>
                 <SelectItem value="on">Yoqilgan</SelectItem>
                 <SelectItem value="off">O&apos;chirilgan</SelectItem>

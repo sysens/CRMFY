@@ -1,8 +1,8 @@
 import { prisma } from "../db"
 import { logger } from "../logger"
-import { templateNeedsEnrichment, type AutomationTemplateVars } from "./templates"
+import { STORED_TOKEN_PATTERN, templateNeedsEnrichment, type AutomationTemplateVars } from "./templates"
 import type { AutomationContext, DealContext } from "./types"
-import type { JsonValue } from "@/lib/shared/json"
+import type { JsonObject, JsonValue } from "@/lib/shared/json"
 
 function jsonContainsEnrichedToken(value: JsonValue | undefined): boolean {
   if (typeof value === "string") return templateNeedsEnrichment(value)
@@ -58,4 +58,36 @@ export async function withDealTemplateVars<T extends AutomationContext>(
   if (!configs.some((config) => jsonContainsEnrichedToken(config))) return context
   const templateVars = await loadDealTemplateVars(context.deal)
   return { ...context, deal: { ...context.deal, templateVars } }
+}
+
+/**
+ * {{var.*}} va {{runtime.*}} tokenlari: robotlar shu bitim uchun saqlagan qiymatlar.
+ * Har amaldan oldin chaqiriladi — o'zidan oldingi amal yozgan qiymat ham ko'rinishi kerak.
+ */
+export async function withStoredTemplateVars<T extends AutomationContext>(
+  config: JsonValue,
+  context: T
+): Promise<T> {
+  if (!STORED_TOKEN_PATTERN.test(JSON.stringify(config))) return context
+  const { deal } = context
+  const [rows, baseVars] = await Promise.all([
+    prisma.crmEntityDetails.findMany({
+      where: {
+        workspaceId: deal.workspaceId,
+        entityType: { in: ["automation_variables", "automation_runtime"] },
+        entityId: deal.id,
+      },
+      orderBy: { updatedAt: "asc" },
+      select: { entityType: true, valuesJson: true },
+    }),
+    deal.templateVars ?? loadDealTemplateVars(deal),
+  ])
+  const merge = (entityType: string) =>
+    Object.assign({}, ...rows.filter((row) => row.entityType === entityType).map((row) => row.valuesJson)) as JsonObject
+  const templateVars: AutomationTemplateVars = {
+    ...baseVars,
+    var: merge("automation_variables"),
+    runtime: merge("automation_runtime"),
+  }
+  return { ...context, deal: { ...deal, templateVars } }
 }

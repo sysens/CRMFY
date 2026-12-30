@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { conversationFindMany, trigger, redisMock } = vi.hoisted(() => ({
+const { conversationFindFirst, conversationFindMany, trigger, invalidateConversationsCache, redisMock } = vi.hoisted(() => ({
+  conversationFindFirst: vi.fn(),
   conversationFindMany: vi.fn(),
   trigger: vi.fn(),
+  invalidateConversationsCache: vi.fn(async () => {}),
   redisMock: {
     lpush: vi.fn(async () => 1),
     ltrim: vi.fn(async () => "OK"),
@@ -13,6 +15,7 @@ const { conversationFindMany, trigger, redisMock } = vi.hoisted(() => ({
 vi.mock("@/lib/server/db", () => ({
   prisma: {
     conversation: {
+      findFirst: conversationFindFirst,
       findMany: conversationFindMany,
     },
   },
@@ -22,12 +25,14 @@ vi.mock("@/lib/server/redis", () => ({
   redis: redisMock,
 }))
 
+vi.mock("@/lib/server/cache/workspace-cache", () => ({ invalidateConversationsCache }))
+
 vi.mock("@/lib/server/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
 
 vi.mock("pusher", () => ({
-  default: vi.fn().mockImplementation(() => ({ trigger })),
+  default: vi.fn(function () { return { trigger } }),
 }))
 
 // vitest.setup.ts @/lib/server/pusher'ni global mock qiladi — bu yerda haqiqiy modul kerak.
@@ -89,11 +94,44 @@ describe("inbox realtime fan-out to private user channels", () => {
     expect(userTrace).toBe(workspaceTrace)
   })
 
+  it("clears the cached conversation list before clients hear about the message", async () => {
+    conversationFindMany.mockResolvedValue([])
+    invalidateConversationsCache.mockImplementation(async () => {
+      expect(trigger).not.toHaveBeenCalled()
+    })
+
+    const { broadcastRealtime } = await import("@/lib/server/realtime")
+    await broadcastRealtime("ws-1", { type: "message.received", payload: { conversationId: "conv-1" } })
+
+    expect(invalidateConversationsCache).toHaveBeenCalledWith("ws-1")
+    expect(trigger).toHaveBeenCalled()
+  })
+
+  it.each([
+    ["marks a blocked customer's message as muted", { id: "conv-1" }, true],
+    ["leaves an ordinary message audible", null, undefined],
+  ])("%s", async (_name, blockedConversation, muted) => {
+    conversationFindMany.mockResolvedValue([])
+    conversationFindFirst.mockResolvedValue(blockedConversation)
+
+    const { broadcastRealtime } = await import("@/lib/server/realtime")
+    await broadcastRealtime("ws-1", { type: "message.received", payload: { conversationId: "conv-1" } })
+
+    expect(conversationFindFirst.mock.calls[0][0].where).toEqual({
+      id: "conv-1",
+      workspaceId: "ws-1",
+      blockedAt: { not: null },
+    })
+    expect(trigger.mock.calls.length).toBeGreaterThan(0)
+    for (const call of trigger.mock.calls) expect((call[2] as { muted?: boolean }).muted).toBe(muted)
+  })
+
   it("does not fan out non-inbox events", async () => {
     const { broadcastRealtime } = await import("@/lib/server/realtime")
     await broadcastRealtime("ws-1", { type: "deal.updated", payload: { dealId: "d1", conversationId: "conv-1" } })
 
     expect(conversationFindMany).not.toHaveBeenCalled()
+    expect(invalidateConversationsCache).not.toHaveBeenCalled()
   })
 
   it("strips message payloads on the public workspace channel", async () => {

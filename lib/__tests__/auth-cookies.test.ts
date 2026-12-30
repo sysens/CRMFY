@@ -74,6 +74,14 @@ describe('Auth Cookies', () => {
       })
     })
 
+    it('expiresAt null bo\'lsa cookie brauzer yopilguncha yashaydi', () => {
+      setSessionCookie(mockResponse as unknown as NextResponse, 'session-123', null)
+
+      const options = mockResponse.cookies.set.mock.calls[0][0]
+      expect(options.value).toBe('session-123')
+      expect(options.expires).toBeUndefined()
+    })
+
     it('should set secure cookie in production', () => {
       const sessionId = 'session-123'
       const expiresAt = new Date('2024-12-31')

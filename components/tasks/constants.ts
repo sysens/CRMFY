@@ -10,6 +10,11 @@ export const NETWORK_TIMEOUT_MS = 30000
 
 // Limits
 export const DONE_TASKS_LIMIT = 50
+export const COLUMN_PAGE_SIZE = 200
+/** /api/tasks bir so'rovda ko'pi bilan shuncha vazifa beradi */
+export const RANGE_PAGE_SIZE = 500
+/** shortcut: hafta/oy/custom oraliqda ko'pi bilan 5 sahifa, ortig'i kerak bo'lsa har kun alohida yuklansin */
+export const RANGE_MAX_PAGES = 5
 export const VIRTUAL_SCROLL_OVERSCAN = 5
 
 // UI Dimensions

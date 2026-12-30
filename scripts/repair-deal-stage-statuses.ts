@@ -1,8 +1,9 @@
 import { PrismaClient } from "@prisma/client"
 
-import { getEffectiveDealStatus, getEffectiveStageType } from "../lib/server/services/deal/stage-status"
+import { createPgAdapter } from "../lib/server/db/adapter"
+import { getEffectiveDealStatus, inferStageTypeFromName } from "../lib/server/services/deal/stage-status"
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 async function main() {
   const stages = await prisma.stage.findMany({
@@ -18,7 +19,9 @@ async function main() {
   let updatedStages = 0
 
   for (const stage of stages) {
-    const effectiveStageType = getEffectiveStageType(stage.stageType, stage.name)
+    // Bir martalik backfill: stageType ustunidan oldin yaratilgan bosqichlarning turi faqat nomida.
+    // Keyin qayta ishga tushirilsa, xodim "Faol" qilib qo'ygan shunday nomli bosqichni ham o'zgartiradi.
+    const effectiveStageType = stage.stageType === "normal" ? inferStageTypeFromName(stage.name) : stage.stageType
     if (effectiveStageType !== stage.stageType) {
       await prisma.stage.update({
         where: { id: stage.id },

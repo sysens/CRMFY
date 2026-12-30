@@ -40,8 +40,8 @@ interface SelectFilterProps {
   onChange: (value: string) => void
 }
 
-function formatCurrency(value: number): string {
-  return `$${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)}`
+function formatFee(value: number, currency: string): string {
+  return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value)} ${currency}`
 }
 
 function getSliderStep(range: TuitionRange): number {
@@ -54,7 +54,7 @@ function SelectFilter({ allLabel, label, onChange, options, value }: SelectFilte
     <div className="space-y-2">
       <Label className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">{label}</Label>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger className="h-10 w-full rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80 px-3">
+        <SelectTrigger aria-label={label} className="h-10 w-full rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80 px-3">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -87,7 +87,7 @@ export function UniversitiesFilterPanel({
     <aside className="flex max-h-[calc(100vh-6rem)] flex-col overflow-hidden rounded-2xl border border-border bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm lg:sticky lg:top-0">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
-          <span className="flex size-10 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <SlidersHorizontal className="size-5" />
           </span>
           <div>
@@ -127,9 +127,28 @@ export function UniversitiesFilterPanel({
 
           <div className="space-y-4">
             <div>
-              <Label className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">To‘lov oralig‘i</Label>
+              <div className="flex items-center justify-between gap-3">
+                <Label className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">To&apos;lov oralig&apos;i</Label>
+                {options.currencies.length > 1 ? (
+                  <Select
+                    value={filters.currency}
+                    onValueChange={(currency) => updateFilters({ currency, tuitionRange: options.feeBounds })}
+                  >
+                    <SelectTrigger aria-label="To'lov valyutasi" className="h-8 w-24 rounded-lg px-2 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {options.currencies.map((currency) => (
+                        <SelectItem key={currency} value={currency}>
+                          {currency}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+              </div>
               <Slider
-                aria-label="To‘lov oralig‘i"
+                aria-label="To'lov oralig'i"
                 className="mt-4"
                 max={options.feeBounds[1]}
                 min={options.feeBounds[0]}
@@ -143,13 +162,13 @@ export function UniversitiesFilterPanel({
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Min</Label>
                 <div className="rounded-xl border border-input bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2 text-sm tabular-nums">
-                  {formatCurrency(filters.tuitionRange[0])}
+                  {formatFee(filters.tuitionRange[0], filters.currency)}
                 </div>
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Maks</Label>
                 <div className="rounded-xl border border-input bg-neutral-50/80 dark:bg-neutral-950/80 px-3 py-2 text-sm tabular-nums">
-                  {formatCurrency(filters.tuitionRange[1])}
+                  {formatFee(filters.tuitionRange[1], filters.currency)}
                 </div>
               </div>
             </div>

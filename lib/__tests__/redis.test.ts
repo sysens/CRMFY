@@ -45,7 +45,7 @@ const mockRedisClient = {
 }
 
 vi.mock("ioredis", () => ({
-  Redis: vi.fn(() => mockRedisClient),
+  Redis: vi.fn(function () { return mockRedisClient }),
 }))
 
 vi.mock("../server/logger", () => ({
@@ -109,6 +109,13 @@ describe("Redis Utils", () => {
       await setWithCache("test-key", "local-value", { localTtl: 1000 })
       const result = await getWithCache<string>("test-key", { skipLocal: true })
       expect(result).toBe("remote-value")
+    })
+
+    it("reads cached lists from Redis every time, because other processes clear them there", async () => {
+      await setWithCache("qc:contacts:ws-1:list", { data: ["old"] }, { ex: 30 })
+      mockRedisClient.get.mockResolvedValueOnce(null)
+
+      await expect(getWithCache("qc:contacts:ws-1:list")).resolves.toBeNull()
     })
 
     it("never uses local cache for auth-sensitive session keys", async () => {

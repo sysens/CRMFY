@@ -4,7 +4,8 @@
  * Kiruvchi xabarlarni qabul qilish va database'ga saqlash
  */
 
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
+import { normalizePhoneNumber, phoneLookupCandidates } from '@/lib/shared/phone'
 import { Provider, Direction, MessageStatus, TimelineEntityType } from '@/lib/shared/prisma-enums'
 import { prisma } from '../../db'
 import { logger } from '../../logger'
@@ -14,11 +15,12 @@ import { broadcastRealtime } from '../../realtime'
 import { invalidateConversationsCache } from '../../cache/workspace-cache'
 import { trackMessageReceived } from '../../telegram-metrics'
 import { telegramMediaQueue } from '../../queue'
+import { stopConversationSla } from '../../inbox/conversation-sla'
 import { resetConversationUnreadCountByConversationId } from '../../inbox/read-state'
 import { ensureLeadForConversation } from '../../services/inbox-lead-bridge'
 import { getReadyPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
-import { LOCK, SLA } from '../config/constants'
+import { LOCK, SLA, TELEGRAM_SERVICE_USER_ID } from '../config/constants'
 import { downloadProfilePhoto } from '../client/profile-photo'
 import { resolveTelegramPeerInfo } from '../client/peer-info'
 import { resolveTelegramAccountDefaultOwnerUserId } from '../../telegram-accounts'
@@ -52,62 +54,50 @@ function normalizePhone(value?: string): string | undefined {
   return digits.length > 0 ? digits : undefined
 }
 
-function normalizeTelegramText(value?: string | null): string {
-  return value?.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US') ?? ''
+function normalizeTelegramUsername(value?: string | null): string {
+  return value?.trim().replace(/^@/, '').toLowerCase() ?? ''
 }
 
-function buildTelegramSelfProfileNames(credentials?: TelegramCredentials | null): Set<string> {
-  const values = new Set<string>()
-  if (!credentials) return values
-
-  const firstName = credentials.firstName?.trim()
-  const lastName = credentials.lastName?.trim()
-  const fullName = [firstName, lastName].filter(Boolean).join(' ').trim()
-  const username = credentials.username?.trim()
-
-  if (firstName) values.add(normalizeTelegramText(firstName))
-  if (fullName) values.add(normalizeTelegramText(fullName))
-  if (username) {
-    values.add(normalizeTelegramText(username))
-    values.add(normalizeTelegramText(`@${username}`))
-  }
-
-  return values
-}
-
+/** Names are not compared: customers often share the operator's first name. */
 function doesTelegramPayloadLookLikeSelfProfile(
   info: ContactPayload,
   credentials?: TelegramCredentials | null
 ): boolean {
-  if (!credentials) return false
-
-  const selfProfileNames = buildTelegramSelfProfileNames(credentials)
-  const payloadFullName = [info.firstName, info.lastName].filter(Boolean).join(' ').trim()
-  const normalizedPhone = normalizePhone(info.phone)
-
-  if (info.username) {
-    const normalizedUsername = normalizeTelegramText(info.username)
-    if (
-      selfProfileNames.has(normalizedUsername) ||
-      selfProfileNames.has(normalizeTelegramText(`@${info.username}`))
-    ) {
-      return true
-    }
-  }
-
-  if (payloadFullName && selfProfileNames.has(normalizeTelegramText(payloadFullName))) {
-    return true
-  }
-
-  if (info.firstName && !info.lastName && selfProfileNames.has(normalizeTelegramText(info.firstName))) {
-    return true
-  }
+  const selfUsername = normalizeTelegramUsername(credentials?.username)
+  const selfPhone = normalizePhone(credentials?.phone)
 
   return Boolean(
-    normalizePhone(credentials.phone) &&
-      normalizedPhone &&
-      normalizePhone(credentials.phone) === normalizedPhone
+    (selfUsername && normalizeTelegramUsername(info.username) === selfUsername) ||
+      (selfPhone && normalizePhone(info.phone) === selfPhone)
   )
+}
+
+/** Telegram sends international numbers without "+", the CRM stores them with it. */
+function toCrmPhone(value?: string | null): string | undefined {
+  return (value && normalizePhoneNumber(`+${value}`)) || undefined
+}
+
+/** Restarts, reconnects and history sync deliver saved messages again: those must not touch the chat. */
+async function isMessageSaved(workspaceId: string, conversationId: string, externalMessageId: string): Promise<boolean> {
+  const message = await prisma.message.findUnique({
+    where: {
+      workspaceId_conversationId_externalMessageId: { workspaceId, conversationId, externalMessageId },
+    },
+    select: { id: true },
+  })
+  return message !== null
+}
+
+/** A message saved by a retry can be older than the chat's newest one, so the time only moves forward. */
+function moveLastMessageAtForward(workspaceId: string, conversationId: string, messageAt: Date) {
+  return prisma.conversation.updateMany({
+    where: {
+      id: conversationId,
+      workspaceId,
+      OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: messageAt } }],
+    },
+    data: { lastMessageAt: messageAt },
+  })
 }
 
 /**
@@ -130,7 +120,6 @@ export async function handleIncomingTelegramMessage(
     firstName,
     lastName,
     username,
-    phone,
     avatarUrl,
     timestamp,
     realtimeSourceTs,
@@ -142,6 +131,10 @@ export async function handleIncomingTelegramMessage(
     callType,
     callDurationSeconds,
   } = data
+  const phone = toCrmPhone(data.phone)
+  // Before the log line below: it would write the login code to the logs.
+  if (String(chatId) === TELEGRAM_SERVICE_USER_ID) return
+
   const processingStartedAt = Date.now()
 
   logger.info(
@@ -251,6 +244,27 @@ export async function handleIncomingTelegramMessage(
         undefined,
     }
     const myUserId = credentials?.id ? String(credentials.id) : undefined
+    // "Saved Messages": the operator's private notes, not a customer chat.
+    if (myUserId && String(chatId) === myUserId) return
+
+    const queueMediaDownload = async (savedMessageId: string, savedConversationId: string) => {
+      if (!media || !mediaInfo) return
+      try {
+        await telegramMediaQueue.add("process-media", {
+          channelAccountId,
+          workspaceId,
+          conversationId: savedConversationId,
+          messageId: savedMessageId,
+          fileId: mediaInfo.fileId,
+          fileName: mediaInfo.fileName || `${workspaceId}/telegram/${mediaInfo.fileId}`,
+          mediaType: mediaInfo.mimeType || (mediaInfo.isVideoNote ? "video_note" : "application/octet-stream"),
+          ...(typeof mediaInfo.fileSize === "number" ? { fileSize: mediaInfo.fileSize } : {}),
+        })
+      } catch (error) {
+        logger.error({ err: error, messageId: savedMessageId, workspaceId }, "Failed to enqueue telegram media download")
+      }
+    }
+
     const fromIdStr = fromId != null ? String(fromId) : undefined
     const isOutgoing =
       typeof payloadIsOutgoing === 'boolean'
@@ -350,7 +364,6 @@ export async function handleIncomingTelegramMessage(
                 externalChatId: chatId,
                 lastMessageAt: messageAt,
                 archivedAt: null,
-                blockedAt: null,
                 deletedAt: null,
               },
               select: { id: true, contactId: true },
@@ -361,7 +374,6 @@ export async function handleIncomingTelegramMessage(
               data: {
                 lastMessageAt: messageAt,
                 archivedAt: null,
-                blockedAt: null,
                 deletedAt: null,
               },
               select: { id: true, contactId: true },
@@ -385,7 +397,6 @@ export async function handleIncomingTelegramMessage(
               channelAccountId,
               lastMessageAt: messageAt,
               archivedAt: null,
-              blockedAt: null,
               deletedAt: null,
             },
             create: {
@@ -402,29 +413,60 @@ export async function handleIncomingTelegramMessage(
         }
       }
 
-      const existingOutgoingByExternal = await prisma.message.findFirst({
-        where: {
-          workspaceId,
-          conversationId: existing.id,
-          direction: Direction.out,
-          externalMessageId: externalId,
-          deletedAt: null,
-        },
-        select: { id: true },
-      })
+      const conversationId = existing.id
 
-      if (existingOutgoingByExternal) {
-        await prisma.conversation.update({
-          where: { id: existing.id },
-          data: { lastMessageAt: messageAt },
+      if (await isMessageSaved(workspaceId, conversationId, externalId)) return
+
+      // The chat returns to the inbox below, so its contact must leave the trash too.
+      const chatContact =
+        !isHistory && existing.contactId
+          ? await prisma.contact.findUnique({ where: { id: existing.contactId }, select: { deletedAt: true } })
+          : null
+      const restoredContactId = chatContact?.deletedAt
+        ? await getOrCreateContact(
+            workspaceId,
+            channelAccountId,
+            chatId,
+            outgoingContactPayload,
+            isHistory,
+            isCentralizedRouting ? undefined : accountUserId,
+            credentials
+          )
+        : undefined
+
+      // Saved together with the message: a retry stops at the check above.
+      const returnChatToInbox = isHistory
+        ? []
+        : [
+            prisma.conversation.update({
+              where: { id: conversationId },
+              data: { archivedAt: null, deletedAt: null, contactId: restoredContactId },
+              select: { id: true },
+            }),
+            moveLastMessageAtForward(workspaceId, conversationId, messageAt),
+          ]
+      const markChatAnswered = async (isPhoneReply: boolean) => {
+        // Saved late by a retry: what the customer wrote after this message is still unread.
+        const newerIncoming = await prisma.message.findFirst({
+          where: {
+            workspaceId,
+            conversationId,
+            direction: Direction.in,
+            deletedAt: null,
+            createdAt: { gt: messageAt },
+          },
+          select: { id: true },
         })
-        await resetConversationUnreadCountByConversationId({
-          workspaceId,
-          conversationId: existing.id,
-          source: 'telegram_outgoing_activity',
-        })
+        if (!newerIncoming) {
+          await resetConversationUnreadCountByConversationId({
+            workspaceId,
+            conversationId,
+            source: 'telegram_outgoing_activity',
+          })
+          // The deadline counts from processing time, and nothing newer is waiting.
+          if (isPhoneReply) await stopConversationSla({ workspaceId, id: conversationId }, new Date())
+        }
         void invalidateConversationsCache(workspaceId)
-        return
       }
 
       const recentWindowStart = new Date(messageAt.getTime() - 2 * 60 * 1000)
@@ -448,71 +490,64 @@ export async function handleIncomingTelegramMessage(
       })
 
       if (recentOutgoing) {
-        await prisma.message.update({
-          where: { id: recentOutgoing.id },
-          data: {
-            externalMessageId: externalId,
-            status: MessageStatus.sent,
-          },
-        })
-        await prisma.conversation.update({
-          where: { id: existing.id },
-          data: { lastMessageAt: messageAt },
-        })
-        await resetConversationUnreadCountByConversationId({
-          workspaceId,
-          conversationId: existing.id,
-          source: 'telegram_outgoing_activity',
-        })
-        void invalidateConversationsCache(workspaceId)
+        await prisma.$transaction([
+          prisma.message.update({
+            where: { id: recentOutgoing.id },
+            data: {
+              externalMessageId: externalId,
+              status: MessageStatus.sent,
+            },
+          }),
+          ...returnChatToInbox,
+        ])
+        if (!isHistory) await markChatAnswered(false)
         return
       }
 
-      const saved = await prisma.message.create({
-        data: {
-          workspaceId,
-          conversationId: existing.id,
-          direction: Direction.out,
-          externalMessageId: externalId,
-          text: outboundText,
-          mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-          mediaType: outboundMediaType,
-          mediaGroupId: groupedId,
-          status: MessageStatus.sent,
-          createdAt: messageAt,
-          callType: callType ?? undefined,
-          callDurationSeconds: callDurationSeconds ?? undefined,
-        },
-      }).catch((error: unknown) => {
-        if (
-          error instanceof PrismaClientKnownRequestError &&
-          error.code === 'P2002'
-        ) {
-          return null
-        }
-        throw error
-      })
-      if (saved && !isHistory) {
-        await prisma.conversation.update({
-          where: { id: existing.id },
-          data: { lastMessageAt: messageAt },
+      const saved = await prisma
+        .$transaction([
+          prisma.message.create({
+            data: {
+              workspaceId,
+              conversationId,
+              direction: Direction.out,
+              externalMessageId: externalId,
+              text: outboundText,
+              mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
+              mediaType: outboundMediaType,
+              mediaGroupId: groupedId,
+              status: MessageStatus.sent,
+              createdAt: messageAt,
+              callType: callType ?? undefined,
+              callDurationSeconds: callDurationSeconds ?? undefined,
+            },
+          }),
+          ...returnChatToInbox,
+        ])
+        .then(([created]) => created)
+        .catch((error: unknown) => {
+          if (
+            error instanceof PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+          ) {
+            return null
+          }
+          throw error
         })
-        await resetConversationUnreadCountByConversationId({
-          workspaceId,
-          conversationId: existing.id,
-          source: 'telegram_outgoing_activity',
-        })
-        void invalidateConversationsCache(workspaceId)
+      if (!saved) return
+      await queueMediaDownload(saved.id, conversationId)
+      if (!isHistory) {
+        await markChatAnswered(true)
         void broadcastRealtime(workspaceId, {
           type: 'message.received',
           payload: {
-            conversationId: existing.id,
+            conversationId,
             messageId: saved.id,
             message: saved,
             sourceTs: realtimeSourceTs,
           },
         }).catch((err: unknown) => {
-          logger.warn({ err, workspaceId, conversationId: existing.id }, 'Failed to broadcast message.received')
+          logger.warn({ err, workspaceId, conversationId }, 'Failed to broadcast message.received')
         })
       }
       return
@@ -530,6 +565,18 @@ export async function handleIncomingTelegramMessage(
       },
       'Telegram contact yaratish yoki yangilash boshlandi'
     )
+
+    let conversation = await prisma.conversation.findUnique({
+      where: {
+        workspaceId_channelAccountId_externalChatId: {
+          workspaceId,
+          channelAccountId,
+          externalChatId: chatId,
+        },
+      },
+      select: { id: true },
+    })
+    if (conversation && (await isMessageSaved(workspaceId, conversation.id, String(messageId)))) return
 
     const contactId = await getOrCreateContact(
       workspaceId,
@@ -549,17 +596,6 @@ export async function handleIncomingTelegramMessage(
 
     const messageAt = new Date(timestamp)
     const slaBreachAt = new Date(Date.now() + SLA.BREACH_THRESHOLD)
-
-    let conversation = await prisma.conversation.findUnique({
-      where: {
-        workspaceId_channelAccountId_externalChatId: {
-          workspaceId,
-          channelAccountId,
-          externalChatId: chatId,
-        },
-      },
-      select: { id: true },
-    })
 
     if (!conversation) {
       const existingByContact = await prisma.conversation.findFirst({
@@ -635,25 +671,12 @@ export async function handleIncomingTelegramMessage(
             contactId,
             lastMessageAt: messageAt,
             unreadCount: 0,
-            slaBreachAt,
+            slaBreachAt: isHistory ? undefined : slaBreachAt,
             slaStatus: 'ok',
           },
           select: { id: true },
         })
       }
-    } else {
-      conversation = await prisma.conversation.update({
-        where: { id: conversation.id },
-        data: {
-          contactId,
-          channelAccountId,
-          archivedAt: null,
-          deletedAt: null,
-          slaBreachAt: isHistory ? undefined : slaBreachAt,
-          slaStatus: isHistory ? undefined : 'ok',
-        },
-        select: { id: true },
-      })
     }
 
     if (!conversation) {
@@ -681,28 +704,46 @@ export async function handleIncomingTelegramMessage(
       })
     }
 
-    // Save message
+    // Save message together with the chat's counters: a retry skips a message that already exists,
+    // so a failure between the two would leave it without an unread mark.
     let savedMessage: Awaited<ReturnType<typeof prisma.message.create>> | null = null
     try {
-      savedMessage = await prisma.message
-        .create({
-          data: {
-            workspaceId,
-            conversationId,
-            direction: Direction.in,
-            externalMessageId: String(messageId),
-            text: text || '',
-            // Dastlab Telegram file reference (tg://...) bilan saqlaymiz,
-            // keyinchalik media worker R2 ga yuklab, mediaUrl ni yangilaydi.
-            mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
-            mediaType: mediaInfo?.isVideoNote ? 'video_note' : (mediaInfo?.mimeType ?? undefined),
-            mediaGroupId: groupedId, // Media album uchun
-            status: MessageStatus.sent,
-            createdAt: messageAt,
-            callType: callType ?? undefined,
-            callDurationSeconds: callDurationSeconds ?? undefined,
-          },
-        })
+      savedMessage = await prisma
+        .$transaction([
+          prisma.message.create({
+            data: {
+              workspaceId,
+              conversationId,
+              direction: Direction.in,
+              externalMessageId: String(messageId),
+              text: text || '',
+              // Dastlab Telegram file reference (tg://...) bilan saqlaymiz,
+              // keyinchalik media worker R2 ga yuklab, mediaUrl ni yangilaydi.
+              mediaUrl: media && mediaInfo ? `tg://${channelAccountId}/${mediaInfo.fileId}` : undefined,
+              mediaType: mediaInfo?.isVideoNote ? 'video_note' : (mediaInfo?.mimeType ?? undefined),
+              mediaGroupId: groupedId, // Media album uchun
+              status: MessageStatus.sent,
+              createdAt: messageAt,
+              callType: callType ?? undefined,
+              callDurationSeconds: callDurationSeconds ?? undefined,
+            },
+          }),
+          prisma.conversation.update({
+            where: { id: conversationId },
+            data: {
+              ...(isHistory ? {} : { unreadCount: { increment: 1 } }),
+              contactId,
+              channelAccountId,
+              archivedAt: null,
+              deletedAt: null,
+              slaBreachAt: isHistory ? undefined : slaBreachAt,
+              slaStatus: isHistory ? undefined : 'ok',
+            },
+            select: { id: true },
+          }),
+          moveLastMessageAtForward(workspaceId, conversationId, messageAt),
+        ])
+        .then(([created]) => created)
         .catch((error: unknown) => {
           if (
             error instanceof PrismaClientKnownRequestError &&
@@ -724,38 +765,8 @@ export async function handleIncomingTelegramMessage(
       return
     }
 
-    conversation = await prisma.conversation.update({
-      where: { id: conversation.id },
-      data: {
-        lastMessageAt: messageAt,
-        ...(isHistory ? {} : { unreadCount: { increment: 1 } }),
-        contactId,
-        channelAccountId,
-        archivedAt: null,
-        deletedAt: null,
-        slaBreachAt: isHistory ? undefined : slaBreachAt,
-        slaStatus: isHistory ? undefined : 'ok',
-      },
-      select: { id: true },
-    })
-
     // Media bo'lsa, uni darhol fon rejimida R2 ga yuklash uchun navbatga qo'shamiz.
-    if (media && mediaInfo) {
-      try {
-        await telegramMediaQueue.add("process-media", {
-          channelAccountId,
-          workspaceId,
-        conversationId,
-          messageId: savedMessage.id,
-          fileId: mediaInfo.fileId,
-          fileName: mediaInfo.fileName || `${workspaceId}/telegram/${mediaInfo.fileId}`,
-          mediaType: mediaInfo.mimeType || (mediaInfo.isVideoNote ? "video_note" : "application/octet-stream"),
-          ...(typeof mediaInfo.fileSize === "number" ? { fileSize: mediaInfo.fileSize } : {}),
-        })
-      } catch (error) {
-        logger.error({ err: error, messageId: savedMessage.id, workspaceId }, "Failed to enqueue telegram media download")
-      }
-    }
+    await queueMediaDownload(savedMessage.id, conversationId)
 
     if (!isHistory) {
       await ensureLeadForConversation({
@@ -936,14 +947,15 @@ async function findReusableTelegramContactId(
 
   if (!phone) return null
 
+  const phoneFilter = { in: phoneLookupCandidates(phone) }
   const identityByPhone = await prisma.contactIdentity.findFirst({
-    where: { workspaceId, provider: Provider.telegram, phone },
+    where: { workspaceId, provider: Provider.telegram, phone: phoneFilter, contact: { deletedAt: null } },
     select: { contactId: true },
   })
   if (identityByPhone?.contactId) return identityByPhone.contactId
 
   const contactByPhone = await prisma.contact.findFirst({
-    where: { workspaceId, phone },
+    where: { workspaceId, phone: phoneFilter, deletedAt: null },
     select: { id: true },
   })
 
@@ -970,7 +982,7 @@ async function createTelegramIdentityForContact(
 
   const phoneIdentity = info.phone
     ? await prisma.contactIdentity.findFirst({
-        where: { workspaceId, provider: Provider.telegram, phone: info.phone },
+        where: { workspaceId, provider: Provider.telegram, phone: { in: phoneLookupCandidates(info.phone) } },
         select: { id: true },
       })
     : null
@@ -1094,7 +1106,7 @@ async function tryBackfillPeerProfile(input: {
   // Agar kontakt allaqachon javob orqali yangilangan bo'lsa, ish qilmaymiz.
   const contact = await prisma.contact.findUnique({
     where: { id: input.contactId },
-    select: { name: true, avatarUrl: true },
+    select: { name: true, avatarUrl: true, phone: true },
   })
   if (!contact) return true
 
@@ -1115,7 +1127,7 @@ async function tryBackfillPeerProfile(input: {
     firstName: peer.firstName ?? undefined,
     lastName: peer.lastName ?? undefined,
     username: peer.username ?? undefined,
-    phone: peer.phone ?? undefined,
+    phone: toCrmPhone(peer.phone),
   }
   const sanitizedPeerInfo = sanitizeTelegramContactInfoForPeer(
     input.chatId,
@@ -1133,8 +1145,16 @@ async function tryBackfillPeerProfile(input: {
   if (placeholderName && resolvedName) {
     updateData.name = resolvedName
   }
-  if (sanitizedPeerInfo.phone) {
-    updateData.phone = sanitizedPeerInfo.phone
+  if (sanitizedPeerInfo.phone && !contact.phone) {
+    const phoneOwner = await prisma.contact.findFirst({
+      where: {
+        workspaceId: input.workspaceId,
+        phone: { in: phoneLookupCandidates(sanitizedPeerInfo.phone) },
+        deletedAt: null,
+      },
+      select: { id: true },
+    })
+    if (!phoneOwner) updateData.phone = sanitizedPeerInfo.phone
   }
 
   if (Object.keys(updateData).length > 0) {
@@ -1233,8 +1253,49 @@ async function getOrCreateContact(
   if (existingIdentity?.contactId) {
     const contact = await prisma.contact.findUnique({
       where: { id: existingIdentity.contactId },
-      select: { name: true, avatarUrl: true, phone: true },
+      select: { name: true, avatarUrl: true, phone: true, email: true, deletedAt: true },
     })
+
+    // The chat is active again, so its contact must leave the trash too.
+    if (contact?.deletedAt && !isHistory) {
+      // Phone and email are unique among live contacts: when a new contact already took them, the chat moves to it.
+      const liveContact = await prisma.contact.findFirst({
+        where: {
+          workspaceId,
+          deletedAt: null,
+          OR: [
+            { phone: { in: [...phoneLookupCandidates(contact.phone), ...phoneLookupCandidates(safeInfo.phone)] } },
+            ...(contact.email ? [{ email: contact.email }] : []),
+          ],
+        },
+        select: { id: true },
+      })
+      if (liveContact) {
+        await prisma.contactIdentity.update({
+          where: { id: existingIdentity.id },
+          data: { contactId: liveContact.id },
+        })
+        return liveContact.id
+      }
+
+      await prisma.contact.update({ where: { id: existingIdentity.contactId }, data: { deletedAt: null } })
+      if (!isCentralizedRouting) {
+        const liveLead = await prisma.lead.findFirst({
+          where: { workspaceId, contactId: existingIdentity.contactId, deletedAt: null },
+          select: { id: true },
+        })
+        if (!liveLead) {
+          const leadSource = await ensureLeadSource(workspaceId, 'telegram', 'Telegram')
+          await createTelegramLead({
+            workspaceId,
+            contactId: existingIdentity.contactId,
+            contactName: contact.name || buildTelegramContactName(chatId, safeInfo),
+            leadSourceId: leadSource.id,
+            ownerId,
+          })
+        }
+      }
+    }
 
     logger.debug(
       {
@@ -1246,23 +1307,13 @@ async function getOrCreateContact(
     )
 
     const nextName = buildTelegramContactName(chatId, safeInfo)
-    const updateData: { name?: string; avatarUrl?: string | null; phone?: string } = {}
-    const currentName = contact?.name?.trim()
-    const shouldReplaceSelfProfileName = Boolean(
-      currentName &&
-        doesTelegramPayloadLookLikeSelfProfile(
-          { firstName: currentName },
-          credentials
-        ) &&
-        normalizeTelegramText(nextName) !== normalizeTelegramText(currentName)
-    )
+    const updateData: { name?: string; avatarUrl?: string; phone?: string } = {}
 
     if (contact?.name) {
       const shouldReplaceName =
         contact.name.includes(chatId) ||
         contact.name.startsWith('Telegram ') ||
-        contact.name === 'Unknown' ||
-        shouldReplaceSelfProfileName
+        contact.name === 'Unknown'
       if (shouldReplaceName && nextName !== contact.name) {
         updateData.name = nextName
         logger.debug({ old: contact.name, new: nextName }, 'Telegram contact name yangilanadi')
@@ -1273,10 +1324,7 @@ async function getOrCreateContact(
     }
 
     const payloadAvatarUrl = sanitizeAvatarUrl(safeInfo.avatarUrl)
-    if (
-      contact &&
-      (payloadAvatarUrl || !contact.avatarUrl || shouldReplaceSelfProfileName)
-    ) {
+    if (contact && (payloadAvatarUrl || !contact.avatarUrl)) {
       const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
         channelAccountId,
         workspaceId,
@@ -1287,15 +1335,12 @@ async function getOrCreateContact(
       if (resolvedAvatarUrl && resolvedAvatarUrl !== contact.avatarUrl) {
         updateData.avatarUrl = resolvedAvatarUrl
         logger.debug({ resolvedAvatarUrl }, 'Telegram avatar yangilanadi')
-      } else if (shouldReplaceSelfProfileName && contact.avatarUrl) {
-        updateData.avatarUrl = null
-        logger.debug({ contactId: existingIdentity.contactId }, 'Telegram self-profile avatar tozalanadi')
       }
     }
 
     if (safeInfo.phone && contact && !contact.phone) {
       const phoneOwner = await prisma.contact.findFirst({
-        where: { workspaceId, phone: safeInfo.phone },
+        where: { workspaceId, phone: { in: phoneLookupCandidates(safeInfo.phone) }, deletedAt: null },
         select: { id: true },
       })
       if (!phoneOwner || phoneOwner.id === existingIdentity.contactId) {
@@ -1350,7 +1395,7 @@ async function getOrCreateContact(
           where: {
             workspaceId,
             provider: Provider.telegram,
-            phone: safeInfo.phone,
+            phone: { in: phoneLookupCandidates(safeInfo.phone) },
             NOT: { id: existingIdentity.id },
           },
           select: { id: true },
@@ -1409,7 +1454,7 @@ async function getOrCreateContact(
   
   const identityPhone = safeInfo.phone
     ? await prisma.contactIdentity.findFirst({
-        where: { workspaceId, provider: Provider.telegram, phone: safeInfo.phone },
+        where: { workspaceId, provider: Provider.telegram, phone: { in: phoneLookupCandidates(safeInfo.phone) } },
         select: { id: true },
       })
     : null
@@ -1470,24 +1515,42 @@ async function getOrCreateContact(
 
   // Create lead for new contacts (only for non-history messages)
   if (!isHistory && !isCentralizedRouting) {
-    const lead = await prisma.lead.create({
-      data: {
-        workspaceId,
-        ownerId,
-        contactId: contact.id,
-        title: `Telegram: ${contactName}`,
-        name: contactName,
-        leadSourceId: leadSource.id,
-        utmSource: 'telegram',
-        status: 'NEW',
-      },
-    })
-
-    broadcastRealtime(workspaceId, {
-      type: 'lead.created',
-      payload: { leadId: lead.id, source: 'Telegram' },
-    })
+    await createTelegramLead({ workspaceId, contactId: contact.id, contactName, leadSourceId: leadSource.id, ownerId })
   }
 
   return contact.id
+}
+
+async function createTelegramLead(input: {
+  workspaceId: string
+  contactId: string
+  contactName: string
+  leadSourceId: string
+  ownerId?: string
+}): Promise<void> {
+  const { workspaceId, contactId, contactName, leadSourceId, ownerId } = input
+  const lead = await prisma.lead.create({
+    data: {
+      workspaceId,
+      ownerId,
+      contactId,
+      title: `Telegram: ${contactName}`,
+      name: contactName,
+      leadSourceId,
+      utmSource: 'telegram',
+      status: 'NEW',
+    },
+  })
+
+  await emitEvent({
+    name: 'lead.created',
+    workspaceId,
+    entityType: TimelineEntityType.lead,
+    entityId: lead.id,
+    payload: { leadId: lead.id, source: 'telegram', status: lead.status, contactId, actorUserId: null },
+  })
+  broadcastRealtime(workspaceId, {
+    type: 'lead.created',
+    payload: { leadId: lead.id, source: 'Telegram' },
+  })
 }

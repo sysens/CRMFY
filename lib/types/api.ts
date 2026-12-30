@@ -272,6 +272,7 @@ export interface TasksListResponse {
     today: Task[]
     tomorrow: Task[]
     next_week: Task[]
+    later: Task[]
   }
 }
 

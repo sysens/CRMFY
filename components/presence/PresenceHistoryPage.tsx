@@ -1,12 +1,16 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Activity, Clock, Loader2, TimerReset, Users } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { formatUzDate } from '@/lib/shared/uz-date'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 
 type PresenceStatus = 'ONLINE' | 'AWAY' | 'OFFLINE'
 
@@ -30,6 +34,8 @@ interface PresenceDailyStat {
 }
 
 interface PresenceHistoryResponse {
+  /** false: server faqat so'rov egasining o'z yozuvlarini qaytargan */
+  canViewAll?: boolean
   dailyStats?: PresenceDailyStat[]
   error?: string
 }
@@ -43,14 +49,7 @@ function formatMinutes(minutes: number): string {
 }
 
 function formatDateTime(value: string | null): string {
-  if (!value) return '-'
-  return new Intl.DateTimeFormat('uz-UZ', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(new Date(value))
+  return value ? formatUzDate(value, { year: true, time: true }) : '-'
 }
 
 function statusLabel(status: PresenceStatus): string {
@@ -59,35 +58,56 @@ function statusLabel(status: PresenceStatus): string {
   return 'Ishda emas'
 }
 
+/** Sarlavhadagi ish vaqti tugmalari bilan bir xil nomlar */
+const ACTION_LABELS: Record<string, string> = {
+  CLOCK_IN: 'Ishga kelish',
+  GO_AWAY: 'Pauza',
+  GO_AVAILABLE: 'Davom etish',
+  CLOCK_OUT: 'Ishdan ketish',
+}
+
 export function PresenceHistoryPage() {
+  /** YYYY-MM-DD; bo'sh — bugun (kun chegarasini server workspace vaqti bo'yicha aniqlaydi) */
+  const [day, setDay] = useState('')
+  const [refreshCount, setRefreshCount] = useState(0)
   const [stats, setStats] = useState<PresenceDailyStat[]>([])
+  const [ownOnly, setOwnOnly] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async (signal: AbortSignal) => {
     setLoading(true)
     setError(null)
     try {
-      const response = await fetch('/api/presence/history?limit=100', {
+      const params = new URLSearchParams({ limit: '100', ...(day ? { from: day, to: day } : {}) })
+      const response = await fetchWithNetworkError(`/api/presence/history?${params}`, {
         credentials: 'include',
         cache: 'no-store',
         headers: { Accept: 'application/json' },
+        signal,
       })
       const body = (await response.json().catch(() => ({}))) as PresenceHistoryResponse
+      if (signal.aborted) return
       if (!response.ok) {
         throw new Error(body.error || "Ish vaqti tarixini yuklab bo'lmadi")
       }
       setStats(Array.isArray(body.dailyStats) ? body.dailyStats : [])
+      setOwnOnly(body.canViewAll === false)
     } catch (err) {
+      if (signal.aborted) return
+      setStats([])
       setError(err instanceof Error ? err.message : "Ish vaqti tarixini yuklab bo'lmadi")
     } finally {
-      setLoading(false)
+      if (!signal.aborted) setLoading(false)
     }
-  }
+  }, [day])
 
   useEffect(() => {
-    void loadHistory()
-  }, [])
+    // Kun almashsa, oldingi kunning kechikkan javobi yangisining ustidan yozilmasin
+    const controller = new AbortController()
+    void loadHistory(controller.signal)
+    return () => controller.abort()
+  }, [loadHistory, refreshCount])
 
   const totals = useMemo(
     () => ({
@@ -105,13 +125,25 @@ export function PresenceHistoryPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Ish vaqti tarixi</h1>
           <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            Xodimlarning ishga kelishi, liniyada bo'lgan va band holatdagi vaqtlari.
+            {ownOnly
+              ? "Bu yerda faqat o'zingizning ish vaqtingiz ko'rinadi. Barcha xodimlarni ko'rish uchun rolingizda Sozlamalarni tahrirlash huquqi bo'lishi kerak."
+              : "Xodimlarning ishga kelishi, liniyada bo'lgan va band holatdagi vaqtlari."}
           </p>
         </div>
-        <Button type="button" variant="outline" onClick={() => void loadHistory()} disabled={loading}>
-          {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TimerReset className="mr-2 h-4 w-4" />}
-          Yangilash
-        </Button>
+        <div className="flex items-center gap-2">
+          <Label htmlFor="presence-day">Kun</Label>
+          <Input
+            id="presence-day"
+            type="date"
+            className="w-40"
+            value={day}
+            onChange={(event) => setDay(event.target.value)}
+          />
+          <Button type="button" variant="outline" onClick={() => setRefreshCount((count) => count + 1)} disabled={loading}>
+            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <TimerReset className="mr-2 h-4 w-4" />}
+            Yangilash
+          </Button>
+        </div>
       </div>
 
       <div className="grid gap-3 md:grid-cols-4">
@@ -156,7 +188,9 @@ export function PresenceHistoryPage() {
       <Card>
         <CardHeader>
           <CardTitle>Xodimlar kesimida</CardTitle>
-          <CardDescription>Bugungi interval bo'yicha KPI uchun asosiy agregatlar.</CardDescription>
+          <CardDescription>
+            {day ? `${day.split('-').reverse().join('.')} kuni` : 'Bugungi interval'} bo'yicha KPI uchun asosiy ko'rsatkichlar.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {error ? (
@@ -176,7 +210,7 @@ export function PresenceHistoryPage() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Xodim</TableHead>
-                    <TableHead>Holat</TableHead>
+                    <TableHead>Hozirgi holat</TableHead>
                     <TableHead>Liniyada</TableHead>
                     <TableHead>Band</TableHead>
                     <TableHead>Ishga kelish</TableHead>
@@ -200,7 +234,7 @@ export function PresenceHistoryPage() {
                       <TableCell>{formatMinutes(item.awayMinutes)}</TableCell>
                       <TableCell>{formatDateTime(item.firstClockIn)}</TableCell>
                       <TableCell>{item.statusTransitions}</TableCell>
-                      <TableCell>{item.lastAction || '-'}</TableCell>
+                      <TableCell>{item.lastAction ? ACTION_LABELS[item.lastAction] ?? item.lastAction : '-'}</TableCell>
                     </TableRow>
                   ))}
 

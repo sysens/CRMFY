@@ -13,21 +13,21 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { normalizeSuccessRedirectUrl } from "@/lib/server/webforms/webhook-auth"
 
 export const webformFieldSchema = z.object({
-  key: z.string().trim().min(1).max(64),
-  label: z.string().max(200),
+  key: z.string().trim().min(1, "Maydon kalitini kiriting").max(64, "Maydon kaliti 64 belgidan oshmasin"),
+  label: z.string().max(200, "Maydon nomi 200 belgidan oshmasin"),
   type: z.enum(["text", "email", "phone", "textarea"]),
   required: z.boolean().optional(),
 })
 
 /** Bo'sh satr → null; absolute http(s) URL bo'lmasa validatsiya xatosi. */
 export const successRedirectUrlSchema = z
-  .union([z.string().max(2048), z.null()])
+  .union([z.string().max(2048, "Muvaffaqiyat sahifasi manzili juda uzun"), z.null()])
   .transform((value, ctx) => {
     const normalized = normalizeSuccessRedirectUrl(value)
     if (normalized === undefined) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        message: "successRedirectUrl must be an absolute http(s) URL",
+        message: "Muvaffaqiyat sahifasi to'liq URL bo'lishi kerak (https://...)",
       })
       return z.NEVER
     }

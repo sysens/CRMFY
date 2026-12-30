@@ -54,6 +54,7 @@ export interface RedisClientLike {
   exists(key: string): Promise<number>
   expire(key: string, seconds: number): Promise<number>
   pexpire(key: string, ms: number): Promise<number>
+  pttl(key: string): Promise<number>
   incr(key: string): Promise<number>
   sadd(key: string, ...members: string[]): Promise<number>
   srem(key: string, ...members: string[]): Promise<number>

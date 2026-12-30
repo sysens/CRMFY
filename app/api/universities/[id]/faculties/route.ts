@@ -1,12 +1,13 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { describeCatalogValidationError } from "@/lib/server/university-catalog"
 
 const facultyCreateSchema = z.object({
   name: z.string().trim().min(2).max(200),
@@ -23,7 +24,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
     where: { id: params?.id, workspaceId: auth.workspace.id },
     select: { id: true },
   })
-  if (!university) return notFound("University not found")
+  if (!university) return notFound("Universitet topilmadi")
 
   const faculties = await prisma.faculty.findMany({
     where: { workspaceId: auth.workspace.id, universityId: params!.id },
@@ -39,13 +40,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = facultyCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(
+      describeCatalogValidationError(parsed.error),
+      parsed.error.flatten() as Record<string, unknown>
+    )
   }
 
   const university = await prisma.university.findFirst({
     where: { id: params?.id, workspaceId: auth.workspace.id },
   })
-  if (!university) return notFound("University not found")
+  if (!university) return notFound("Universitet topilmadi")
 
   const duplicateFaculty = await prisma.faculty.findFirst({
     where: {
@@ -59,7 +63,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     select: { id: true },
   })
   if (duplicateFaculty) {
-    return badRequest("Faculty with this name already exists")
+    return badRequest("Bu nomdagi fakultet allaqachon mavjud")
   }
 
   let faculty
@@ -73,7 +77,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     })
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return badRequest("Faculty with this name already exists")
+      return badRequest("Bu nomdagi fakultet allaqachon mavjud")
     }
     throw error
   }

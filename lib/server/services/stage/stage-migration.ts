@@ -1,4 +1,5 @@
 import { type StageType } from "@/lib/shared/prisma-enums"
+import { getEffectiveStageType } from "../deal/stage-status"
 
 export interface StageMigrationSnapshot {
   id: string
@@ -17,6 +18,10 @@ function compareStageOrder(left: StageMigrationSnapshot, right: StageMigrationSn
   return left.id.localeCompare(right.id)
 }
 
+/**
+ * Faqat bir xil turdagi (faol/won/lost) bosqich tanlanadi — aks holda ochiq bitim yutilgan,
+ * yutqazilgani esa yutilgan bo'lib qolardi. Mosi bo'lmasa — null.
+ */
 export function pickStageMigrationTarget(
   stageId: string,
   stages: StageMigrationSnapshot[]
@@ -28,8 +33,13 @@ export function pickStageMigrationTarget(
     return null
   }
 
+  const sourceType = getEffectiveStageType(sourceStage.stageType, sourceStage.name)
   const activeSiblingStages = orderedStages.filter(
-    (stage) => stage.pipelineId === sourceStage.pipelineId && stage.deletedAt === null && stage.id !== sourceStage.id
+    (stage) =>
+      stage.pipelineId === sourceStage.pipelineId &&
+      stage.deletedAt === null &&
+      stage.id !== sourceStage.id &&
+      getEffectiveStageType(stage.stageType, stage.name) === sourceType
   )
 
   if (activeSiblingStages.length === 0) {

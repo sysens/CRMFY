@@ -98,6 +98,17 @@ describe('Logout API', () => {
     })
   })
 
+  it('still signs out when the session lookup fails', async () => {
+    mockGetAuth.mockRejectedValueOnce(new Error("Can't reach database server"))
+    mockGetSessionId.mockReturnValue('session-123')
+
+    const result = await POST(mockRequest)
+
+    expect(result.status).toBe(200)
+    expect(mockDeleteSession).toHaveBeenCalledWith('session-123')
+    expect(mockClearSessionCookie).toHaveBeenCalled()
+  })
+
   describe('Audit Logging', () => {
     beforeEach(() => {
       mockClearCsrfToken.mockResolvedValue(undefined)

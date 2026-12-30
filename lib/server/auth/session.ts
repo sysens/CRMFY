@@ -151,7 +151,8 @@ export interface GetAuthOptions {
 
 interface CreateSessionOptions {
   invalidateExisting?: boolean
-  maxConcurrentSessions?: number
+  /** "Meni eslab qol" belgilanmagan: sessiya cookie'si brauzer yopilganda o'chadi */
+  browserSession?: boolean
 }
 
 interface SessionUserCacheInfo {
@@ -194,6 +195,7 @@ interface PersistedSessionInput {
   user: SessionUserCacheInfo
   workspace: SessionWorkspaceCacheInfo | null
   membership: SessionMembershipCacheInfo | null
+  browserSession?: boolean
 }
 
 const LEGACY_RESERVED_ROLE_NAMES = new Set(["agent", "manager", "member", "custom"])
@@ -286,6 +288,7 @@ async function getDbAuthBySessionId(
           include: {
             memberships: {
               select: authMembershipSelect,
+              orderBy: { createdAt: "asc" },
             },
           },
         },
@@ -386,9 +389,9 @@ async function getDbAuthBySessionId(
       (isDatabaseConnectionError(error) || isDatabaseConfigurationError(error))
     ) {
       logger.error({ err: error, sessionId }, "[Session] Database unavailable during session lookup")
-      return null
     }
 
+    // null qaytarilmaydi: baza uzilishi "sessiya yo'q" deb tushunilsa, cookie va "eslab qolish" tokeni o'chib ketadi
     throw error
   }
 }
@@ -398,7 +401,8 @@ function getDbAuthLookupKey(sessionId: string, requestContext?: RequestContext |
   return `${sessionId}:${requestContext.ipAddress}:${requestContext.userAgent}`
 }
 
-function deleteDbAuthFallbackCache(sessionId: string): void {
+/** Sessiya Redis'da bo'lmasa, foydalanuvchi yoki ish maydoni saqlangach eski nusxa qaytmasligi uchun chaqiriladi. */
+export function deleteDbAuthFallbackCache(sessionId: string): void {
   for (const key of dbAuthFallbackCache.keys()) {
     if (key === sessionId || key.startsWith(`${sessionId}:`)) {
       dbAuthFallbackCache.delete(key)
@@ -466,18 +470,26 @@ async function syncCachedMembershipFromDb(
   cached: CachedSession
 ): Promise<CachedSession | null> {
   const workspaceId = cached.session.workspaceId
-  if (!workspaceId) return cached
 
   try {
-    const membership = await prisma.workspaceMember.findUnique({
-      where: {
-        workspaceId_userId: {
-          workspaceId,
-          userId: cached.user.id,
-        },
-      },
-      select: authMembershipSelect,
-    })
+    // Ish maydonisiz sessiya: foydalanuvchi keyin taklif qilingan bo'lsa, DB sessiyadagi kabi birinchisi olinadi
+    const membership = workspaceId
+      ? await prisma.workspaceMember.findUnique({
+          where: {
+            workspaceId_userId: {
+              workspaceId,
+              userId: cached.user.id,
+            },
+          },
+          select: authMembershipSelect,
+        })
+      : await prisma.workspaceMember.findFirst({
+          where: { userId: cached.user.id },
+          select: authMembershipSelect,
+          orderBy: { createdAt: "asc" },
+        })
+
+    if (!membership && !workspaceId) return cached
 
     if (!membership) {
       logger.info(
@@ -590,6 +602,7 @@ async function persistSession(
           sessionId: input.sessionId,
           createdAt: input.createdAt,
           expiresAt: input.expiresAt,
+          browserSession: input.browserSession,
         }
       ),
       REDIS_SESSION_OP_TIMEOUT_MS,
@@ -709,7 +722,7 @@ export async function createSession(
   req?: NextRequest,
   options: CreateSessionOptions = {}
 ) {
-  const { invalidateExisting = true } = options
+  const { invalidateExisting = true, browserSession } = options
 
   const { ipAddress, userAgent } = extractRequestContext(req)
 
@@ -739,6 +752,7 @@ export async function createSession(
     memberships: {
       where: workspaceId ? { workspaceId } : undefined,
       select: authMembershipSelect,
+      orderBy: { createdAt: "asc" },
       take: 1,
     },
   },
@@ -795,6 +809,7 @@ export async function createSession(
     user: userInfo,
     workspace: workspaceInfo,
     membership: membershipInfo,
+    browserSession,
   })
 
   return {
@@ -869,15 +884,14 @@ export async function invalidateOtherUserSessions(
 function setSessionCookieFromServerContext(
   cookieStore: Awaited<ReturnType<typeof cookies>>,
   req: NextRequest,
-  sessionId: string,
-  expiresAt: string | Date
+  session: CachedSession["session"]
 ): void {
-  cookieStore.set(SESSION_COOKIE_NAME, sessionId, {
+  cookieStore.set(SESSION_COOKIE_NAME, session.id, {
     httpOnly: true,
     secure: shouldUseSecureCookies(req),
     sameSite: "strict",
     path: "/",
-    expires: new Date(expiresAt),
+    expires: session.browserSession ? undefined : new Date(session.expiresAt),
   })
 }
 
@@ -941,7 +955,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
             // Parallel so'rov yangi cookie'ni olmagan bo'lishi mumkin — uni qayta yuboramiz.
             try {
               const cookieStore = await cookies()
-              setSessionCookieFromServerContext(cookieStore, req, liveSessionId, syncedCached.session.expiresAt)
+              setSessionCookieFromServerContext(cookieStore, req, syncedCached.session)
             } catch (error) {
               logger.warn({ err: error, userId: syncedCached.session.userId }, "Failed to refresh rotated session cookie")
             }
@@ -950,7 +964,7 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
             if (rotated) {
               try {
                 const cookieStore = await cookies()
-                setSessionCookieFromServerContext(cookieStore, req, rotated.newSessionId, rotated.session.session.expiresAt)
+                setSessionCookieFromServerContext(cookieStore, req, rotated.session.session)
               } catch (error) {
                 logger.warn({ err: error, userId: rotated.session.session.userId }, "Failed to set rotated session cookie")
               }
@@ -991,17 +1005,19 @@ export async function getAuth(req: NextRequest, options?: GetAuthOptions): Promi
     return null
   }
 
-  await deleteRefreshToken(refreshData.tokenHash, refreshData.userId)
-
   const user = await prisma.user.findUnique({
     where: { id: refreshData.userId },
     include: {
     memberships: {
         select: authMembershipSelect,
+        orderBy: { createdAt: "asc" },
         take: 1,
       },
     },
   })
+
+  // Token faqat baza javob bergach o'chiriladi, aks holda uzilish paytida kirish butunlay yo'qoladi
+  await deleteRefreshToken(refreshData.tokenHash, refreshData.userId)
 
   if (!user) {
     return null
@@ -1154,6 +1170,8 @@ export async function switchWorkspace(sessionId: string, workspaceId: string, us
     where: { id: sessionId, userId },
     data: { workspaceId },
   })
+
+  deleteDbAuthFallbackCache(sessionId)
 
   return updatedRedis || updated.count > 0
 }

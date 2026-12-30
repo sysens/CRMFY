@@ -15,12 +15,17 @@ import {
   disconnectUtelAccount,
   getUtelAccountStatus,
 } from "@/lib/server/utel/service"
+import { utelCredentialsSchema } from "@/lib/server/utel/types"
 
 // ============================================
 // GET — current status
 // ============================================
 
 export const GET = createHandler<object>(async (_req: NextRequest, { auth }) => {
+  if (auth.membership?.role !== "admin") {
+    return NextResponse.json({ error: "Faqat admin ko'ra oladi" }, { status: 403 })
+  }
+
   const status = await getUtelAccountStatus({ workspaceId: auth.workspace!.id })
   return NextResponse.json({ data: status })
 })
@@ -29,14 +34,7 @@ export const GET = createHandler<object>(async (_req: NextRequest, { auth }) => 
 // POST — connect new account
 // ============================================
 
-const connectSchema = z.object({
-  subdomain: z
-    .string()
-    .min(2)
-    .max(64)
-    .regex(/^[a-z0-9]+$/i, "subdomain faqat harf va raqamlardan iborat bo'lishi kerak"),
-  email: z.string().email(),
-  password: z.string().min(4),
+const connectSchema = utelCredentialsSchema.extend({
   name: z.string().optional(),
   defaultExtension: z.string().optional(),
   defaultOwnerUserId: z.string().optional(),
@@ -60,7 +58,7 @@ export const POST = createHandler<object>(async (req: NextRequest, { auth }) => 
   const parsed = connectSchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Validatsiya xatosi", issues: parsed.error.flatten() },
+      { error: parsed.error.issues[0]?.message ?? "Validatsiya xatosi", issues: parsed.error.flatten() },
       { status: 400 },
     )
   }

@@ -9,10 +9,13 @@
 
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
-import { invalidateDealCache } from "@/lib/server/cache"
+import { bumpDashboardCacheVersion } from "@/lib/server/cache"
+import { invalidateEntityCache } from "@/lib/server/db/cache"
 import { emitEvent, emitEventOrThrow } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
+import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import { distributeUnassignedLead } from "@/lib/server/services/lead-distribution.service"
 
 export type LeadPriority = "low" | "medium" | "high"
 
@@ -24,7 +27,9 @@ export interface PublishWebformSideEffectsInput {
   stageId: string
   contactId: string
   leadId: string
-  dealId: string
+  leadStatus?: string
+  /** Faqat bitim voronkasiga ulangan formada bo'ladi */
+  dealId?: string | null
   leadName: string
   priority?: LeadPriority
   /** "submit" | "webhook" — manba turi (telemetry uchun). */
@@ -42,10 +47,10 @@ interface PublishWebformSideEffectsOptions {
 /**
  * Bitta `await` qilinmaydigan side-effect pipeline'i:
  * 1. Cache invalidation
- * 2. Realtime: lead.created
- * 3. Realtime: deal.created
- * 4. Event: deal.created (queue'ga ham boradi)
- * 5. Event: feedback_form.submitted (faqat submit uchun)
+ * 2. Realtime: lead.created (bitim bo'lsa — deal.created ham)
+ * 3. Event: lead.created (bitim bo'lsa — deal.created ham; queue'ga boradi)
+ * 4. Event: feedback_form.submitted (faqat submit uchun)
+ * 5. Egasiz lidni operatorlarga tarqatish
  *
  * Hammasi `Promise.allSettled` orqali parallel ishlaydi. Route response'i bu
  * helperni kutmaydi. Outbox processor esa critical event queue'ga yozilmasa,
@@ -55,11 +60,14 @@ export async function publishWebformSideEffects(
   input: PublishWebformSideEffectsInput,
   options: PublishWebformSideEffectsOptions = {}
 ): Promise<void> {
-  const dealTitle = `${input.sourceLabel === "Webform" ? "Web-form" : "Webhook"}: ${input.leadName}`
+  const { dealId } = input
   const emitCriticalEvent = options.requireCriticalEvents ? emitEventOrThrow : emitEvent
 
   const nonCriticalTasks: Array<Promise<void>> = [
-    invalidateDealCache(input.dealId, input.workspaceId),
+    dealId
+      ? invalidateDealCaches(input.workspaceId, [dealId], [input.pipelineId])
+      : bumpDashboardCacheVersion(input.workspaceId),
+    invalidateEntityCache("contacts", input.workspaceId),
     broadcastRealtime(input.workspaceId, {
       type: "lead.created",
       payload: {
@@ -69,48 +77,70 @@ export async function publishWebformSideEffects(
         priority: input.priority,
       },
     }),
-    broadcastRealtime(input.workspaceId, {
-      type: "deal.created",
-      payload: {
-        dealId: input.dealId,
-        title: dealTitle,
-        stageId: input.stageId,
-        pipelineId: input.pipelineId,
-      },
-    }),
   ]
 
   const criticalTasks: Array<Promise<void>> = [
     emitCriticalEvent({
-      name: "deal.created",
+      name: "lead.created",
       workspaceId: input.workspaceId,
-      entityType: TimelineEntityType.deal,
-      entityId: input.dealId,
+      entityType: TimelineEntityType.lead,
+      entityId: input.leadId,
       payload: {
-        pipelineId: input.pipelineId,
-        stageId: input.stageId,
-        contactId: input.contactId,
         leadId: input.leadId,
-        source: input.source,
+        source: input.source === "submit" ? "webform" : "webhook",
+        status: input.leadStatus,
+        contactId: input.contactId,
         webformId: input.webformId,
         webformName: input.webformName,
+        actorUserId: null,
       },
     }),
   ]
+
+  if (dealId) {
+    nonCriticalTasks.push(
+      broadcastRealtime(input.workspaceId, {
+        type: "deal.created",
+        payload: {
+          dealId,
+          title: `${input.sourceLabel === "Webform" ? "Web-form" : "Webhook"}: ${input.leadName}`,
+          stageId: input.stageId,
+          pipelineId: input.pipelineId,
+        },
+      })
+    )
+    criticalTasks.push(
+      emitCriticalEvent({
+        name: "deal.created",
+        workspaceId: input.workspaceId,
+        entityType: TimelineEntityType.deal,
+        entityId: dealId,
+        payload: {
+          pipelineId: input.pipelineId,
+          stageId: input.stageId,
+          contactId: input.contactId,
+          leadId: input.leadId,
+          source: input.source,
+          webformId: input.webformId,
+          webformName: input.webformName,
+        },
+      })
+    )
+  }
 
   if (input.emitFeedbackFormSubmitted) {
     criticalTasks.push(
       emitCriticalEvent({
         name: "feedback_form.submitted",
         workspaceId: input.workspaceId,
-        entityType: TimelineEntityType.deal,
-        entityId: input.dealId,
+        entityType: dealId ? TimelineEntityType.deal : TimelineEntityType.lead,
+        entityId: dealId ?? input.leadId,
         payload: {
           webformId: input.webformId,
           webformName: input.webformName,
           contactId: input.contactId,
           leadId: input.leadId,
-          dealId: input.dealId,
+          ...(dealId ? { dealId } : {}),
           pipelineId: input.pipelineId,
           stageId: input.stageId,
           priority: input.priority,
@@ -138,6 +168,17 @@ export async function publishWebformSideEffects(
       },
       "Webform side-effects partial failure"
     )
+  }
+
+  if (input.leadStatus === "UNASSIGNED") {
+    try {
+      await distributeUnassignedLead({ workspaceId: input.workspaceId, leadId: input.leadId })
+    } catch (error) {
+      logger.error(
+        { err: error, workspaceId: input.workspaceId, leadId: input.leadId },
+        "Webform lead distribution failed; lead stays UNASSIGNED"
+      )
+    }
   }
 
   if (options.requireCriticalEvents && criticalFailed.length > 0) {

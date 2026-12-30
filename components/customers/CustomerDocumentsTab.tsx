@@ -5,28 +5,36 @@ import { ExternalLink, FileText } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { formatUzDate } from "@/lib/shared/uz-date"
 import type { CustomerProfile } from "@/lib/types/customer-profile"
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("uz-UZ", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value))
+  return formatUzDate(value, { year: true })
+}
+
+const DOCUMENT_STATUS_LABELS: Record<string, string> = {
+  created: "Yaratilgan",
+  sent_for_signature: "Imzolashga yuborilgan",
+  viewed: "Mijoz ko'rgan",
+  recipient_signed: "Mijoz imzolagan",
+  completed: "Imzolangan",
 }
 
 export function CustomerDocumentsTab({ profile }: { profile: CustomerProfile }) {
+  // CRM hujjatlari quyidagi ro'yxatda chiqadi, ikki marta ko'rsatilmaydi
+  const uploadedFiles = profile.files.filter((file) => file.sourceType !== "document")
+
   return (
     <div className="space-y-4">
       <Card className="rounded-xl border-border bg-neutral-50 shadow-sm dark:bg-neutral-900">
         <CardHeader>
-          <CardTitle className="text-base">Custom field fayllari</CardTitle>
+          <CardTitle className="text-base">Maxsus maydon fayllari</CardTitle>
         </CardHeader>
         <CardContent className="grid gap-3 md:grid-cols-2">
-          {profile.files.map((file) => (
+          {uploadedFiles.map((file) => (
             <div key={`${file.sourceType}-${file.id}`} className="flex items-center justify-between gap-3 rounded-md border border-border/70 px-3 py-2">
               <div className="flex min-w-0 items-center gap-3">
-                <FileText className="h-4 w-4 shrink-0 text-orange-500" />
+                <FileText className="h-4 w-4 shrink-0 text-primary" />
                 <div className="min-w-0">
                   <div className="truncate text-sm font-medium text-neutral-950 dark:text-neutral-50">{file.fileName}</div>
                   <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
@@ -43,9 +51,9 @@ export function CustomerDocumentsTab({ profile }: { profile: CustomerProfile }) 
               </Button>
             </div>
           ))}
-          {!profile.files.length ? (
+          {!uploadedFiles.length ? (
             <div className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400 md:col-span-2">
-              Fayl custom fieldlari topilmadi
+              Maxsus maydonlarga fayl yuklanmagan
             </div>
           ) : null}
         </CardContent>
@@ -61,7 +69,7 @@ export function CustomerDocumentsTab({ profile }: { profile: CustomerProfile }) 
               <div className="min-w-0">
                 <div className="truncate text-sm font-medium text-neutral-950 dark:text-neutral-50">{document.title}</div>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-                  <Badge variant="outline">{document.status}</Badge>
+                  <Badge variant="outline">{DOCUMENT_STATUS_LABELS[document.status] ?? document.status}</Badge>
                   <span>{document.fileName || "Fayl yo'q"}</span>
                   <span>{formatDate(document.createdAt)}</span>
                 </div>

@@ -1,9 +1,9 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
-import useSWR from 'swr';
-import { RefreshCw } from 'lucide-react';
+import useSWR, { useSWRConfig } from 'swr';
+import { GripHorizontal, RefreshCw } from 'lucide-react';
 import { sileo } from 'sileo';
 import {
   DndContext,
@@ -25,6 +25,7 @@ import { CSS } from '@dnd-kit/utilities';
 
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DashboardBackgroundGalleryModal } from './dashboard/DashboardBackgroundGalleryModal';
 import { DashboardPersonalization } from './DashboardPersonalization';
 import { DashboardFilters } from './dashboard/DashboardFilters';
@@ -33,41 +34,50 @@ import { useDashboardConfig } from './dashboard/hooks/useDashboardConfig';
 import { useDashboardRealtime } from './dashboard/hooks/useDashboardRealtime';
 import { renderWidget, WIDGET_SPANS } from './dashboard/WidgetRegistry';
 import { DashboardSkeleton } from './dashboard/DashboardSkeleton';
+import type { DashboardWidgetConfig, PipelineStats } from './dashboard/types';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 
 interface SortableWidgetProps {
   id: string;
+  label: string;
   className?: string;
   children: React.ReactNode;
 }
 
-function SortableWidget({ id, className, children }: SortableWidgetProps) {
+function SortableWidget({ id, label, className, children }: SortableWidgetProps) {
   const {
     attributes,
     listeners,
     setNodeRef,
+    setActivatorNodeRef,
     transform,
     transition,
     isDragging
   } = useSortable({ id });
 
   const style = {
-    transform: CSS.Transform.toString(transform),
+    // Translate: Transform balandligi boshqa blok ustidan o'tayotganda mazmunni cho'zib yoki siqib qo'yadi
+    transform: CSS.Translate.toString(transform),
     transition,
     zIndex: isDragging ? 50 : 1,
     opacity: isDragging ? 0.5 : 1,
   };
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes} className={cn("relative group", className)}>
-      <div
+    <div ref={setNodeRef} style={style} className={cn("relative group", className)}>
+      <button
+        type="button"
+        ref={setActivatorNodeRef}
+        {...attributes}
         {...listeners}
-        className="absolute top-2 right-2 p-1 bg-secondary/50 rounded opacity-0 group-hover:opacity-100 cursor-grab active:cursor-grabbing z-20 transition-opacity"
+        // Yuqori chekka o'rtasida turadi: burchakda karta tugmalarining ustini yopardi
+        className="absolute -top-3 left-1/2 -translate-x-1/2 p-1 bg-secondary rounded opacity-0 group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 cursor-grab active:cursor-grabbing z-20 touch-none transition-opacity"
         title="O'rnini almashtirish"
+        aria-label={`${label}: o'rnini almashtirish`}
       >
-        <RefreshCw size={12} className="text-neutral-500 dark:text-neutral-400" />
-      </div>
+        <GripHorizontal size={16} className="text-neutral-500 dark:text-neutral-400" />
+      </button>
       {children}
     </div>
   );
@@ -90,12 +100,13 @@ export default function DashboardPage() {
 
   const updateUrlParams = useCallback(
     (updater: (params: URLSearchParams) => void) => {
-      const params = new URLSearchParams(searchParams?.toString() ?? '');
+      // router.replace server javobini kutadi: ketma-ket ikki filtr tanlansa, ikkinchisi birinchisini o'chirib yuborardi
+      const params = new URLSearchParams(window.location.search);
       updater(params);
       const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+      window.history.replaceState(null, '', query ? `${pathname}?${query}` : pathname);
     },
-    [pathname, router, searchParams]
+    [pathname]
   );
 
   const setPipelineId = useCallback(
@@ -177,6 +188,11 @@ export default function DashboardPage() {
   const workspaceId = meData?.workspace?.id;
   const userDisplayName = meData?.user?.name?.trim() || meData?.user?.email?.trim() || 'CRMFY USER'
 
+  const [pipelineChoice, setPipelineChoice] = useState<{
+    filters: Record<string, string>;
+    pipelines: PipelineStats[];
+  } | null>(null);
+
   // DnD sensors
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
@@ -190,7 +206,11 @@ export default function DashboardPage() {
 
   // Polling for real-time updates
   const refreshRef = useRef(refresh);
-  const dragSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingSaveRef = useRef<{
+    timer: NodeJS.Timeout;
+    newConfig: DashboardWidgetConfig[];
+    previousConfig: DashboardWidgetConfig[];
+  } | null>(null);
   const staleNotificationRef = useRef<string | null>(null);
   const configNotificationRef = useRef<string | null>(null);
   const validationNotificationRef = useRef<string | null>(null);
@@ -204,26 +224,35 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (!stats || pipelineId === 'all') {
-      return
-    }
+    if (!stats) return
 
-    const pipelineStillExists = stats.allPipelines.some((pipeline) => pipeline.id === pipelineId)
-    if (!pipelineStillExists) {
-      setPipelineId('all')
-    }
-  }, [pipelineId, setPipelineId, stats])
+    // O'chirilgan voronka yoki filial tanlangan bo'lib qolsa, dashboard sababsiz nol ko'rsatardi
+    const pipelineMissing = pipelineId !== 'all' && !stats.allPipelines.some((pipeline) => pipeline.id === pipelineId)
+    const branchMissing = branchId !== 'all' && !stats.allBranches.some((branch) => branch.id === branchId)
+    if (!pipelineMissing && !branchMissing) return
 
+    updateUrlParams((params) => {
+      if (pipelineMissing) params.delete('pipelineId')
+      if (branchMissing) params.delete('branchId')
+    })
+  }, [branchId, pipelineId, stats, updateUrlParams])
+
+  // Sahifadan chiqishda kutilayotgan tartib yo'qolmasin
   useEffect(() => {
     return () => {
-      if (dragSaveTimeoutRef.current) {
-        clearTimeout(dragSaveTimeoutRef.current);
-        dragSaveTimeoutRef.current = null;
-      }
+      const pending = pendingSaveRef.current;
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      pendingSaveRef.current = null;
+      void saveConfigSilently(pending.newConfig);
     };
-  }, []);
+  }, [saveConfigSilently]);
 
-  useDashboardRealtime(workspaceId, refresh);
+  // Statistika bilan birga alohida yuklanadigan vidjetlar (kalendar, ish vaqti) ham yangilanadi
+  const { mutate: globalMutate } = useSWRConfig();
+  useDashboardRealtime(workspaceId, () => {
+    void globalMutate((key) => typeof key === 'string' && key.startsWith('/api/dashboard/'));
+  });
 
   useEffect(() => {
     if (!hasStaleData || !dashboardError) {
@@ -254,19 +283,20 @@ export default function DashboardPage() {
         return;
       }
 
-      const previousConfig = config;
+      const previousConfig = pendingSaveRef.current?.previousConfig ?? config;
       const newConfig = arrayMove(config, oldIndex, newIndex);
       setConfig(newConfig);
 
-      if (dragSaveTimeoutRef.current) {
-        clearTimeout(dragSaveTimeoutRef.current);
+      if (pendingSaveRef.current) {
+        clearTimeout(pendingSaveRef.current.timer);
       }
-      dragSaveTimeoutRef.current = setTimeout(() => {
-        dragSaveTimeoutRef.current = null;
+      const timer = setTimeout(() => {
+        pendingSaveRef.current = null;
         void (async () => {
           const saved = await saveConfigSilently(newConfig);
           if (!saved) {
-            setConfig(previousConfig);
+            // Saqlash davomida tartib yana o'zgargan bo'lsa, yangi tartib bosib ketilmaydi
+            setConfig((current) => (current === newConfig ? previousConfig : current));
             sileo.error({
               title: "Dashboard tartibi saqlanmadi",
               description: "Oldingi holat tiklandi.",
@@ -275,19 +305,36 @@ export default function DashboardPage() {
           }
         })();
       }, 350);
+      pendingSaveRef.current = { timer, newConfig, previousConfig };
     }
   };
 
   // Navigation helper
   const navigateToDeals = (filters: Record<string, string>) => {
-    const params = new URLSearchParams();
-    const effectivePipelineId =
-      pipelineId !== 'all'
-        ? pipelineId
-        : stats?.pipelines.find((pipeline) => pipeline.dealCount > 0)?.pipelineId
-          ?? stats?.allPipelines[0]?.id
+    if (filters.id) {
+      // Bitta bitim havolasi: davr va filial filtri taxtadagi qolgan bitimlarni yashirib qo'yardi
+      router.push(`/deals?${new URLSearchParams(filters).toString()}`);
+      return;
+    }
 
-    if (effectivePipelineId) params.append('pipelineId', effectivePipelineId);
+    if (pipelineId !== 'all') {
+      openDealsBoard(pipelineId, filters);
+      return;
+    }
+
+    // `dealCount` — davrda yaratilgan bitimlar soni; yopilgan sana bo'yicha filtrda u hech narsani istisno qilmaydi
+    const pipelines = stats?.pipelines ?? [];
+    const candidates = filters.dateField === 'createdAt' ? pipelines.filter((pipeline) => pipeline.dealCount > 0) : pipelines;
+    if (candidates.length > 1) {
+      setPipelineChoice({ filters, pipelines: candidates });
+      return;
+    }
+    openDealsBoard(candidates[0]?.pipelineId ?? stats?.allPipelines[0]?.id, filters);
+  };
+
+  const openDealsBoard = (targetPipelineId: string | undefined, filters: Record<string, string>) => {
+    const params = new URLSearchParams();
+    if (targetPipelineId) params.append('pipelineId', targetPipelineId);
     if (branchId !== 'all') params.append('branchId', branchId);
     if (period !== 'all') params.append('period', period);
     params.append('tzOffsetMinutes', new Date().getTimezoneOffset().toString());
@@ -323,7 +370,8 @@ export default function DashboardPage() {
   }, [configError, fetchConfig]);
 
   useEffect(() => {
-    if (!validationError) {
+    // Sana hali tanlanayotgan bo'lsa ogohlantirish bezovta qiladi — filtr yonidagi izoh yetarli
+    if (!validationError || !startDate || !endDate) {
       validationNotificationRef.current = null;
       return;
     }
@@ -331,11 +379,11 @@ export default function DashboardPage() {
     if (validationNotificationRef.current === validationError) return;
     validationNotificationRef.current = validationError;
     sileo.warning({
-      title: "Filtr to'liq emas",
+      title: "Davr noto'g'ri tanlangan",
       description: validationError,
       position: 'top-center',
     });
-  }, [validationError]);
+  }, [endDate, startDate, validationError]);
 
   // Loading state — task sahifasidagi kabi skeleton
   if (isLoading && !stats) {
@@ -371,7 +419,7 @@ export default function DashboardPage() {
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-neutral-950 dark:text-neutral-50">
-                {validationError ? "Erkin davr to‘liq tanlanmagan" : "Dashboard ma'lumotlarini yuklab bo'lmadi"}
+                {validationError ? "Erkin davr to'liq tanlanmagan" : "Dashboard ma'lumotlarini yuklab bo'lmadi"}
               </h2>
               <p className="text-sm text-neutral-500 dark:text-neutral-400">
                 {validationError ?? "Statistikani olishda xatolik yuz berdi. Qayta urinib ko'ring."}
@@ -431,13 +479,36 @@ export default function DashboardPage() {
         >
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2 mb-0">
             {visibleConfig.map(c => (
-              <SortableWidget key={c.id} id={c.id} className={WIDGET_SPANS[c.id]}>
+              <SortableWidget key={c.id} id={c.id} label={c.label} className={WIDGET_SPANS[c.id]}>
                 {renderWidget(c.id, { stats, period, pipelineId, branchId, userDisplayName, navigateToDeals })}
               </SortableWidget>
             ))}
           </div>
         </SortableContext>
       </DndContext>
+
+      <Dialog open={pipelineChoice !== null} onOpenChange={(open) => !open && setPipelineChoice(null)}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Voronkani tanlang</DialogTitle>
+            <DialogDescription>
+              Dashboarddagi son barcha voronkalar bo&apos;yicha, bitimlar sahifasi esa bitta voronkani ko&apos;rsatadi.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
+            {pipelineChoice?.pipelines.map((pipeline) => (
+              <Button
+                key={pipeline.pipelineId}
+                variant="outline"
+                className="shrink-0 justify-start"
+                onClick={() => openDealsBoard(pipeline.pipelineId, pipelineChoice.filters)}
+              >
+                <span className="truncate">{pipeline.pipelineName}</span>
+              </Button>
+            ))}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -10,6 +10,7 @@ const { redisMock, prismaMock } = vi.hoisted(() => {
     sadd: vi.fn(async () => 1),
     srem: vi.fn(async () => 1),
     smembers: vi.fn(async () => [] as string[]),
+    mget: vi.fn(async (...keys: string[]): Promise<Array<string | null>> => keys.map(() => null)),
     pipeline: vi.fn(),
   }
   const prismaMock = {
@@ -37,9 +38,11 @@ vi.mock('@/lib/server/logger', () => ({
 
 // vitest.setup.ts redis-session modulini global mock qiladi — bu yerda haqiqiy implementatsiya kerak.
 const {
+  createRedisSession,
   getRedisSession,
   rotateSession,
   deleteOtherUserSessions,
+  updateUserInAllSessions,
   SESSION_ROTATION_GRACE_SECONDS,
 } = await vi.importActual<typeof import('../redis-session')>('../redis-session')
 
@@ -108,6 +111,16 @@ describe('session rotation with grace period', () => {
     expect(viaOldCookie?.user.id).toBe('user-1')
   })
 
+  it('rotatsiyadan keyin ham "eslab qolinmagan" sessiya belgisi saqlanadi', async () => {
+    const cached = buildCachedSession(OLD_ID)
+    store.set(`session:${OLD_ID}`, JSON.stringify({ ...cached, session: { ...cached.session, browserSession: true } }))
+
+    const rotated = await rotateSession(OLD_ID)
+
+    const renewed = await getRedisSession(rotated!.newSessionId)
+    expect(renewed?.session.browserSession).toBe(true)
+  })
+
   it('does not rotate when another request already holds the rotation lock', async () => {
     store.set(`session_rotation_lock:${OLD_ID}`, '1')
 
@@ -155,5 +168,31 @@ describe('session rotation with grace period', () => {
     expect(pipeline.del).toHaveBeenCalledWith('session:other-2')
     expect(pipeline.del).not.toHaveBeenCalledWith('session:keep-me')
     expect(pipeline.srem).toHaveBeenCalledWith('user_sessions:user-1', 'other-1', 'other-2')
+  })
+
+  it('yangi sessiya yaratilganda faqat tugagan sessiya ID\'lari to\'plamdan o\'chiriladi', async () => {
+    redisMock.smembers.mockResolvedValue([OLD_ID, 'expired-1'])
+    redisMock.mget.mockImplementation(async (...keys: string[]) => keys.map((key) => store.get(key) ?? null))
+
+    await createRedisSession('user-1', null, buildCachedSession(OLD_ID).user, null, null, '127.0.0.1', 'test')
+
+    await vi.waitFor(() => expect(redisMock.srem).toHaveBeenCalledWith('user_sessions:user-1', 'expired-1'))
+    expect(redisMock.srem).toHaveBeenCalledTimes(1)
+  })
+
+  it('updateUserInAllSessions refreshes the cached profile of every session of the user', async () => {
+    const secondId = 'c'.repeat(64)
+    store.set(`session:${secondId}`, JSON.stringify(buildCachedSession(secondId)))
+    redisMock.smembers.mockResolvedValue([OLD_ID, secondId, 'already-gone'])
+
+    await updateUserInAllSessions({ ...buildCachedSession(OLD_ID).user, email: 'new@example.com' })
+
+    expect(redisMock.smembers).toHaveBeenCalledWith('user_sessions:user-1')
+    for (const id of [OLD_ID, secondId]) {
+      const cached = JSON.parse(store.get(`session:${id}`)!)
+      expect(cached.user.email).toBe('new@example.com')
+      expect(cached.session.workspaceId).toBe('ws-1')
+    }
+    expect(store.has('session:already-gone')).toBe(false)
   })
 })

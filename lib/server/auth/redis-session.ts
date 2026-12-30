@@ -72,6 +72,8 @@ interface SessionData {
   createdAt: string
   expiresAt: string
   rotatedAt: string
+  /** true — cookie brauzer yopilguncha yashaydi; rotatsiyada ham muddatsiz qoladi */
+  browserSession?: boolean
 }
 
 interface UserSessionInfo {
@@ -114,6 +116,18 @@ interface CreateRedisSessionOptions {
   sessionId?: string
   createdAt?: Date
   expiresAt?: Date
+  browserSession?: boolean
+}
+
+/** Login boshqa qurilmalar sessiyasini o'chirmaydi, shuning uchun tugagan ID'lar to'plamda yig'ilib qolmasin. */
+async function pruneExpiredSessionIds(userId: string): Promise<void> {
+  const setKey = `user_sessions:${userId}`
+  const sessionIds = await redis.smembers(setKey)
+  if (!sessionIds?.length) return
+
+  const records = await redis.mget(...sessionIds.map((sid) => `${SESSION_PREFIX}${sid}`))
+  const expiredIds = sessionIds.filter((_, index) => records[index] === null)
+  if (expiredIds.length > 0) await redis.srem(setKey, ...expiredIds)
 }
 
 export async function createRedisSession(
@@ -140,6 +154,7 @@ export async function createRedisSession(
     createdAt: now.toISOString(),
     expiresAt: expiresAt.toISOString(),
     rotatedAt: now.toISOString(),
+    browserSession: options.browserSession,
   }
 
   const cachedSession: CachedSession = {
@@ -156,6 +171,10 @@ export async function createRedisSession(
   )
 
   await redis.sadd(`user_sessions:${userId}`, sessionId)
+
+  void pruneExpiredSessionIds(userId).catch((error: unknown) => {
+    logger.warn({ err: error, userId }, "[Session] Failed to prune expired session ids")
+  })
 
   return sessionData
 }
@@ -376,6 +395,12 @@ export async function updateSessionUser(
     logger.warn({ err: error, sessionId }, "[Session] Failed to update session user")
     return false
   }
+}
+
+/** Foydalanuvchining barcha keshlangan sessiyalaridagi profilini yangilaydi (masalan, email tasdiqlanganda). */
+export async function updateUserInAllSessions(user: UserSessionInfo): Promise<void> {
+  const sessionIds = await redis.smembers(`user_sessions:${user.id}`)
+  await Promise.all((sessionIds ?? []).map((sid) => updateSessionUser(sid, user)))
 }
 
 interface RefreshTokenData {

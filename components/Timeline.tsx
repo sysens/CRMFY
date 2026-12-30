@@ -10,6 +10,45 @@ import {
   Loader2,
   CheckCircle2
 } from 'lucide-react';
+import { getAutomationEventDetails, getAutomationEventText, isAutomationEvent } from '@/components/deals/automation/automationTimeline';
+import { formatMentions } from '@/lib/shared/mentions';
+import { formatUzDate } from '@/lib/shared/uz-date';
+import { Button } from '@/components/ui/button';
+
+const EVENT_LABELS: Record<string, string> = {
+  'contact.created': 'Kontakt yaratildi',
+  'contact.updated': 'Kontakt tahrirlandi',
+  'contact.restored': 'Mijoz yana yozgani uchun savatchadan qaytarildi',
+  'contact.note_created': "Kontaktga eslatma qo'shildi",
+  'deal.created': 'Bitim yaratildi',
+  deal_created: 'Bitim yaratildi',
+  'deal.updated': 'Bitim tahrirlandi',
+  'deal.stage_changed': "Bitim bosqichi o'zgardi",
+  'deal.note_created': "Bitimga eslatma qo'shildi",
+  'task.created': 'Vazifa yaratildi',
+  'task.completed': 'Vazifa bajarildi',
+  'task.reopened': 'Vazifa qayta ochildi',
+  'message.received.telegram': 'Telegram xabari keldi',
+  'email.opened': 'Mijoz emailni ochdi',
+  'email.link_clicked': 'Mijoz emaildagi havolani ochdi',
+  utel_call: "Telefon qo'ng'irog'i",
+  deleted: "Savatchaga o'tkazildi",
+};
+
+const CONTACT_FIELD_LABELS: Record<string, string> = {
+  name: 'Ism',
+  phone: 'Telefon',
+  email: 'Email',
+  ownerId: "Mas'ul",
+  leadSourceId: 'Manba',
+  serviceTypeId: 'Xizmat turi',
+  universityId: 'Universitet',
+  facultyId: 'Fakultet',
+  programId: 'Dastur',
+  archivedAt: 'Arxiv',
+  customFields: "Qo'shimcha maydonlar",
+  identities: 'Messenger akkauntlari',
+};
 
 interface TimelinePayload {
   body?: string
@@ -37,22 +76,24 @@ interface TimelineProps {
 export function Timeline({ entityType, entityId }: TimelineProps) {
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const fetchTimeline = useCallback(async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const res = await fetch(`/api/${entityType}s/${entityId}/timeline`);
-      if (res.ok) {
-        const data = await res.json();
-        const nextEvents = Array.isArray(data.events)
-          ? data.events
-          : Array.isArray(data.timeline)
-            ? data.timeline
-            : [];
-        setEvents(nextEvents);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const nextEvents = Array.isArray(data.events)
+        ? data.events
+        : Array.isArray(data.timeline)
+          ? data.timeline
+          : [];
+      setEvents(nextEvents);
     } catch (err) {
       console.error('Failed to load timeline:', err);
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -64,14 +105,7 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
     }
   }, [entityId, fetchTimeline]);
 
-  const formatDate = (dateStr: string) => {
-    return new Date(dateStr).toLocaleString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
+  const formatDate = (dateStr: string) => formatUzDate(dateStr, { time: true });
 
   const getEventIcon = (type: string) => {
     if (type.includes('note_created')) return <MessageSquare size={14} className="text-orange-500" />;
@@ -83,16 +117,10 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
   };
 
   const getEventText = (event: TimelineEvent) => {
-    const { type, payloadJson } = event;
-    if (type === 'contact.note_created') return 'Added a note to contact';
-    if (type === 'deal.note_created') return 'Added a note to deal';
-    if (type === 'deal.created') return 'Deal created';
-    if (type === 'contact.created') return 'Contact created';
-    if (type === 'deal.stage_changed') {
-      return `Moved deal to ${payloadJson.toStageName || 'new stage'}`;
-    }
-    if (type === 'message.received.telegram') return 'Received a Telegram message';
-    
+    const { type } = event;
+    if (EVENT_LABELS[type]) return EVENT_LABELS[type];
+    if (isAutomationEvent(type)) return getAutomationEventText(type);
+
     // Fallback: format type string
     return type.replace(/\./g, ' ').replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
   };
@@ -100,13 +128,21 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
   const getEventDescription = (event: TimelineEvent) => {
     const { type, payloadJson } = event;
     if (type === 'contact.note_created' || type === 'deal.note_created') {
-      return payloadJson.body || 'New note added';
+      return payloadJson.body ? formatMentions(payloadJson.body) : null;
+    }
+    if (type === 'contact.updated') {
+      const labels = String(payloadJson.fields ?? '').split(',').map((field) => CONTACT_FIELD_LABELS[field]).filter(Boolean);
+      return labels.length > 0 ? `O'zgargan maydonlar: ${labels.join(', ')}` : "Qo'shimcha maydonlar saqlandi";
     }
     if (type === 'message.received.telegram') {
-      return payloadJson.text || 'New Telegram message received';
+      return payloadJson.text || null;
     }
-    if (type === 'deal.stage_changed') {
-      return `From ${payloadJson.fromStageName || 'Unknown'} to ${payloadJson.toStageName || 'Unknown'}`;
+    if (payloadJson.fromStageName && payloadJson.toStageName) {
+      return `${payloadJson.fromStageName} → ${payloadJson.toStageName}`;
+    }
+    if (type === 'utel_call') {
+      const direction = payloadJson.direction === 'outgoing' ? 'Chiquvchi' : 'Kiruvchi';
+      return ['answered', 'ended'].includes(String(payloadJson.status)) ? direction : `${direction}, javob berilmagan`;
     }
     return null;
   };
@@ -120,13 +156,17 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
       toStageName: 'Yangi bosqich',
       body: 'Matn',
       text: 'Matn',
+      title: 'Nomi',
+      taskTitle: 'Vazifa',
+      targetUrl: 'Havola',
     };
 
+    // Qolgan kalitlar (stageId, taskId, via...) texnik ma'lumot
     return Object.entries(payloadJson)
-      .filter(([, value]) => value !== null && value !== undefined && String(value).trim().length > 0)
+      .filter(([key, value]) => key in labelMap && value !== null && value !== undefined && String(value).trim().length > 0)
       .map(([key, value]) => ({
         key,
-        label: labelMap[key] ?? key,
+        label: labelMap[key],
         value: String(value),
       }));
   };
@@ -138,15 +178,26 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
           <div className="flex justify-center p-4">
             <Loader2 size={24} className="animate-spin text-neutral-500 dark:text-neutral-400" />
           </div>
+        ) : loadFailed && events.length === 0 ? (
+          <div role="alert" className="py-8 text-center text-neutral-500 dark:text-neutral-400">
+            <p className="text-sm">Tarixni yuklab bo&apos;lmadi</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => void fetchTimeline()}>
+              Qayta urinish
+            </Button>
+          </div>
         ) : events.length === 0 ? (
           <div className="text-center py-8 text-neutral-500 dark:text-neutral-400">
             <History size={32} className="mx-auto mb-2 opacity-20" />
-            <p className="text-sm">No activity recorded</p>
+            <p className="text-sm">Tarix hali bo&apos;sh</p>
           </div>
         ) : (
           events.map((event) => {
             const description = getEventDescription(event);
-            const payloadEntries = description ? [] : getPayloadEntries(event.payloadJson);
+            const payloadEntries = description
+              ? []
+              : isAutomationEvent(event.type)
+                ? getAutomationEventDetails(event.payloadJson)
+                : getPayloadEntries(event.payloadJson);
             return (
               <div key={event.id} className="relative min-w-0 pl-8">
                 <div className="absolute left-[-1.15rem] top-1 w-6 h-6 rounded-full bg-neutral-50 dark:bg-neutral-900 border border-border flex items-center justify-center z-10 shadow-sm">
@@ -171,7 +222,18 @@ export function Timeline({ entityType, entityId }: TimelineProps) {
                       {payloadEntries.map((entry) => (
                         <div key={`${event.id}-${entry.key}`} className="min-w-0 break-words">
                           <span className="font-medium text-neutral-950 dark:text-neutral-50/90">{entry.label}:</span>{' '}
-                          <span>{entry.value}</span>
+                          {entry.key === 'publicUrl' && /^(https?:\/)?\//.test(entry.value) ? (
+                            <a
+                              href={entry.value}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="break-all text-primary underline underline-offset-2"
+                            >
+                              {entry.value}
+                            </a>
+                          ) : (
+                            <span>{entry.value}</span>
+                          )}
                         </div>
                       ))}
                     </div>

@@ -65,7 +65,7 @@ Options:
   --payload-file        JSON payload template, used as-is except generic index fields
   --meta-app-secret     Adds X-Hub-Signature-256 for Meta/WhatsApp webhooks
   --load-test-secret    Sends X-Load-Test-Secret for CRMFY test-only endpoints
-  --channel-account-id  Required for telegram-web and whatsapp-web test endpoints
+  --channel-account-id  Required for telegram-web and whatsapp-web test endpoints; for tiktok pass the account's business open_id
   --allow-production    Required when URL host is crmfy.uz
 
 Safe ramp example:
@@ -167,7 +167,7 @@ async function parseArgs(argv: string[]): Promise<LoadConfig> {
   }
 
   if (!url) throw new Error("--url is required")
-  if ((provider === "telegram-web" || provider === "whatsapp-web") && !channelAccountId) {
+  if ((provider === "telegram-web" || provider === "whatsapp-web" || provider === "tiktok") && !channelAccountId) {
     throw new Error(`--channel-account-id is required for --provider=${provider}`)
   }
   if ((provider === "telegram-web" || provider === "whatsapp-web") && !loadTestSecret) {
@@ -322,14 +322,20 @@ function metaMessagingPayload(config: LoadConfig, index: number, objectName: "in
 function tiktokPayload(config: LoadConfig, index: number): JsonValue {
   const sender = String(userIdFor(config, index))
   return {
-    event: "message.created",
-    event_id: `tiktok-load-${config.messageStart + index}`,
-    timestamp: currentUnixSeconds(),
-    sender: { open_id: sender, display_name: `Load ${sender}` },
-    message: {
-      id: `ttmsg-${config.messageStart + index}`,
-      text: `CRMFY TikTok load-test ${index + 1}`,
-    },
+    client_key: "load-test",
+    event: "im_receive_msg",
+    create_time: currentUnixSeconds(),
+    user_openid: config.channelAccountId,
+    content: JSON.stringify({
+      from: `Load ${sender}`,
+      from_user: { id: sender, role: "personal_account" },
+      to_user: { id: config.channelAccountId, role: "business_account" },
+      conversation_id: `ttconv-${sender}`,
+      message_id: `ttmsg-${config.messageStart + index}`,
+      timestamp: Date.now(),
+      type: "text",
+      text: { body: `CRMFY TikTok load-test ${index + 1}` },
+    }),
   }
 }
 

@@ -73,7 +73,8 @@ export function RecordProfileModalShell<TValue extends string>({
     <section
       className={cn(
         'flex h-full min-h-0 flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-100 shadow-2xl',
-        sidePanels ? 'min-w-0 flex-1 basis-1/2' : 'w-full'
+        // Tor ekranda har panel butun balandlikni oladi va oyna aylantiriladi: yarmida maydonlarga joy qolmaydi
+        sidePanels ? 'min-w-0 flex-1 basis-1/2 max-lg:basis-full max-lg:shrink-0' : 'w-full'
       )}
     >
       <div className={cn('relative shrink-0 border-b border-neutral-800 bg-neutral-900 px-5 pb-4 pt-5', coverClassName)}>
@@ -171,17 +172,18 @@ export function RecordProfileModalShell<TValue extends string>({
     </section>
   )
 
+  // Panel har doim qora: "dark" bo'lmasa, ichidagi umumiy maydonlar yorug' mavzuda oq fonda oq matn bo'lib qoladi
   if (sidePanels) {
     return (
-      <div className="flex h-full min-h-0 w-full gap-4 max-lg:flex-col">
+      <div className="dark flex h-full min-h-0 w-full gap-4 max-lg:flex-col max-lg:overflow-y-auto">
         {primaryPanel}
-        <aside className="min-h-0 min-w-0 flex-1 basis-1/2">{sidePanels}</aside>
+        <aside className="min-h-0 min-w-0 flex-1 basis-1/2 max-lg:basis-full max-lg:shrink-0">{sidePanels}</aside>
       </div>
     )
   }
 
   return (
-    <div className="flex h-full min-h-0 w-full">
+    <div className="dark flex h-full min-h-0 w-full">
       {primaryPanel}
     </div>
   )

@@ -11,20 +11,39 @@ import { CallDirection, CallStatus, Direction, MessageStatus, Provider, Timeline
 
 import { isFinalUtelEvent, isTerminalCallStatus, resolveUtelCallStatus } from "./call-status"
 import { describeUtelCallMessage, phoneSearchCandidates, type NormalizedUtelCall } from "./payload"
+import type { UtelWebhookEvent } from "./types"
 
 /** call.* automation eventlari va timeline yozuvi har bir qo'ng'iroq uchun bir marta chiqariladi. */
 const CALL_EVENT_ONCE_TTL_SECONDS = 7 * 24 * 60 * 60
+const UTEL_LEAD_SOURCE_SLUG = "utel"
 
 interface UtelProjectionAccount {
   workspaceId: string
   channelAccountId: string
   defaultOwnerUserId: string | null
+  /** Operatori aniqlanmagan kiruvchi qo'ng'iroq shu extension egasiga tushadi. */
+  defaultExtension: string | null
 }
+
+const previousCallSelect = {
+  answeredAt: true,
+  recordingUrl: true,
+  status: true,
+  direction: true,
+  conversationId: true,
+  contactId: true,
+  extension: true,
+  ownerUserId: true,
+} satisfies Prisma.CallSelect
+
+type PreviousCall = Prisma.CallGetPayload<{ select: typeof previousCallSelect }>
 
 interface PersistUtelCallInput {
   account: UtelProjectionAccount
   normalized: NormalizedUtelCall
   raw: Prisma.InputJsonValue
+  /** Tarix sync'i: eski qo'ng'iroq faqat saqlanadi — o'qilmagan belgisi, mas'ul va eventlar o'zgarmaydi. */
+  historical?: boolean
 }
 
 export interface PersistUtelCallResult {
@@ -52,8 +71,8 @@ function recordingMediaType(recordingUrl: string): string {
 }
 
 function callEventName(direction: CallDirection, callStatus: string): string {
-  if (callStatus === "missed") return "call.missed"
-  return direction === CallDirection.outgoing ? "call.outbound" : "call.inbound"
+  if (direction === CallDirection.outgoing) return "call.outbound"
+  return callStatus === "missed" ? "call.missed" : "call.inbound"
 }
 
 function withFinalCallStatus(
@@ -61,16 +80,8 @@ function withFinalCallStatus(
   finalStatus: CallStatus,
 ): NormalizedUtelCall {
   if (finalStatus === normalized.status) return normalized
-  if (finalStatus !== CallStatus.missed) {
-    // Status qayta hal qilingan bo'lsa (kechikkan event), xabar matnini ham shunga moslaymiz.
-    return { ...normalized, status: finalStatus, ...describeUtelCallMessage(normalized.direction, finalStatus) }
-  }
-  return {
-    ...normalized,
-    status: finalStatus,
-    messageCallType: "missed",
-    messageText: "O'tkazib yuborilgan qo'ng'iroq",
-  }
+  // Status qayta hal qilingan bo'lsa (kechikkan event), xabar matnini ham shunga moslaymiz.
+  return { ...normalized, status: finalStatus, ...describeUtelCallMessage(normalized.direction, finalStatus) }
 }
 
 /**
@@ -95,31 +106,80 @@ async function claimCallEventOnce(input: {
   }
 }
 
-async function resolveOwnerUserId(input: {
-  workspaceId: string
-  extension: string | null
-  fallbackUserId: string | null
-}): Promise<string | null> {
-  if (!input.extension) return input.fallbackUserId
+function isTransferEvent(eventName: UtelWebhookEvent): boolean {
+  return eventName.endsWith("_transferred")
+}
+
+/** Jiringlash vaqti suhbat davomiyligi emas: javobsiz qo'ng'iroqda davomiylik yo'q. */
+function callTalkSeconds(normalized: NormalizedUtelCall): number | null {
+  if (normalized.status !== CallStatus.answered && normalized.status !== CallStatus.ended) return null
+  return normalized.conversationSeconds || normalized.durationSeconds || null
+}
+
+async function findExtensionOwner(workspaceId: string, extension: string | null): Promise<string | null> {
+  if (!extension) return null
   const mapping = await prisma.utelExtensionMapping.findFirst({
     where: {
-      workspaceId: input.workspaceId,
-      extension: input.extension,
-      userId: { not: null },
+      workspaceId,
+      extension,
+      // Workspace'dan chiqarilgan xodimga qo'ng'iroq biriktirilmaydi.
+      user: { memberships: { some: { workspaceId } } },
     },
     select: { userId: true },
   })
-  return mapping?.userId ?? input.fallbackUserId
+  return mapping?.userId ?? null
+}
+
+/**
+ * Qo'ng'iroq operatori. Javob berilgandan keyin uni faqat yangi dial_answered (yoki operatori aniq
+ * call_ended) almashtiradi: kechikkan jiringlash va tarixdagi navbat raqami javob berganni o'chirmaydi.
+ */
+async function resolveOperator(input: {
+  account: UtelProjectionAccount
+  normalized: NormalizedUtelCall
+  previousCall: PreviousCall | null
+}): Promise<{ extension: string | null; ownerUserId: string | null }> {
+  const { account, normalized, previousCall } = input
+  const { eventName, direction, ownerExtension: extension } = normalized
+  const fallbackOwner = async () =>
+    (direction === CallDirection.incoming
+      ? await findExtensionOwner(account.workspaceId, account.defaultExtension)
+      : null) ?? account.defaultOwnerUserId
+
+  const mapped = await findExtensionOwner(account.workspaceId, extension)
+  if (previousCall) {
+    const settled = previousCall.status === CallStatus.answered || isTerminalCallStatus(previousCall.status)
+    const namesOperator = eventName === "dial_answered" || (eventName === "call_ended" && mapped !== null)
+    const keepsOperator =
+      !extension ||
+      isTransferEvent(eventName) ||
+      (direction !== CallDirection.outgoing && settled && previousCall.extension !== null && !namesOperator)
+    if (keepsOperator) {
+      return {
+        extension: previousCall.extension,
+        ownerUserId:
+          previousCall.ownerUserId ??
+          (await findExtensionOwner(account.workspaceId, previousCall.extension)) ??
+          (await fallbackOwner()),
+      }
+    }
+  }
+
+  // Boshqa operator javob bergan bo'lsa, avval jiringlagan telefon egasi mas'ul bo'lib qolmaydi.
+  const lastRungOwner = eventName === "dial_answered" ? null : (previousCall?.ownerUserId ?? null)
+  return { extension, ownerUserId: mapped ?? (await fallbackOwner()) ?? lastRungOwner }
 }
 
 async function findUtelContact(input: {
   workspaceId: string
   candidates: string[]
+  /** true: savatchadagi kontaktlar orasidan qidiradi */
+  trashed?: boolean
 }): Promise<string | null> {
   const contact = await prisma.contact.findFirst({
     where: {
       workspaceId: input.workspaceId,
-      deletedAt: null,
+      deletedAt: input.trashed ? { not: null } : null,
       OR: [
         { phone: { in: input.candidates } },
         {
@@ -185,7 +245,7 @@ async function createUtelContact(input: {
   phone: string
   ownerUserId: string | null
 }): Promise<string> {
-  const leadSource = await ensureLeadSource(input.workspaceId, "utel", "Utel")
+  const leadSource = await ensureLeadSource(input.workspaceId, UTEL_LEAD_SOURCE_SLUG, "Utel")
   const created = await prisma.contact.create({
     data: {
       workspaceId: input.workspaceId,
@@ -193,14 +253,6 @@ async function createUtelContact(input: {
       phone: input.phone,
       ownerId: input.ownerUserId,
       leadSourceId: leadSource.id,
-      identities: {
-        create: {
-          workspace: { connect: { id: input.workspaceId } },
-          provider: Provider.utel,
-          externalId: input.phone,
-          phone: input.phone,
-        },
-      },
     },
     select: { id: true },
   })
@@ -211,50 +263,56 @@ async function resolveOrCreateContact(input: {
   workspaceId: string
   customerNumber: string | null
   ownerUserId: string | null
+  historical: boolean
 }): Promise<string | null> {
   const candidates = phoneSearchCandidates(input.customerNumber)
   if (candidates.length === 0) return null
+  const lookup = { workspaceId: input.workspaceId, candidates }
 
-  const existingContactId = await findUtelContact({ workspaceId: input.workspaceId, candidates })
-  if (existingContactId) {
-    await attachUtelIdentity({
-      workspaceId: input.workspaceId,
-      contactId: existingContactId,
-      externalId: candidates[0],
-    })
-    return existingContactId
+  let contactId = await findUtelContact(lookup)
+  if (!contactId) {
+    // O'chirilgan kontaktning eski qo'ng'iroqlari uni qaytadan yaratmasin.
+    if (input.historical && (await findUtelContact({ ...lookup, trashed: true }))) return null
+
+    try {
+      contactId = await createUtelContact({
+        workspaceId: input.workspaceId,
+        phone: candidates[0],
+        ownerUserId: input.ownerUserId,
+      })
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error
+      contactId = await findUtelContact(lookup)
+      // Raqamni faol bo'lmagan kontakt band qilgan: qo'ng'iroq yo'qolmasin, kontaktsiz saqlanadi.
+      if (!contactId) return null
+    }
   }
 
-  try {
-    return await createUtelContact({
-      workspaceId: input.workspaceId,
-      phone: candidates[0],
-      ownerUserId: input.ownerUserId,
-    })
-  } catch (error) {
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error
-    const racedContactId = await findUtelContact({ workspaceId: input.workspaceId, candidates })
-    if (!racedContactId) throw error
-    await attachUtelIdentity({
-      workspaceId: input.workspaceId,
-      contactId: racedContactId,
-      externalId: candidates[0],
-    })
-    return racedContactId
-  }
+  // Raqam identity'si savatchadagi kontaktda qolgan bo'lsa, shu yerda faol kontaktga o'tadi.
+  await attachUtelIdentity({
+    workspaceId: input.workspaceId,
+    contactId,
+    externalId: candidates[0],
+  })
+  return contactId
 }
 
 async function upsertConversation(input: {
   account: UtelProjectionAccount
   normalized: NormalizedUtelCall
   contactId: string | null
-  ownerUserId: string | null
+  /** Faqat qo'ng'iroqni haqiqatda olgan operator (jiringlagan telefon egasi emas). */
+  assigneeUserId: string | null
+  alreadyAssigned: boolean
   messageAlreadyExists: boolean
+  previousLastMessageAt: Date | null
+  historical: boolean
 }): Promise<string | null> {
   const externalChatId = input.normalized.customerNumber
   if (!externalChatId) return null
 
-  const isIncoming = input.normalized.direction === CallDirection.incoming
+  const countsAsUnread = input.normalized.direction === CallDirection.incoming && !input.historical
+  const isLatest = !input.previousLastMessageAt || input.previousLastMessageAt < input.normalized.startedAt
   const conversation = await prisma.conversation.upsert({
     where: {
       workspaceId_channelAccountId_externalChatId: {
@@ -268,15 +326,19 @@ async function upsertConversation(input: {
       channelAccountId: input.account.channelAccountId,
       externalChatId,
       contactId: input.contactId,
-      assignedUserId: input.ownerUserId,
+      assignedUserId: input.assigneeUserId,
       lastMessageAt: input.normalized.startedAt,
-      unreadCount: isIncoming ? 1 : 0,
+      unreadCount: countsAsUnread ? 1 : 0,
     },
     update: {
-      lastMessageAt: input.normalized.startedAt,
+      ...(isLatest ? { lastMessageAt: input.normalized.startedAt } : {}),
       ...(input.contactId ? { contactId: input.contactId } : {}),
-      ...(input.ownerUserId ? { assignedUserId: input.ownerUserId } : {}),
-      ...(!input.messageAlreadyExists && isIncoming ? { unreadCount: { increment: 1 } } : {}),
+      ...(input.assigneeUserId && !input.alreadyAssigned && !input.historical
+        ? { assignedUserId: input.assigneeUserId }
+        : {}),
+      ...(!input.messageAlreadyExists && countsAsUnread
+        ? { unreadCount: { increment: 1 }, archivedAt: null, deletedAt: null }
+        : {}),
     },
     select: { id: true },
   })
@@ -312,7 +374,9 @@ async function upsertCallMessage(input: {
   const externalMessageId = `utel:${input.normalized.callId}`
   const mediaUrl = input.recordingUrl ?? null
   const mediaType = mediaUrl ? recordingMediaType(mediaUrl) : null
-  const callDurationSeconds = input.normalized.conversationSeconds || input.normalized.durationSeconds || null
+  const callDurationSeconds = callTalkSeconds(input.normalized)
+  const unanswered =
+    isTerminalCallStatus(input.normalized.status) && input.normalized.status !== CallStatus.ended
   const message = await prisma.message.upsert({
     where: {
       workspaceId_conversationId_externalMessageId: {
@@ -340,7 +404,7 @@ async function upsertCallMessage(input: {
       status: MessageStatus.sent,
       callType: input.normalized.messageCallType,
       // Kechikkan/oraliq event'lar (davomiylik 0) yakuniy davomiylikni o'chirib yubormasin.
-      ...(callDurationSeconds ? { callDurationSeconds } : {}),
+      ...(callDurationSeconds || unanswered ? { callDurationSeconds } : {}),
       ...(mediaUrl ? { mediaUrl, mediaType } : {}),
     },
     select: { id: true },
@@ -378,8 +442,7 @@ function emitProjectionEvents(input: {
           text: input.normalized.messageText,
           direction: messageDirection(input.normalized.direction),
           callType: input.normalized.messageCallType,
-          callDurationSeconds:
-            input.normalized.conversationSeconds || input.normalized.durationSeconds || null,
+          callDurationSeconds: callTalkSeconds(input.normalized),
           createdAt: input.normalized.startedAt.toISOString(),
         },
         sourceTs: input.normalized.startedAt.getTime(),
@@ -452,65 +515,112 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
   if (!callId) {
     throw new Error("UTEL call id missing")
   }
+  const historical = input.historical ?? false
 
-  const ownerUserId = await resolveOwnerUserId({
-    workspaceId: input.account.workspaceId,
-    extension: input.normalized.ownerExtension,
-    fallbackUserId: input.account.defaultOwnerUserId,
-  })
-  const contactId = await resolveOrCreateContact({
-    workspaceId: input.account.workspaceId,
-    customerNumber: input.normalized.customerNumber,
-    ownerUserId,
-  })
   const previousCall = await prisma.call.findUnique({
     where: { workspaceId_utelCallId: { workspaceId: input.account.workspaceId, utelCallId: callId } },
-    select: { answeredAt: true, recordingUrl: true, status: true },
+    select: previousCallSelect,
   })
-  const preliminaryConversationId = input.normalized.customerNumber
-    ? await prisma.conversation
-        .findUnique({
+  // Transfer event'ida faqat call id kelishi mumkin: mijoz, suhbat va yo'nalish saqlangan qo'ng'iroqdan olinadi.
+  const knownCall =
+    previousCall &&
+    (isTransferEvent(input.normalized.eventName) ||
+      (!input.normalized.customerNumber && input.normalized.direction !== CallDirection.internal))
+      ? previousCall
+      : null
+  const normalized: NormalizedUtelCall = knownCall
+    ? {
+        ...input.normalized,
+        direction: knownCall.direction,
+        ...describeUtelCallMessage(knownCall.direction, input.normalized.status),
+      }
+    : input.normalized
+
+  const finalEvent = isFinalUtelEvent(normalized.eventName)
+  const operator = await resolveOperator({ account: input.account, normalized, previousCall })
+  const ownerUserId = operator.ownerUserId
+  const assigneeUserId =
+    finalEvent || normalized.eventName === "dial_answered" || normalized.direction === CallDirection.outgoing
+      ? ownerUserId
+      : null
+  const contactId = knownCall
+    ? knownCall.contactId
+    : await resolveOrCreateContact({
+        workspaceId: input.account.workspaceId,
+        customerNumber: normalized.customerNumber,
+        ownerUserId: assigneeUserId,
+        historical,
+      })
+  if (contactId && assigneeUserId && !historical) {
+    // Jiringlash paytida yaratilgan kontakt mas'ulsiz edi; endi uni qo'ng'iroqni olgan operator oladi.
+    await prisma.contact.updateMany({
+      where: {
+        id: contactId,
+        workspaceId: input.account.workspaceId,
+        ownerId: null,
+        leadSource: { slug: UTEL_LEAD_SOURCE_SLUG },
+      },
+      data: { ownerId: assigneeUserId },
+    })
+  }
+  const existingConversation =
+    !knownCall && normalized.customerNumber
+      ? await prisma.conversation.findUnique({
           where: {
             workspaceId_channelAccountId_externalChatId: {
               workspaceId: input.account.workspaceId,
               channelAccountId: input.account.channelAccountId,
-              externalChatId: input.normalized.customerNumber,
+              externalChatId: normalized.customerNumber,
             },
           },
-          select: { id: true },
+          select: { id: true, lastMessageAt: true, assignedUserId: true },
         })
-        .then((conversation) => conversation?.id ?? null)
-    : null
+      : null
   const existingMessage = await existingMessageId({
     workspaceId: input.account.workspaceId,
-    conversationId: preliminaryConversationId,
+    conversationId: knownCall ? knownCall.conversationId : (existingConversation?.id ?? null),
     callId,
   })
-  const conversationId = await upsertConversation({
-    account: input.account,
-    normalized: input.normalized,
-    contactId,
-    ownerUserId,
-    messageAlreadyExists: Boolean(existingMessage),
-  })
+  const conversationId = knownCall
+    ? knownCall.conversationId
+    : await upsertConversation({
+        account: input.account,
+        normalized,
+        contactId,
+        assigneeUserId,
+        alreadyAssigned: Boolean(existingConversation?.assignedUserId),
+        messageAlreadyExists: Boolean(existingMessage),
+        previousLastMessageAt: existingConversation?.lastMessageAt ?? null,
+        historical,
+      })
 
   const wasAnswered = Boolean(
     previousCall?.answeredAt ||
       previousCall?.status === CallStatus.answered ||
-      input.normalized.answeredAt ||
-      input.normalized.conversationSeconds > 0,
+      normalized.answeredAt ||
+      normalized.conversationSeconds > 0,
   )
-  const eventStatus =
-    input.normalized.status === CallStatus.ended && previousCall && !wasAnswered
-      ? CallStatus.missed
-      : input.normalized.status
+  let eventStatus = normalized.status
+  if (eventStatus === CallStatus.ended && previousCall && !wasAnswered) {
+    eventStatus = CallStatus.missed
+  } else if (
+    (normalized.eventName === "call_ended" &&
+      eventStatus === CallStatus.missed &&
+      previousCall?.status === CallStatus.answered) ||
+    (normalized.eventName === "call_saved" &&
+      eventStatus === CallStatus.answered &&
+      previousCall?.status === CallStatus.missed)
+  ) {
+    // call_ended'dagi `connected: false` — liniya uzilgani, o'tkazib yuborilgani emas;
+    // Utel tarixi "javob berilgan" desa, avval noto'g'ri "missed" bo'lgan qo'ng'iroq ham tuzaladi.
+    eventStatus = CallStatus.ended
+  }
   // Status faqat oldinga siljiydi; kechikkan/tartibsiz event yakunlangan qo'ng'iroqni orqaga qaytarmaydi.
   const finalStatus = resolveUtelCallStatus({
     previousStatus: previousCall?.status ?? null,
     incomingStatus: eventStatus,
-    eventName: input.normalized.eventName,
+    eventName: normalized.eventName,
   })
-  const finalEvent = isFinalUtelEvent(input.normalized.eventName)
   const previouslyFinalized = isTerminalCallStatus(previousCall?.status)
   // Yakunlangan qo'ng'iroqqa kelgan kechikkan jonli event: identifikatsiya maydonlarini qayta yozmaymiz.
   const staleLiveEvent = previouslyFinalized && !finalEvent
@@ -523,60 +633,65 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
       conversationId,
       contactId,
       utelCallId: callId,
-      direction: input.normalized.direction,
+      direction: normalized.direction,
       status: finalStatus,
-      callerNumber: input.normalized.callerNumber,
-      calledNumber: input.normalized.calledNumber,
-      externalNumber: input.normalized.externalNumber,
-      extension: input.normalized.extension,
+      callerNumber: normalized.callerNumber,
+      calledNumber: normalized.calledNumber,
+      externalNumber: normalized.externalNumber,
+      extension: operator.extension,
       ownerUserId,
-      startedAt: input.normalized.startedAt,
-      answeredAt: input.normalized.answeredAt,
-      endedAt: input.normalized.endedAt,
-      durationSeconds: input.normalized.durationSeconds,
-      conversationSeconds: input.normalized.conversationSeconds,
-      recordingUtelUrl: input.normalized.recordingUtelUrl,
-      transferredFrom: input.normalized.transferredFrom,
-      transferredTo: input.normalized.transferredTo,
-      transferType: input.normalized.transferType,
+      startedAt: normalized.startedAt,
+      answeredAt: normalized.answeredAt,
+      endedAt: normalized.endedAt,
+      durationSeconds: normalized.durationSeconds,
+      conversationSeconds: normalized.conversationSeconds,
+      recordingUtelUrl: normalized.recordingUtelUrl,
+      transferredFrom: normalized.transferredFrom,
+      transferredTo: normalized.transferredTo,
+      transferType: normalized.transferType,
       raw: input.raw,
     },
     update: {
       conversationId,
-      contactId,
+      contactId: contactId ?? undefined,
       status: finalStatus,
       ...(staleLiveEvent
         ? {}
         : {
-            direction: input.normalized.direction,
-            callerNumber: input.normalized.callerNumber,
-            calledNumber: input.normalized.calledNumber,
-            externalNumber: input.normalized.externalNumber,
-            extension: input.normalized.extension,
+            ...(knownCall
+              ? {}
+              : {
+                  direction: normalized.direction,
+                  callerNumber: normalized.callerNumber,
+                  calledNumber: normalized.calledNumber,
+                  externalNumber: normalized.externalNumber,
+                }),
+            extension: operator.extension,
             ownerUserId,
             raw: input.raw,
           }),
-      answeredAt: input.normalized.answeredAt ?? undefined,
-      endedAt: input.normalized.endedAt ?? undefined,
+      answeredAt: normalized.answeredAt ?? undefined,
+      endedAt: normalized.endedAt ?? undefined,
       // 0 qiymatli oraliq event'lar yakuniy davomiylik / transfer ma'lumotini o'chirmasin.
-      durationSeconds: input.normalized.durationSeconds > 0 ? input.normalized.durationSeconds : undefined,
-      conversationSeconds:
-        input.normalized.conversationSeconds > 0 ? input.normalized.conversationSeconds : undefined,
-      recordingUtelUrl: input.normalized.recordingUtelUrl ?? undefined,
-      transferredFrom: input.normalized.transferredFrom ?? undefined,
-      transferredTo: input.normalized.transferredTo ?? undefined,
-      transferType: input.normalized.transferType ?? undefined,
+      durationSeconds: normalized.durationSeconds > 0 ? normalized.durationSeconds : undefined,
+      conversationSeconds: normalized.conversationSeconds > 0 ? normalized.conversationSeconds : undefined,
+      recordingUtelUrl: normalized.recordingUtelUrl ?? undefined,
+      transferredFrom: normalized.transferredFrom ?? undefined,
+      transferredTo: normalized.transferredTo ?? undefined,
+      transferType: normalized.transferType ?? undefined,
     },
     select: { id: true, recordingUrl: true },
   })
 
-  const finalNormalized = withFinalCallStatus(input.normalized, finalStatus)
+  const finalNormalized = withFinalCallStatus({ ...normalized, extension: operator.extension }, finalStatus)
   const messageId = await upsertCallMessage({
     account: input.account,
     normalized: finalNormalized,
     conversationId,
     recordingUrl: call.recordingUrl ?? previousCall?.recordingUrl ?? null,
   })
+
+  if (historical) return { callId: call.id, conversationId, messageId }
 
   emitProjectionEvents({
     account: input.account,

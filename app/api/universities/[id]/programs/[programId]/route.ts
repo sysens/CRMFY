@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -9,6 +9,12 @@ import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/respo
 import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
+import {
+  UNSUPPORTED_CURRENCY_MESSAGE,
+  describeCatalogValidationError,
+  getCatalogInUseMessage,
+  tuitionFeeSchema,
+} from "@/lib/server/university-catalog"
 
 const programUpdateSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
@@ -17,7 +23,7 @@ const programUpdateSchema = z.object({
   language: z.string().trim().min(1).max(120).optional(),
   hasDiplomaThesis: z.boolean().optional(),
   durationYears: z.number().min(0.5).max(10).optional(),
-  tuitionFee: z.number().int().optional().nullable(),
+  tuitionFee: tuitionFeeSchema,
   currency: z.string().trim().min(1).max(12).optional(),
   description: z.string().trim().max(4000).optional().nullable(),
   requirements: z.string().trim().max(4000).optional().nullable(),
@@ -33,10 +39,13 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = programUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(
+      describeCatalogValidationError(parsed.error),
+      parsed.error.flatten() as Record<string, unknown>
+    )
   }
   if (parsed.data.currency && !isSupportedCurrencyInput(parsed.data.currency)) {
-    return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
+    return badRequest(UNSUPPORTED_CURRENCY_MESSAGE)
   }
 
   const program = await prisma.program.findFirst({
@@ -45,7 +54,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       university: { workspaceId: auth.workspace.id, id: params?.id },
     },
   })
-  if (!program) return notFound("Program not found")
+  if (!program) return notFound("Dastur topilmadi")
 
   if (parsed.data.facultyId) {
     const faculty = await prisma.faculty.findFirst({
@@ -57,7 +66,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       select: { id: true },
     })
     if (!faculty) {
-      return badRequest("Faculty not found")
+      return badRequest("Fakultet topilmadi")
     }
   }
 
@@ -87,7 +96,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     select: { id: true },
   })
   if (duplicateProgram) {
-    return badRequest("Program with this name and degree already exists")
+    return badRequest("Bu nom va darajadagi dastur allaqachon mavjud")
   }
 
   let updated
@@ -104,7 +113,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     })
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return badRequest("Program with this name and degree already exists")
+      return badRequest("Bu nom va darajadagi dastur allaqachon mavjud")
     }
     throw error
   }
@@ -123,13 +132,14 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
       id: params?.programId,
       university: { workspaceId: auth.workspace.id, id: params?.id },
     },
-    include: { _count: { select: { applications: true } } },
+    select: { id: true },
   })
-  if (!program) return notFound("Program not found")
+  if (!program) return notFound("Dastur topilmadi")
 
-  if (program._count.applications > 0) {
-    return badRequest("Cannot delete program with existing applications")
-  }
+  const inUse = await getCatalogInUseMessage(prisma, auth.workspace.id, "Dasturni", {
+    programId: { in: [program.id] },
+  })
+  if (inUse) return badRequest(inUse)
 
   await prisma.program.delete({ where: { id: params!.programId } })
   await invalidateUniversitiesCache(auth.workspace.id)

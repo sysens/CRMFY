@@ -8,6 +8,7 @@ import {
   type CustomFieldValueInput,
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
+import { invalidateEntityCache } from "@/lib/server/db/cache"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   resolveEducationPreference,
@@ -16,14 +17,16 @@ import {
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { logger } from "@/lib/server/logger"
+import { createNotifications } from "@/lib/server/notifications"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import * as repository from "@/lib/server/services/deal/deal.repository"
 import { ensureStageScope } from "@/lib/server/pipeline-scope"
 import { sanitizePlainText } from "@/lib/server/sanitize"
-import { DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { BOARD_TOP_ORDER, DealStatus, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
 import { serializeDeal } from "@/lib/server/services/deal/deal.serializer"
 import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import { resolveClosedAtTransition } from "@/lib/server/services/deal/deal-transition"
 import type { DealKanbanFilters } from "@/lib/server/services/deal/deal.types"
 import { assertMemberCanOwnEntity } from "@/lib/server/services/deal/owner-eligibility"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
@@ -109,17 +112,6 @@ function capitalizeTitle(raw: string): string {
   return title.charAt(0).toUpperCase() + title.slice(1)
 }
 
-function resolveClosedAtTransition(
-  previousStatus: string,
-  nextStatus: string,
-  now: Date
-): { closedAt?: Date | null } {
-  if (previousStatus === nextStatus) return {}
-  if (isClosingStatus(nextStatus)) return { closedAt: now }
-  if (isClosingStatus(previousStatus)) return { closedAt: null }
-  return {}
-}
-
 async function emitTimelineRealtime(workspaceId: string, dealId: string, timelineEventId: string, type: string) {
   await emitEvent({
     name: "timeline_event",
@@ -146,7 +138,7 @@ export class DealManagementService {
       programId: input.programId,
     })
 
-    const scopedStage = await ensureStageScope(auth, workspaceId, input.stageId)
+    const scopedStage = await ensureStageScope(auth, workspaceId, input.stageId, "deals")
     if (scopedStage.failure) {
       throw new Error(scopedStage.failure.error)
     }
@@ -231,7 +223,6 @@ export class DealManagementService {
         contactId = contact.id
       }
 
-      const nextBoardOrder = (await repository.findMaxBoardOrderForStage(workspaceId, stage.id, tx)) + 1
       const created = await repository.createDealSummary(
         {
           workspaceId,
@@ -255,7 +246,7 @@ export class DealManagementService {
           utmTerm: input.utmTerm,
           utmContent: input.utmContent,
           status: initialStatus,
-          boardOrder: nextBoardOrder,
+          boardOrder: BOARD_TOP_ORDER,
           ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
         },
         tx
@@ -273,6 +264,15 @@ export class DealManagementService {
       }
 
       return created
+    })
+
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "deal",
+      entityId: deal.id,
+      payload: { title: input.title, pipelineId: deal.pipelineId, stageId: deal.stageId, ownerId: finalOwnerId },
+      userId: auth.user.id,
+      workspaceId,
     })
 
     await recordTimelineEvent({
@@ -298,6 +298,7 @@ export class DealManagementService {
     })
 
     await invalidateDealCaches(workspaceId, [deal.id], [deal.pipelineId])
+    if (!input.contactId && contactName) await invalidateEntityCache("contacts", workspaceId)
     return serializeDeal(workspaceId, deal.id)
   }
 
@@ -326,6 +327,7 @@ export class DealManagementService {
           universityId: input.universityId,
           facultyId: input.facultyId,
           programId: input.programId,
+          current: deal,
         })
       : null
 
@@ -348,7 +350,7 @@ export class DealManagementService {
     let targetOrgUnitId = deal.orgUnitId ?? null
 
     if (input.stageId) {
-      const scopedStage = await ensureStageScope(auth, workspaceId, input.stageId)
+      const scopedStage = await ensureStageScope(auth, workspaceId, input.stageId, "deals")
       if (scopedStage.failure) {
         throw new Error(scopedStage.failure.error)
       }
@@ -440,10 +442,7 @@ export class DealManagementService {
       data.stageId = targetStageId
       data.pipelineId = targetPipelineId
       data.stageChangedAt = now
-      data.boardOrder =
-        input.boardOrder !== undefined
-          ? input.boardOrder
-          : (await repository.findMaxBoardOrderForStage(workspaceId, targetStageId)) + 1
+      data.boardOrder = input.boardOrder ?? BOARD_TOP_ORDER
     } else if (input.boardOrder !== undefined) {
       data.boardOrder = input.boardOrder
     }
@@ -637,12 +636,12 @@ export class DealManagementService {
 
   /**
    * Bir nechta bitimni bosqichga ko'chirish: status/closedAt bosqich turidan, stageChangedAt,
-   * boardOrder (ustun oxiriga), orgUnit, timeline — bitta tranzaksiyada; har bir bitim uchun
-   * `deal.stage_changed` eventi chiqariladi.
+   * boardOrder (ustun boshiga), orgUnit, timeline — bitta tranzaksiyada; har bir bitim uchun
+   * `deal.stage_changed` (holati o'zgarsa `deal.field_changed` ham) eventi chiqariladi.
    */
   async bulkMove(auth: AuthenticatedContext, dealIds: string[], stageId: string) {
     const workspaceId = auth.workspace.id
-    const scopedStage = await ensureStageScope(auth, workspaceId, stageId)
+    const scopedStage = await ensureStageScope(auth, workspaceId, stageId, "deals")
     if (scopedStage.failure) {
       throw new Error(scopedStage.failure.error)
     }
@@ -661,13 +660,12 @@ export class DealManagementService {
       const deals = await tx.deal.findMany({
         where: { workspaceId, id: { in: dealIds }, deletedAt: null },
         select: { id: true, stageId: true, pipelineId: true, status: true },
-        orderBy: [{ boardOrder: "asc" }, { id: "asc" }],
+        orderBy: repository.KANBAN_DEAL_ORDER_BY,
       })
       const toMove = deals.filter((deal) => deal.stageId !== stage.id)
       if (toMove.length === 0) return toMove
 
-      let nextBoardOrder = (await repository.findMaxBoardOrderForStage(workspaceId, stage.id, tx)) + 1
-      for (const deal of toMove) {
+      for (const [index, deal] of toMove.entries()) {
         await tx.deal.updateMany({
           where: { id: deal.id, workspaceId, deletedAt: null },
           data: {
@@ -675,13 +673,13 @@ export class DealManagementService {
             pipelineId: stage.pipelineId,
             orgUnitId,
             status: targetStatus,
-            stageChangedAt: now,
-            boardOrder: nextBoardOrder,
+            // Ustun boshida teng boardOrder'larni vaqt ajratadi: 1 ms farq o'zaro tartibni saqlaydi
+            stageChangedAt: new Date(now.getTime() - index),
+            boardOrder: BOARD_TOP_ORDER,
             version: { increment: 1 },
             ...resolveClosedAtTransition(deal.status, targetStatus, now),
           },
         })
-        nextBoardOrder += 1
       }
 
       await tx.timelineEvent.createMany({
@@ -745,6 +743,24 @@ export class DealManagementService {
       }).catch((error: unknown) => {
         logger.error({ err: error, dealId: deal.id, workspaceId }, "Failed to emit deal.stage_changed for bulk move")
       })
+      if (deal.status === targetStatus) continue
+
+      await emitEvent({
+        name: "deal.field_changed",
+        workspaceId,
+        entityType: TimelineEntityType.deal,
+        entityId: deal.id,
+        payload: {
+          dealId: deal.id,
+          field: "status",
+          from: deal.status,
+          to: targetStatus,
+          actorUserId: auth.user.id,
+          via: "bulk_move",
+        },
+      }).catch((error: unknown) => {
+        logger.error({ err: error, dealId: deal.id, workspaceId }, "Failed to emit deal.field_changed for bulk move")
+      })
     }
 
     return { count: moved.length, stageId: stage.id, pipelineId: stage.pipelineId }
@@ -765,8 +781,32 @@ export class DealManagementService {
     return { count, stageId: scopedStage.value.id, pipelineId: scopedStage.value.pipelineId }
   }
 
+  /** Hodisalarda faqat bosqich id'lari saqlanadi, tarixda ko'rsatish uchun ularning nomi qo'shib beriladi. */
   async getTimeline(workspaceId: string, dealId: string) {
-    return repository.findDealTimeline(workspaceId, dealId)
+    const events = await repository.findDealTimeline(workspaceId, dealId)
+    const stageMove = (event: (typeof events)[number]) =>
+      event.payloadJson as { fromStageId?: string; toStageId?: string } | null
+
+    const stageIds = events
+      .flatMap((event) => [stageMove(event)?.fromStageId, stageMove(event)?.toStageId])
+      .filter((id): id is string => typeof id === "string")
+    if (stageIds.length === 0) return events
+
+    const stages = await repository.findStageNames(workspaceId, Array.from(new Set(stageIds)))
+    const stageNames = new Map(stages.map((stage) => [stage.id, stage.name]))
+
+    return events.map((event) => {
+      const move = stageMove(event)
+      if (!move?.fromStageId || !move.toStageId) return event
+      return {
+        ...event,
+        payloadJson: {
+          ...move,
+          fromStageName: stageNames.get(move.fromStageId),
+          toStageName: stageNames.get(move.toStageId),
+        },
+      }
+    })
   }
 
   countExportDeals(workspaceId: string, filters: DealExportFilterInput) {
@@ -782,13 +822,14 @@ export class DealManagementService {
       return
     }
 
-    await repository.createNotifications(
+    await createNotifications(
       adminUserIds.map((userId) => ({
         userId,
         workspaceId,
         type: "security_alert",
         title: "Large Data Export",
         body,
+        link: "/admin/audit",
       }))
     )
   }

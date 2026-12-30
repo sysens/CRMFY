@@ -73,6 +73,71 @@ describe("UTEL payload normalizer", () => {
     expect(normalized.conversationSeconds).toBe(45)
   })
 
+  it.each([
+    [{ number: 1, name: "Answered" }, CallStatus.answered],
+    [{ number: 2, name: "Not answered" }, CallStatus.missed],
+    [{ name: "Not answered" }, CallStatus.missed],
+    [{ name: "No answer" }, CallStatus.missed],
+    [{ name: "Not connected" }, CallStatus.missed],
+    [{ name: "Answered" }, CallStatus.answered],
+  ])("reads call history status %j", (status, expected) => {
+    const record = {
+      id: 78,
+      call_id: "history-call-2",
+      date_time: "2026-05-25 10:00:00",
+      src: "998901112233",
+      dst: "100",
+      duration: 20,
+      conversation: 0,
+      type: { number: 1, name: "Incoming" },
+      status,
+    } as UtelCallHistoryRecord
+
+    expect(normalizeUtelCallHistoryRecord({ domain: "cc999.utel.uz", record }).status).toBe(expected)
+  })
+
+  it("reads the zone-less call history time as Tashkent time", () => {
+    const record = {
+      id: 79,
+      call_id: "history-call-3",
+      date_time: "2026-05-25 10:00:00",
+      src: "998901112233",
+      dst: "100",
+      type: { number: 1, name: "Incoming" },
+      status: { number: 1, name: "Answered" },
+    } as UtelCallHistoryRecord
+
+    expect(normalizeUtelCallHistoryRecord({ domain: "cc999.utel.uz", record }).startedAt.toISOString()).toBe(
+      "2026-05-25T05:00:00.000Z",
+    )
+  })
+
+  const callEnded = (call: Record<string, unknown>) =>
+    normalizeUtelWebhookPayload({
+      time: "12:00:00",
+      data: { name: "call_ended", domain: "cc999.utel.uz", call: { id: "call-9", ...call } },
+    } as UtelWebhookPayload)
+
+  it("does not turn a call between two extensions into a customer call", () => {
+    const internal = callEnded({ src: "100", dst: "101", cdr: { src: "100", dst: "101", type: "internal" } })
+    expect(internal.direction).toBe(CallDirection.internal)
+    expect(internal.customerNumber).toBeNull()
+  })
+
+  it("credits an outgoing call to the extension that dialled it", () => {
+    expect(callEnded({ src: "104", dst: "998901112233", cdr: { type: "outgoing", last_answered: "998901112233" } })).toMatchObject({
+      direction: CallDirection.outgoing,
+      ownerExtension: "104",
+    })
+  })
+
+  it("calls call_ended missed only when nobody talked", () => {
+    const ended = (conversation: number) =>
+      callEnded({ src: "998901112233", dst: "100", connected: false, cdr: { duration: 110, conversation } }).status
+    expect(ended(95)).toBe(CallStatus.ended)
+    expect(ended(0)).toBe(CallStatus.missed)
+  })
+
   it("maps blind and attended transfer payloads", () => {
     const blind: UtelWebhookPayload = {
       time: "12:00:00",

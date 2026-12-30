@@ -32,6 +32,7 @@ import LeadSourcesSettings from './LeadSourcesSettings'
 import PipelinesSettings from './PipelinesSettings'
 import TelegramSettings from './TelegramSettings'
 import { WhatsAppWebSettings } from './WhatsAppWebSettings'
+import WhatsAppSettings from './WhatsAppSettings'
 import { TikTokSettings } from './TikTokSettings'
 import { HttpsmsSettings } from './HttpsmsSettings'
 import { EmailSmtpSettings } from './EmailSmtpSettings'
@@ -47,6 +48,8 @@ import ReportBuilder from './ReportBuilder'
 import SalesScriptsSettings from './SalesScriptsSettings'
 import InboxRoutingSettings from './InboxRoutingSettings'
 import PenaltyRulesSettings from './PenaltyRulesSettings'
+import SalaryConfigSettings from './SalaryConfigSettings'
+import SalesTargetSettings from './SalesTargetSettings'
 import CustomerPortalAccessSettings from './CustomerPortalAccessSettings'
 import ModulesLocalizationSettings from './ModulesLocalizationSettings'
 import type { WorkspaceStructureMode } from '@/lib/types/api'
@@ -61,6 +64,7 @@ import {
 type BootstrapWorkspaceResponse = {
   workspace?: {
     structureMode?: WorkspaceStructureMode
+    hasBranches?: boolean
   }
 }
 
@@ -95,9 +99,10 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
         <div className="mb-6">
           <h3 className="text-xl font-semibold text-neutral-950 dark:text-neutral-50">Messengerlar Integratsiyasi</h3>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           <TelegramSettings workspaceId={workspaceId} />
           <WhatsAppWebSettings />
+          <WhatsAppSettings />
           <InstagramSettings />
           <FacebookSettings />
           <TikTokSettings />
@@ -200,7 +205,10 @@ const SettingsPage = () => {
     const meData = meResult.value
     const nextSystemRole = meData.membership?.role || null
     const isAdmin = nextSystemRole === 'admin'
-    const nextStructureMode = workspaceData.workspace?.structureMode || 'FLAT'
+    // Tizim admini "Filiallar bor" bilan yaratgan eski kompaniyalarda faqat hasBranches saqlangan
+    const nextStructureMode = workspaceData.workspace?.hasBranches
+      ? 'BRANCH_DEPARTMENT'
+      : workspaceData.workspace?.structureMode || 'FLAT'
 
     setStructureMode(nextStructureMode)
     setUserRole(
@@ -333,43 +341,72 @@ const SettingsPage = () => {
           <div className="space-y-6">
             <GeneralSettings userRole={userRole} canEditSettings={can('settings', 'edit')} />
             {isAdmin ? <InboxRoutingSettings /> : null}
-            {isAdmin ? <PenaltyRulesSettings /> : null}
+            {can('settings', 'edit') ? <SalesTargetSettings /> : null}
+            {can('settings', 'edit') ? <SalaryConfigSettings /> : null}
+            {can('settings', 'edit') ? <PenaltyRulesSettings /> : null}
           </div>
         )
       case 'modules':
         return <ModulesLocalizationSettings canEdit={can('settings', 'edit')} />
       case 'pipelines':
-        return <PipelinesSettings />
+        return (
+          <PipelinesSettings
+            permissions={{
+              createPipeline: can('pipelines', 'create'),
+              editPipeline: can('pipelines', 'edit'),
+              deletePipeline: can('pipelines', 'delete'),
+              createStage: can('deal_stages', 'create'),
+              editStage: can('deal_stages', 'edit'),
+              deleteStage: can('deal_stages', 'delete'),
+            }}
+          />
+        )
       case 'reminders':
-        return <AutomationsSettings />
+        return (
+          <AutomationsSettings
+            canCreate={can('automations', 'create')}
+            canEdit={can('automations', 'edit')}
+            canDelete={can('automations', 'delete')}
+          />
+        )
       case 'branches':
-        return shouldShowBranchTab ? <BranchesSettings defaultView="branches" /> : <div className="p-8 text-center text-neutral-500 dark:text-neutral-400">Filiallar bu workspace uchun yoqilmagan.</div>
+        return shouldShowBranchTab ? <BranchesSettings defaultView="branches" canEdit={can('settings', 'edit')} /> : <div className="p-8 text-center text-neutral-500 dark:text-neutral-400">Filiallar bu workspace uchun yoqilmagan.</div>
       case 'departments':
-        return <BranchesSettings defaultView="departments" />
+        return <BranchesSettings defaultView="departments" canEdit={can('settings', 'edit')} />
       case 'members':
         return <MembersSettings />
       case 'integrations':
         return (
-          <Suspense fallback={<div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-44 w-full rounded-xl" />)}</div>}>
+          <Suspense fallback={<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-44 w-full rounded-xl" />)}</div>}>
             <IntegrationSettingsContent workspaceId={workspaceId} />
           </Suspense>
         )
         case 'roles':
-          return <RolesSettings />
+          return <RolesSettings canEdit={can('settings', 'edit')} />
         case 'ozpermit':
           return <CustomerPortalAccessSettings />
         case 'workflows':
-          return <WorkflowBuilder />
+          return (
+            <WorkflowBuilder
+              canCreate={can('workflows', 'create')}
+              canEdit={can('workflows', 'edit')}
+              canDelete={can('workflows', 'delete')}
+            />
+          )
         case 'reports':
           return <ReportBuilder />
       case 'others':
         return (
           <div className="space-y-6">
             <CustomFieldsSettings canEdit={can('settings', 'edit')} />
-            <LeadSourcesSettings />
+            <LeadSourcesSettings canEdit={can('settings', 'edit')} />
             <SalesScriptsSettings canEdit={can('settings', 'edit')} />
             <WebformsSettings />
-            <SavedRepliesSettings />
+            <SavedRepliesSettings
+              canCreate={can('inbox', 'create')}
+              canEdit={can('inbox', 'edit')}
+              canDelete={can('inbox', 'delete')}
+            />
             {can('settings', 'edit') ? (
               <WebhookSubscriptionsSettings />
             ) : (
@@ -416,7 +453,7 @@ const SettingsPage = () => {
                   {visibleTabs.length} ta bo&apos;lim
                 </Badge>
               </div>
-              <CardDescription>Workspace konfiguratsiyasi.</CardDescription>
+              <CardDescription>Kompaniya, xodimlar va integratsiyalar sozlamalari.</CardDescription>
               {!isAdmin && (isOperator || isSeller || isDocuments || isManager) ? (
                 <div className="pt-1 text-xs text-neutral-500 dark:text-neutral-400">
                   Faol rol: {userRole}
@@ -445,8 +482,8 @@ const SettingsPage = () => {
                   className={cn(
                     "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",
                     isActive
-                      ? "bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 shadow-sm ring-1 ring-border/60"
-                      : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50/70 dark:bg-neutral-950/70 hover:text-neutral-950 dark:hover:text-neutral-50"
+                      ? "bg-neutral-50 dark:bg-neutral-800 text-neutral-950 dark:text-neutral-50 shadow-sm ring-1 ring-border/60"
+                      : "text-neutral-500 dark:text-neutral-400 hover:bg-neutral-50/70 dark:hover:bg-neutral-800/50 hover:text-neutral-950 dark:hover:text-neutral-50"
                   )}
                 >
                   <Icon className={cn("h-4 w-4", isActive ? "text-neutral-950 dark:text-neutral-50" : "text-neutral-500 dark:text-neutral-400")} />

@@ -115,6 +115,7 @@ export interface Deal {
   pipeline?: PipelineRef
   stage?: Stage
   contact?: ContactRef | null
+  ownerId?: string | null
   owner?: OwnerRef | null
   lead?: LeadRef | null
   serviceType?: { id: string; key: string; name: string } | null
@@ -141,6 +142,10 @@ export interface DealColumn {
   deals: Deal[]
   /** Joriy filtrlar bo'yicha ustundagi bitimlar soni (server hisoblaydi) */
   totalDeals?: number
+  /** Muddati o'tgan vazifasi bor bitimlar soni (server hisoblaydi) */
+  overdueDeals?: number
+  /** Yopiq ustun: bitimlari bor, lekin "Berkitish" holatida ko'rsatilmaydi */
+  closedHidden?: boolean
   /** Valyuta bo'yicha jami qiymat (cents), masalan { USD: 1250000, UZS: 300000000 } */
   totalsByCurrency?: Record<string, number>
   /** Ustunda yuklanmagan bitimlar bormi */
@@ -155,6 +160,8 @@ export interface DealColumn {
 export interface DealEditForm {
   title: string
   value: string
+  /** CURRENCY_SELECT_OPTIONS qiymati */
+  currency: string
   stageId: string
 }
 

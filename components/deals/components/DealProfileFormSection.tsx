@@ -3,7 +3,9 @@
 import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { currencyToSelectValue } from '@/lib/currency'
+import { CURRENCY_SELECT_OPTIONS } from '@/lib/currency'
+import { cn } from '@/lib/utils'
+import { LABEL_CURRENCY } from '../constants'
 import type { Deal, DealEditForm, Stage } from '../types'
 import { formatCurrency, formatDate } from '../utils/formatters'
 
@@ -41,6 +43,7 @@ export function DealProfileFormSection({
             onChange={(event) => onEditFormChange({ title: event.target.value })}
             disabled={saving}
             className={fieldClassName}
+            maxLength={255}
             aria-label="Bitim nomi"
           />
         ) : (
@@ -85,16 +88,34 @@ export function DealProfileFormSection({
 
       <DealFormField label="Qiymati">
         {isEditing ? (
-          <Input
-            value={editForm.value}
-            onChange={(event) => onEditFormChange({ value: event.target.value })}
-            disabled={saving}
-            inputMode="decimal"
-            className={fieldClassName}
-            aria-label="Bitim qiymati"
-          />
+          <div className="flex">
+            <Input
+              value={editForm.value}
+              onChange={(event) => onEditFormChange({ value: event.target.value })}
+              disabled={saving}
+              inputMode="decimal"
+              className={cn(fieldClassName, 'rounded-r-none border-r-0')}
+              aria-label="Bitim qiymati"
+            />
+            <Select
+              value={editForm.currency}
+              onValueChange={(value) => onEditFormChange({ currency: value })}
+              disabled={saving}
+            >
+              <SelectTrigger className={cn(selectClassName, 'w-28 shrink-0 rounded-l-none')} aria-label={LABEL_CURRENCY}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CURRENCY_SELECT_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         ) : (
-          <ReadOnlyInput value={formatCurrency(deal.valueCents, deal.currency)} suffix={currencyToSelectValue(deal.currency)} />
+          <ReadOnlyInput value={formatCurrency(deal.valueCents, deal.currency)} />
         )}
       </DealFormField>
     </section>
@@ -114,17 +135,14 @@ function DealFormField({ children, label }: { children: ReactNode; label: string
 
 function ReadOnlyInput({
   placeholder,
-  suffix,
   value,
 }: {
   placeholder?: string
-  suffix?: string
   value: string
 }) {
   return (
     <div className="flex h-12 items-center rounded-md border border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100">
       <span className={value ? 'truncate' : 'truncate text-neutral-600'}>{value || placeholder || ''}</span>
-      {suffix ? <span className="ml-2 shrink-0 text-sm font-medium text-neutral-500">{suffix}</span> : null}
     </div>
   )
 }

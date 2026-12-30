@@ -20,6 +20,9 @@ const createUserSchema = z.object({
   name: z.string().max(100).optional().nullable(),
   companyName: z.string().max(100).optional().nullable(),
   hasBranches: z.boolean().optional(),
+  industry: z.string().trim().max(50).optional(),
+  timezone: z.string().trim().max(64).optional(),
+  defaultCurrency: z.string().trim().max(3).optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -40,16 +43,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
     }
 
-    const { email: sanitizedEmail, name: legacyName, companyName: rawCompanyName, hasBranches } = parsed.data
-    const companyName = rawCompanyName ?? legacyName
-    const sanitizedCompanyName = companyName ? sanitizeText(companyName.slice(0, 100)) : null
+    const {
+      email: sanitizedEmail,
+      name: legacyName,
+      companyName: rawCompanyName,
+      hasBranches,
+      ...settingsInput
+    } = parsed.data
+    // Bazaga asl nom yoziladi: React o'zi escape qiladi, HTML faqat quyidagi emailda escape bo'ladi
+    const companyName = (rawCompanyName ?? legacyName)?.trim().slice(0, 100) || null
 
     let createdUser: { userId: string; magicLinkToken: string }
     try {
       createdUser = await createAdminManagedUser({
         email: sanitizedEmail,
-        companyName: sanitizedCompanyName,
+        companyName,
         hasBranches: !!hasBranches,
+        ...settingsInput,
       })
     } catch (error) {
       if (error instanceof Error && error.message === "USER_ALREADY_EXISTS") {
@@ -66,7 +76,7 @@ export async function POST(req: NextRequest) {
       subject: "Xush kelibsiz! Hisobingizni faollashtiring",
       html: `
           <h1>Sizga CRM tizimi uchun hisob yaratildi</h1>
-          <p>Salom ${sanitizeText(sanitizedCompanyName || 'foydalanuvchi')},</p>
+          <p>Salom ${sanitizeText(companyName || 'foydalanuvchi')},</p>
           <p>Siz tizimga muvaffaqiyatli qo'shildingiz. Parolingizni sozlash va ishni boshlash uchun quyidagi tugmani bosing:</p>
           <a href="${magicLink}" style="display: inline-block; padding: 12px 24px; background-color: #4F46E5; color: white; text-decoration: none; border-radius: 8px; font-weight: bold;">Hisobni sozlash</a>
           <p>Yoki ushbu havolani brauzeringizga nusxalab qo'ying:</p>

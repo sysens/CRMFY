@@ -234,7 +234,7 @@ export function UniversityProgramsTable({ university, onApply }: UniversityProgr
                     key={program.id}
                     className={cn(
                       'border-border/40 transition-colors',
-                      'hover:bg-orange-500/5 dark:hover:bg-orange-500/10'
+                      'hover:bg-primary/5 dark:hover:bg-primary/10'
                     )}
                   >
                     <TableCell className="py-3">
@@ -294,7 +294,7 @@ export function UniversityProgramsTable({ university, onApply }: UniversityProgr
                     <TableCell className="py-3 text-right">
                       <Button
                         size="sm"
-                        className="h-8 rounded-lg bg-orange-500 px-3 text-xs font-semibold text-white hover:bg-orange-500/90"
+                        className="h-8 rounded-lg px-3 text-xs font-semibold"
                         onClick={() => onApply?.(program)}
                       >
                         <ArrowUpRight className="mr-1 size-3" />

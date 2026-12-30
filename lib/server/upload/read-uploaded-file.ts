@@ -18,7 +18,7 @@ async function readChunkWithTimeout(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   timeoutMs: number
 ): Promise<ReadResult<Uint8Array>> {
-  let timeoutHandle: Timer | null = null
+  let timeoutHandle: ReturnType<typeof setTimeout> | null = null
 
   try {
     return await Promise.race([

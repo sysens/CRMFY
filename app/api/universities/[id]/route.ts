@@ -1,4 +1,4 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -12,9 +12,10 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasAnyResourceActionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
-import { serializeUniversityWithMetrics } from "@/lib/server/universities"
+import { UNIVERSITY_PICKER_PERMISSIONS, serializeUniversityWithMetrics } from "@/lib/server/universities"
+import { catalogUrlSchema, describeCatalogValidationError, getCatalogInUseMessage } from "@/lib/server/university-catalog"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
@@ -23,9 +24,9 @@ const universityUpdateSchema = z.object({
   name: z.string().trim().min(2).max(200).optional(),
   country: z.string().trim().min(2).max(120).optional(),
   city: z.string().trim().min(2).max(120).optional(),
-  website: z.string().url().optional().nullable(),
-  logoUrl: z.string().url().optional().nullable(),
-  brochurePdfUrl: z.string().url().optional().nullable(),
+  website: catalogUrlSchema,
+  logoUrl: catalogUrlSchema,
+  brochurePdfUrl: catalogUrlSchema,
   brochurePdfFileName: z.string().trim().max(255).optional().nullable(),
   brochurePdfSizeBytes: z.number().int().min(0).max(10 * 1024 * 1024).optional().nullable(),
   description: z.string().trim().max(4000).optional().nullable(),
@@ -37,7 +38,23 @@ type Params = { id: string }
 
 export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext, params?: Params) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
-    return forbidden("Missing permission: universities:view")
+    if (!(await hasAnyResourceActionForAuth(auth, UNIVERSITY_PICKER_PERMISSIONS))) {
+      return forbidden("Missing permission: universities:view")
+    }
+    const option = await prisma.university.findFirst({
+      where: { id: params?.id, workspaceId: auth.workspace.id },
+      select: {
+        id: true,
+        name: true,
+        faculties: { select: { id: true, name: true }, orderBy: { name: "asc" } },
+        programs: {
+          where: { isActive: true },
+          select: { id: true, name: true, degree: true, facultyId: true },
+          orderBy: { name: "asc" },
+        },
+      },
+    })
+    return option ? jsonSuccess({ university: option }) : notFound("Universitet topilmadi")
   }
 
   const url = new URL(_req.url)
@@ -58,7 +75,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   )
 
   if (!university) {
-    return notFound("University not found")
+    return notFound("Universitet topilmadi")
   }
 
   return jsonSuccess({ university })
@@ -71,7 +88,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = universityUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(
+      describeCatalogValidationError(parsed.error),
+      parsed.error.flatten() as Record<string, unknown>
+    )
   }
 
   const workspaceId = auth.workspace.id
@@ -81,7 +101,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     select: { id: true, name: true },
   })
   if (!existing) {
-    return notFound("University not found")
+    return notFound("Universitet topilmadi")
   }
 
   if (parsed.data.name && parsed.data.name !== existing.name) {
@@ -97,7 +117,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       select: { id: true },
     })
     if (duplicate) {
-      return badRequest("University with this name already exists")
+      return badRequest("Bu nomdagi universitet allaqachon mavjud")
     }
   }
 
@@ -136,7 +156,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       return badRequest(getCustomFieldValidationMessage(error))
     }
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return badRequest("University with this name already exists")
+      return badRequest("Bu nomdagi universitet allaqachon mavjud")
     }
     throw error
   }
@@ -156,7 +176,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   )
 
   if (!university) {
-    return notFound("University not found")
+    return notFound("Universitet topilmadi")
   }
 
   return jsonSuccess({ university })
@@ -170,16 +190,17 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
   const workspaceId = auth.workspace.id
   const university = await prisma.university.findFirst({
     where: { id: params?.id, workspaceId },
-    include: { _count: { select: { applications: true } } },
+    select: { id: true },
   })
 
   if (!university) {
-    return notFound("University not found")
+    return notFound("Universitet topilmadi")
   }
 
-  if (university._count.applications > 0) {
-    return badRequest("Cannot delete university with existing applications")
-  }
+  const inUse = await getCatalogInUseMessage(prisma, workspaceId, "Universitetni", {
+    universityId: university.id,
+  })
+  if (inUse) return badRequest(inUse)
 
   await prisma.$transaction([
     prisma.customFieldValue.deleteMany({

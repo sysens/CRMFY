@@ -3,10 +3,12 @@ import {
   PrismaClientInitializationError,
   PrismaClientKnownRequestError,
   PrismaClientValidationError,
-} from "@prisma/client/runtime/library"
+} from "@prisma/client/runtime/client"
 import bcrypt from "bcryptjs"
 
 import { ensureWorkspaceAdminRole } from "../../lib/server/custom-roles-core"
+import { createPgAdapter } from "../../lib/server/db/adapter"
+import { isDatabaseConnectionFailure } from "../../lib/server/db/connection-errors"
 import { Role } from "../../lib/shared/workspace-role"
 import {
   type AdminCredentialOptions,
@@ -58,8 +60,11 @@ function isSchemaReadinessError(error: unknown): boolean {
 }
 
 function isTransientBootstrapError(error: unknown): boolean {
+  if (isDatabaseConnectionFailure(error)) return true
+
   if (error instanceof PrismaClientKnownRequestError) {
-    return error.code === "P1001" || error.code === "P1002" || error.code === "P2024"
+    // Connect errors (wrong password, TLS, no free slots) also arrive here; DIRECT_URL is tried after them.
+    return error.code.startsWith("P1") || error.code === "P2037"
   }
 
   if (error instanceof PrismaClientInitializationError) {
@@ -195,7 +200,7 @@ export async function ensureAdminFixture(options: AdminFixtureOptions = {}): Pro
   let lastError: Error | null = null
 
   for (const datasourceUrl of datasourceUrls) {
-    const prisma = new PrismaClient({ datasourceUrl })
+    const prisma = new PrismaClient({ adapter: createPgAdapter(datasourceUrl) })
 
     try {
       for (let attempt = 0; attempt < FIXTURE_RETRY_DELAYS_MS.length + 1; attempt++) {

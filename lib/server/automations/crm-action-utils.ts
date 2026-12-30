@@ -2,7 +2,7 @@ import { prisma } from "../db"
 import type { DealContext } from "./types"
 import { renderAutomationTemplate } from "./templates"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 
 export type ParsedFieldValue = string | number | boolean | null
 export type ParsedFieldMap = Record<string, ParsedFieldValue>
@@ -21,12 +21,9 @@ function parseScalarValue(rawValue: string): ParsedFieldValue {
   if (value.toLowerCase() === "true") return true
   if (value.toLowerCase() === "false") return false
 
+  // Faqat aynan shu ko'rinishda qayta yoziladigan son songa aylanadi: "0901234567" yoki "007" matn bo'lib qoladi.
   const numericValue = Number(value)
-  if (Number.isFinite(numericValue) && /^-?\d+(\.\d+)?$/.test(value)) {
-    return numericValue
-  }
-
-  return value
+  return String(numericValue) === value && Number.isFinite(numericValue) ? numericValue : value
 }
 
 export function parseKeyValueText(text: string | undefined): ParsedFieldMap {

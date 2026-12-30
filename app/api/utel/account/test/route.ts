@@ -4,25 +4,22 @@
  */
 
 import { NextRequest, NextResponse } from "next/server"
-import { z } from "zod"
 
 import { createHandler } from "@/lib/server/api-utils"
 import { utelTestConnection } from "@/lib/server/utel/client"
-
-const schema = z.object({
-  subdomain: z.string().min(2).max(64).regex(/^[a-z0-9]+$/i),
-  email: z.string().email(),
-  password: z.string().min(4),
-})
+import { utelCredentialsSchema } from "@/lib/server/utel/types"
 
 export const POST = createHandler<object>(async (req: NextRequest, { auth }) => {
   if (auth.membership?.role !== "admin") {
     return NextResponse.json({ error: "Faqat admin tekshira oladi" }, { status: 403 })
   }
 
-  const parsed = schema.safeParse(await req.json().catch(() => null))
+  const parsed = utelCredentialsSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Validatsiya xatosi", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? "Validatsiya xatosi", issues: parsed.error.flatten() },
+      { status: 400 }
+    )
   }
 
   const result = await utelTestConnection(parsed.data)

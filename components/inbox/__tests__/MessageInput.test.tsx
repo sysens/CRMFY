@@ -1,0 +1,118 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+
+import type { Conversation } from '@/lib/types/inbox'
+import { MessageInput } from '../MessageInput'
+
+afterEach(cleanup)
+
+const template = { id: 't-1', name: 'Salomlashish', body: 'Salom {{contact.name}}' }
+
+function renderInput(replyText = '', provider = 'telegram') {
+  const onReplyChange = vi.fn()
+  const onTemplateSelect = vi.fn()
+  const view = render(
+    <MessageInput
+      conversation={{ id: 'a', externalChatId: 'chat-a', contact: null, deal: null, channel: { provider } } as Conversation}
+      replyText={replyText}
+      onReplyChange={onReplyChange}
+      onTemplateSelect={onTemplateSelect}
+      onSend={vi.fn()}
+      sending={false}
+      templates={[template]}
+      filteredTemplates={replyText.startsWith('/') ? [template] : []}
+      onMarkAsRead={vi.fn()}
+      attachments={[]}
+      onAddAttachments={vi.fn()}
+      onRemoveAttachment={vi.fn()}
+    />
+  )
+  return { ...view, onReplyChange, onTemplateSelect }
+}
+
+it('offers only files the upload API accepts and has no fake voice recorder', () => {
+  const { container } = renderInput()
+
+  expect(container.querySelector('input[type="file"]')?.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.pdf')
+  expect(container.querySelector('.lucide-mic')).toBeNull()
+})
+
+it('adds the location after the text already written', () => {
+  const getCurrentPosition = vi.fn((done: (position: unknown) => void) =>
+    done({ coords: { latitude: 41.3, longitude: 69.2 } })
+  )
+  Object.defineProperty(navigator, 'geolocation', { configurable: true, value: { getCurrentPosition } })
+  const { onReplyChange } = renderInput('Manzilimiz')
+
+  fireEvent.click(screen.getByRole('button', { name: /biriktirish/i }))
+  fireEvent.click(screen.getByText('Joylashuv'))
+
+  const update = onReplyChange.mock.calls[0][0] as (prev: string) => string
+  expect(update('Manzilimiz shu')).toBe('Manzilimiz shu\nJoylashuv: https://www.google.com/maps?q=41.3,69.2')
+})
+
+it('hands the chosen template over instead of inserting its raw variables', () => {
+  Element.prototype.scrollIntoView ??= vi.fn()
+  const { onReplyChange, onTemplateSelect } = renderInput('/sal')
+
+  fireEvent.click(screen.getByText('Salomlashish'))
+
+  expect(onTemplateSelect).toHaveBeenCalledWith(template)
+  expect(onReplyChange).not.toHaveBeenCalled()
+})
+
+function renderSuggestions(replyText: string, filtered = [template, { id: 't-2', name: 'Salom qayta', body: 'Yana salom' }]) {
+  Element.prototype.scrollIntoView ??= vi.fn()
+  const onSend = vi.fn()
+  const onTemplateSelect = vi.fn()
+  render(
+    <MessageInput
+      conversation={{ id: 'a', externalChatId: 'chat-a', contact: null, deal: null } as Conversation}
+      replyText={replyText}
+      onReplyChange={vi.fn()}
+      onTemplateSelect={onTemplateSelect}
+      onSend={onSend}
+      sending={false}
+      templates={[]}
+      filteredTemplates={filtered}
+      onMarkAsRead={vi.fn()}
+      attachments={[]}
+      onAddAttachments={vi.fn()}
+      onRemoveAttachment={vi.fn()}
+    />
+  )
+  return { onSend, onTemplateSelect, input: screen.getByRole('textbox') }
+}
+
+it('inserts the highlighted template on Enter instead of sending "/sal" to the client', () => {
+  const { input, onSend, onTemplateSelect } = renderSuggestions('/sal')
+
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  fireEvent.keyDown(input, { key: 'Enter' })
+
+  expect(onTemplateSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 't-2' }))
+  expect(onSend).not.toHaveBeenCalled()
+})
+
+it('sends the text once the suggestions are dismissed or empty', () => {
+  const { input, onSend, onTemplateSelect } = renderSuggestions('/sal')
+  fireEvent.keyDown(input, { key: 'Escape' })
+  expect(screen.queryByText('Salomlashish')).toBeNull()
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(onSend).toHaveBeenCalledTimes(1)
+  expect(onTemplateSelect).not.toHaveBeenCalled()
+
+  cleanup()
+  const plain = renderSuggestions('Salom', [])
+  fireEvent.keyDown(plain.input, { key: 'Enter' })
+  expect(plain.onSend).toHaveBeenCalledTimes(1)
+})
+
+it.each(['sip', 'utel'])('explains why nothing can be sent in a %s chat instead of offering a composer', (provider) => {
+  renderInput('', provider)
+
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Yuborish' })).toBeNull()
+  expect(screen.getByText(/faqat qo'ng'iroqlar tarixi saqlanadi/)).toBeTruthy()
+  expect(screen.getByRole('button', { name: /O'qildi deb/ })).toBeTruthy()
+})

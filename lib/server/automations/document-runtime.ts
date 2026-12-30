@@ -1,8 +1,9 @@
 import { randomUUID } from "crypto"
 
-import type { InputJsonValue, JsonValue as PrismaJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue, JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "../db"
 import { sendWorkspaceEmail } from "../workspace-email"
+import { renderDealDetailsTemplate } from "./templates"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import type { DealContext } from "./types"
 import type {
@@ -93,28 +94,6 @@ async function loadDealDocumentContext(workspaceId: string, deal: DealContext): 
   })
 }
 
-export function renderDocumentTemplate(template: string, deal: DealContext, details: DealDocumentContext | null): string {
-  return template.replace(/\{\{\s*(deal|contact)\.([a-zA-Z0-9_]+)\s*\}\}/g, (_token, namespace: string, key: string) => {
-    if (namespace === "contact") {
-      if (key === "id") return details?.contact?.id ?? ""
-      if (key === "name") return details?.contact?.name ?? ""
-      if (key === "phone") return details?.contact?.phone ?? ""
-      if (key === "email") return details?.contact?.email ?? ""
-      return ""
-    }
-
-    if (key === "id" || key === "dealId") return deal.id
-    if (key === "stageId") return deal.stageId
-    if (key === "pipelineId") return deal.pipelineId
-    if (key === "ownerId") return deal.ownerId ?? ""
-    if (key === "contactId") return deal.contactId ?? ""
-    if (key === "title") return details?.title ?? ""
-    if (key === "valueCents") return details ? String(details.valueCents) : ""
-    if (key === "currency") return details?.currency ?? ""
-    return ""
-  })
-}
-
 export async function createDocumentRecord(input: {
   workspaceId: string
   deal: DealContext
@@ -123,9 +102,9 @@ export async function createDocumentRecord(input: {
   senderName?: string
 }) {
   const details = await loadDealDocumentContext(input.workspaceId, input.deal)
-  const title = renderDocumentTemplate(input.config.titleTemplate, input.deal, details)
+  const title = renderDealDetailsTemplate(input.config.titleTemplate, input.deal, details)
   const fileNameTemplate = input.config.fileNameTemplate || `${title}.pdf`
-  const fileName = renderDocumentTemplate(fileNameTemplate, input.deal, details)
+  const fileName = renderDealDetailsTemplate(fileNameTemplate, input.deal, details)
   const token = input.config.createPublicLink ? randomUUID() : null
   const publicUrl = token ? publicDocumentUrl(token) : null
   const fields = parseKeyValueText(input.config.fieldsText)
@@ -146,7 +125,7 @@ export async function createDocumentRecord(input: {
       valuesJson: ({
         ...fields,
         templateName: input.config.templateName || "",
-        content: renderDocumentTemplate(input.config.contentTemplate || "", input.deal, details),
+        content: renderDealDetailsTemplate(input.config.contentTemplate || "", input.deal, details),
       } satisfies JsonObject) as InputJsonValue,
       detailsSnapshotJson: details?.contact
         ? (({
@@ -163,6 +142,7 @@ export async function createDocumentRecord(input: {
 
 export async function deliverSignatureLink(input: {
   workspaceId: string
+  documentId: string
   config: SendDocumentForSignatureActionConfig
   deal: DealContext
   details: DealDocumentContext | null
@@ -174,7 +154,8 @@ export async function deliverSignatureLink(input: {
   const recipientPhone = input.config.recipientPhone || input.details?.contact?.phone || ""
   const method = input.config.deliveryMethod ?? "auto"
   const message = `Hujjatni ko‘rish va imzolash: ${input.publicUrl}`
-  const subject = renderDocumentTemplate(input.config.titleTemplate, input.deal, input.details)
+  const subject = renderDealDetailsTemplate(input.config.titleTemplate, input.deal, input.details)
+  let emailFailure: DocumentDeliveryResult | null = null
 
   if ((method === "auto" || method === "email") && recipientEmail) {
     const result = await sendWorkspaceEmail({
@@ -184,32 +165,25 @@ export async function deliverSignatureLink(input: {
       text: message,
       html: `<p>${message}</p>`,
     })
-    return result.success
-      ? { method: "email", delivered: true, accountId: result.accountId }
-      : { method: "email", delivered: false, reason: result.error, accountId: result.accountId }
+    if (result.success) return { method: "email", delivered: true, accountId: result.accountId }
+    emailFailure = { method: "email", delivered: false, reason: result.error, accountId: result.accountId }
   }
 
   if ((method === "auto" || method === "sms") && recipientPhone) {
-    try {
-      const response = await fetch(`${process.env.HTTPSMS_API_URL || "https://api.httpsms.com"}/v1/messages/send`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-api-key": process.env.HTTPSMS_API_KEY || "",
-        },
-        body: JSON.stringify({
-          from: process.env.HTTPSMS_FROM_NUMBER || "",
-          to: recipientPhone,
-          content: message,
-        }),
-      })
-      return response.ok
-        ? { method: "sms", delivered: true }
-        : { method: "sms", delivered: false, reason: `HTTP ${response.status}` }
-    } catch (error) {
-      return { method: "sms", delivered: false, reason: error instanceof Error ? error.message : "SMS delivery failed" }
+    const { sendAutomationSms } = await import("./sms")
+    const result = await sendAutomationSms({
+      workspaceId: input.workspaceId,
+      to: recipientPhone,
+      body: message,
+      requestId: `automation-document-${input.documentId}`,
+    })
+    if (result.success) return { method: "sms", delivered: true }
+    return {
+      method: "sms",
+      delivered: false,
+      reason: emailFailure ? `email: ${emailFailure.reason}; sms: ${result.error}` : result.error,
     }
   }
 
-  return { method: "none", delivered: false, reason: "recipient_contact_missing" }
+  return emailFailure ?? { method: "none", delivered: false, reason: "recipient_contact_missing" }
 }

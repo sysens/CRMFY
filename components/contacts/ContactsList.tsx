@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import useSWR from 'swr'
 import {
   Search,
   Plus,
@@ -17,7 +18,6 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  GripVertical,
   Calendar,
   MessageCircle,
   Send,
@@ -48,6 +48,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { api } from '@/lib/client/api'
 import type { Contact } from '@/lib/types/contact'
 import AnimatedList from '@/components/AnimatedList'
 import { ContactModal } from './ContactModal'
@@ -114,10 +115,36 @@ function ContactStatusBadge({ archivedAt }: { archivedAt: string | null }) {
 export function ContactsList() {
   const contactsData = useContacts()
   const actions = useContactActions()
+  const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
+    '/api/me/permissions',
+    // Kesh menyu bilan umumiy: xatoni bo'sh huquqlar deb yozish butun menyuni yashirardi
+    (url: string) => fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok')))),
+    { revalidateOnFocus: false }
+  )
+  const { data: meData } = useSWR<{ user?: { id: string } }>(
+    '/api/me',
+    (url: string) => api.request<{ user?: { id: string } }>(url),
+    { revalidateOnFocus: false }
+  )
+  const permissions: Record<string, boolean> = permissionData?.permissions?.contacts ?? {}
+  const canBulkEdit = !!permissions.edit_all
+  const canBulkDelete = !!permissions.delete_all
+  const canSelect = canBulkEdit || canBulkDelete
+  // Serverdagi canAccessEntity bilan bir xil: *_all bo'lmasa faqat o'z mijozlari
+  const canModify = (contact: Contact, action: 'edit' | 'delete') =>
+    !!permissions[action] &&
+    (!!permissions[`${action}_all`] || (!!contact.ownerId && contact.ownerId === meData?.user?.id))
 
   const [showCreateModal, setShowCreateModal] = useState(false)
   const [editingContact, setEditingContact] = useState<Contact | null>(null)
   const [viewingContact, setViewingContact] = useState<Contact | null>(null)
+
+  const { activeFilters } = contactsData
+  const { clearSelection } = actions
+  // Filtr almashganda oldingi natijadan tanlanganlar ko'rinmay qoladi, ommaviy amal ularga tegmasin
+  useEffect(() => {
+    clearSelection()
+  }, [activeFilters, clearSelection])
 
   const handleContactSaved = () => {
     setShowCreateModal(false)
@@ -129,6 +156,8 @@ export function ContactsList() {
   const hasContacts = contactsData.contacts.length > 0
   const allSelected = hasContacts && contactsData.contacts.every((c) => actions.selectedIds.includes(c.id))
   const showPagination = contactsData.totalPages > 1
+  const hasFilter = !!activeFilters.q || !!activeFilters.leadSourceId
+  const selectedOnOtherPages = actions.selectedIds.filter((id) => !contactsData.contacts.some((c) => c.id === id)).length
   return (
     <Card className="flex h-full flex-col overflow-hidden rounded-xl border-border bg-neutral-50 dark:bg-neutral-900 shadow-sm gap-0">
       <CardHeader className="gap-4 border-b border-border/60">
@@ -177,14 +206,18 @@ export function ContactsList() {
           </Select>
         </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" className="gap-2" onClick={() => actions.handleExport(contactsData.activeFilters)}>
-              <Download size={16} />
-              Eksport qilish
-            </Button>
-            <Button className="gap-2" onClick={() => setShowCreateModal(true)}>
-              <Plus size={16} />
-              Mijoz qo&apos;shish
-            </Button>
+            {permissions.export && (
+              <Button variant="outline" className="gap-2" onClick={() => actions.handleExport(contactsData.activeFilters)}>
+                <Download size={16} />
+                Eksport qilish
+              </Button>
+            )}
+            {permissions.create && (
+              <Button className="gap-2" onClick={() => setShowCreateModal(true)}>
+                <Plus size={16} />
+                Mijoz qo&apos;shish
+              </Button>
+            )}
           </div>
         </div>
 
@@ -192,46 +225,56 @@ export function ContactsList() {
 
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
         {actions.selectedIds.length > 0 && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-orange-500/20 bg-orange-500/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-col gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="flex flex-wrap items-center gap-3">
-              <span className="text-sm font-medium text-orange-500">
+              <span className="text-sm font-medium text-primary">
                 {actions.selectedIds.length} ta mijoz tanlandi
+                {selectedOnOtherPages > 0 && ` (${selectedOnOtherPages} tasi boshqa sahifada)`}
               </span>
-              <Select
-                onValueChange={(ownerId) =>
-                  actions.handleBulkChangeOwner(ownerId, () => contactsData.fetchContacts(true))
-                }
-              >
-                <SelectTrigger className="h-9 w-auto min-w-52.5 rounded-xl border-orange-500/20 bg-neutral-50 dark:bg-neutral-950">
-                  <div className="flex items-center gap-2">
-                    <UserPlus size={14} />
-                    <SelectValue placeholder="Mas'ulni o'zgartirish" />
-                  </div>
-                </SelectTrigger>
-                <SelectContent>
-                  {contactsData.users.map((u) => (
-                    <SelectItem key={u.user.id} value={u.user.id}>
-                      {u.user.name || u.user.email}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                variant="outline"
-                size="sm"
-                className="rounded-xl border-destructive/20 text-destructive hover:text-destructive"
-                onClick={() => actions.handleBulkDelete(() => contactsData.fetchContacts(true))}
-                disabled={actions.isBulkActionLoading}
-              >
-                <Trash2 size={14} />
-                O&apos;chirish
-              </Button>
+              {canBulkEdit && (
+                <Select
+                  value=""
+                  disabled={actions.isBulkActionLoading}
+                  onValueChange={(ownerId) =>
+                    actions.handleBulkChangeOwner(ownerId, () => contactsData.fetchContacts(true))
+                  }
+                >
+                  <SelectTrigger
+                    aria-label="Mas'ulni o'zgartirish"
+                    className="h-9 w-auto min-w-52.5 rounded-xl border-primary/20 bg-neutral-50 dark:bg-neutral-950"
+                  >
+                    <div className="flex items-center gap-2">
+                      <UserPlus size={14} />
+                      <SelectValue placeholder="Mas'ulni o'zgartirish" />
+                    </div>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {contactsData.users.map((u) => (
+                      <SelectItem key={u.user.id} value={u.user.id}>
+                        {u.user.name || u.user.email}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+              {canBulkDelete && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl border-destructive/20 text-destructive hover:text-destructive"
+                  onClick={() => actions.handleBulkDelete(() => contactsData.fetchContacts(true))}
+                  disabled={actions.isBulkActionLoading}
+                >
+                  <Trash2 size={14} />
+                  O&apos;chirish
+                </Button>
+              )}
             </div>
             <Button
               variant="ghost"
               size="sm"
               onClick={actions.clearSelection}
-              className="justify-start rounded-xl text-orange-500 hover:text-orange-500"
+              className="justify-start rounded-xl text-primary hover:text-primary"
             >
               Tanlovni bekor qilish
             </Button>
@@ -242,8 +285,7 @@ export function ContactsList() {
         {contactsData.loading && contactsData.contacts.length === 0 ? (
           <div className="p-4 space-y-3">
             {Array.from({ length: 8 }).map((_, index) => (
-              <div key={index} className="grid grid-cols-[24px,24px,1.5fr,1.2fr,1fr,1fr,1fr,0.8fr,24px] gap-3 items-center">
-                <Skeleton className="h-4 w-4" />
+              <div key={index} className="grid grid-cols-[24px_1.5fr_1.2fr_1fr_1fr_1fr_0.8fr_24px] gap-3 items-center">
                 <Skeleton className="h-4 w-4" />
                 <Skeleton className="h-8 w-full" />
                 <Skeleton className="h-8 w-full" />
@@ -271,13 +313,22 @@ export function ContactsList() {
         ) : contactsData.contacts.length === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center px-6 text-center text-neutral-500 dark:text-neutral-400">
             <User size={48} className="mb-4 opacity-50" />
-            <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">Mijozlar topilmadi</p>
-            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-              Filter yoki qidiruv natijasi bo&apos;yicha yozuv topilmadi.
+            <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">
+              {hasFilter ? 'Mijozlar topilmadi' : contactsData.includeArchived ? "Hali mijozlar yo'q" : "Faol mijozlar yo'q"}
             </p>
+            {hasFilter && (
+              <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                Filter yoki qidiruv natijasi bo&apos;yicha yozuv topilmadi.
+              </p>
+            )}
             {contactsData.search && (
               <Button variant="link" onClick={() => contactsData.setSearch('')}>
                 Qidiruvni tozalash
+              </Button>
+            )}
+            {!contactsData.includeArchived && (
+              <Button variant="link" onClick={() => contactsData.setIncludeArchived(true)}>
+                Arxivlanganlarni ham ko&apos;rsatish
               </Button>
             )}
           </div>
@@ -288,14 +339,15 @@ export function ContactsList() {
                 <Table>
                   <TableHeader>
                     <TableRow className="border-border/70 hover:bg-transparent">
-                      <TableHead className="w-10" />
-                      <TableHead className="w-10">
-                        <Checkbox
-                          checked={allSelected}
-                          onCheckedChange={() => actions.toggleSelectAll(contactsData.contacts)}
-                          aria-label="Barchasini tanlash"
-                        />
-                      </TableHead>
+                      {canSelect && (
+                        <TableHead className="w-10">
+                          <Checkbox
+                            checked={allSelected}
+                            onCheckedChange={() => actions.toggleSelectAll(contactsData.contacts)}
+                            aria-label="Barchasini tanlash"
+                          />
+                        </TableHead>
+                      )}
                       <TableHead className="text-neutral-500 dark:text-neutral-400">Ism</TableHead>
                       <TableHead className="text-neutral-500 dark:text-neutral-400">Mijoz ma'lumotlari</TableHead>
                       <TableHead className="text-neutral-500 dark:text-neutral-400">Mas'ul</TableHead>
@@ -324,16 +376,15 @@ export function ContactsList() {
                         const SourceIcon = sourceStyle?.icon
                         return (
                           <>
-                            <TableCell className="w-10" onClick={(e) => e.stopPropagation()}>
-                              <GripVertical className="h-4 w-4 cursor-grab text-neutral-500 dark:text-neutral-400" />
-                            </TableCell>
-                            <TableCell onClick={(e) => e.stopPropagation()}>
-                              <Checkbox
-                                checked={actions.selectedIds.includes(contact.id)}
-                                onCheckedChange={() => actions.toggleSelect(contact.id)}
-                                aria-label={`${getContactDisplayName(contact)}ni tanlash`}
-                              />
-                            </TableCell>
+                            {canSelect && (
+                              <TableCell onClick={(e) => e.stopPropagation()}>
+                                <Checkbox
+                                  checked={actions.selectedIds.includes(contact.id)}
+                                  onCheckedChange={() => actions.toggleSelect(contact.id)}
+                                  aria-label={`${getContactDisplayName(contact)}ni tanlash`}
+                                />
+                              </TableCell>
+                            )}
                             <TableCell>
                               <div className="flex items-center gap-3">
                                 <Avatar className="h-9 w-9 shrink-0 ring-1 ring-border/70">
@@ -348,7 +399,7 @@ export function ContactsList() {
                                   <Link
                                     href={`/contacts/${contact.id}`}
                                     onClick={(e) => e.stopPropagation()}
-                                    className="block truncate font-medium text-neutral-950 transition-colors hover:text-orange-500 dark:text-neutral-50"
+                                    className="block truncate font-medium text-neutral-950 transition-colors hover:text-primary dark:text-neutral-50"
                                   >
                                     {getContactDisplayName(contact)}
                                   </Link>
@@ -416,34 +467,45 @@ export function ContactsList() {
                             <TableCell onClick={(e) => e.stopPropagation()}>
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="icon" className="h-8 w-8 rounded-xl">
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 rounded-xl"
+                                    aria-label={`${getContactDisplayName(contact)} bilan amallar`}
+                                  >
                                     <MoreVertical className="h-4 w-4" />
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="end">
                                   <DropdownMenuItem onClick={() => setViewingContact(contact)}>Ko'rish</DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() => {
-                                      setEditingContact(contact)
-                                      setViewingContact(null)
-                                    }}
-                                  >
-                                    Tahrirlash
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    onClick={() => {
-                                      actions.handleArchive(contact, () => contactsData.fetchContacts(true))
-                                    }}
-                                  >
-                                    {contact.archivedAt ? "Tiklash" : "Arxivlash"}
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem
-                                    className="text-destructive"
-                                    onClick={() => actions.handleDelete(contact, () => contactsData.fetchContacts(true))}
-                                  >
-                                    <Trash2 className="h-4 w-4" />
-                                    <span className="ml-2">O'chirish</span>
-                                  </DropdownMenuItem>
+                                  {canModify(contact, 'edit') && (
+                                    <>
+                                      <DropdownMenuItem
+                                        onClick={() => {
+                                          setEditingContact(contact)
+                                          setViewingContact(null)
+                                        }}
+                                      >
+                                        Tahrirlash
+                                      </DropdownMenuItem>
+                                      <DropdownMenuItem
+                                        onClick={() => {
+                                          actions.handleArchive(contact, () => contactsData.fetchContacts(true))
+                                        }}
+                                      >
+                                        {contact.archivedAt ? "Tiklash" : "Arxivlash"}
+                                      </DropdownMenuItem>
+                                    </>
+                                  )}
+                                  {canModify(contact, 'delete') && (
+                                    <DropdownMenuItem
+                                      className="text-destructive"
+                                      onClick={() => actions.handleDelete(contact, () => contactsData.fetchContacts(true))}
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                      <span className="ml-2">O'chirish</span>
+                                    </DropdownMenuItem>
+                                  )}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             </TableCell>
@@ -458,7 +520,9 @@ export function ContactsList() {
               {(showPagination || hasContacts) && (
                 <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-neutral-50 dark:bg-neutral-900 px-4 py-3 lg:flex-row lg:items-center lg:justify-between">
                   <span className="text-sm text-neutral-500 dark:text-neutral-400">
-                    {actions.selectedIds.length} of {contactsData.total} qator tanlangan.
+                    {canSelect
+                      ? `${contactsData.total} tadan ${actions.selectedIds.length} tasi tanlangan`
+                      : `Jami: ${contactsData.total} ta`}
                   </span>
                   <div className="flex flex-wrap items-center gap-4">
                     <span className="text-sm text-neutral-500 dark:text-neutral-400">Sahifa</span>
@@ -470,6 +534,7 @@ export function ContactsList() {
                         variant="outline"
                         size="icon"
                         className="h-8 w-8 rounded-xl"
+                        aria-label="Birinchi sahifa"
                         onClick={() => contactsData.setPage(1)}
                         disabled={contactsData.page === 1 || contactsData.loading}
                       >
@@ -479,6 +544,7 @@ export function ContactsList() {
                         variant="outline"
                         size="icon"
                         className="h-8 w-8 rounded-xl"
+                        aria-label="Oldingi sahifa"
                         onClick={() => contactsData.setPage(Math.max(1, contactsData.page - 1))}
                         disabled={contactsData.page === 1 || contactsData.loading}
                       >
@@ -488,6 +554,7 @@ export function ContactsList() {
                         variant="outline"
                         size="icon"
                         className="h-8 w-8 rounded-xl"
+                        aria-label="Keyingi sahifa"
                         onClick={() => contactsData.setPage(Math.min(contactsData.totalPages, contactsData.page + 1))}
                         disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
                       >
@@ -497,6 +564,7 @@ export function ContactsList() {
                         variant="outline"
                         size="icon"
                         className="h-8 w-8 rounded-xl"
+                        aria-label="Oxirgi sahifa"
                         onClick={() => contactsData.setPage(contactsData.totalPages || 1)}
                         disabled={contactsData.page >= contactsData.totalPages || contactsData.loading || contactsData.totalPages === 0}
                       >
@@ -529,6 +597,7 @@ export function ContactsList() {
           contact={viewingContact}
           customFields={contactsData.customFields}
           onClose={() => setViewingContact(null)}
+          canEdit={canModify(viewingContact, 'edit')}
           onEdit={() => {
             setEditingContact(viewingContact)
             setViewingContact(null)

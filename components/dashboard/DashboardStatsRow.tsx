@@ -15,14 +15,13 @@ interface DashboardStatsRowProps {
 }
 
 export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDeals }: DashboardStatsRowProps) {
-  const totalDealsValue = stats?.totalOpenValueCents ?? 0
-  const totalDealsCount = stats?.totalOpenCount ?? 0
+  const createdDealsValue = stats?.createdValueCents ?? 0
+  const createdDealsCount = stats?.createdCount ?? 0
   const wonDealsCount = stats?.wonCount ?? 0
   const wonDealsValue = stats?.wonValueCents ?? 0
   const periodLabel = PERIOD_LABEL_MAP[period] ?? ''
   const avgDealDurationDays = stats?.avgDealDurationDays ?? 0
   const currency = useDashboardCurrency(stats?.currency)
-  const otherCurrencyNote = formatOtherCurrencyNote(stats?.otherCurrencyDealCount)
 
   // Kartalar id'lari o'zgarmaydi (foydalanuvchi sozlamalarida saqlanishi mumkin)
   const cards: DashboardMetricCard[] = [
@@ -31,7 +30,7 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
       title: 'Yutilgan bitimlar',
       value: wonDealsCount.toLocaleString(),
       subtitle: formatMoneyFromCents(wonDealsValue, currency),
-      detail: withNote(formatTrendDetail(stats?.wonCountTrend, periodLabel), otherCurrencyNote),
+      detail: withNote(formatTrendDetail(stats?.wonCountTrend, periodLabel), formatOtherCurrencyNote(stats?.otherCurrencyWonCount)),
       colorClassName: 'bg-[#10B981]',
       icon: CheckCircle2,
       onOpen: () => navigateToDeals({ showClosed: 'true', status: 'won', dateField: 'closedAt' }),
@@ -39,12 +38,12 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
     {
       id: 'new_applications',
       title: 'Yangi bitimlar',
-      value: totalDealsCount.toLocaleString(),
-      subtitle: formatMoneyFromCents(totalDealsValue, currency),
-      detail: withNote(formatTrendDetail(stats?.totalOpenCountTrend, periodLabel), otherCurrencyNote),
+      value: createdDealsCount.toLocaleString(),
+      subtitle: formatMoneyFromCents(createdDealsValue, currency),
+      detail: withNote(formatTrendDetail(stats?.createdCountTrend, periodLabel), formatOtherCurrencyNote(stats?.otherCurrencyCreatedCount)),
       colorClassName: 'bg-[#2B7FFF]',
       icon: FilePlus2,
-      onOpen: () => navigateToDeals({ showClosed: 'false', dateField: 'createdAt' }),
+      onOpen: () => navigateToDeals({ showClosed: 'true', dateField: 'createdAt' }),
     },
     {
       id: 'acceptance_rate',

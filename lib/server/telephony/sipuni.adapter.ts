@@ -96,6 +96,11 @@ export async function originateSipuniCall(input: {
     }
 
     const text = await response.text().catch(() => "")
+    const refusal = readRefusal(text)
+    if (refusal) {
+      logger.warn({ accountId: input.accountId, body: text.slice(0, 300) }, "[sip] Sipuni refused the call")
+      return { success: false, accountId: input.accountId, reason: "pbx_request_failed", detail: refusal }
+    }
     const externalCallId = extractCallId(text)
     return {
       success: true,
@@ -115,6 +120,22 @@ export async function originateSipuniCall(input: {
   }
 }
 
+/**
+ * Sipuni rad javobini ham HTTP 200 bilan qaytaradi (JSON'da natija va buyurtma ID'si).
+ * Maydon nomlari hujjatda yozilmagan, shuning uchun faqat aniq rad belgisi xato deb olinadi.
+ */
+function readRefusal(responseBody: string): string | null {
+  let body: Record<string, unknown> | null
+  try {
+    body = JSON.parse(responseBody) as Record<string, unknown> | null
+  } catch {
+    return null
+  }
+  if (!body || typeof body !== "object" || (body.success !== false && !body.error)) return null
+  const message = [body.message, body.error].find((value) => typeof value === "string" && value.trim())
+  return typeof message === "string" ? `Sipuni: ${message.trim().slice(0, 200)}` : "Sipuni qo'ng'iroqni rad etdi"
+}
+
 function extractCallId(responseBody: string): string | null {
   if (!responseBody) return null
   try {
@@ -126,15 +147,31 @@ function extractCallId(responseBody: string): string | null {
   }
 }
 
-const SIPUNI_TYPE_MAP: Record<string, SipWebhookEventType> = {
-  incoming: "call.inbound",
-  inbound: "call.inbound",
-  in: "call.inbound",
-  outgoing: "call.outbound",
-  outbound: "call.outbound",
-  out: "call.outbound",
+type SipuniDirection = NonNullable<SipWebhookPayload["direction"]>
+
+const SIPUNI_DIRECTION_MAP: Record<string, SipuniDirection> = {
+  incoming: "in",
+  inbound: "in",
+  in: "in",
+  outgoing: "out",
+  outbound: "out",
+  out: "out",
+}
+
+/**
+ * Rasmiy format: event 1 = boshlanish, 2 = tugash (status bilan), 3 = javob, 4 = o'tkazishdagi oraliq tugash.
+ * https://doc.sipuni.com/articles/636-640--otpravka-sobytij-http/
+ */
+const SIPUNI_OUTCOME_MAP: Record<string, SipWebhookEventType> = {
   missed: "call.missed",
+  busy: "call.missed",
+  noanswer: "call.missed",
+  cancel: "call.missed",
+  congestion: "call.missed",
+  chanunavail: "call.missed",
+  "3": "call.answered",
   answered: "call.answered",
+  answer: "call.completed",
   completed: "call.completed",
   finished: "call.completed",
   hangup: "call.completed",
@@ -158,20 +195,34 @@ export function normalizeSipuniWebhook(
   const externalCallId = pickString(raw, "callId", "call_id", "id", "uniqueId", "unique_id")
   if (!externalCallId) return null
 
-  const directionRaw =
-    pickString(raw, "direction", "type", "event")?.toLowerCase() ?? ""
-  const statusRaw = pickString(raw, "status")?.toLowerCase() ?? ""
-  const type = resolveSipuniEventType(directionRaw, statusRaw)
-  if (!type) return null
+  const event = pickString(raw, "event")
+  if (event === "4") return null
+
+  const srcType = pickString(raw, "src_type")
+  // 1 = tashqi, 2 = ichki raqam. Ikkalasi ham ichki bo'lsa mijoz yo'q.
+  if (srcType === "2" && pickString(raw, "dst_type") === "2") return null
+
+  const words = [pickString(raw, "status"), pickString(raw, "direction"), pickString(raw, "type"), event].map(
+    (word) => word?.toLowerCase() ?? ""
+  )
+  const outcome = words.map((word) => SIPUNI_OUTCOME_MAP[word]).find(Boolean)
+  let knownDirection = words.map((word) => SIPUNI_DIRECTION_MAP[word]).find(Boolean)
+  if (srcType) knownDirection = srcType === "2" ? "out" : "in"
+  if (!outcome && !knownDirection) return null
+
+  const direction = knownDirection ?? "in"
+  // Mijoz javob bermagan chiquvchi qo'ng'iroq "o'tkazib yuborilgan" emas.
+  const type =
+    direction === "out" && (!outcome || outcome === "call.missed") ? "call.outbound" : outcome ?? "call.inbound"
 
   const phoneNumber =
-    type === "call.inbound" || type === "call.missed"
-      ? pickString(raw, "from", "callerNumber", "caller_number", "number")
-      : pickString(raw, "to", "calledNumber", "called_number", "number")
+    direction === "in"
+      ? pickString(raw, "from", "src_num", "callerNumber", "caller_number", "number")
+      : pickString(raw, "to", "dst_num", "calledNumber", "called_number", "number")
 
   if (!phoneNumber) return null
 
-  const duration = parseDuration(raw["duration"])
+  const duration = parseDuration(raw["duration"]) ?? talkSeconds(raw)
   const occurredAt = resolveOccurredAt(
     pickString(raw, "occurredAt", "occurred_at"),
     raw["timestamp"] ?? raw["time"]
@@ -181,19 +232,20 @@ export function normalizeSipuniWebhook(
     accountId,
     eventId: externalCallId,
     type,
+    direction,
     externalCallId,
     phoneNumber,
     durationSeconds: duration,
     occurredAt,
-    recordingUrl: pickString(raw, "recordUrl", "record_url", "recording_url"),
+    recordingUrl: pickString(raw, "recordUrl", "record_url", "recording_url", "call_record_link"),
   }
 }
 
-function resolveSipuniEventType(direction: string, status: string): SipWebhookEventType | null {
-  if (status === "missed" || direction === "missed") return "call.missed"
-  if (status === "answered") return "call.answered"
-  if (status === "completed" || status === "finished" || status === "hangup") return "call.completed"
-  return SIPUNI_TYPE_MAP[direction] ?? null
+/** Rasmiy formatda davomiylik yo'q: tugash vaqtidan javob vaqti ayiriladi (javobsiz qo'ng'iroqda u 0). */
+function talkSeconds(raw: SipuniWebhookInput): number | undefined {
+  const answeredAt = parseDuration(raw["call_answer_timestamp"])
+  const endedAt = parseDuration(raw["timestamp"])
+  return answeredAt && endedAt && endedAt >= answeredAt ? endedAt - answeredAt : undefined
 }
 
 function parseDuration(value: unknown): number | undefined {

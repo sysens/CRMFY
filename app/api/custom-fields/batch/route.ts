@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = batchSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Yuborilgan ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const { entityType, entityId, values, serviceTypeKey } = parsed.data

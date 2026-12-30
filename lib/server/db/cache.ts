@@ -1,4 +1,5 @@
-import { redis, getWithCache, setWithCache, deleteWithCache, invalidateLocalCache } from "../redis"
+import { logger } from "../logger"
+import { redis, getWithCache, setWithCache, deleteWithCache } from "../redis"
 
 interface QueryCacheOptions {
   ttl?: number
@@ -14,8 +15,9 @@ export const CACHE_STRATEGIES = {
   conversations: { ttl: 30, staleWhileRevalidate: 10 },
   unreadCount: { ttl: 15, staleWhileRevalidate: 5 },
   
-  contacts: { ttl: 300, staleWhileRevalidate: 60 },
-  deals: { ttl: 300, staleWhileRevalidate: 60 },
+  // Qisqa: kanal servislari (Telegram, WhatsApp, telefoniya...) kontaktni keshni tozalamasdan yaratadi
+  contacts: { ttl: 30, staleWhileRevalidate: 10 },
+  deals: { ttl: 30, staleWhileRevalidate: 10 },
   tasks: { ttl: 180, staleWhileRevalidate: 30 },
   
   pipelines: { ttl: 3600, staleWhileRevalidate: 300 },
@@ -45,13 +47,12 @@ export async function cachedQuery<T>(
   const result = await queryFn()
 
   if (result !== null && result !== undefined) {
-    await setWithCache(cacheKey, result, { ex: ttl })
-
-    if (tags.length > 0) {
-      const tagPromises = tags.map((tag) =>
-        redis.sadd(`${CACHE_TAG_PREFIX}${tag}`, cacheKey)
-      )
-      await Promise.all(tagPromises)
+    try {
+      // Teg avval yoziladi: tegsiz qolgan yozuvni keyin tozalab bo'lmaydi
+      await Promise.all(tags.map((tag) => redis.sadd(`${CACHE_TAG_PREFIX}${tag}`, cacheKey)))
+      await setWithCache(cacheKey, result, { ex: ttl })
+    } catch (err) {
+      logger.warn({ err, cacheKey }, "Query cache write failed")
     }
   }
 
@@ -60,18 +61,22 @@ export async function cachedQuery<T>(
 
 export async function invalidateCacheByTag(tag: string): Promise<void> {
   const tagKey = `${CACHE_TAG_PREFIX}${tag}`
-  const keys = await redis.smembers(tagKey)
 
-  if (keys && keys.length > 0) {
-    const pipeline = redis.pipeline()
-    for (const key of keys) {
-      pipeline.del(key as string)
+  try {
+    const keys = await redis.smembers(tagKey)
+
+    if (keys && keys.length > 0) {
+      const pipeline = redis.pipeline()
+      for (const key of keys) {
+        pipeline.del(key as string)
+      }
+      pipeline.del(tagKey)
+      await pipeline.exec()
     }
-    pipeline.del(tagKey)
-    await pipeline.exec()
+  } catch (err) {
+    // Ma'lumot bazaga yozib bo'lingan: Redis uzilishi so'rovni xatoga aylantirmasin
+    logger.error({ err, tag }, "Query cache invalidation failed")
   }
-
-  invalidateLocalCache(`${QUERY_CACHE_PREFIX}*`)
 }
 
 export async function invalidateCacheByKeys(...keys: string[]): Promise<void> {

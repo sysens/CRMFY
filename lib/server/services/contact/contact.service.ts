@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client"
 import {
   PrismaClientKnownRequestError,
   type InputJsonValue,
-} from "@prisma/client/runtime/library"
+} from "@prisma/client/runtime/client"
 import { CustomFieldEntityType, type Provider } from "@/lib/shared/prisma-enums"
 import {
   ContactIdentityInput,
@@ -80,7 +80,8 @@ export function formatName(name?: string | null): string | null {
   return name
     .trim()
     .split(/\s+/)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+    // Faqat kichik harfda yozilgan so'z tuzatiladi: "McDonald", "IT Park", "O'G'LI" foydalanuvchi yozganicha qoladi
+    .map((word) => (word === word.toLowerCase() ? word.charAt(0).toUpperCase() + word.slice(1) : word))
     .join(" ")
 }
 
@@ -375,7 +376,7 @@ export async function assertNoIdentifierConflicts(params: {
   if (normalizedEmail) {
     const conflict = await repo.findContactByEmail(params.workspaceId, normalizedEmail, params.contactId, db)
     if (conflict) {
-      throw new IdentityConflictError("Email already used by another contact")
+      throw new IdentityConflictError("Bu email boshqa kontaktga tegishli")
     }
   }
 
@@ -383,7 +384,7 @@ export async function assertNoIdentifierConflicts(params: {
   if (phoneCandidates.length > 0) {
     const conflict = await repo.findContactByPhoneCandidates(params.workspaceId, phoneCandidates, params.contactId, db)
     if (conflict) {
-      throw new IdentityConflictError("Phone already used by another contact")
+      throw new IdentityConflictError("Bu telefon raqami boshqa kontaktga tegishli")
     }
   }
 
@@ -400,7 +401,7 @@ export async function assertNoIdentifierConflicts(params: {
   if (identityFilters.length) {
     const conflict = await repo.findContactByIdentityFilters(params.workspaceId, identityFilters, params.contactId, db)
     if (conflict) {
-      throw new IdentityConflictError("Identity already linked to another contact")
+      throw new IdentityConflictError("Bu messenger akkaunti boshqa kontaktga ulangan")
     }
   }
 }
@@ -463,13 +464,13 @@ export async function upsertIdentitiesForContact(
     const existingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
 
     if (existingExternal && existingExternal.contactId !== contactId) {
-      throw new IdentityConflictError("Identity already linked to another contact")
+      throw new IdentityConflictError("Bu messenger akkaunti boshqa kontaktga ulangan")
     }
 
     if (normalizedIdentityPhone) {
       const conflict = await repo.findIdentityByPhone(workspaceId, ident.provider, normalizedIdentityPhone, contactId, db)
       if (conflict) {
-        throw new IdentityConflictError("Identity phone already linked to another contact")
+        throw new IdentityConflictError("Messenger akkauntidagi telefon boshqa kontaktga ulangan")
       }
     }
 
@@ -484,7 +485,7 @@ export async function upsertIdentitiesForContact(
         const conflictingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
         if (conflictingExternal) {
           if (conflictingExternal.contactId !== contactId) {
-            throw new IdentityConflictError("Identity already linked to another contact")
+            throw new IdentityConflictError("Bu messenger akkaunti boshqa kontaktga ulangan")
           }
 
           await repo.updateIdentityById(conflictingExternal.id, ident, normalizedIdentityPhone, db)
@@ -500,7 +501,7 @@ export async function upsertIdentitiesForContact(
             db,
           )
           if (conflictingPhone) {
-            throw new IdentityConflictError("Identity phone already linked to another contact")
+            throw new IdentityConflictError("Messenger akkauntidagi telefon boshqa kontaktga ulangan")
           }
         }
       }

@@ -4,6 +4,7 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { recordAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { validationError } from "@/lib/server/responses"
 import { automationRuleService } from "@/lib/server/services/automation-rule"
 import { createAutomationRulePayloadSchema } from "@/lib/server/services/automation-rule/automation-rule.schemas"
 
@@ -49,9 +50,7 @@ export async function POST(req: NextRequest) {
   }
 
   const parsed = createAutomationRulePayloadSchema.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
-  }
+  if (!parsed.success) return validationError(parsed.error)
 
   const {
     actions,

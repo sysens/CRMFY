@@ -1,4 +1,5 @@
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import { getDynamicFieldPrefix, getWorkflowFields } from "@/lib/shared/workflow-fields"
 import type { WorkflowNodeInput, WorkflowNodeType, WorkflowTriggerType } from "./workflow.types"
 import { WORKFLOW_EDUCATION_TRIGGER_TYPES, WORKFLOW_UNSUPPORTED_NODE_TYPES } from "./workflow.types"
 
@@ -75,48 +76,71 @@ function getJsonValue(config: JsonObject, key: string): JsonValue | null {
   return key in config ? config[key] : null
 }
 
-function validateNodeConfig(type: WorkflowNodeType, config: JsonObject): string | null {
+function validateTarget(config: JsonObject): string | null {
+  return config.targetType === "user" && !getStringValue(config, "userId")
+    ? "\"Aniq xodim\" tanlangan qadamda xodim ko'rsatilishi kerak"
+    : null
+}
+
+/** Noma'lum maydonli shart doim "yo'q" bo'ladi, noma'lum maydonni o'zgartirish esa har safar xato beradi. */
+function validateField(type: "condition" | "set_field", config: JsonObject, triggerType: WorkflowTriggerType): string | null {
+  const field = getStringValue(config, "field") ?? ""
+  const prefix = type === "condition" ? getDynamicFieldPrefix(field) : null
+  if (prefix ? field.length > prefix.length : Object.keys(getWorkflowFields(type, triggerType)).includes(field)) {
+    return null
+  }
+  return type === "condition"
+    ? `"Shart" qadamidagi "${field}" maydoni bu trigger yozuvida yo'q`
+    : `"Maydonni o'zgartirish" qadamida "${field}" maydonini bu trigger yozuvida o'zgartirib bo'lmaydi`
+}
+
+function validateNodeConfig(type: WorkflowNodeType, config: JsonObject, triggerType: WorkflowTriggerType): string | null {
   switch (type) {
     case "send_email":
       return getStringValue(config, "subject") && getStringValue(config, "message")
         ? null
-        : "Email node uchun subject va message majburiy"
+        : "\"Email yuborish\" qadamida mavzu va matn to'ldirilishi kerak"
     case "send_notification":
       return getStringValue(config, "title") && getStringValue(config, "message")
-        ? null
-        : "Notification node uchun title va message majburiy"
+        ? validateTarget(config)
+        : "\"Bildirishnoma\" qadamida sarlavha va matn to'ldirilishi kerak"
     case "send_telegram":
-      return getStringValue(config, "message") ? null : "Telegram node uchun message majburiy"
+      return getStringValue(config, "message") ? null : "\"Telegram xabar\" qadamida matn to'ldirilishi kerak"
     case "wait": {
       const minutes = getNumberValue(config, "minutes")
-      return minutes !== null && minutes > 0 ? null : "Wait node uchun minutes > 0 bo'lishi kerak"
+      return minutes !== null && minutes > 0 ? null : "\"Kutish\" qadamida vaqt 0 dan katta bo'lishi kerak"
     }
     case "condition":
       return getStringValue(config, "field") && getStringValue(config, "operator") && getJsonValue(config, "value") !== null
-        ? null
-        : "Condition node uchun field, operator va value majburiy"
+        ? validateField(type, config, triggerType)
+        : "\"Shart\" qadamida maydon, taqqoslash va qiymat to'ldirilishi kerak"
     case "assign_user":
       return getStringValue(config, "userId") || getStringValue(config, "targetType")
         ? null
-        : "Assign user node uchun userId yoki targetType majburiy"
+        : "\"Xodimga biriktirish\" qadamida xodim tanlanishi kerak"
     case "update_status":
-      return getStringValue(config, "status") ? null : "Update status node uchun status majburiy"
+      return getStringValue(config, "status") ? null : "\"Status o'zgartirish\" qadamida status tanlanishi kerak"
     case "create_task":
-      return getStringValue(config, "title") ? null : "Create task node uchun title majburiy"
+      return getStringValue(config, "title") ? validateTarget(config) : "\"Vazifa yaratish\" qadamida sarlavha to'ldirilishi kerak"
     case "set_field":
       return getStringValue(config, "field") && getJsonValue(config, "value") !== null
-        ? null
-        : "Set field node uchun field va value majburiy"
+        ? validateField(type, config, triggerType)
+        : "\"Maydonni o'zgartirish\" qadamida maydon va qiymat to'ldirilishi kerak"
     case "webhook":
-      return getStringValue(config, "url") ? null : "Webhook node uchun url majburiy"
+      return getStringValue(config, "url") ? null : "\"Webhook\" qadamida manzil to'ldirilishi kerak"
     case "approval":
       return getStringValue(config, "title")
-        ? null
-        : "Approval node uchun title majburiy"
-    case "request_form":
-      return getStringValue(config, "title") && getJsonValue(config, "formSchema") !== null
-        ? null
-        : "Request form node uchun title va formSchema majburiy"
+        ? validateTarget(config)
+        : "\"Tasdiqlash\" qadamida sarlavha to'ldirilishi kerak"
+    case "request_form": {
+      const formSchema = getJsonValue(config, "formSchema")
+      if (!getStringValue(config, "title") || formSchema === null) {
+        return "\"Forma so'rash\" qadamida sarlavha va forma sxemasi to'ldirilishi kerak"
+      }
+      return typeof formSchema === "object" && !Array.isArray(formSchema)
+        ? validateTarget(config)
+        : "Forma sxemasi JSON obyekt bo'lishi kerak, masalan {\"fields\":[...]}"
+    }
     default:
       return null
   }
@@ -152,7 +176,11 @@ function hasCycle(nodes: WorkflowNodeInput[]): boolean {
   return nodes.some((node) => visit(node.id))
 }
 
-export function validateWorkflowNodes(nodes: WorkflowNodeInput[], requireComplete: boolean): string | null {
+export function validateWorkflowNodes(
+  nodes: WorkflowNodeInput[],
+  requireComplete: boolean,
+  triggerType: WorkflowTriggerType
+): string | null {
   if (requireComplete && nodes.length === 0) {
     return "Faol workflow uchun kamida bitta qadam bo'lishi kerak"
   }
@@ -172,15 +200,18 @@ export function validateWorkflowNodes(nodes: WorkflowNodeInput[], requireComplet
     if (node.nextNodes.includes(node.id)) {
       return "Workflow node o'ziga o'zi bog'lanishi mumkin emas"
     }
-    if (node.type !== "condition" && node.nextNodes.length > 1) {
+    if (node.type !== "condition" && node.type !== "approval" && node.nextNodes.length > 1) {
       return "Oddiy node faqat bitta keyingi qadamga ega bo'lishi mumkin"
     }
-    if (node.type === "condition" && node.nextNodes.length > 2) {
-      return "Condition node ko'pi bilan ikkita keyingi qadamga ega bo'lishi mumkin"
+    if (node.nextNodes.length > 2) {
+      return "Condition va approval node ko'pi bilan ikkita keyingi qadamga ega bo'lishi mumkin"
     }
 
     if (requireComplete) {
-      const configError = validateNodeConfig(node.type, node.config)
+      if (node.type === "condition" && node.nextNodes.length === 0) {
+        return "Shart qadamida kamida bitta tarmoq (\"Ha\" yoki \"Yo'q\") tanlanishi kerak"
+      }
+      const configError = validateNodeConfig(node.type, node.config, triggerType)
       if (configError) {
         return configError
       }
@@ -188,7 +219,7 @@ export function validateWorkflowNodes(nodes: WorkflowNodeInput[], requireComplet
   }
 
   if (hasCycle(nodes)) {
-    return "Workflow grafigida cycle bo'lishi mumkin emas"
+    return "Qadamlar aylanib qolgan: tarmoq oldingi qadamga qaytmasligi kerak"
   }
 
   return null

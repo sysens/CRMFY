@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
@@ -58,11 +59,23 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
 
     return purgeResult
+  }).catch((error: unknown) => {
+    // Umumiy handler P2003 ni "Bog'liq yozuv topilmadi" deb ko'rsatadi — bu yerda sabab aksincha
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2003") return null
+    throw error
   })
+
+  if (!result) {
+    return conflict(
+      "Butunlay o'chirib bo'lmaydi: bu elementga bog'langan yozuvlar bor. Bog'langan bitim, lid, vazifa, eslatma va arizalarni, jumladan savatchadagilarini ham, avval butunlay o'chiring. Suhbati, to'lovi yoki hujjati bor element savatchada qoladi."
+    )
+  }
 
   if (result.count === 0 && result.skipped.length > 0) {
     return conflict(
-      "Butunlay o'chirib bo'lmaydi: bu element hali bitimlar, veb-formalar, lidlar yoki avtomatlashtirish qoidalari tomonidan ishlatilmoqda. Avval ularni boshqa voronka/bosqichga ko'chiring yoki o'chiring."
+      type === "contact"
+        ? "Butunlay o'chirib bo'lmaydi: bu kontaktda arizalar bor va ular ham o'chib ketardi. Kontakt savatchada qoldirildi."
+        : "Butunlay o'chirib bo'lmaydi: bu element hali bitimlar, veb-formalar, lidlar yoki avtomatlashtirish qoidalari tomonidan ishlatilmoqda. Avval ularni boshqa voronka/bosqichga ko'chiring yoki o'chiring."
     )
   }
 

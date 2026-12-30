@@ -31,7 +31,7 @@ updates:
         dependency-type: "development"
         update-types: ["minor", "patch"]
     ignore:
-      # Prisma major (7.x) migratsiyasi alohida reja bilan qilinadi.
+      # Prisma 8 boshqa mahsulot (`@prisma/client` 7.x da to'xtagan): 7.x da qolamiz.
       - dependency-name: "prisma"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@prisma/*"

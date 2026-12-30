@@ -10,7 +10,7 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
-import { withSWRCache } from "@/lib/server/cache"
+import { getDashboardCacheVersion, withSWRCache } from "@/lib/server/cache"
 import { badRequest, jsonSuccess } from "@/lib/server/responses"
 import { resolveDashboardAccess, scopeKey } from "@/lib/server/services/dashboard/access"
 import { fetchEmployeePresenceHeatmap } from "@/lib/server/services/dashboard/presence-heatmap"
@@ -36,15 +36,18 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   }
 
   const workspaceId = auth.workspace.id
-  const [access, timeZone] = await Promise.all([
+  const [access, timeZone, cacheVersion] = await Promise.all([
     resolveDashboardAccess(auth),
     getWorkspaceTimeZone(workspaceId),
+    // Qo'shilgan yoki olib tashlangan xodim ro'yxatda darhol aks etadi
+    getDashboardCacheVersion(workspaceId),
   ])
   const branchIdFilter = parsed.data.branchId
 
   const cacheKey = [
     "dashboard:presence-heatmap:v1",
     workspaceId,
+    cacheVersion,
     branchIdFilter || "all",
     timeZone,
     `p=${scopeKey(access.canManageWorkspace, auth.user.id)}`,

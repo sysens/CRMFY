@@ -4,6 +4,7 @@ import http, { type IncomingMessage } from "http"
 import https, { type RequestOptions as HttpsRequestOptions } from "https"
 import net, { type LookupFunction } from "net"
 
+import { setCache } from "./cache"
 import { prisma } from "./db"
 import { logger } from "./logger"
 import { createQueue } from "./queue"
@@ -15,6 +16,20 @@ export const WEBHOOK_DELIVERY_QUEUE = "webhook-delivery"
 export const MAX_WEBHOOK_SUBSCRIPTIONS_PER_WORKSPACE = 50
 
 const WEBHOOK_TIMEOUT_MS = 10_000
+/** Qabul qiluvchi server qayta ishga tushishi yoki yangilanishi uchun yetarli kutish: 1 daqiqa, 5 daqiqa, 30 daqiqa, 2 soat. */
+const WEBHOOK_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000]
+const WEBHOOK_LAST_FAILURE_TTL_SECONDS = 30 * 24 * 60 * 60
+
+/** Barcha urinishlardan keyin ham yetkazilmagan oxirgi xabar. */
+export interface WebhookLastFailure {
+  at: string
+  error: string
+}
+
+// shortcut: faqat oxirgi xato Redis'da turadi, yetkazishlar tarixi kerak bo'lsa jadval qo'shiladi.
+export function webhookLastFailureKey(subscriptionId: string): string {
+  return `webhook:last-failure:${subscriptionId}`
+}
 const WEBHOOK_USER_AGENT = "CRMFY-Webhooks/1.0"
 
 export interface WebhookDeliveryPayload {
@@ -364,21 +379,21 @@ export function validateWebhookTargetUrl(rawUrl: string): WebhookUrlValidationRe
   try {
     parsed = new URL(rawUrl)
   } catch {
-    return { ok: false, error: "Invalid webhook URL" }
+    return { ok: false, error: "Webhook manzili noto'g'ri" }
   }
 
   const allowInsecure = process.env.WEBHOOK_ALLOW_INSECURE === "true"
   if (parsed.protocol !== "https:" && !(allowInsecure && parsed.protocol === "http:")) {
-    return { ok: false, error: "Insecure webhook URL" }
+    return { ok: false, error: "Webhook manzili https:// bilan boshlanishi kerak" }
   }
 
   if (parsed.username || parsed.password) {
-    return { ok: false, error: "Webhook URL must not include credentials" }
+    return { ok: false, error: "Webhook manzilida login yoki parol bo'lmasligi kerak" }
   }
 
   const host = normalizeHost(parsed.hostname)
   if (isBlockedHostname(host) || (net.isIP(host) && isBlockedIpAddress(host))) {
-    return { ok: false, error: "Blocked webhook host" }
+    return { ok: false, error: "Ichki yoki mahalliy tarmoq manziliga webhook yuborib bo'lmaydi" }
   }
 
   return { ok: true, url: parsed }
@@ -444,7 +459,7 @@ export function postWebhookRequest(request: WebhookHttpRequest): Promise<Webhook
     const req = isHttps ? https.request(options, onResponse) : http.request(options, onResponse)
 
     const timer = setTimeout(() => {
-      req.destroy(new Error(`Webhook request timed out after ${request.timeoutMs}ms`))
+      req.destroy(new Error(`Server ${request.timeoutMs / 1000} soniyada javob bermadi`))
     }, request.timeoutMs)
 
     req.on("error", (error: Error) => {
@@ -599,9 +614,16 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
   const body = JSON.stringify(delivery.event)
   const idempotencyKey = `${delivery.subscriptionId}:${delivery.event.name}:${delivery.event.timestamp}:${delivery.event.entityId ?? ""}`
 
-  const fail = (error: string, extra: { status?: number; retryable?: boolean } = {}): WebhookDeliveryResult => {
+  const fail = async (
+    error: string,
+    extra: { status?: number; retryable?: boolean } = {}
+  ): Promise<WebhookDeliveryResult> => {
     const retryable = extra.retryable ?? true
     if (!retryable) nonRetryableDeliveries.add(delivery)
+    if (!retryable || delivery.attempt >= delivery.maxAttempts) {
+      const failure: WebhookLastFailure = { at: new Date().toISOString(), error }
+      await setCache(webhookLastFailureKey(delivery.subscriptionId), failure, WEBHOOK_LAST_FAILURE_TTL_SECONDS)
+    }
     return {
       success: false,
       error,
@@ -620,7 +642,9 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
     const secretResolution = await resolveWebhookDeliverySecret(delivery)
     if (!secretResolution.ok) {
       logger.warn({ subscriptionId: delivery.subscriptionId, error: secretResolution.error }, "[webhooks] delivery skipped")
-      return fail(secretResolution.error, { retryable: false })
+      // Obuna o'chirilgan yoki yo'q: bu yetkazish xatosi emas, haqiqiy oxirgi xatoni almashtirmaydi.
+      nonRetryableDeliveries.add(delivery)
+      return { success: false, error: secretResolution.error, retryable: false }
     }
 
     const response = await webhookTransport({
@@ -645,7 +669,7 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
         { subscriptionId: delivery.subscriptionId, status: response.status },
         "[webhooks] redirect response not followed"
       )
-      return fail(`Redirect not allowed (HTTP ${response.status})`, { status: response.status, retryable: false })
+      return fail(`Server boshqa manzilga yo'naltirdi (HTTP ${response.status})`, { status: response.status, retryable: false })
     }
 
     if (response.status >= 200 && response.status < 300) {
@@ -658,9 +682,13 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
   } catch (err) {
     if (isWebhookBlockedAddressError(err)) {
       logger.warn({ subscriptionId: delivery.subscriptionId }, "[webhooks] blocked private host")
-      return fail("Blocked webhook host", { retryable: false })
+      return fail("Ichki yoki mahalliy tarmoq manziliga webhook yuborib bo'lmaydi", { retryable: false })
     }
-    const message = err instanceof Error ? err.message : "Unknown error"
+    // Tarmoq xatosining matni inglizcha yoki bo'sh bo'ladi (bir necha IP'li host) — sababini kodi bildiradi.
+    const code = (err as NodeJS.ErrnoException | null)?.code
+    const message = code
+      ? `Serverga ulanib bo'lmadi (${code})`
+      : (err instanceof Error && err.message) || "Noma'lum xato"
     logger.warn({ err, subscriptionId: delivery.subscriptionId }, "[webhooks] delivery error")
     return fail(message)
   }
@@ -711,7 +739,7 @@ export async function scheduleRetry(delivery: WebhookDeliveryPayload): Promise<v
   }
 
   const nextAttempt = delivery.attempt + 1
-  const backoffMs = Math.min(1000 * Math.pow(2, delivery.attempt), 60_000)
+  const backoffMs = WEBHOOK_RETRY_DELAYS_MS[Math.min(delivery.attempt, WEBHOOK_RETRY_DELAYS_MS.length) - 1]
 
   const retryDelivery: WebhookDeliveryPayload = {
     ...delivery,

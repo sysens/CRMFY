@@ -12,8 +12,9 @@ export async function findNotes(filters: NoteFilters) {
   const { workspaceId, contactId, dealId, leadId } = filters
 
   return prisma.note.findMany({
-    where: { 
+    where: {
       workspaceId,
+      deletedAt: null,
       ...(contactId && { contactId }),
       ...(dealId && { dealId }),
       ...(leadId && { leadId }),
@@ -25,7 +26,7 @@ export async function findNotes(filters: NoteFilters) {
 
 export async function findNoteById(id: string, workspaceId: string) {
   return prisma.note.findFirst({
-    where: { id, workspaceId },
+    where: { id, workspaceId, deletedAt: null },
     include: { author: { select: authorSelect } },
   })
 }

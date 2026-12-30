@@ -49,6 +49,8 @@ export async function resolveEducationPreference(params: {
   universityId?: string | null
   facultyId?: string | null
   programId?: string | null
+  /** Tahrirlanayotgan yozuvdagi tanlov: keyin nofaol qilingani o'zgarmasa, qolgan maydonlarni saqlashga xalaqit bermaydi */
+  current?: { universityId?: string | null; programId?: string | null }
   db?: DbClient
 }): Promise<{
   universityId: string | null
@@ -60,6 +62,7 @@ export async function resolveEducationPreference(params: {
     universityId,
     facultyId,
     programId,
+    current,
     db = prisma,
   } = params
 
@@ -129,10 +132,10 @@ export async function resolveEducationPreference(params: {
   if (normalizedProgramId && !program) {
     throw new Error("program_not_found")
   }
-  if (university && !university.isActive) {
+  if (university && !university.isActive && university.id !== current?.universityId) {
     throw new Error("university_inactive")
   }
-  if (program && !program.isActive) {
+  if (program && !program.isActive && program.id !== current?.programId) {
     throw new Error("program_inactive")
   }
 

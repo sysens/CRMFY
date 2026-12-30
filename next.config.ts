@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 import path from "path";
-import { withSentryConfig } from "@sentry/nextjs";
+import { withSentryConfig } from "@sentry/nextjs/config";
 import { getDevelopmentOrigins } from "./lib/shared/dev-origins";
 
 const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
@@ -47,7 +47,13 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname)
   },
-  serverExternalPackages: ['pdf-parse', 'pdf2json'],
+  // AGENTS.md is maintained by hand: without these two, `next dev` writes its own blocks into it.
+  agentRules: false,
+  experimental: {
+    agentUpgrade: false,
+  },
+  // Baileys: its core reads a .wasm file next to its own module at import, which bundling would move.
+  serverExternalPackages: ['pdf-parse', 'pdf2json', '@whiskeysockets/baileys'],
   headers: async () => [
     {
       source: '/(.*)',
@@ -56,8 +62,9 @@ const nextConfig: NextConfig = {
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'X-XSS-Protection', value: '1; mode=block' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        // proxy.ts bilan bir xil qiymat: softphone (SIP/Utel) uchun mikrofon faqat o'z originiga ruxsat.
-        { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(), payment=(), usb=()' },
+        // proxy.ts bilan bir xil qiymat: softphone (SIP/Utel) uchun mikrofon va chatdagi "Joylashuv" uchun
+        // geolokatsiya faqat o'z originiga ruxsat.
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(self), geolocation=(self), payment=(), usb=()' },
         // HSTS faqat productionda (lokal http/https dev hostlarini "qulflab" qo'ymaslik uchun).
         ...(process.env.NODE_ENV === 'production'
           ? [{ key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains; preload' }]

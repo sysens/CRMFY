@@ -5,6 +5,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { orgStructureService } from "@/lib/server/services"
+import { withOrgStructureErrors } from "../org-structure/_errors"
 
 const createDepartmentSchema = z.object({
   branchId: z.string().trim().min(1),
@@ -39,12 +40,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
-  const orgUnit = await orgStructureService.create({
-    workspaceId: auth.workspace.id,
-    type: "DEPARTMENT",
-    name: parsed.data.name,
-    branchId: parsed.data.branchId,
-  })
+  return withOrgStructureErrors(async () => {
+    const orgUnit = await orgStructureService.create({
+      workspaceId: auth.workspace.id,
+      type: "DEPARTMENT",
+      name: parsed.data.name,
+      branchId: parsed.data.branchId,
+    })
 
-  return jsonSuccess({ department: { id: orgUnit.compatibility.departmentId, branchId: parsed.data.branchId, name: orgUnit.name } }, 201)
+    return jsonSuccess({ department: { id: orgUnit.compatibility.departmentId, branchId: parsed.data.branchId, name: orgUnit.name } }, 201)
+  })
 })

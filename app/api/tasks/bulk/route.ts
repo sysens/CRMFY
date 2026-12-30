@@ -5,9 +5,9 @@ import { getAuth } from "@/lib/server/auth"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { emitEvent } from "@/lib/server/events"
 import { bumpDashboardCacheVersion } from "@/lib/server/cache"
-import { TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { recordTaskStatusChange } from "@/lib/server/services/task/task-status-events"
+import { silencePastReminders } from "@/lib/server/services/task/task.repository"
 const MAX_BULK_ITEMS = 100
 
 type BulkTaskRow = {
@@ -30,6 +30,19 @@ const bulkActionSchema = z.object({
   reorderOffset: z.number().int().min(0).max(10_000).optional(),
 })
 
+function invalidBulkBody(error: z.ZodError) {
+  const tooMany = error.issues.some((issue) => issue.code === "too_big" && issue.path.join(".") === "ids")
+  return NextResponse.json(
+    {
+      error: tooMany
+        ? `Bir martada ko'pi bilan ${MAX_BULK_ITEMS} ta vazifani tanlash mumkin`
+        : "So'rov ma'lumotlari noto'g'ri",
+      issues: error.flatten(),
+    },
+    { status: 400 }
+  )
+}
+
 function isParticipant(task: BulkTaskRow, userId: string): boolean {
   return task.ownerId === userId || (task.assignees ?? []).some((assignee) => assignee.id === userId)
 }
@@ -45,9 +58,7 @@ export async function PATCH(req: NextRequest) {
   }
 
   const parsed = bulkActionSchema.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) {
-    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
-  }
+  if (!parsed.success) return invalidBulkBody(parsed.error)
 
   const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
   if (uniqueIds.length === 0) {
@@ -72,22 +83,27 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Bitta yoki bir nechta vazifa topilmadi" }, { status: 404 })
   }
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
-  if (!canEditAllTasks) {
-    // Mas'ul yoki ijrochi bo'lgan vazifalar bilan ishlash mumkin
-    const hasForeignTask = tasks.some((task: BulkTaskRow) => !isParticipant(task, auth.user.id))
-    if (hasForeignTask) {
-      return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
-    }
+  // Mas'ul yoki ijrochi bo'lgan vazifalar bilan ishlash mumkin
+  const editableIds = new Set(
+    tasks.filter((task) => canEditAllTasks || isParticipant(task, auth.user.id)).map((task) => task.id)
+  )
+  // Ustunda hamkasblar vazifalari ham turadi: tartiblashda ular o'tkazib yuboriladi (`count` kam bo'ladi)
+  if (!reorder && editableIds.size < tasks.length) {
+    return NextResponse.json({ error: "Bitta yoki bir nechta vazifaga kirish huquqi yo'q" }, { status: 403 })
   }
 
   if (reorder) {
     // Faqat tartib (sortOrder) o'zgaradi — vazifalarning muddati (dueAt) saqlanib qoladi
     const results = await prisma.$transaction(
-      uniqueIds.map((taskId, index) =>
-        prisma.task.updateMany({
-          where: { id: taskId, workspaceId, deletedAt: null },
-          data: { sortOrder: reorderOffset + index },
-        })
+      uniqueIds.flatMap((taskId, index) =>
+        editableIds.has(taskId)
+          ? [
+              prisma.task.updateMany({
+                where: { id: taskId, workspaceId, deletedAt: null },
+                data: { sortOrder: reorderOffset + index },
+              }),
+            ]
+          : []
       )
     )
     await bumpDashboardCacheVersion(workspaceId)
@@ -102,6 +118,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ count: 0 })
     }
 
+    if (!done) await silencePastReminders(changedIds, workspaceId)
     const completedAt = done ? new Date() : null
     const result = await prisma.task.updateMany({
       where: {
@@ -123,26 +140,7 @@ export async function PATCH(req: NextRequest) {
 
     await bumpDashboardCacheVersion(workspaceId)
 
-    await Promise.all(
-      changedTasks.map((task) =>
-        emitEvent({
-          name: "task.status_changed",
-          workspaceId,
-          entityType: TimelineEntityType.task,
-          entityId: task.id,
-          payload: {
-            taskId: task.id,
-            dealId: task.dealId,
-            contactId: task.contactId,
-            status: done ? "completed" : "reopened",
-            isDone: done,
-            title: task.title,
-            taskType: task.type,
-            ownerId: task.ownerId,
-          },
-        })
-      )
-    )
+    await Promise.all(changedTasks.map((task) => recordTaskStatusChange(workspaceId, task, done)))
 
     return NextResponse.json({ count: result.count })
   }
@@ -161,9 +159,7 @@ export async function DELETE(req: NextRequest) {
   }
 
   const parsed = bulkActionSchema.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) {
-    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
-  }
+  if (!parsed.success) return invalidBulkBody(parsed.error)
 
   const uniqueIds = Array.from(new Set(parsed.data.ids.map((id) => id.trim()).filter((id) => id.length > 0)))
   if (uniqueIds.length === 0) {

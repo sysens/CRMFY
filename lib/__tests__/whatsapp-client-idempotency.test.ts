@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 const contactIdentityFindUnique = vi.fn()
 const contactIdentityFindFirst = vi.fn()
@@ -54,6 +54,7 @@ vi.mock("@/lib/server/db", () => {
     conversation: {
       upsert: conversationUpsert,
       update: conversationUpdate,
+      updateMany: vi.fn(async () => ({ count: 1 })),
     },
     message: {
       create: messageCreate,
@@ -68,6 +69,8 @@ vi.mock("@/lib/server/db", () => {
     },
   }
 })
+
+vi.mock("@/lib/server/queue", () => ({ createQueue: () => ({ add: vi.fn() }) }))
 
 vi.mock("@/lib/server/lead-sources", () => ({
   ensureLeadSource,
@@ -218,7 +221,7 @@ describe("WhatsApp client idempotency", () => {
         data: expect.objectContaining({
           contactId: "contact-existing",
           externalId: "998901234567@s.whatsapp.net",
-          phone: "998901234567",
+          phone: "+998901234567",
         }),
       })
     )
@@ -226,6 +229,10 @@ describe("WhatsApp client idempotency", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           unreadCount: { increment: 1 },
+          archivedAt: null,
+          deletedAt: null,
+          slaStatus: "ok",
+          slaBreachAt: new Date(incomingInput().messageAt.getTime() + 3_600_000),
         }),
       })
     )
@@ -236,5 +243,32 @@ describe("WhatsApp client idempotency", () => {
       provider: "whatsapp",
       providerLabel: "WhatsApp",
     })
+  })
+
+  it("attaches the chat to the CRM contact saved with a + phone instead of creating a duplicate", async () => {
+    contactIdentityFindUnique.mockResolvedValue(null)
+    contactFindFirst.mockImplementation(async ({ where }) =>
+      where.phone.in.includes("+998901234567") ? { id: "contact-crm", avatarUrl: null } : null
+    )
+
+    const { simulateIncomingWhatsAppWebMessage } = await import("@/lib/server/whatsapp-client")
+
+    const result = await simulateIncomingWhatsAppWebMessage(incomingInput())
+
+    expect(result.contactId).toBe("contact-crm")
+    expect(contactCreate).not.toHaveBeenCalled()
+  })
+
+  it("does not match by phone and stores none for a LID chat without a known number", async () => {
+    contactIdentityFindUnique.mockResolvedValue(null)
+
+    const { simulateIncomingWhatsAppWebMessage } = await import("@/lib/server/whatsapp-client")
+
+    await simulateIncomingWhatsAppWebMessage({ ...incomingInput(), senderJid: "78023030218781@lid" })
+
+    expect(contactFindFirst).not.toHaveBeenCalled()
+    expect(contactCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ phone: null }) })
+    )
   })
 })

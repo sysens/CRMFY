@@ -4,7 +4,6 @@
 import React from 'react';
 import { Sidebar, View } from './Sidebar';
 import { Header } from './Header';
-import { CommandPalette } from './CommandPalette';
 import {
   SidebarInset,
   SidebarProvider,
@@ -41,8 +40,6 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
             currentView={currentView}
             onNavigate={onNavigate}
           />
-
-          <CommandPalette />
 
           <SidebarInset className="min-h-screen bg-transparent">
 

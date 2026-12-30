@@ -16,9 +16,9 @@ import { isServiceTypeAllowedForEntity } from "@/lib/server/custom-field-service
 
 const createSchema = z.object({
   entityType: z.nativeEnum(CustomFieldEntityType),
-  serviceTypeId: z.string().trim().min(1).max(191),
-  key: z.string().regex(/^[a-zA-Z0-9_-]+$/).min(1),
-  label: z.string().trim().min(1),
+  serviceTypeId: z.string().trim().min(1, "Xizmat yo'nalishini tanlang").max(191),
+  key: z.string().regex(/^[\p{L}\p{N}_-]+$/u, "Maydon nomida kamida bitta harf yoki raqam bo'lishi kerak"),
+  label: z.string().trim().min(1, "Maydon nomini kiriting"),
   type: z.nativeEnum(CustomFieldType),
   options: z.array(z.string()).optional(),
   required: z.boolean().optional(),
@@ -104,7 +104,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(parsed.error.issues[0].message,parsed.error.flatten() as Record<string, unknown>)
   }
 
   const body = parsed.data
@@ -114,14 +114,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     (body.type === CustomFieldType.single_select || body.type === CustomFieldType.multi_select) &&
     options.length === 0
   ) {
-    return badRequest("Options are required for select fields")
+    return badRequest("Tanlov maydonlari uchun variantlar kerak")
   }
 
   if (
     !(body.type === CustomFieldType.single_select || body.type === CustomFieldType.multi_select) &&
     options.length > 0
   ) {
-    return badRequest("Options only valid for select fields")
+    return badRequest("Variantlar faqat tanlov maydonlariga kiritiladi")
   }
 
   const serviceType = await prisma.serviceType.findFirst({
@@ -135,10 +135,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     },
   })
   if (!serviceType) {
-    return badRequest("Service type not found")
+    return badRequest("Xizmat yo'nalishi topilmadi")
   }
   if (!isServiceTypeAllowedForEntity({ entityType: body.entityType, serviceTypeKey: serviceType.key })) {
-    return badRequest("Selected service type is not allowed for this entity")
+    return badRequest("Tanlangan xizmat yo'nalishi bu bo'lim uchun mos emas")
   }
 
   try {
@@ -166,7 +166,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   } catch (err) {
     const prismaError = err as Error & { code?: string }
     if (prismaError.code === "P2002") {
-      return conflict("Field key already exists for this entity and service type")
+      return conflict("Bu xizmat yo'nalishida shunday nomli maydon allaqachon bor")
     }
     throw err
   }

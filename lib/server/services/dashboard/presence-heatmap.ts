@@ -7,6 +7,7 @@ import {
   startOfZonedYear,
   zonedDayKey,
 } from "@/lib/server/services/analytics/time-zone"
+import { resolveLivePresence } from "@/lib/server/services/presence/presence.types"
 import { MS_PER_MINUTE } from "./constants"
 import type {
   EmployeePresenceHeatmapDay,
@@ -27,6 +28,7 @@ interface WorkspaceMemberPresenceRow {
 interface CurrentPresenceRow {
   userId: string
   status: PresenceStatus
+  updatedAt: Date
 }
 
 interface PresenceTimelineRow {
@@ -58,10 +60,6 @@ function resolveStatusFromAction(action: string): PresenceStatus {
     default:
       return "OFFLINE"
   }
-}
-
-function isWorkStatus(status: PresenceStatus): boolean {
-  return status === "ONLINE" || status === "AWAY"
 }
 
 function formatLocalTime(date: Date, timeZone: string): string {
@@ -172,7 +170,7 @@ async function findLastLogsBefore(
     WHERE p."workspaceId" = ${workspaceId}
       AND p."userId" IN (${Prisma.join(userIds)})
       AND p."timestamp" < (${before.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-    ORDER BY p."userId", p."timestamp" DESC
+    ORDER BY p."userId", p."timestamp" DESC, p."id" DESC
   `)
 }
 
@@ -212,7 +210,7 @@ export async function fetchEmployeePresenceHeatmap(
         workspaceId: filters.workspaceId,
         userId: { in: userIds },
       },
-      select: { userId: true, status: true },
+      select: { userId: true, status: true, updatedAt: true },
     }),
     prisma.presenceLog.findMany({
       where: {
@@ -220,13 +218,14 @@ export async function fetchEmployeePresenceHeatmap(
         userId: { in: userIds },
         timestamp: { gte: start, lte: intervalEnd },
       },
-      orderBy: [{ userId: "asc" }, { timestamp: "asc" }],
+      // Avtomatik CLOCK_OUT oldingi log bilan bir vaqtda bo'lishi mumkin — id (cuid) yozilish tartibini saqlaydi
+      orderBy: [{ userId: "asc" }, { timestamp: "asc" }, { id: "asc" }],
       select: { userId: true, action: true, timestamp: true },
     }),
     findLastLogsBefore(filters.workspaceId, userIds, start),
   ])) as [CurrentPresenceRow[], PresenceTimelineRow[], PresenceTimelineRow[]]
 
-  const statusByUser = new Map(currentPresences.map((presence) => [presence.userId, presence.status]))
+  const presenceByUser = new Map(currentPresences.map((presence) => [presence.userId, presence]))
   const priorStatusByUser = new Map(priorLogs.map((log) => [log.userId, resolveStatusFromAction(log.action)]))
   const logsByUser = groupTimelineRows(intervalLogs)
 
@@ -235,14 +234,15 @@ export async function fetchEmployeePresenceHeatmap(
   const employees = uniqueMembers.map((member) => {
     const activitiesByDate = buildEmptyYearActivities(dayKeys)
     const logs = logsByUser.get(member.userId) ?? []
+    const live = resolveLivePresence(presenceByUser.get(member.userId), now)
     let currentStatus = priorStatusByUser.get(member.userId) ?? "OFFLINE"
     let cursor = start
 
     for (const log of logs) {
-      if (isWorkStatus(currentStatus)) {
+      // Tanaffus ish vaqtiga qo'shilmaydi — u alohida "Pauzalar" bo'lib ko'rinadi
+      if (currentStatus === "ONLINE") {
         addWorkMinutes(activitiesByDate, cursor, log.timestamp, timeZone)
-      }
-      if (currentStatus === "AWAY") {
+      } else if (currentStatus === "AWAY") {
         addPauseInterval(activitiesByDate, cursor, log.timestamp, timeZone)
       }
 
@@ -250,21 +250,22 @@ export async function fetchEmployeePresenceHeatmap(
       cursor = log.timestamp
     }
 
-    if (isWorkStatus(currentStatus)) {
-      addWorkMinutes(activitiesByDate, cursor, intervalEnd, timeZone)
-    }
-    if (currentStatus === "AWAY") {
-      addPauseInterval(activitiesByDate, cursor, intervalEnd, timeZone)
+    // Brauzerini yopib ketgan xodimning ochiq sessiyasi oxirgi ko'rilgan vaqtgacha hisoblanadi
+    const openUntil = live.openUntil < intervalEnd ? live.openUntil : intervalEnd
+    if (currentStatus === "ONLINE") {
+      addWorkMinutes(activitiesByDate, cursor, openUntil, timeZone)
+    } else if (currentStatus === "AWAY") {
+      addPauseInterval(activitiesByDate, cursor, openUntil, timeZone)
     }
 
     const activities = applyLevels(Array.from(activitiesByDate.values()))
     const totalMinutes = activities.reduce((sum, activity) => sum + activity.count, 0)
-    const name = member.user.name?.trim() || member.user.email?.trim() || "Noma'lum hodim"
+    const name = member.user.name?.trim() || member.user.email?.trim() || "Noma'lum xodim"
 
     return {
       userId: member.userId,
       name,
-      status: statusByUser.get(member.userId) ?? "OFFLINE",
+      status: live.status,
       totalMinutes,
       activities,
     }

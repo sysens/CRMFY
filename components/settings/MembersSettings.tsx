@@ -35,6 +35,7 @@ import {
   isSalesDepartmentName,
   isSellerRoleName,
 } from '@/lib/shared/business-rules'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 
 interface CustomRole {
   id: string
@@ -77,14 +78,22 @@ interface OrgUnitOption {
   name: string
   type: string
   parentId: string | null
+  isActive?: boolean
 }
 
 const NEW_ROLE_VALUE = '__new_role__'
 const UNASSIGNED_ROLE_VALUE = '__unassigned_role__'
+const NEW_ROLE_ACCESS_HINT =
+  "Yangi rol barcha bo'limlarni, jumladan sozlamalar va xodimlarni ko'rish huquqi bilan yaratiladi. Aniq huquqlarni Sozlamalar → Rollar bo'limida belgilang."
 const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
 
-function isDepartmentOrgUnit(unit: OrgUnitOption) {
-  return unit.type === 'DEPARTMENT'
+function isAssignableOrgUnit(unit: OrgUnitOption) {
+  return (unit.type === 'DEPARTMENT' || unit.type === 'BRANCH') && unit.isActive !== false
+}
+
+/** Xodim biriktirilgan bo'lim yoki filial; asosiy tuzilmadagi xodim — "Bo'limsiz" */
+function getMemberOrgUnit(member: Member): OrgUnitOption | null {
+  return member.orgUnit && member.orgUnit.type !== 'ROOT' ? member.orgUnit : null
 }
 
 const MembersSettings = () => {
@@ -103,7 +112,8 @@ const MembersSettings = () => {
   // Taklif uchun default rol hech qachon admin emas — birinchi oddiy rol avtomatik tanlanadi.
   const [inviteRoleSelection, setInviteRoleSelection] = useState<string>('')
   const [inviteNewRoleName, setInviteNewRoleName] = useState('')
-  const [inviteOrgUnitId, setInviteOrgUnitId] = useState<string | 'none'>('none')
+  // null — bo'lim qo'lda tanlanmagan, tanlangan rolga mosi olinadi
+  const [inviteOrgUnitId, setInviteOrgUnitId] = useState<string | null>(null)
   const [inviting, setInviting] = useState(false)
   const [lastInvitedEmail, setLastInvitedEmail] = useState<string | null>(null)
   const [newRoleDialogMember, setNewRoleDialogMember] = useState<Member | null>(null)
@@ -119,6 +129,15 @@ const MembersSettings = () => {
     [customRoles]
   )
 
+  const assignableOrgUnits = useMemo(() => orgUnits.filter(isAssignableOrgUnit), [orgUnits])
+
+  const getOrgUnitLabel = (unit: OrgUnitOption) => {
+    if (unit.type === 'BRANCH') return `${unit.name} (filial)`
+    // Filiallarda bir xil nomli bo'limlar bo'ladi, shuning uchun filial nomi ham ko'rsatiladi
+    const branch = orgUnits.find((candidate) => candidate.id === unit.parentId && candidate.type === 'BRANCH')
+    return branch ? `${unit.name} (${branch.name})` : unit.name
+  }
+
   const findDepartmentIdForRoleName = useCallback(
     (roleName: string): string | null => {
       const matcher = isOperatorRoleName(roleName)
@@ -133,9 +152,11 @@ const MembersSettings = () => {
         return null
       }
 
-      return orgUnits.find((unit) => matcher(unit.name))?.id ?? null
+      // Bir nechta filialda shunday bo'lim bo'lsa, keraklisini admin o'zi tanlaydi
+      const matches = assignableOrgUnits.filter((unit) => unit.type === 'DEPARTMENT' && matcher(unit.name))
+      return matches.length === 1 ? matches[0].id : null
     },
-    [orgUnits]
+    [assignableOrgUnits]
   )
 
   const getRoleNameFromSelection = useCallback(
@@ -159,13 +180,16 @@ const MembersSettings = () => {
     (selection: string) => {
       setInviteRoleSelection(selection)
       const roleName = getRoleNameFromSelection(selection)
-      const departmentId = roleName ? findDepartmentIdForRoleName(roleName) : null
-      if (departmentId) {
-        setInviteOrgUnitId(departmentId)
+      if (roleName && findDepartmentIdForRoleName(roleName)) {
+        setInviteOrgUnitId(null)
       }
     },
     [findDepartmentIdForRoleName, getRoleNameFromSelection]
   )
+
+  const inviteRoleName = getRoleNameFromSelection(inviteRoleSelection)
+  const selectedInviteOrgUnitId =
+    inviteOrgUnitId ?? (inviteRoleName && findDepartmentIdForRoleName(inviteRoleName)) ?? 'none'
 
   const showForbiddenToast = useCallback((message?: string) => {
     toast.warning(message || "Sizda bu amalni bajarish huquqi yo'q")
@@ -186,8 +210,12 @@ const MembersSettings = () => {
     return true
   }
 
+  const canChangeMemberDepartment = (member: Member) =>
+    canEditMembers && (isCurrentUserAdmin || member.user.id !== currentUserId)
+
   const canRemoveMember = (member: Member) => {
     if (!canDeleteMembers) return false
+    if (member.user.id === currentUserId) return false
     if (member.role === Role.admin && !isCurrentUserAdmin) return false
     return true
   }
@@ -202,7 +230,7 @@ const MembersSettings = () => {
 
   const loadPermissions = useCallback(async () => {
     try {
-      const res = await fetch('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
+      const res = await fetchWithNetworkError('/api/me/permissions', { credentials: 'include', cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -223,7 +251,7 @@ const MembersSettings = () => {
 
   const loadCurrentUser = useCallback(async () => {
     try {
-      const res = await fetch('/api/me', { credentials: 'include', cache: 'no-store' })
+      const res = await fetchWithNetworkError('/api/me', { credentials: 'include', cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -243,7 +271,7 @@ const MembersSettings = () => {
 
   const loadCustomRoles = useCallback(async () => {
     try {
-      const res = await fetch('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' })
+      const res = await fetchWithNetworkError('/api/roles?includePermissions=false', { credentials: 'include', cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -259,7 +287,7 @@ const MembersSettings = () => {
 
   const loadOrgUnits = useCallback(async () => {
     try {
-      const res = await fetch('/api/org-structure', { credentials: 'include', cache: 'no-store' })
+      const res = await fetchWithNetworkError('/api/org-structure', { credentials: 'include', cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
@@ -267,11 +295,11 @@ const MembersSettings = () => {
         }
         return
       }
-      const nextUnits = Array.isArray(data.flatUnits)
-        ? (data.flatUnits as OrgUnitOption[]).filter(isDepartmentOrgUnit)
-        : []
+      const nextUnits: OrgUnitOption[] = Array.isArray(data.flatUnits) ? data.flatUnits : []
       setOrgUnits(nextUnits)
-      setInviteOrgUnitId((prev) => (prev !== 'none' && nextUnits.some((unit) => unit.id === prev) ? prev : 'none'))
+      setInviteOrgUnitId((prev) =>
+        prev === 'none' || nextUnits.some((unit) => unit.id === prev && isAssignableOrgUnit(unit)) ? prev : null
+      )
     } catch {
       setOrgUnits([])
     }
@@ -281,17 +309,17 @@ const MembersSettings = () => {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' })
+      const res = await fetchWithNetworkError('/api/settings/workspace/members', { credentials: 'include', cache: 'no-store' })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
           showForbiddenToast(typeof data.error === 'string' ? data.error : undefined)
         }
-        throw new Error(data.error || 'Failed to load members')
+        throw new Error(data.error || "A'zolar ro'yxatini yuklab bo'lmadi")
       }
       setMembers(data.members)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load members')
+      setError(err instanceof Error ? err.message : "A'zolar ro'yxatini yuklab bo'lmadi")
     } finally {
       setLoading(false)
     }
@@ -360,26 +388,31 @@ const MembersSettings = () => {
     try {
       const rolePayload = buildRolePayload(inviteRoleSelection, inviteNewRoleName)
       // Setup havolasi API javobida qaytarilmaydi — u faqat taklif qilingan emailga yuboriladi.
-      await api.request<{ invitation?: { emailSent?: boolean; resent?: boolean } }>('/api/settings/workspace/members', {
+      const { invitation } = await api.request<{ invitation?: { emailSent?: boolean; resent?: boolean } }>('/api/settings/workspace/members', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'include',
         body: JSON.stringify({
           email,
           role: rolePayload,
-          orgUnitId: inviteOrgUnitId === 'none' ? null : inviteOrgUnitId,
+          orgUnitId: selectedInviteOrgUnitId === 'none' ? null : selectedInviteOrgUnitId,
         }),
       })
 
       setLastInvitedEmail(email)
-      toast.success('Taklif emailga yuborildi')
+      // Qayta taklif a'zoning rol va bo'limini formadagisiga almashtiradi — admin buni bilishi kerak
+      toast.success(
+        invitation?.resent
+          ? "Taklif qayta yuborildi, xodimning roli va bo'limi formada tanlanganiga almashtirildi"
+          : 'Taklif emailga yuborildi'
+      )
       setInviteEmail('')
       setInviteRoleSelection('')
       setInviteNewRoleName('')
+      setInviteOrgUnitId(null)
       await Promise.all([loadMembers(), loadCustomRoles()])
     } catch (err) {
       // Email yuborilmasa (502 INVITE_EMAIL_FAILED) server hech narsa saqlamaydi — forma saqlanadi, qayta urinish mumkin.
-      // 403 xatolarida api.request ogohlantirish toast'ini o'zi ko'rsatadi.
       const message = err instanceof Error ? err.message : 'Taklif yuborishda xatolik'
       setError(message)
       if (err instanceof ApiError && err.status === 502) {
@@ -396,7 +429,7 @@ const MembersSettings = () => {
       role?: { type: 'admin' } | { type: 'custom'; customRoleId?: string; customRoleName?: string }
       orgUnitId?: string | null
     }
-  ) => {
+  ): Promise<boolean> => {
     setError(null)
     try {
       await api.request('/api/settings/workspace/members', {
@@ -406,8 +439,11 @@ const MembersSettings = () => {
         body: JSON.stringify({ memberId, ...updates }),
       })
       await Promise.all([loadMembers(), loadCustomRoles()])
+      return true
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update member')
+      // Toast: sahifadagi xato qutisi yangi rol oynasi ortida qolib ketadi
+      toast.error(err instanceof Error ? err.message : "A'zo ma'lumotlarini saqlab bo'lmadi")
+      return false
     }
   }
 
@@ -433,7 +469,8 @@ const MembersSettings = () => {
 
     if (value.startsWith('role:')) {
       const roleId = value.replace('role:', '')
-      const roleName = getRoleNameFromSelection(value)
+      // Bo'limi bor xodim rol bilan birga boshqa bo'limga ko'chirilmaydi
+      const roleName = getMemberOrgUnit(member) ? null : getRoleNameFromSelection(value)
       const departmentId = roleName ? findDepartmentIdForRoleName(roleName) : null
       await handleUpdateMember(member.id, {
         role: { type: 'custom', customRoleId: roleId },
@@ -459,7 +496,7 @@ const MembersSettings = () => {
       })
       await loadMembers()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load members')
+      setError(err instanceof Error ? err.message : "Xodimni olib tashlab bo'lmadi")
     }
   }
 
@@ -467,19 +504,18 @@ const MembersSettings = () => {
     if (!newRoleDialogMember) return
     const trimmedRoleName = newRoleName.trim()
     if (!trimmedRoleName) {
-      setError('Yangi rol nomini kiriting')
+      toast.error('Yangi rol nomini kiriting')
       return
     }
 
     setCreatingRoleForMember(true)
-    try {
-      await handleUpdateMember(newRoleDialogMember.id, {
-        role: { type: 'custom', customRoleName: trimmedRoleName },
-      })
+    const saved = await handleUpdateMember(newRoleDialogMember.id, {
+      role: { type: 'custom', customRoleName: trimmedRoleName },
+    })
+    setCreatingRoleForMember(false)
+    if (saved) {
       setNewRoleDialogMember(null)
       setNewRoleName('')
-    } finally {
-      setCreatingRoleForMember(false)
     }
   }
 
@@ -506,13 +542,17 @@ const MembersSettings = () => {
   }
 
   const getMemberDepartmentName = (member: Member) => {
-    if (member.orgUnit?.type === 'DEPARTMENT') return member.orgUnit.name
+    const orgUnit = getMemberOrgUnit(member)
+    if (orgUnit) return getOrgUnitLabel(orgUnit)
     return member.department?.name || "Bo'limsiz"
   }
 
-  const getMemberDepartmentSelectValue = (member: Member) => {
-    if (member.orgUnit?.type === 'DEPARTMENT' && member.orgUnitId) return member.orgUnitId
-    return 'none'
+  // Faol bo'lmagan bo'lim tanlovga chiqmaydi, lekin xodimning hozirgi bo'limi har doim ko'rinadi
+  const getMemberOrgUnitOptions = (member: Member) => {
+    const current = getMemberOrgUnit(member)
+    return current && !assignableOrgUnits.some((unit) => unit.id === current.id)
+      ? [current, ...assignableOrgUnits]
+      : assignableOrgUnits
   }
 
   if (!loading && !canViewMembers) {
@@ -580,21 +620,25 @@ const MembersSettings = () => {
                       value={inviteNewRoleName}
                       onChange={(e) => setInviteNewRoleName(e.target.value)}
                       placeholder="Masalan: operator"
+                      aria-describedby="invite-new-role-hint"
                     />
+                    <p id="invite-new-role-hint" className="text-xs text-neutral-500 dark:text-neutral-400">
+                      {NEW_ROLE_ACCESS_HINT}
+                    </p>
                   </div>
                 )}
 
                 <div className="space-y-1">
                   <Label>Bo&apos;lim</Label>
-                  <Select value={inviteOrgUnitId} onValueChange={setInviteOrgUnitId}>
+                  <Select value={selectedInviteOrgUnitId} onValueChange={setInviteOrgUnitId}>
                     <SelectTrigger>
                       <SelectValue placeholder="Bo'limni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">Bo&apos;limsiz</SelectItem>
-                      {orgUnits.map((orgUnit) => (
+                      {assignableOrgUnits.map((orgUnit) => (
                         <SelectItem key={orgUnit.id} value={orgUnit.id}>
-                          {orgUnit.name}
+                          {getOrgUnitLabel(orgUnit)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -673,7 +717,7 @@ const MembersSettings = () => {
                       </TableCell>
                       <TableCell className="align-top">
                         <Badge variant={member.role === Role.admin ? 'default' : 'secondary'}>
-                          {member.role === Role.admin ? 'Admin' : 'Custom'}
+                          {member.role === Role.admin ? 'Admin' : 'Maxsus'}
                         </Badge>
                       </TableCell>
                       <TableCell className="align-top">
@@ -706,7 +750,9 @@ const MembersSettings = () => {
                               {(isCurrentUserAdmin || member.role === Role.admin) && (
                                 <SelectItem value="admin">Admin</SelectItem>
                               )}
-                              <SelectItem value={UNASSIGNED_ROLE_VALUE}>Rol biriktirilmagan</SelectItem>
+                              {getMemberRoleSelectValue(member) === UNASSIGNED_ROLE_VALUE && (
+                                <SelectItem value={UNASSIGNED_ROLE_VALUE} disabled>Rol biriktirilmagan</SelectItem>
+                              )}
                               {selectableCustomRoles.map((r) => (
                                 <SelectItem key={r.id} value={`role:${r.id}`}>
                                   {r.name}
@@ -719,23 +765,30 @@ const MembersSettings = () => {
                           </Select>
 
                           <Select
-                            value={getMemberDepartmentSelectValue(member)}
+                            value={getMemberOrgUnit(member)?.id ?? 'none'}
                             onValueChange={(value) => { void handleUpdateMember(member.id, { orgUnitId: value === 'none' ? null : value }) }}
-                            disabled={!canEditMembers}
+                            disabled={!canChangeMemberDepartment(member)}
                           >
-                            <SelectTrigger className="h-9 w-[220px]">
+                            <SelectTrigger
+                              className="h-9 w-[220px]"
+                              title={
+                                canEditMembers && !canChangeMemberDepartment(member)
+                                  ? "O'zingizning bo'limingizni o'zgartira olmaysiz"
+                                  : undefined
+                              }
+                            >
                               <SelectValue placeholder="Bo'lim" />
                             </SelectTrigger>
                             <SelectContent>
                               <SelectItem value="none">Bo&apos;limsiz</SelectItem>
-                              {orgUnits.map((orgUnit) => (
-                                <SelectItem key={orgUnit.id} value={orgUnit.id}>{orgUnit.name}</SelectItem>
+                              {getMemberOrgUnitOptions(member).map((orgUnit) => (
+                                <SelectItem key={orgUnit.id} value={orgUnit.id}>{getOrgUnitLabel(orgUnit)}</SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
 
                           {canRemoveMember(member) && (
-                            <Button variant="ghost" size="icon" className="h-9 w-9 text-neutral-500 dark:text-neutral-400 hover:text-red-600" onClick={() => void handleRemove(member.id)}>
+                            <Button variant="ghost" size="icon" aria-label={`${member.user.name || member.user.email}: olib tashlash`} className="h-9 w-9 text-neutral-500 dark:text-neutral-400 hover:text-red-600" onClick={() => void handleRemove(member.id)}>
                               <Trash className="h-4 w-4" />
                             </Button>
                           )}
@@ -778,7 +831,11 @@ const MembersSettings = () => {
               value={newRoleName}
               onChange={(event) => setNewRoleName(event.target.value)}
               placeholder="Masalan: operator"
+              aria-describedby="member-new-role-hint"
             />
+            <p id="member-new-role-hint" className="text-xs text-neutral-500 dark:text-neutral-400">
+              {NEW_ROLE_ACCESS_HINT}
+            </p>
           </div>
           <DialogFooter>
             <Button

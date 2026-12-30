@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import type { Role, Prisma, Stage } from '@prisma/client'
 
@@ -113,6 +113,9 @@ vi.mock('@/lib/server/tenant', () => ({
 vi.mock('@/lib/server/services', () => ({
   pipelineService: {
     listWithDefault: vi.fn(() => Promise.resolve([mockPipeline])),
+    getById: vi.fn(() => Promise.resolve({ ...mockPipeline, entityType: 'deals' })),
+    update: vi.fn((_id: string, _workspaceId: string, data: object) => Promise.resolve({ ...mockPipeline, ...data })),
+    countLeads: vi.fn(() => Promise.resolve(0)),
     departmentExists: vi.fn(() => Promise.resolve(true)),
     orgUnitExists: vi.fn(() => Promise.resolve(true)),
     buildScopeLookup: vi.fn(() => Promise.resolve({
@@ -268,6 +271,68 @@ describe('Pipelines API', () => {
 
       expect([200, 201]).toContain(response.status)
     })
+  })
+})
+
+describe('voronkani boshqa bo\'limga biriktirish', () => {
+  const request = (url: string, method: string, body: unknown) =>
+    new NextRequest(`http://localhost:3000${url}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': 'token' },
+      body: JSON.stringify(body),
+    })
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    const { getAuth } = await import('@/lib/server/auth')
+    const { canAccessPipelineScope } = await import('@/lib/server/pipeline-scope')
+    vi.mocked(getAuth).mockResolvedValue(createMockAuth())
+    vi.mocked(canAccessPipelineScope).mockResolvedValue(false)
+  })
+
+  afterEach(async () => {
+    const { canAccessPipelineScope } = await import('@/lib/server/pipeline-scope')
+    vi.mocked(canAccessPipelineScope).mockResolvedValue(true)
+  })
+
+  it('doirasidan tashqari bo\'limga voronka yaratilmaydi', async () => {
+    const { pipelineService } = await import('@/lib/server/services')
+    const { POST } = await import('@/app/api/pipelines/route')
+
+    const response = await POST(request('/api/pipelines', 'POST', { name: 'Begona', orgUnitId: 'other-unit' }))
+
+    expect(response.status).toBe(403)
+    expect(pipelineService.create).not.toHaveBeenCalled()
+  })
+
+  it('doirasidan tashqari bo\'limga ko\'chirilmaydi, nomini o\'zgartirish esa ishlaydi', async () => {
+    const { pipelineService } = await import('@/lib/server/services')
+    const { PATCH } = await import('@/app/api/pipelines/[id]/route')
+    const patch = (body: unknown) => PATCH(request('/api/pipelines/p1', 'PATCH', body), { params: Promise.resolve({ id: 'p1' }) })
+
+    expect((await patch({ orgUnitId: 'other-unit' })).status).toBe(403)
+    expect(pipelineService.update).not.toHaveBeenCalled()
+
+    expect((await patch({ name: 'Yangi nom' })).status).toBe(200)
+    expect(pipelineService.update).toHaveBeenCalledTimes(1)
+  })
+
+  it('lidlari bor lid voronkasining turi o\'zgartirilmaydi', async () => {
+    const { pipelineService } = await import('@/lib/server/services')
+    const { PATCH } = await import('@/app/api/pipelines/[id]/route')
+    const patch = () =>
+      PATCH(request('/api/pipelines/p1', 'PATCH', { entityType: 'deals' }), { params: Promise.resolve({ id: 'p1' }) })
+    vi.mocked(pipelineService.getById).mockResolvedValue(
+      { ...mockPipeline, entityType: 'leads' } as unknown as Awaited<ReturnType<typeof pipelineService.getById>>
+    )
+
+    vi.mocked(pipelineService.countLeads).mockResolvedValueOnce(2)
+    const blocked = await patch()
+    expect(blocked.status).toBe(409)
+    expect(await blocked.json()).toMatchObject({ code: 'PIPELINE_HAS_LEADS', leadsCount: 2 })
+    expect(pipelineService.update).not.toHaveBeenCalled()
+
+    expect((await patch()).status).toBe(200)
   })
 })
 

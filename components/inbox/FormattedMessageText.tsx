@@ -5,14 +5,24 @@ import { cn } from '@/lib/utils';
 
 const MARKDOWN_LINK_REGEX = /\[([^\]]+)\]\(([^)]+)\)/g;
 const URL_REGEX = /(?:https?:\/\/|t\.me\/)[^\s\])]+/gi;
-const CODE_BLOCK_REGEX = /```([\s\S]*?)```/g;
-const INLINE_CODE_REGEX = /`([^`]+)`/g;
-const BOLD_REGEX = /\*\*([^*]+)\*\*/g;
-const UNDERLINE_REGEX = /__([^_]+)__/g;
+// ```kod``` va "> iqtibos" qatorlari: ular alohida blok, qolgan matn orasidan ajratib olinadi.
+const BLOCK_REGEX = /(```[\s\S]+?```\n?|(?:^> .*(?:\n|$))+)/gm;
 const SPOILER_REGEX = /\|\|([^|]+)\|\|/g;
-const ITALIC_ASTERISK_REGEX = /\*([^*]+)\*/g;
-const ITALIC_UNDERSCORE_REGEX = /_([^_]+)_/g;
-const STRIKETHROUGH_REGEX = /~([^~]+)~/g;
+
+// Belgi so'z ichida bo'lsa bu formatlash emas: "@ali_valiyev_99", "5*10*20", "~100 yoki ~200" o'zgarmasin.
+function wrappedBy(marker: string, char: string, content = `[^${char}]+`): RegExp {
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}${char}])${marker}(?!\\s)(${content})(?<!\\s)${marker}(?![\\p{L}\\p{N}${char}])`,
+    'gu'
+  );
+}
+
+// _x_ ataylab yo'q: Telegram xizmati uni yubormaydi, "_nodira_" kabi username esa buziladi.
+const INLINE_CODE_REGEX = wrappedBy('`', '`');
+const BOLD_REGEX = wrappedBy('\\*\\*', '*', '(?:[^*]|\\*[^*]+\\*)+');
+const UNDERLINE_REGEX = wrappedBy('__', '_');
+const ITALIC_REGEX = wrappedBy('\\*', '*', '(?:[^*]|\\*\\*[^*]+\\*\\*)+');
+const STRIKETHROUGH_REGEX = wrappedBy('~', '~');
 
 interface Segment {
   type: 'text' | 'link' | 'bold' | 'italic' | 'underline' | 'strikethrough' | 'code' | 'pre' | 'spoiler' | 'quote';
@@ -20,43 +30,39 @@ interface Segment {
   url?: string;
 }
 
-function parseSegments(text: string): Segment[] {
+function parseSegments(text: string, withLinks: boolean): Segment[] {
   const segments: Segment[] = [];
-  let remaining = text;
+  let position = 0;
 
   const patterns: { regex: RegExp; type: Segment['type']; url?: boolean }[] = [
-    { regex: CODE_BLOCK_REGEX, type: 'pre' },
     { regex: INLINE_CODE_REGEX, type: 'code' },
     { regex: BOLD_REGEX, type: 'bold' },
     { regex: UNDERLINE_REGEX, type: 'underline' },
     { regex: SPOILER_REGEX, type: 'spoiler' },
-    { regex: ITALIC_ASTERISK_REGEX, type: 'italic' },
-    { regex: ITALIC_UNDERSCORE_REGEX, type: 'italic' },
+    { regex: ITALIC_REGEX, type: 'italic' },
     { regex: STRIKETHROUGH_REGEX, type: 'strikethrough' },
   ];
 
-  function findNextMatch(str: string): { type: Segment['type']; index: number; length: number; content: string; url?: string } | null {
+  function findNextMatch(str: string, from: number): { type: Segment['type']; index: number; length: number; content: string; url?: string } | null {
     let best: { type: Segment['type']; index: number; length: number; content: string; url?: string } | null = null;
 
     // [text](url) – markdown link (tekshirish URL dan oldin)
     const mdLinkRe = new RegExp(MARKDOWN_LINK_REGEX.source, MARKDOWN_LINK_REGEX.flags);
-    const mdLinkMatch = mdLinkRe.exec(str);
-    if (mdLinkMatch && mdLinkMatch[0]) {
-      const idx = str.indexOf(mdLinkMatch[0]);
-      const bestIndex = best != null ? (best as { index: number }).index : -1;
-      if (idx >= 0 && (best === null || idx < bestIndex)) {
-        best = {
-          type: 'link',
-          index: idx,
-          length: mdLinkMatch[0].length,
-          content: mdLinkMatch[1] ?? mdLinkMatch[0],
-          url: mdLinkMatch[2],
-        };
-      }
+    mdLinkRe.lastIndex = from;
+    const mdLinkMatch = withLinks ? mdLinkRe.exec(str) : null;
+    if (mdLinkMatch) {
+      best = {
+        type: 'link',
+        index: mdLinkMatch.index,
+        length: mdLinkMatch[0].length,
+        content: mdLinkMatch[1] ?? mdLinkMatch[0],
+        url: mdLinkMatch[2],
+      };
     }
 
     for (const { regex, type, url } of patterns) {
       const re = new RegExp(regex.source, regex.flags);
+      re.lastIndex = from;
       const m = re.exec(str);
       if (m && m.index !== undefined && (best === null || m.index < best.index)) {
         best = { type, index: m.index, length: m[0].length, content: m[1] ?? m[0], url: url ? m[0] : undefined };
@@ -64,7 +70,8 @@ function parseSegments(text: string): Segment[] {
     }
 
     const urlRe = new RegExp(URL_REGEX.source, URL_REGEX.flags);
-    const urlMatch = urlRe.exec(str);
+    urlRe.lastIndex = from;
+    const urlMatch = withLinks ? urlRe.exec(str) : null;
     if (urlMatch && (best === null || urlMatch.index < best.index)) {
       best = {
         type: 'link',
@@ -78,21 +85,21 @@ function parseSegments(text: string): Segment[] {
     return best;
   }
 
-  while (remaining.length > 0) {
-    const match = findNextMatch(remaining);
+  while (position < text.length) {
+    const match = findNextMatch(text, position);
     if (!match) {
-      segments.push({ type: 'text', content: remaining });
+      segments.push({ type: 'text', content: text.slice(position) });
       break;
     }
-    if (match.index > 0) {
-      segments.push({ type: 'text', content: remaining.slice(0, match.index) });
+    if (match.index > position) {
+      segments.push({ type: 'text', content: text.slice(position, match.index) });
     }
     segments.push({
       type: match.type,
       content: match.content,
       url: match.url,
     });
-    remaining = remaining.slice(match.index + match.length);
+    position = match.index + match.length;
   }
 
   return segments;
@@ -102,8 +109,15 @@ function segmentToNode(
   segment: Segment,
   key: number,
   className?: string,
-  linkClassName?: string
+  linkClassName?: string,
+  withLinks = true
 ): React.ReactNode {
+  // Formatlar ichma-ich keladi: **qalin *kursiv***. Havola ichida yana havola bo'lmaydi.
+  const nested = () =>
+    parseSegments(segment.content, withLinks && segment.type !== 'link').map((child, index) =>
+      segmentToNode(child, index, className, linkClassName, withLinks && segment.type !== 'link')
+    );
+
   switch (segment.type) {
     case 'text':
       return <span key={key}>{segment.content}</span>;
@@ -117,18 +131,18 @@ function segmentToNode(
           rel="noopener noreferrer"
           className={cn('break-all underline underline-offset-2', linkClassName, className)}
         >
-          {segment.content}
+          {nested()}
         </a>
       );
     }
     case 'bold':
-      return <strong key={key} className={cn('font-bold', className)}>{segment.content}</strong>;
+      return <strong key={key} className={cn('font-bold', className)}>{nested()}</strong>;
     case 'italic':
-      return <em key={key} className={cn('italic', className)}>{segment.content}</em>;
+      return <em key={key} className={cn('italic', className)}>{nested()}</em>;
     case 'underline':
-      return <u key={key} className={cn('underline', className)}>{segment.content}</u>;
+      return <u key={key} className={cn('underline', className)}>{nested()}</u>;
     case 'strikethrough':
-      return <s key={key} className={cn('line-through', className)}>{segment.content}</s>;
+      return <s key={key} className={cn('line-through', className)}>{nested()}</s>;
     case 'code':
       return (
         <code
@@ -155,7 +169,7 @@ function segmentToNode(
           style={{ filter: 'contrast(0) brightness(1.5)' }}
           title="Spoiler"
         >
-          {segment.content}
+          {nested()}
         </span>
       );
     default:
@@ -172,31 +186,24 @@ export function FormattedMessageText({
   className?: string;
   linkClassName?: string;
 }) {
-  const lines = text.split(/\n/);
-  const nodes: React.ReactNode[] = [];
+  const inline = (content: string) =>
+    parseSegments(content, true).map((segment, index) => segmentToNode(segment, index, className, linkClassName));
 
-  lines.forEach((line, lineIdx) => {
-    const isQuote = line.startsWith('> ');
-    const content = isQuote ? line.slice(2) : line;
-    const segments = parseSegments(content);
-    const lineNodes = segments.map((seg, index) =>
-      segmentToNode(seg, lineIdx * 1000 + index, className, linkClassName)
+  // split() guruhli regex bilan: juft o'rinlarda oddiy matn, toq o'rinlarda bloklar turadi.
+  const nodes = text.split(BLOCK_REGEX).map((part, index) => {
+    if (index % 2 === 0) return <React.Fragment key={index}>{inline(part)}</React.Fragment>;
+    if (part.startsWith('```')) {
+      const content = part.replace(/^```\n?|\n?```\n?$/g, '');
+      return segmentToNode({ type: 'pre', content }, index, className);
+    }
+    return (
+      <blockquote
+        key={index}
+        className={cn('border-l-2 border-neutral-500/50 pl-2 my-0.5 text-neutral-500 dark:text-neutral-400', className)}
+      >
+        {inline(part.replace(/\n$/, '').replace(/^> /gm, ''))}
+      </blockquote>
     );
-    if (isQuote) {
-      nodes.push(
-        <blockquote
-          key={lineIdx}
-          className={cn('border-l-2 border-neutral-500/50 pl-2 my-0.5 text-neutral-500 dark:text-neutral-400', className)}
-        >
-          {lineNodes}
-        </blockquote>
-      );
-    } else {
-      nodes.push(<React.Fragment key={lineIdx}>{lineNodes}</React.Fragment>);
-    }
-    if (lineIdx < lines.length - 1) {
-      nodes.push(<br key={`br-${lineIdx}`} />);
-    }
   });
 
   return <span className={cn('whitespace-pre-wrap wrap-break-word', className)}>{nodes}</span>;

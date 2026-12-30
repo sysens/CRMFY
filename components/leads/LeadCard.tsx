@@ -9,6 +9,7 @@ import {
   toWorkflowPerson,
 } from '@/components/kanban/workflow-kanban-utils'
 import { formatStageEnteredTime } from '@/components/kanban/stage-time'
+import { formatUzDate } from '@/lib/shared/uz-date'
 
 interface LeadCardLead {
   id: string
@@ -53,9 +54,7 @@ interface LeadCardProps {
 function formatLeadDate(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Yangi lid'
-  const day = date.toLocaleDateString('en-US', { day: '2-digit' })
-  const month = date.toLocaleDateString('en-US', { month: 'short' })
-  return `${day}-${month}`
+  return formatUzDate(date)
 }
 
 function renderLeadTitle(title: string) {

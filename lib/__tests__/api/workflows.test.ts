@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 import type { Role } from "@prisma/client"
 
+import { WorkflowServiceError } from "@/lib/server/services/workflow/workflow.errors"
+
 const workflowCreate = vi.fn()
 const workflowUpdate = vi.fn()
 
@@ -56,7 +58,8 @@ vi.mock("@/lib/server/api-handler", () => ({
   ),
 }))
 
-vi.mock("@/lib/server/services/workflow", () => ({
+vi.mock("@/lib/server/services/workflow", async () => ({
+  ...(await vi.importActual<object>("@/lib/server/services/workflow/workflow.schemas")),
   workflowService: {
     create: workflowCreate,
     update: workflowUpdate,
@@ -64,23 +67,6 @@ vi.mock("@/lib/server/services/workflow", () => ({
     getById: vi.fn(),
     delete: vi.fn(),
     listExecutions: vi.fn(),
-  },
-  workflowCreateSchema: {
-    safeParse: vi.fn((body: unknown) => {
-      const value = body as {
-        name?: string
-        trigger?: { type?: string }
-        isActive?: boolean
-        nodes?: unknown[]
-      } | null
-      if (!value || typeof value.name !== "string" || !value.trigger?.type) {
-        return { success: false, error: { flatten: () => ({ fieldErrors: {} }) } }
-      }
-      return { success: true, data: value }
-    }),
-  },
-  workflowUpdateSchema: {
-    safeParse: vi.fn((body: unknown) => ({ success: true, data: body })),
   },
 }))
 
@@ -92,7 +78,7 @@ describe("Workflows API", () => {
   })
 
   it("rejects active workflow creation without nodes", async () => {
-    workflowCreate.mockRejectedValueOnce(new Error("Faol workflow uchun kamida bitta qadam bo'lishi kerak"))
+    workflowCreate.mockRejectedValueOnce(new WorkflowServiceError(400, "Faol workflow uchun kamida bitta qadam bo'lishi kerak"))
 
     const req = new NextRequest("http://localhost:3000/api/workflows", {
       method: "POST",
@@ -112,7 +98,7 @@ describe("Workflows API", () => {
   })
 
   it("rejects workflow node cycles", async () => {
-    workflowCreate.mockRejectedValueOnce(new Error("Workflow node o'ziga o'zi bog'lanishi mumkin emas"))
+    workflowCreate.mockRejectedValueOnce(new WorkflowServiceError(400, "Workflow node o'ziga o'zi bog'lanishi mumkin emas"))
 
     const req = new NextRequest("http://localhost:3000/api/workflows", {
       method: "POST",
@@ -140,7 +126,7 @@ describe("Workflows API", () => {
   })
 
   it("rejects activating workflow with incomplete existing nodes", async () => {
-    workflowUpdate.mockRejectedValueOnce(new Error("Email node uchun subject va message majburiy"))
+    workflowUpdate.mockRejectedValueOnce(new WorkflowServiceError(400, "Email node uchun subject va message majburiy"))
 
     const req = new NextRequest("http://localhost:3000/api/workflows?id=wf-1", {
       method: "PATCH",
@@ -152,5 +138,40 @@ describe("Workflows API", () => {
     const response = await PATCH(req)
 
     expect(response.status).toBe(400)
+  })
+
+  it("names the invalid field instead of a generic error", async () => {
+    const { PATCH } = await import("@/app/api/workflows/route")
+    const send = async (body: unknown) => {
+      const response = await PATCH(
+        new NextRequest("http://localhost:3000/api/workflows?id=wf-1", { method: "PATCH", body: JSON.stringify(body) })
+      )
+      expect(response.status).toBe(400)
+      return (await response.json()).error
+    }
+
+    expect(await send({ name: "a".repeat(121) })).toBe("Workflow nomi 120 belgidan oshmasligi kerak")
+    expect(
+      await send({
+        nodes: [
+          { id: "n1", type: "send_email", config: { message: "a".repeat(4001) }, position: { x: 0, y: 0 }, nextNodes: [] },
+        ],
+      })
+    ).toBe("Matn 4000 belgidan oshmasligi kerak")
+    expect(workflowUpdate).not.toHaveBeenCalled()
+  })
+
+  it("does not expose unexpected database errors as a validation message", async () => {
+    workflowCreate.mockRejectedValueOnce(new Error("Unique constraint failed on the fields: (`id`)"))
+
+    const req = new NextRequest("http://localhost:3000/api/workflows", {
+      method: "POST",
+      body: JSON.stringify({ name: "Workflow", trigger: { type: "deal_created" }, nodes: [] }),
+      headers: { "Content-Type": "application/json" },
+    })
+
+    const { POST } = await import("@/app/api/workflows/route")
+    // withAuth kutilmagan xatoni umumiy 500 javobga aylantiradi.
+    await expect(POST(req)).rejects.toThrow("Unique constraint")
   })
 })

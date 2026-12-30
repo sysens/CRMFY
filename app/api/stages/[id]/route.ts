@@ -7,11 +7,15 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { stageService } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { StageDeletionBlockedError } from "@/lib/server/services/stage/stage.service"
+import {
+  APPLICATION_STAGES_LOCKED_MESSAGE,
+  LastOpenStageError,
+  StageDeletionBlockedError,
+} from "@/lib/server/services/stage/stage.service"
 import { ensureStageScope } from "@/lib/server/pipeline-scope"
 
 const updateSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().trim().min(1).optional(),
   color: z.string().min(1).optional(),
   order: z.number().int().optional(),
   stageType: z.enum(["normal", "won", "lost"]).optional(),
@@ -52,10 +56,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: scopedStage.failure.error }, { status: scopedStage.failure.status })
   }
 
-  const updated = await stageService.update(id, auth.workspace.id, {
-    ...parsed.data,
-    stageType: parsed.data.stageType as StageType | undefined,
-  })
+  if (
+    parsed.data.order !== undefined &&
+    parsed.data.order !== existing.order &&
+    existing.pipeline.entityType === "applications"
+  ) {
+    return NextResponse.json({ error: APPLICATION_STAGES_LOCKED_MESSAGE, code: "STAGES_LOCKED" }, { status: 409 })
+  }
+
+  let updated: Awaited<ReturnType<typeof stageService.update>>
+  try {
+    updated = await stageService.update(id, auth.workspace.id, {
+      ...parsed.data,
+      stageType: parsed.data.stageType as StageType | undefined,
+    })
+  } catch (error) {
+    if (error instanceof LastOpenStageError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
+    throw error
+  }
 
   await createAuditLog({
     action: AuditAction.UPDATE,
@@ -106,13 +126,13 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         name: stage.name,
         pipelineId: deletion.pipelineId,
         fallbackStageId: deletion.fallbackStageId,
-        movedDealsCount: deletion.movedDealsCount,
+        movedLeadsCount: deletion.movedLeadsCount,
       }
     })
 
     return NextResponse.json({
       ok: true,
-      movedDealsCount: deletion.movedDealsCount,
+      movedLeadsCount: deletion.movedLeadsCount,
       fallbackStageId: deletion.fallbackStageId,
     })
   } catch (error) {

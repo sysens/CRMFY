@@ -190,7 +190,7 @@ export const ManagerListCard: React.FC<ManagerListCardProps> = ({ managers = [],
                   onClick={() => manager?.id && onClickManager?.(manager.id)}
                 >
                   <div className="flex justify-between items-center text-xs sm:text-sm mb-1.5 sm:mb-2">
-                    <span className="font-semibold text-neutral-950 dark:text-neutral-50 truncate mr-2 group-hover:text-orange-500 transition-colors">
+                    <span className="font-semibold text-neutral-950 dark:text-neutral-50 truncate mr-2 group-hover:text-primary transition-colors">
                       {manager?.name || 'Noma\'lum'} <span className="text-orange-500 font-black ml-0.5 sm:ml-1">{dealCount}</span>
                     </span>
                     <span className="text-[10px] sm:text-xs font-bold text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
@@ -229,8 +229,8 @@ export const TopDealsCard: React.FC<{ deals: TopDeal[]; onClickDeal?: (id: strin
       <CardContent className="p-3 sm:p-4 md:p-5 h-full flex flex-col">
         <div className="flex justify-between items-center mb-4 sm:mb-6">
           <h3 className="text-[10px] sm:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">Eng yaxshi ochiq bitimlar</h3>
-          <Briefcase size={14} className="text-orange-500 opacity-50 sm:hidden" />
-          <Briefcase size={16} className="text-orange-500 opacity-50 hidden sm:block" />
+          <Briefcase size={14} className="text-primary opacity-50 sm:hidden" />
+          <Briefcase size={16} className="text-primary opacity-50 hidden sm:block" />
         </div>
         <div className="flex-1 space-y-3 sm:space-y-4">
           {deals.map((deal, idx) => {
@@ -243,7 +243,7 @@ export const TopDealsCard: React.FC<{ deals: TopDeal[]; onClickDeal?: (id: strin
               <div key={deal?.id || idx} className="flex justify-between items-center group">
                 <div className="flex flex-col min-w-0 pr-2">
                   <span
-                    className="text-xs sm:text-sm font-bold truncate group-hover:text-orange-500 transition-colors cursor-pointer"
+                    className="text-xs sm:text-sm font-bold truncate group-hover:text-primary transition-colors cursor-pointer"
                     onClick={() => deal?.id && onClickDeal?.(deal.id)}
                   >
                     {dealName}
@@ -362,7 +362,7 @@ export const DealDurationCard: React.FC<{ avgDays: number }> = ({ avgDays = 0 })
         </div>
 
         <div className="flex-1 flex flex-col justify-center">
-          <div className="text-3xl sm:text-4xl md:text-5xl font-black text-orange-500 tracking-tighter mb-0.5 sm:mb-1">
+          <div className="text-3xl sm:text-4xl md:text-5xl font-black text-primary tracking-tighter mb-0.5 sm:mb-1">
             {safeDays.toFixed(1)}
             <span className="text-base sm:text-lg md:text-xl ml-0.5 sm:ml-1 text-neutral-500 dark:text-neutral-400 font-bold uppercase tracking-tight">kun</span>
           </div>

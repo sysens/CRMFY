@@ -6,6 +6,7 @@ import {
   NoteUpdateInput,
   NoteUpdateMutationData,
 } from "./note.types"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 
@@ -40,6 +41,15 @@ export class NoteService {
         payload: { noteId: note.id, body: note.body },
       })
     }
+
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "note",
+      entityId: note.id,
+      payload: { contactId: data.contactId, dealId: data.dealId, leadId: data.leadId },
+      userId: data.authorId,
+      workspaceId: data.workspaceId,
+    })
 
     logger.info({
       type: "business_event",

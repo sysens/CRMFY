@@ -17,6 +17,15 @@ describe('parseMoneyInputToCents', () => {
     expect(Number.isInteger(parseMoneyInputToCents('19.99'))).toBe(true)
   })
 
+  it('reads spaces and grouped commas as thousand separators', () => {
+    expect(parseMoneyInputToCents('1 500 000')).toBe(150000000)
+    expect(parseMoneyInputToCents('1\u00a0500\u00a0000,5')).toBe(150000050)
+    expect(parseMoneyInputToCents('1,500,000')).toBe(150000000)
+    expect(parseMoneyInputToCents('1,500')).toBe(150000)
+    expect(parseMoneyInputToCents('1,500.25')).toBe(150025)
+    expect(parseMoneyInputToCents('1500,50')).toBe(150050)
+  })
+
   it('treats empty input as zero', () => {
     expect(parseMoneyInputToCents('')).toBe(0)
     expect(parseMoneyInputToCents('   ')).toBe(0)
@@ -27,6 +36,8 @@ describe('parseMoneyInputToCents', () => {
     expect(parseMoneyInputToCents('-1')).toBeNull()
     expect(parseMoneyInputToCents('abc')).toBeNull()
     expect(parseMoneyInputToCents('12abc')).toBeNull()
+    expect(parseMoneyInputToCents('1.500')).toBeNull()
+    expect(parseMoneyInputToCents('1.500.000')).toBeNull()
   })
 })
 

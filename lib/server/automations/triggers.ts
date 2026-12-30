@@ -1,9 +1,9 @@
 import { prisma } from "../db"
 import type { AppEvent } from "../events"
-import { createQueue } from "../queue"
-import { QueueConfigValues } from "@/lib/constants"
 import { runActionsSequentially } from "./actions"
 import { shouldRunAutomationForDeal } from "./conditions"
+import { buildDealContext, reloadDealContext } from "./deal-context"
+import { scheduleTimeBasedRules } from "./timers"
 import {
   stageEntryTriggerSchema,
   leadCreatedTriggerSchema,
@@ -13,7 +13,6 @@ import {
   callTriggerSchema,
   feedbackFormSubmittedTriggerSchema,
   chatAcceptedTriggerSchema,
-  chatAcceptTimeoutTriggerSchema,
   emailActivityTriggerSchema,
   taskStatusChangedTriggerSchema,
   documentActivityTriggerSchema,
@@ -37,9 +36,10 @@ import type {
   TaskStatusChangedContext,
   TimeBasedContext,
   TimeBasedAutomationJob,
+  ChatTimeoutJob,
   DealContext,
 } from "./types"
-import type { TriggerType } from "@/lib/types/automation"
+import type { ActionType, TriggerType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
 import type { AutomationRuleRecord } from "./types"
 import { emitEvent, LEAD_STATUS_CHANGED_EVENT, recordTimelineEvent } from "../events"
@@ -48,7 +48,14 @@ import { logger } from "../logger"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { isAutomationDepthExceeded, readAutomationDepth, runInAutomationChain } from "./chain"
 import { acquireAutomationRuleGuard, acquireOnceLock } from "./guard"
-import { runLeadCreatedEntityAutomations, runLeadStatusChangedAutomations } from "./lead-runner"
+import {
+  LEAD_SUPPORTED_ACTION_TYPES,
+  runLeadCreatedEntityAutomations,
+  runLeadStatusChangedAutomations,
+} from "./lead-runner"
+import { moveDealToStage } from "@/lib/server/services/deal/deal-transition"
+import { DealStatus } from "@/lib/server/services/deal/deal.enums"
+import type { Deal } from "@prisma/client"
 
 const TIMELINE_ENTITY_DEAL = "deal"
 const CONVERSATION_EMAIL_TRIGGERS = {
@@ -135,8 +142,6 @@ const toAutomationRuleRecord = (rule: {
   enabled: rule.enabled,
 })
 
-const timeBasedQueue = createQueue(QueueConfigValues.TIME_BASED_AUTOMATION_QUEUE)
-
 export function validateTriggerConfig(triggerType: TriggerType, config: JsonValue) {
   return triggerConfigSchemas[triggerType].safeParse(config)
 }
@@ -214,12 +219,19 @@ export async function handleAutomationsForEvent(event: AppEvent) {
 
   if (event.name === "deal.created") {
     if (!event.entityId) return
-    if (event.payload?.stageId && typeof event.payload.stageId === "string") {
+    const createdStageId = extractStageIdFromPayload(event.payload)
+    if (createdStageId) {
       await scheduleTimeBasedRules({
         workspaceId: event.workspaceId,
         dealId: event.entityId,
-        stageId: String(event.payload.stageId),
+        stageId: createdStageId,
         automationDepth,
+      })
+      await runStageEntryAutomations({
+        workspaceId: event.workspaceId,
+        dealId: event.entityId,
+        stageId: createdStageId,
+        event,
       })
     }
     await runLeadCreatedAutomations({ workspaceId: event.workspaceId, dealId: event.entityId, event })
@@ -286,15 +298,11 @@ export async function handleAutomationsForEvent(event: AppEvent) {
     })
   }
 
-  if (event.name === "chat.accepted" || event.name === "chat.accept_timeout") {
+  // "chat.accept_timeout" (60 daqiqalik SLA) bu yerda ushlanmaydi: qoidalar o'z daqiqasi bo'yicha ishlaydi (enqueueDueChatTimeouts).
+  if (event.name === "chat.accepted") {
     const conversationId = extractConversationIdFromEvent(event)
     if (!conversationId) return
-    await runChatAutomations({
-      workspaceId: event.workspaceId,
-      conversationId,
-      event,
-      triggerType: event.name === "chat.accepted" ? "chat_accepted" : "chat_accept_timeout",
-    })
+    await runChatAcceptedAutomations({ workspaceId: event.workspaceId, conversationId, event })
   }
 
   if (event.name in CONVERSATION_EMAIL_TRIGGERS) {
@@ -348,34 +356,6 @@ export async function handleAutomationsForEvent(event: AppEvent) {
   }
 }
 
-function buildDealContext(deal: {
-  id: string
-  workspaceId: string
-  stageId: string
-  pipelineId: string
-  contactId: string | null
-  ownerId: string | null
-  tags: string[] | null
-  stageChangedAt?: Date | null
-  deletedAt?: Date | null
-  status?: string | null
-  closedAt?: Date | null
-}): DealContext {
-  return {
-    id: deal.id,
-    workspaceId: deal.workspaceId,
-    stageId: deal.stageId,
-    pipelineId: deal.pipelineId,
-    contactId: deal.contactId,
-    ownerId: deal.ownerId,
-    tags: deal.tags ?? [],
-    stageChangedAt: deal.stageChangedAt ?? null,
-    deletedAt: deal.deletedAt ?? null,
-    status: deal.status ?? null,
-    closedAt: deal.closedAt ?? null,
-  }
-}
-
 function isDealClosed(deal: DealContext): boolean {
   return Boolean(deal.closedAt) || (typeof deal.status === "string" && CLOSED_DEAL_STATUSES.has(deal.status))
 }
@@ -405,15 +385,14 @@ async function executeStageMoveTrigger(rule: AutomationRuleRecord, deal: DealCon
   if (current && current.stageType !== "normal") return
   if (FORWARD_ONLY_TRIGGER_TYPES.has(rule.triggerType) && current && target.order <= current.order) return
 
-  const previousStage = deal.stageId
-  const previousPipeline = deal.pipelineId
-
-  const updated = await prisma.deal.updateMany({
-    where: { id: deal.id, workspaceId: deal.workspaceId, stageId: previousStage, deletedAt: null },
-    data: { stageId: target.id, pipelineId: target.pipelineId, stageChangedAt: new Date() },
-  })
   // Parallel o'zgarish (bitim allaqachon boshqa bosqichga o'tgan) — hech narsa qilmaymiz.
-  if (updated.count === 0) return
+  const move = await moveDealToStage({
+    workspaceId: deal.workspaceId,
+    dealId: deal.id,
+    stageId: target.id,
+    expectedStageId: deal.stageId,
+  })
+  if (!move) return
 
   await recordTimelineEvent({
     workspaceId: deal.workspaceId,
@@ -423,10 +402,7 @@ async function executeStageMoveTrigger(rule: AutomationRuleRecord, deal: DealCon
     payload: {
       ruleId: rule.id,
       triggerType: rule.triggerType,
-      fromStageId: previousStage,
-      toStageId: target.id,
-      fromPipelineId: previousPipeline,
-      toPipelineId: target.pipelineId,
+      ...move,
       via: "automation_trigger",
     },
   })
@@ -436,14 +412,7 @@ async function executeStageMoveTrigger(rule: AutomationRuleRecord, deal: DealCon
     workspaceId: deal.workspaceId,
     entityType: TIMELINE_ENTITY_DEAL,
     entityId: deal.id,
-    payload: {
-      fromStageId: previousStage,
-      toStageId: target.id,
-      fromPipelineId: previousPipeline,
-      toPipelineId: target.pipelineId,
-      via: "automation_trigger",
-      ruleId: rule.id,
-    },
+    payload: { ...move, via: "automation_trigger", ruleId: rule.id },
   })
 }
 
@@ -463,20 +432,40 @@ async function executeRuleOrTrigger(
   if (context.deal.deletedAt) return
   // Voronkaga bog'langan qoida faqat o'sha voronkadagi bitimlar uchun ishlaydi (S2).
   if (rule.pipelineId && rule.pipelineId !== context.deal.pipelineId) return
-  if (!shouldRunAutomationForDeal(rule.conditionJson, context.deal)) return
+
+  let deal = context.deal
+  if (rule.kind !== "trigger") {
+    // Ustundagi robot faqat shu ustundagi bitimlar uchun; triggerda bosqich tanlangan bo'lsa, u ustun turadi.
+    if (rule.stageId && !hasOwnTriggerStage(rule.triggerConfigJson) && rule.stageId !== deal.stageId) return
+    // Shu event bo'yicha oldingi robot bitimni o'zgartirgan bo'lishi mumkin. Ustun event paytidagidek
+    // qoladi: bitim ko'chirilgan bo'lsa ham, shu ustunning keyingi robotlari ishlaydi.
+    const { stageId, pipelineId, stageChangedAt } = deal
+    deal = { ...(await reloadDealContext(deal)), stageId, pipelineId, stageChangedAt }
+    if (deal.deletedAt) return
+  }
+  if (!shouldRunAutomationForDeal(rule.conditionJson, deal)) return
 
   const triggerPayload = context.ctx.event.payload
   const depth = readAutomationDepth(triggerPayload)
-  if (!(await acquireAutomationRuleGuard({ ruleId: rule.id, entityId: context.deal.id, depth }))) return
+  if (!(await acquireAutomationRuleGuard({ ruleId: rule.id, entityId: deal.id, depth }))) return
 
   await runInAutomationChain({ triggerPayload, ruleId: rule.id }, async () => {
     if (rule.kind === "trigger") {
-      await executeStageMoveTrigger(rule, context.deal)
+      await executeStageMoveTrigger(rule, deal)
       return
     }
 
-    await runActionsSequentially(actions, context)
+    await runActionsSequentially(actions, { ...context, deal })
   })
+}
+
+function hasOwnTriggerStage(config: JsonValue): boolean {
+  return typeof config === "object" && config !== null && !Array.isArray(config) && Boolean(config.stageId)
+}
+
+/** Robot o'zi yaratgan bitimda qayta ishlasa, bir ustunda nusxalar ketma-ket ko'payadi. */
+function isDealCreatedByRule(event: AppEvent, ruleId: string): boolean {
+  return event.name === "deal.created" && (event.payload?.ruleId === ruleId || event.payload?.originRuleId === ruleId)
 }
 
 async function runStageEntryAutomations(ctx: StageEntryContext) {
@@ -486,11 +475,14 @@ async function runStageEntryAutomations(ctx: StageEntryContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "stage_entry" },
     include: { actions: { orderBy: { order: "asc" } } },
+    // Avval qo'shilgan robot avval ishlaydi: keyingisi uning {{var.*}} natijasini ishlatishi mumkin.
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
   })
 
   for (const rule of rules) {
     const parsedTrigger = stageEntryTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success || parsedTrigger.data.stageId !== ctx.stageId) continue
+    if (isDealCreatedByRule(ctx.event, rule.id)) continue
     const actions = rule.actions.map((action) => ({
       ...action,
       configJson: toSharedJsonValue(action.configJson),
@@ -517,12 +509,24 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
   for (const rule of rules) {
     const parsedTrigger = leadCreatedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
+    if (isDealCreatedByRule(ctx.event, rule.id)) continue
     if (parsedTrigger.data.pipelineId && parsedTrigger.data.pipelineId !== deal.pipelineId) continue
     if (parsedTrigger.data.stageId && parsedTrigger.data.stageId !== deal.stageId) continue
-    const actions = rule.actions.map((action) => ({
-      ...action,
-      configJson: toSharedJsonValue(action.configJson),
-    }))
+    // Umumiy qoidaning kutishgacha bo'lgan bu amallari lid yaratilganda bajarilgan — konvertatsiyada takrorlanmaydi.
+    const ranOnLead =
+      Boolean(deal.leadId) &&
+      !(parsedTrigger.data.pipelineId || parsedTrigger.data.stageId || rule.pipelineId || rule.stageId) &&
+      !rule.conditionJson
+    const delayIndex = rule.actions.findIndex((action) => action.type === "wait_delay")
+    const actions = rule.actions
+      .filter((action, index) => {
+        const isBeforeDelay = delayIndex === -1 || index < delayIndex
+        return !(ranOnLead && isBeforeDelay && LEAD_SUPPORTED_ACTION_TYPES.has(action.type as ActionType))
+      })
+      .map((action) => ({
+        ...action,
+        configJson: toSharedJsonValue(action.configJson),
+      }))
 
     const typedRule = toAutomationRuleRecord(rule)
     await executeRuleOrTrigger(typedRule, actions, {
@@ -540,11 +544,14 @@ function readScalarPayloadValue(event: AppEvent, key: string): string | number |
   return undefined
 }
 
+/** Forma qiymatni matn sifatida saqlaydi, event esa raqam olib kelishi mumkin. Bo'sh maydon — istalgan qiymat. */
 function optionalScalarMatches(
   expected: string | number | boolean | null | undefined,
   actual: string | number | boolean | null | undefined
 ): boolean {
-  return expected === undefined || expected === actual
+  if (expected === undefined || expected === "") return true
+  if (expected === null || actual === null || actual === undefined) return expected === actual
+  return String(expected) === String(actual)
 }
 
 async function runItemFieldChangedAutomations(ctx: DealEventContext) {
@@ -697,12 +704,35 @@ function normalizeChannelName(value: string | null | undefined): string | null {
   return normalized.length > 0 ? normalized : null
 }
 
+/**
+ * Suhbatning bitimi. Kiruvchi kanallar va Utel dealId yozmaydi, shuning uchun
+ * qo'lda bog'lanmagan suhbatda kontaktning oxirgi ochiq bitimi olinadi.
+ */
+async function resolveConversationDeal(conversation: {
+  workspaceId: string
+  dealId: string | null
+  contactId: string | null
+  deal: Deal | null
+}): Promise<Deal | null> {
+  if (conversation.dealId || !conversation.contactId) return conversation.deal
+  return prisma.deal.findFirst({
+    where: {
+      workspaceId: conversation.workspaceId,
+      contactId: conversation.contactId,
+      status: DealStatus.OPEN,
+      deletedAt: null,
+    },
+    orderBy: { createdAt: "desc" },
+  })
+}
+
 async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: ctx.conversationId, workspaceId: ctx.workspaceId },
     include: { deal: true, channelAccount: { select: { provider: true } } },
   })
-  if (!conversation || !conversation.dealId || !conversation.deal) return
+  const deal = conversation && (await resolveConversationDeal(conversation))
+  if (!conversation || !deal) return
 
   // Kanal: event payload'idagi provider yoki suhbat kanali (telegram/whatsapp/instagram ...).
   const eventChannel =
@@ -733,18 +763,33 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
     if (configuredChannel && configuredChannel !== "any" && configuredChannel !== eventChannel) continue
     if (rule.triggerType === "first_message_received") {
       const firstConfig = firstMessageReceivedTriggerSchema.parse(parsedTrigger.data)
-      // onlyFirst=true (default): suhbatdagi eng birinchi mijoz xabari.
-      // onlyFirst=false: bitim joriy bosqichga kirgandan keyingi birinchi mijoz xabari.
-      const stageEnteredAt = conversation.deal.stageChangedAt
-      const messageCount = await prisma.message.count({
+      // onlyFirst=true: bitim ochilgandan keyingi birinchi mijoz xabari (undan oldingi xabarlarda ko'chiriladigan
+      // bitim yo'q edi). onlyFirst=false: bitim joriy bosqichga kirgandan keyingi birinchi mijoz xabari.
+      const countFrom = firstConfig.onlyFirst ? deal.createdAt : (deal.stageChangedAt ?? deal.createdAt)
+      const inbound = { workspaceId: ctx.workspaceId, conversationId: ctx.conversationId, direction: "in" as const }
+      const messageId = typeof ctx.event.payload?.messageId === "string" ? ctx.event.payload.messageId : null
+      const message = messageId
+        ? await prisma.message.findFirst({ where: { ...inbound, id: messageId }, select: { id: true, createdAt: true } })
+        : null
+      // Bitimdan (bosqichdan) oldin yozilgan, lekin kechroq ishlangan xabar sanalmaydi: aks holda qoida ikki marta ishlardi.
+      if (message && message.createdAt < countFrom) continue
+      // Mijoz ketma-ket ikki xabar yozsa, worker birinchisini ishlaguncha ikkalasi ham saqlangan bo'ladi:
+      // shuning uchun faqat shu xabardan oldingilari sanaladi.
+      const previousCount = await prisma.message.count({
         where: {
-          workspaceId: ctx.workspaceId,
-          conversationId: ctx.conversationId,
-          direction: "in",
-          ...(!firstConfig.onlyFirst && stageEnteredAt ? { createdAt: { gte: stageEnteredAt } } : {}),
+          ...inbound,
+          createdAt: { gte: countFrom },
+          ...(message
+            ? {
+                OR: [
+                  { createdAt: { lt: message.createdAt } },
+                  { createdAt: message.createdAt, id: { lt: message.id } },
+                ],
+              }
+            : {}),
         },
       })
-      if (messageCount > 1) continue
+      if (previousCount > (message ? 0 : 1)) continue
     }
     if (rule.triggerType === "customer_message_keyword") {
       const keywordConfig = customerMessageKeywordTriggerSchema.parse(parsedTrigger.data)
@@ -756,7 +801,6 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
       configJson: toSharedJsonValue(action.configJson),
     }))
 
-    const deal = conversation.deal
     await executeRuleOrTrigger(typedRule, actions, {
       ctx,
       rule: typedRule,
@@ -765,28 +809,21 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
   }
 }
 
-async function runChatAutomations(input: {
-  workspaceId: string
-  conversationId: string
-  event: AppEvent
-  triggerType: "chat_accepted" | "chat_accept_timeout"
-}) {
+async function runChatAcceptedAutomations(input: MessageReceivedContext) {
   const conversation = await prisma.conversation.findFirst({
     where: { id: input.conversationId, workspaceId: input.workspaceId },
     include: { deal: true },
   })
-  if (!conversation || !conversation.dealId || !conversation.deal) return
+  const deal = conversation && (await resolveConversationDeal(conversation))
+  if (!conversation || !deal) return
 
   const rules = await prisma.automationRule.findMany({
-    where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
+    where: { workspaceId: input.workspaceId, enabled: true, triggerType: "chat_accepted" },
     include: { actions: { orderBy: { order: "asc" } } },
   })
 
   for (const rule of rules) {
-    const parsedTrigger =
-      input.triggerType === "chat_accepted"
-        ? chatAcceptedTriggerSchema.safeParse(rule.triggerConfigJson)
-        : chatAcceptTimeoutTriggerSchema.safeParse(rule.triggerConfigJson)
+    const parsedTrigger = chatAcceptedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
     if (parsedTrigger.data.conversationId && parsedTrigger.data.conversationId !== input.conversationId) continue
     if (parsedTrigger.data.assignedUserId && parsedTrigger.data.assignedUserId !== conversation.assignedUserId) continue
@@ -798,11 +835,49 @@ async function runChatAutomations(input: {
     }))
 
     await executeRuleOrTrigger(typedRule, actions, {
-      ctx: { workspaceId: input.workspaceId, conversationId: input.conversationId, event: input.event },
+      ctx: input,
       rule: typedRule,
-      deal: buildDealContext(conversation.deal),
+      deal: buildDealContext(deal),
     })
   }
+}
+
+/** enqueueDueChatTimeouts navbatga qo'ygan job: navbat kutilguncha javob berilgan bo'lsa, qoida ishlamaydi. */
+async function processChatTimeout(job: ChatTimeoutJob) {
+  const [rule, conversation] = await Promise.all([
+    prisma.automationRule.findFirst({
+      where: { id: job.ruleId, workspaceId: job.workspaceId, enabled: true, triggerType: "chat_accept_timeout" },
+      include: { actions: { orderBy: { order: "asc" } } },
+    }),
+    prisma.conversation.findFirst({
+      where: { id: job.conversationId, workspaceId: job.workspaceId, slaBreachAt: new Date(job.slaBreachAt) },
+      include: { deal: true },
+    }),
+  ])
+  const deal = conversation && (await resolveConversationDeal(conversation))
+  if (!rule || !conversation || !deal) return
+
+  const typedRule = toAutomationRuleRecord(rule)
+  const actions = rule.actions.map((action) => ({
+    ...action,
+    configJson: toSharedJsonValue(action.configJson),
+  }))
+
+  await executeRuleOrTrigger(typedRule, actions, {
+    ctx: {
+      workspaceId: job.workspaceId,
+      conversationId: conversation.id,
+      event: {
+        name: "chat.accept_timeout",
+        workspaceId: job.workspaceId,
+        entityType: TimelineEntityType.conversation,
+        entityId: conversation.id,
+        payload: { conversationId: conversation.id, assignedUserId: conversation.assignedUserId, dealId: deal.id },
+      },
+    },
+    rule: typedRule,
+    deal: buildDealContext(deal),
+  })
 }
 
 async function runEmailConversationAutomations(input: {
@@ -815,14 +890,14 @@ async function runEmailConversationAutomations(input: {
     where: { id: input.conversationId, workspaceId: input.workspaceId },
     include: { deal: true },
   })
-  if (!conversation || !conversation.dealId || !conversation.deal) return
+  const deal = conversation && (await resolveConversationDeal(conversation))
+  if (!deal) return
 
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
   })
 
-  const deal = conversation.deal
   for (const rule of rules) {
     const parsedTrigger = emailActivityTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
@@ -850,7 +925,8 @@ async function runCallAutomations(ctx: MessageReceivedContext) {
     where: { id: ctx.conversationId, workspaceId: ctx.workspaceId },
     include: { deal: true },
   })
-  if (!conversation || !conversation.dealId || !conversation.deal) return
+  const deal = conversation && (await resolveConversationDeal(conversation))
+  if (!deal) return
 
   const triggerType =
     ctx.event.name === "call.inbound"
@@ -864,7 +940,6 @@ async function runCallAutomations(ctx: MessageReceivedContext) {
     include: { actions: { orderBy: { order: "asc" } } },
   })
 
-  const deal = conversation.deal
   for (const rule of rules) {
     const parsedTrigger = callTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsedTrigger.success) continue
@@ -1297,55 +1372,9 @@ async function matchesOtherSignalTrigger(
   return previousDeals >= parsed.data.minPreviousDeals
 }
 
-async function scheduleTimeBasedRules(input: {
-  workspaceId: string
-  dealId: string
-  stageId: string
-  automationDepth?: number
-}) {
-  const rules = await prisma.automationRule.findMany({
-    where: { workspaceId: input.workspaceId, enabled: true, triggerType: "time_based" },
-    select: { id: true, pipelineId: true, triggerConfigJson: true, updatedAt: true },
-  })
-  const matching = rules.filter((rule) => {
-    const parsed = timeBasedTriggerSchema.safeParse(rule.triggerConfigJson)
-    return parsed.success && parsed.data.stageId === input.stageId
-  })
-  if (matching.length === 0) return
-
-  const deal = await prisma.deal.findFirst({
-    where: { id: input.dealId, workspaceId: input.workspaceId },
-    select: { stageId: true, pipelineId: true, stageChangedAt: true, deletedAt: true },
-  })
-  if (!deal || deal.deletedAt || deal.stageId !== input.stageId) return
-  const stageChangedAt = toIsoString(deal.stageChangedAt) ?? new Date().toISOString()
-
-  for (const rule of matching) {
-    if (rule.pipelineId && rule.pipelineId !== deal.pipelineId) continue
-    const parsed = timeBasedTriggerSchema.safeParse(rule.triggerConfigJson)
-    if (!parsed.success) continue
-
-    const delayMs = parsed.data.afterMinutes * 60_000
-    const job: TimeBasedAutomationJob = {
-      workspaceId: input.workspaceId,
-      dealId: input.dealId,
-      ruleId: rule.id,
-      stageId: input.stageId,
-      afterMinutes: parsed.data.afterMinutes,
-      stageChangedAt,
-      ruleUpdatedAt: rule.updatedAt.toISOString(),
-      // Zanjir chuqurligi kechikish orqali ham saqlanadi (sekin rekursiya ham cheklanadi).
-      automationDepth: input.automationDepth ?? 0,
-    }
-
-    await timeBasedQueue.add(`time:${rule.id}:${input.dealId}:${stageChangedAt}`, job, {
-      delay: delayMs,
-      maxAttempts: 3,
-    })
-  }
-}
-
 export async function processTimeBasedAutomation(job: TimeBasedAutomationJob) {
+  if (job.kind === "chat_timeout") return processChatTimeout(job)
+
   const rule = await prisma.automationRule.findFirst({
     where: { id: job.ruleId, workspaceId: job.workspaceId, enabled: true },
     include: { actions: { orderBy: { order: "asc" } } },
@@ -1354,12 +1383,8 @@ export async function processTimeBasedAutomation(job: TimeBasedAutomationJob) {
 
   const parsedTrigger = timeBasedTriggerSchema.safeParse(rule.triggerConfigJson)
   if (!parsedTrigger.success) return
+  // Bosqich yoki vaqt o'zgargan bo'lsa yangi taymer qo'yilgan; amallar esa hozirgi holatida bajariladi.
   if (parsedTrigger.data.stageId !== job.stageId || parsedTrigger.data.afterMinutes !== job.afterMinutes) return
-  // Qoida tahrirlangan bo'lsa (amallar qayta yaratilgan) eski job ishlamaydi (S24).
-  if (typeof job.ruleUpdatedAt === "string" && rule.updatedAt.toISOString() !== job.ruleUpdatedAt) {
-    logger.info({ ruleId: rule.id, dealId: job.dealId }, "[automation] time-based job skipped: rule changed since scheduling")
-    return
-  }
 
   const deal = await prisma.deal.findFirst({ where: { id: job.dealId, workspaceId: job.workspaceId } })
   if (!deal || deal.deletedAt || deal.stageId !== job.stageId) return

@@ -28,7 +28,7 @@ type OrgUnitRow = {
     name: string | null
     email: string
   } | null
-  branchCompat: Array<{ id: string }>
+  branchCompat: Array<{ id: string; address: string | null }>
   departmentCompat: Array<{ id: string }>
 }
 
@@ -53,6 +53,7 @@ const orgUnitSelect = {
   branchCompat: {
     select: {
       id: true,
+      address: true,
     },
   },
   departmentCompat: {
@@ -84,6 +85,7 @@ function mapOrgUnitRow(row: OrgUnitRow): OrgUnitRecord {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     manager: row.manager,
+    address: row.branchCompat[0]?.address ?? null,
     compatibility: {
       branchId: row.branchCompat[0]?.id ?? null,
       departmentId: row.departmentCompat[0]?.id ?? null,
@@ -95,10 +97,11 @@ function buildRootOrgUnitId(workspaceId: string): string {
   return `root_${workspaceId}`
 }
 
+/** `created` — ish maydonining tuzilmasi hozir birinchi marta yaratildi */
 async function ensureWorkspaceRootOrgUnit(
-  tx: TransactionClient | typeof prisma,
+  tx: TransactionClient,
   workspaceId: string
-): Promise<string> {
+): Promise<{ id: string; created: boolean }> {
   const workspace = await tx.workspace.findUniqueOrThrow({
     where: { id: workspaceId },
     select: {
@@ -126,29 +129,35 @@ async function ensureWorkspaceRootOrgUnit(
         isActive: true,
       },
     })
-    return existingRoot.id
+    return { id: existingRoot.id, created: false }
   }
 
-  const createdRoot = await tx.orgUnit.create({
-    data: {
-      id: buildRootOrgUnitId(workspaceId),
-      workspaceId,
-      parentId: null,
-      type: "ROOT",
-      name: workspace.name,
-      sortOrder: -100,
-      isActive: true,
-    },
+  // Parallel birinchi so'rovlardan biri yaratadi, ikkinchisi xato olmasdan uning ROOT'ini o'qiydi
+  const { count } = await tx.orgUnit.createMany({
+    data: [
+      {
+        id: buildRootOrgUnitId(workspaceId),
+        workspaceId,
+        parentId: null,
+        type: "ROOT",
+        name: workspace.name,
+        sortOrder: -100,
+        isActive: true,
+      },
+    ],
+    skipDuplicates: true,
+  })
+  const root = await tx.orgUnit.findFirstOrThrow({
+    where: { workspaceId, type: "ROOT" },
     select: { id: true },
   })
 
-  return createdRoot.id
+  return { id: root.id, created: count > 0 }
 }
 
 async function needsCompatibilityBackfill(workspaceId: string): Promise<boolean> {
   const [
     rootCount,
-    departmentOrgUnitCount,
     missingBranchOrgUnits,
     missingDepartmentOrgUnits,
     missingMemberOrgUnits,
@@ -157,12 +166,6 @@ async function needsCompatibilityBackfill(workspaceId: string): Promise<boolean>
       where: {
         workspaceId,
         type: "ROOT",
-      },
-    }),
-    prisma.orgUnit.count({
-      where: {
-        workspaceId,
-        type: "DEPARTMENT",
       },
     }),
     prisma.branch.count({
@@ -187,20 +190,20 @@ async function needsCompatibilityBackfill(workspaceId: string): Promise<boolean>
 
   return (
     rootCount === 0 ||
-    departmentOrgUnitCount === 0 ||
     missingBranchOrgUnits > 0 ||
     missingDepartmentOrgUnits > 0 ||
     missingMemberOrgUnits > 0
   )
 }
 
+/** Faqat yetishmayotgan bog'lanishlarni to'ldiradi: mavjud tuzilmaning nomi, joyi va tartibini admin belgilaydi */
 export async function ensureCompatibilityBackfill(workspaceId: string): Promise<void> {
   if (!(await needsCompatibilityBackfill(workspaceId))) {
     return
   }
 
   await prisma.$transaction(async (tx) => {
-    const rootOrgUnitId = await ensureWorkspaceRootOrgUnit(tx, workspaceId)
+    const { id: rootOrgUnitId, created: isNewStructure } = await ensureWorkspaceRootOrgUnit(tx, workspaceId)
 
     const branches = await tx.branch.findMany({
       where: { workspaceId },
@@ -233,15 +236,6 @@ export async function ensureCompatibilityBackfill(workspaceId: string): Promise<
         continue
       }
 
-      await tx.orgUnit.updateMany({
-        where: { id: branch.orgUnitId, workspaceId },
-        data: {
-          type: "BRANCH",
-          name: branch.name,
-          parentId: rootOrgUnitId,
-          sortOrder: index,
-        },
-      })
       branchOrgUnitIds.set(branch.id, branch.orgUnitId)
     }
 
@@ -257,44 +251,27 @@ export async function ensureCompatibilityBackfill(workspaceId: string): Promise<
     })
 
     for (const [index, department] of departments.entries()) {
-      const parentId = (department.branchId ? branchOrgUnitIds.get(department.branchId) : null) ?? rootOrgUnitId
-      if (!department.orgUnitId) {
-        const orgUnit = await tx.orgUnit.create({
-          data: {
-            workspaceId,
-            parentId,
-            type: "DEPARTMENT",
-            name: department.name,
-            sortOrder: index,
-          },
-          select: { id: true },
-        })
-        await tx.department.update({
-          where: { id: department.id },
-          data: { orgUnitId: orgUnit.id },
-        })
-        continue
-      }
+      if (department.orgUnitId) continue
 
-      await tx.orgUnit.updateMany({
-        where: { id: department.orgUnitId, workspaceId },
+      const parentId = (department.branchId ? branchOrgUnitIds.get(department.branchId) : null) ?? rootOrgUnitId
+      const orgUnit = await tx.orgUnit.create({
         data: {
+          workspaceId,
+          parentId,
           type: "DEPARTMENT",
           name: department.name,
-          parentId,
           sortOrder: index,
         },
+        select: { id: true },
+      })
+      await tx.department.update({
+        where: { id: department.id },
+        data: { orgUnitId: orgUnit.id },
       })
     }
 
-    const departmentOrgUnitCount = await tx.orgUnit.count({
-      where: {
-        workspaceId,
-        type: "DEPARTMENT",
-      },
-    })
-
-    if (departmentOrgUnitCount === 0) {
+    // Standart bo'limlar faqat yangi ish maydoniga: admin o'chirgan bo'limlar qaytib kelmaydi
+    if (isNewStructure && departments.length === 0) {
       for (const [index, departmentName] of DEFAULT_DEPARTMENT_NAMES.entries()) {
         const orgUnit = await tx.orgUnit.create({
           data: {
@@ -329,12 +306,11 @@ export async function ensureCompatibilityBackfill(workspaceId: string): Promise<
     }
 
     const members = await tx.workspaceMember.findMany({
-      where: { workspaceId },
+      where: { workspaceId, orgUnitId: null },
       select: {
         id: true,
         branchId: true,
         departmentId: true,
-        orgUnitId: true,
       },
     })
 
@@ -354,19 +330,13 @@ export async function ensureCompatibilityBackfill(workspaceId: string): Promise<
     }
 
     for (const member of members) {
-      const expectedOrgUnitId =
-        (member.departmentId ? departmentMap.get(member.departmentId) : null) ??
-        (member.branchId ? branchOrgUnitIds.get(member.branchId) : null) ??
-        rootOrgUnitId
-
-      if (member.orgUnitId === expectedOrgUnitId) {
-        continue
-      }
-
       await tx.workspaceMember.update({
         where: { id: member.id },
         data: {
-          orgUnitId: expectedOrgUnitId,
+          orgUnitId:
+            (member.departmentId ? departmentMap.get(member.departmentId) : null) ??
+            (member.branchId ? branchOrgUnitIds.get(member.branchId) : null) ??
+            rootOrgUnitId,
         },
       })
     }
@@ -604,20 +574,42 @@ export async function deleteOrgUnit(workspaceId: string, orgUnitId: string): Pro
       throw new OrgStructureValidationError("Ichida bo'lim yoki jamoalari bor tuzilmani o'chirib bo'lmaydi")
     }
 
-    await tx.workspaceMember.updateMany({
-      where: { workspaceId, orgUnitId },
-      data: { orgUnitId: null },
-    })
+    const branchId = existing.branchCompat[0]?.id
+    const departmentId = existing.departmentCompat[0]?.id
 
-    if (existing.type === "DEPARTMENT" && existing.departmentCompat[0]?.id) {
+    // Bo'limsiz qolgan xodim ROOT'ga tushib hamma voronkani ko'rar, voronkani esa bo'lim xodimlari ko'rmay qolardi
+    const memberCount = await tx.workspaceMember.count({
+      where: {
+        workspaceId,
+        OR: [{ orgUnitId }, ...(departmentId ? [{ departmentId }] : []), ...(branchId ? [{ branchId }] : [])],
+      },
+    })
+    const pipelineCount = await tx.pipeline.count({
+      where: {
+        workspaceId,
+        deletedAt: null,
+        OR: [{ orgUnitId }, ...(departmentId ? [{ departmentId }] : [])],
+      },
+    })
+    if (memberCount > 0 || pipelineCount > 0) {
+      const contents = [
+        ...(memberCount > 0 ? [`${memberCount} ta xodim`] : []),
+        ...(pipelineCount > 0 ? [`${pipelineCount} ta voronka`] : []),
+      ].join(" va ")
+      throw new OrgStructureValidationError(
+        `Bu tuzilmada ${contents} bor. Avval ularni boshqa bo'limga o'tkazing yoki «Bo'limsiz» qiling.`
+      )
+    }
+
+    if (existing.type === "DEPARTMENT" && departmentId) {
       await tx.department.delete({
-        where: { id: existing.departmentCompat[0].id },
+        where: { id: departmentId },
       })
     }
 
-    if (existing.type === "BRANCH" && existing.branchCompat[0]?.id) {
+    if (existing.type === "BRANCH" && branchId) {
       await tx.branch.delete({
-        where: { id: existing.branchCompat[0].id },
+        where: { id: branchId },
       })
     }
 

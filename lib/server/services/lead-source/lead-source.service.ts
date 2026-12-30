@@ -7,13 +7,7 @@ import {
 } from "./lead-source.types"
 import { logger } from "@/lib/server/logger"
 
-export function slugifyLeadSource(name: string): string {
-  return name
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-}
+export { slugifyLeadSource } from "@/lib/server/lead-sources"
 
 export class LeadSourceService {
   async list(filters: LeadSourceFilters) {
@@ -28,8 +22,10 @@ export class LeadSourceService {
     return repo.findLeadSourceBySlug(slug, workspaceId)
   }
 
+  /** Slug boshqa manbada band bo'lsa null qaytaradi */
   async create(data: LeadSourceCreateInput) {
     const source = await repo.createLeadSource(data)
+    if (!source) return null
 
     logger.info({
       type: "business_event",
@@ -39,10 +35,6 @@ export class LeadSourceService {
     })
 
     return source
-  }
-
-  async ensureLeadSource(workspaceId: string, slug: string, name: string) {
-    return repo.upsertLeadSource(workspaceId, slug, name)
   }
 
   async update(id: string, workspaceId: string, data: LeadSourceUpdateInput) {

@@ -12,7 +12,6 @@ import {
   TelegramMessageError,
   TelegramValidationError 
 } from '../errors/telegram-errors'
-import { chatValidator } from '../../telegram-chat-validator'
 import { trackMessageSent, withMetrics } from '../../telegram-metrics'
 import { prisma } from '../../db'
 import { logger } from '../../logger'
@@ -26,6 +25,7 @@ import type { SendMessageResult } from '../types'
  * @param channelAccountId - Channel account ID
  * @param chatId - Chat ID
  * @param text - Message text
+ * @param messageId - CRM message ID; telegram-service sends the same ID only once
  * @returns Message result with ID
  * @throws {TelegramValidationError} Input validation muvaffaqiyatsiz bo'lsa
  * @throws {TelegramConnectionError} Redis configured bo'lmasa
@@ -35,6 +35,7 @@ export async function sendTelegramMessage(
   channelAccountId: string,
   chatId: string,
   text: string,
+  messageId: string,
   media?: { url: string }
 ): Promise<SendMessageResult> {
   return withMetrics('send_message', async () => {
@@ -66,19 +67,7 @@ export async function sendTelegramMessage(
       )
     }
 
-    // Validate chat ID before sending
-    const validation = await chatValidator.validateChatId(channelAccountId, chatId)
-    if (!validation.valid) {
-      throw new TelegramMessageError(
-        `Invalid chat ID: ${chatId}. ${validation.error || 'Chat not found'}`,
-        { channelAccountId, chatId }
-      )
-    }
-
     const pub = await getReadyPublisher()
-
-    // Generate unique message ID
-    const messageId = `msg-${Date.now()}-${Math.random()}`
 
     // CRITICAL: Subscribe to response channel BEFORE publishing request
     // to avoid race condition where telegram-service responds before we subscribe
@@ -115,7 +104,6 @@ export async function sendTelegramMessage(
       const response = responseResult.response
 
       if (!response.success) {
-        if (account) trackMessageSent(account.workspaceId, false)
         throw new TelegramMessageError(
           response.error || 'Failed to send message',
           { channelAccountId, chatId, messageId }

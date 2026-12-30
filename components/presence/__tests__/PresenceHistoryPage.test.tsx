@@ -1,0 +1,49 @@
+import { afterEach, expect, it, vi } from "vitest"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+
+import { PresenceHistoryPage } from "@/components/presence/PresenceHistoryPage"
+
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it.each([
+  [false, /faqat o'zingizning ish vaqtingiz/],
+  [true, /^Xodimlarning ishga kelishi/],
+])("says whose hours are listed (canViewAll: %s)", async (canViewAll, text) => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ dailyStats: [], canViewAll })))
+  render(<PresenceHistoryPage />)
+
+  await screen.findByText("Hozircha ish vaqti yozuvlari yo'q.")
+  expect(screen.getByText(text)).toBeTruthy()
+})
+
+it("shows the last action in words and loads the chosen day", async () => {
+  const stat = {
+    userId: "u-1",
+    user: { id: "u-1", name: "Ali", email: "ali@example.com" },
+    status: "OFFLINE",
+    clockInCount: 1,
+    firstClockIn: null,
+    onlineMinutes: 0,
+    awayMinutes: 0,
+    offlineMinutes: 0,
+    statusTransitions: 0,
+  }
+  const fetchMock = vi.fn(async (url: string) =>
+    Response.json({
+      canViewAll: true,
+      dailyStats: [{ ...stat, lastAction: url.includes("from=") ? "CLOCK_OUT" : "GO_AWAY" }],
+    })
+  )
+  vi.stubGlobal("fetch", fetchMock)
+  render(<PresenceHistoryPage />)
+  await screen.findByText("Pauza")
+
+  fireEvent.change(screen.getByLabelText("Kun"), { target: { value: "2026-04-21" } })
+
+  await screen.findByText("Ishdan ketish")
+  expect(fetchMock.mock.lastCall?.[0]).toBe("/api/presence/history?limit=100&from=2026-04-21&to=2026-04-21")
+  expect(screen.getByText(/^21\.04\.2026 kuni/)).toBeTruthy()
+})

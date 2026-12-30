@@ -16,6 +16,7 @@ import type { OrgStructureResponse, OrgUnitData, OrgUnitFormValues, OrgUnitTreeD
 
 interface OrgStructureSettingsProps {
   defaultView?: "branches" | "departments"
+  canEdit?: boolean
 }
 
 const DEFAULT_FORM: OrgUnitFormValues = {
@@ -57,7 +58,12 @@ function getViewCopy(defaultView: "branches" | "departments") {
   }
 }
 
-export default function OrgStructureSettings({ defaultView = "branches" }: OrgStructureSettingsProps) {
+/** Ro'yxatda filial ham, bo'lim ham bor: tahrirlash va o'chirish matni bo'limga emas, tuzilma turiga bog'liq */
+function getUnitCopy(unit: OrgUnitTreeData) {
+  return getViewCopy(unit.type === "BRANCH" ? "branches" : "departments")
+}
+
+export default function OrgStructureSettings({ defaultView = "branches", canEdit = true }: OrgStructureSettingsProps) {
   const { confirmAsync } = useConfirmDialog()
   const viewCopy = getViewCopy(defaultView)
   const [data, setData] = useState<OrgStructureResponse | null>(null)
@@ -122,16 +128,20 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
       return
     }
 
+    // Bo'limning o'zida filial yozuvi yo'q — uning filiali yuqori bo'g'ini
+    const branchUnit =
+      unit.type === "DEPARTMENT" ? data?.flatUnits.find((candidate) => candidate.id === unit.parentId) : unit
+
     setEditing(unit)
     setForm({
       type: unit.type,
       name: unit.name,
       parentId: unit.parentId,
-      branchId: unit.compatibility.branchId,
+      branchId: branchUnit?.compatibility.branchId ?? null,
       managerUserId: unit.managerUserId,
       sortOrder: unit.sortOrder,
       isActive: unit.isActive,
-      address: null,
+      address: unit.address,
     })
     setDialogOpen(true)
   }
@@ -152,7 +162,7 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
           body: JSON.stringify(form),
         })
       }
-      toast.success(editing ? viewCopy.updateSuccess : viewCopy.createSuccess)
+      toast.success(editing ? getUnitCopy(editing).updateSuccess : viewCopy.createSuccess)
       setDialogOpen(false)
       await load()
       window.dispatchEvent(new CustomEvent("crm:branches-updated"))
@@ -165,7 +175,7 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
 
   const handleDelete = async (unit: OrgUnitTreeData) => {
     const confirmed = await confirmAsync({
-      title: viewCopy.deleteTitle,
+      title: getUnitCopy(unit).deleteTitle,
       message: `${unit.name} nomli tuzilmani o'chirmoqchimisiz?`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
@@ -177,7 +187,7 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
 
     try {
       await api.request(`/api/org-structure/${unit.id}`, { method: "DELETE" })
-      toast.success(viewCopy.deleteSuccess)
+      toast.success(getUnitCopy(unit).deleteSuccess)
       await load()
       window.dispatchEvent(new CustomEvent("crm:branches-updated"))
     } catch (error) {
@@ -203,13 +213,20 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
         <div className="flex items-center gap-2">
           <Badge variant="outline">{branchCount} filial</Badge>
           <Badge variant="outline">{departmentCount} bo'lim</Badge>
-          <Button onClick={openCreate} disabled={!data}>
-            <Plus className="mr-2 h-4 w-4" />
-            {viewCopy.createLabel}
-          </Button>
+          {canEdit ? (
+            <Button onClick={openCreate} disabled={!data}>
+              <Plus className="mr-2 h-4 w-4" />
+              {viewCopy.createLabel}
+            </Button>
+          ) : null}
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {canEdit ? null : (
+          <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
+            {viewCopy.title}ni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak.
+          </div>
+        )}
         {loading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, index) => (
@@ -224,13 +241,13 @@ export default function OrgStructureSettings({ defaultView = "branches" }: OrgSt
             </Button>
           </div>
         ) : (
-          <OrgUnitTree units={data?.units ?? []} onEdit={openEdit} onDelete={handleDelete} />
+          <OrgUnitTree units={data?.units ?? []} canEdit={canEdit} onEdit={openEdit} onDelete={handleDelete} />
         )}
       </CardContent>
 
       <OrgUnitFormDialog
         open={dialogOpen}
-        title={editing ? viewCopy.dialogEditTitle : viewCopy.dialogCreateTitle}
+        title={editing ? getUnitCopy(editing).dialogEditTitle : viewCopy.dialogCreateTitle}
         values={form}
         members={data?.members ?? []}
         flatUnits={(data?.flatUnits ?? []) as OrgUnitData[]}

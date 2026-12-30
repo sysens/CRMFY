@@ -1,7 +1,6 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowDownRight, ArrowUpRight } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 import type { TopDeal } from '../types'
@@ -9,13 +8,14 @@ import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currenc
 
 interface TopDealsWidgetProps {
   deals: TopDeal[]
-  onClickDeal: (id: string) => void
+  onClickDeal: (deal: Pick<TopDeal, 'id' | 'pipelineId'>) => void
   /** Server javobidagi valyuta */
   currency?: string
 }
 
 interface DecoratedDeal {
   id: string
+  pipelineId: string
   name: string
   contactName: string
   stageName: string
@@ -80,10 +80,7 @@ export function TopDealsWidget({ deals, onClickDeal, currency: responseCurrency 
   return (
     <Card className="h-full min-h-120 overflow-hidden border-border/70 font-mono text-neutral-950 dark:text-neutral-50 bg-neutral-50/85 dark:bg-neutral-900/65 p-5 shadow-sm">
       <CardContent className="flex h-full min-h-0 flex-col p-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Eng yaxshi ochiq bitimlar</h3>
-          <span className="shrink-0 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400">Ko'rish</span>
-        </div>
+        <h3 className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Eng yaxshi ochiq bitimlar</h3>
 
         <div className="mt-5 flex h-12 overflow-hidden rounded-sm bg-neutral-200/45 dark:bg-neutral-800/45 dark:bg-neutral-950/35">
           {decoratedDeals.length > 0 ? (
@@ -115,7 +112,7 @@ export function TopDealsWidget({ deals, onClickDeal, currency: responseCurrency 
             <button
               className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 dark:hover:bg-neutral-50/[0.04]"
               key={deal.id}
-              onClick={() => onClickDeal(deal.id)}
+              onClick={() => onClickDeal(deal)}
               type="button"
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -129,14 +126,7 @@ export function TopDealsWidget({ deals, onClickDeal, currency: responseCurrency 
               </div>
               <span className="text-right text-xs font-semibold text-neutral-950 dark:text-neutral-50">{Math.round(deal.sharePercent)}%</span>
               <span className="text-right text-xs font-semibold text-neutral-950 dark:text-neutral-50">{deal.rank}</span>
-              <span className="flex items-center justify-end gap-1 text-xs font-semibold text-emerald-500 dark:text-emerald-400">
-                {deal.rank <= 3 ? (
-                  <ArrowUpRight className="h-3 w-3" />
-                ) : (
-                  <ArrowDownRight className="h-3 w-3 text-rose-400" />
-                )}
-                {formatCompactCurrency(deal)}
-              </span>
+              <span className="text-right text-xs font-semibold text-emerald-500 dark:text-emerald-400">{formatCompactCurrency(deal)}</span>
             </button>
           ))}
 
@@ -164,6 +154,7 @@ function decorateDeals(deals: TopDeal[]): DecoratedDeal[] {
 
     return {
       id: deal.id,
+      pipelineId: deal.pipelineId,
       name: deal.name || 'Nomsiz bitim',
       contactName: deal.contactName || "Noma'lum",
       stageName: deal.stageName || '-',

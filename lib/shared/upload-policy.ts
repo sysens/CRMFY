@@ -30,6 +30,7 @@ export const DANGEROUS_UPLOAD_EXTENSIONS = [
 
 export const MAX_UPLOAD_FILE_SIZE_MB = 10
 export const MAX_UPLOAD_FILE_SIZE_BYTES = MAX_UPLOAD_FILE_SIZE_MB * 1024 * 1024
+export const MAX_MESSAGE_ATTACHMENTS = 10
 export const UPLOAD_FILE_INPUT_ACCEPT = ALLOWED_UPLOAD_EXTENSIONS.join(",")
 
 export type AllowedUploadMimeType = (typeof ALLOWED_UPLOAD_MIME_TYPES)[number]
@@ -51,6 +52,18 @@ export function isAllowedUploadExtension(value: string): value is AllowedUploadE
 
 export function isDangerousUploadExtension(value: string): boolean {
   return dangerousUploadExtensionSet.has(value)
+}
+
+/** Faylni yuklashdan oldin tekshiradi: yaroqli bo'lsa null, aks holda foydalanuvchiga ko'rsatiladigan sabab. */
+export function getUploadFileError(file: { name: string; type: string; size: number }): string | null {
+  const extension = file.name.slice(file.name.lastIndexOf(".")).toLowerCase()
+  if (!isAllowedUploadExtension(extension) || (file.type && !isAllowedUploadMimeType(file.type))) {
+    return `${file.name}: faqat JPG, PNG va PDF fayllarni yuborish mumkin`
+  }
+  if (file.size > MAX_UPLOAD_FILE_SIZE_BYTES) {
+    return `${file.name}: fayl hajmi ${MAX_UPLOAD_FILE_SIZE_MB} MB dan oshmasligi kerak`
+  }
+  return null
 }
 
 export function isAllowedDetectedUploadFileType(

@@ -6,6 +6,7 @@ import {
   setConversationUnreadCount,
 } from "@/lib/server/inbox/read-state"
 import { broadcastConversationUpdated } from "@/lib/server/realtime"
+import { handleInboxRead } from "@/lib/server/telegram/messaging/inbox-read"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 
 vi.mock("@/lib/server/db", () => ({
@@ -136,6 +137,22 @@ describe("resetConversationUnreadCountByConversationId", () => {
 describe("setConversationUnreadCount", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it("keeps the messages that are still unread after a chat was read partly on the phone", async () => {
+    mockConversationFindFirst.mockResolvedValue(createConversation({ unreadCount: 10 }))
+
+    await handleInboxRead({
+      type: "inbox_read",
+      workspaceId: "ws-1",
+      channelAccountId: "channel-1",
+      chatId: "42",
+      maxId: 7,
+      stillUnreadCount: 9,
+      timestamp: 0,
+    })
+
+    expect(mockConversationUpdate).toHaveBeenCalledWith({ where: { id: "conv-1" }, data: { unreadCount: 9 } })
   })
 
   it("sets Telegram unread snapshot and broadcasts when count changes", async () => {

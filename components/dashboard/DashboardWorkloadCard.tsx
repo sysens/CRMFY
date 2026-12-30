@@ -113,11 +113,11 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
             speed={1.15}
           />
         </div>
-        <div className="absolute inset-0 bg-linear-to-r from-card/88 via-card/54 to-card/42 dark:from-black/82 dark:via-black/44 dark:to-black/34" />
+        <div className="absolute inset-0 bg-linear-to-r from-card/90 via-card/80 to-card/75 dark:from-black/82 dark:via-black/44 dark:to-black/34" />
         <div className="relative z-10 flex h-full flex-col justify-between">
           <div className="mb-1 flex items-center justify-between gap-3">
             <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-neutral-700 dark:text-neutral-400">
                 Vazifalar yuklamasi
               </p>
               <p className="mt-1 text-sm font-semibold text-neutral-950 dark:text-neutral-50">
@@ -150,7 +150,7 @@ export function DashboardWorkloadCard({ tasks }: DashboardWorkloadCardProps) {
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-4 text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-500 dark:text-neutral-400">
+          <div className="flex items-center justify-between gap-4 text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-700 dark:text-neutral-400">
             <span>{pendingCount.toLocaleString()} jami kutilmoqda</span>
             <span>{Math.max(0, pendingCount - urgentCount).toLocaleString()} keyingi navbat</span>
           </div>

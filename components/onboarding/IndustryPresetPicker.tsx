@@ -43,22 +43,22 @@ export function IndustryPresetPicker({
             onClick={() => onChange(preset.key)}
             className={cn(
               'relative flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/40',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
               'disabled:cursor-not-allowed disabled:opacity-60',
               isSelected
-                ? 'border-orange-500 bg-orange-500/5'
-                : 'border-border hover:border-orange-500/50 hover:bg-neutral-100 dark:hover:bg-neutral-900'
+                ? 'border-primary bg-primary/5'
+                : 'border-border hover:border-primary/50 hover:bg-neutral-100 dark:hover:bg-neutral-900'
             )}
           >
             {isSelected ? (
-              <span className="absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full bg-orange-500 text-white">
+              <span className="absolute right-2.5 top-2.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-white">
                 <Check className="h-3 w-3" />
               </span>
             ) : null}
             <span className="pr-6 text-sm font-medium text-neutral-950 dark:text-neutral-50">{preset.label}</span>
             <span className="text-xs text-neutral-500 dark:text-neutral-400">{preset.description}</span>
             {showModules && moduleLabels.length > 0 ? (
-              <span className="mt-1 text-[11px] text-orange-600 dark:text-orange-400">
+              <span className="mt-1 text-[11px] text-primary-strong">
                 Modullar: {moduleLabels.join(', ')}
               </span>
             ) : null}

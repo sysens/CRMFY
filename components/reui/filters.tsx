@@ -672,7 +672,7 @@ function FilterOperatorDropdown<T = unknown>({
           >
             <span>{op.label}</span>
             <CheckIcon className={cn(
-                                "text-orange-500 ms-auto",
+                                "text-primary ms-auto",
                                 op.value === operator ? "opacity-100" : "opacity-0"
                               )} />
           </DropdownMenuItem>

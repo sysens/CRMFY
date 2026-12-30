@@ -8,23 +8,21 @@ import { z } from 'zod'
 import {
   VALIDATION_TITLE_REQUIRED,
   VALIDATION_TITLE_TOO_LONG,
-  VALIDATION_VALUE_POSITIVE,
+  VALIDATION_VALUE_NON_NEGATIVE,
   VALIDATION_STAGE_REQUIRED,
   VALIDATION_FILE_SIZE,
   VALIDATION_FILE_TYPE,
 } from '../constants'
+import { parseMoneyInputToCents } from './formatters'
 
 /**
  * Deal edit form validation schema
  */
 export const dealEditSchema = z.object({
-  title: z.string().min(1, VALIDATION_TITLE_REQUIRED).max(200, VALIDATION_TITLE_TOO_LONG),
+  title: z.string().trim().min(1, VALIDATION_TITLE_REQUIRED).max(255, VALIDATION_TITLE_TOO_LONG),
   value: z.string().refine(
-    (val) => {
-      const num = parseFloat(val)
-      return !isNaN(num) && num >= 0
-    },
-    { message: VALIDATION_VALUE_POSITIVE }
+    (val) => val.trim() !== '' && parseMoneyInputToCents(val) !== null,
+    { message: VALIDATION_VALUE_NON_NEGATIVE }
   ),
   stageId: z.string().min(1, VALIDATION_STAGE_REQUIRED),
 })

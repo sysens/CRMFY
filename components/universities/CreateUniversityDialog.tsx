@@ -40,7 +40,6 @@ import { UniversityPdfUploadField } from './UniversityPdfUploadField'
 import {
   createEmptyProgramGroup,
   flattenProgramGroupsForCreate,
-  normalizeDegreeSelection,
 } from './program-group-utils'
 import type {
   CreateUniversityPayload,
@@ -56,11 +55,19 @@ interface CreateUniversityDialogProps {
   canCreate: boolean
   degreeOptions: ProgramDegreeOption[]
   customFieldDefinitions: UniversityCustomFieldDefinition[]
-  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
-  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
-  onDeleteProgramDegree: (id: string) => Promise<boolean>
+  onCreateProgramDegree?: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree?: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree?: (id: string) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   onSubmit: (payload: CreateUniversityPayload) => Promise<boolean>
+}
+
+// Dastur fakultetga id orqali bog'lanadi: nomi keyin o'zgarsa yoki o'chirilsa dasturda ham ko'rinadi
+let facultyDraftSequence = 0
+
+function createFacultyDraft() {
+  facultyDraftSequence += 1
+  return { id: `faculty-${facultyDraftSequence}`, name: '' }
 }
 
 export function CreateUniversityDialog({
@@ -83,7 +90,7 @@ export function CreateUniversityDialog({
   const [brochurePdf, setBrochurePdf] = useState<UniversityPdfValue | null>(null)
   const [description, setDescription] = useState('')
   const [isActive, setIsActive] = useState(true)
-  const [faculties, setFaculties] = useState<string[]>([''])
+  const [faculties, setFaculties] = useState(() => [createFacultyDraft()])
   const [programs, setPrograms] = useState<ProgramGroupDraft[]>([])
   const [programDialogOpen, setProgramDialogOpen] = useState(false)
   const [editingProgramIndex, setEditingProgramIndex] = useState<number | null>(null)
@@ -93,28 +100,24 @@ export function CreateUniversityDialog({
   const [formError, setFormError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  const facultyOptions = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          faculties
-            .map((faculty) => faculty.trim())
-            .filter(Boolean)
-        )
-      ),
-    [faculties]
-  )
   const facultySelectOptions = useMemo<FacultySelectOption[]>(
-    () => facultyOptions.map((faculty) => ({ value: faculty, label: faculty })),
-    [facultyOptions]
+    () =>
+      faculties
+        .map((faculty) => ({ value: faculty.id, label: faculty.name.trim() }))
+        .filter((option) => option.label),
+    [faculties]
   )
   const normalizedPrograms = useMemo(
     () =>
-      programs.map((program) => ({
-        ...program,
-        degrees: normalizeDegreeSelection(program.degrees, fallbackDegreeName),
-      })),
-    [fallbackDegreeName, programs]
+      programs.map((program) => {
+        const faculty = facultySelectOptions.find((option) => option.value === program.facultyValue)
+        return {
+          ...program,
+          facultyValue: faculty?.value ?? null,
+          facultyLabel: faculty?.label ?? null,
+        }
+      }),
+    [facultySelectOptions, programs]
   )
   const editingProgram =
     editingProgramIndex === null ? null : (normalizedPrograms[editingProgramIndex] ?? null)
@@ -128,7 +131,7 @@ export function CreateUniversityDialog({
     setBrochurePdf(null)
     setDescription('')
     setIsActive(true)
-    setFaculties([''])
+    setFaculties([createFacultyDraft()])
     setPrograms([])
     setProgramDialogOpen(false)
     setEditingProgramIndex(null)
@@ -136,24 +139,44 @@ export function CreateUniversityDialog({
     setFormError(null)
   }
 
-  const setFacultyAt = (index: number, value: string) => {
+  const setFacultyName = (id: string, value: string) => {
     setFaculties((current) =>
-      current.map((faculty, currentIndex) => (currentIndex === index ? value : faculty))
+      current.map((faculty) => (faculty.id === id ? { ...faculty, name: value } : faculty))
     )
   }
 
   const addFaculty = () => {
-    setFaculties((current) => [...current, ''])
+    setFaculties((current) => [...current, createFacultyDraft()])
   }
 
-  const removeFaculty = (index: number) => {
+  const removeFaculty = (id: string) => {
     setFaculties((current) => {
-      if (current.length === 1) {
-        return ['']
-      }
-
-      return current.filter((_, currentIndex) => currentIndex !== index)
+      const next = current.filter((faculty) => faculty.id !== id)
+      return next.length > 0 ? next : [createFacultyDraft()]
     })
+  }
+
+  // Qo'shib qo'yilgan dasturlar darajani nomi bilan saqlaydi, server esa eski nomni rad etadi
+  const replaceDraftDegree = (id: string, nextDegrees: string[]) => {
+    const previousName = degreeOptions.find((option) => option.id === id)?.name
+    setPrograms((current) =>
+      current.map((program) => ({
+        ...program,
+        degrees: program.degrees.flatMap((degree) => (degree === previousName ? nextDegrees : [degree])),
+      }))
+    )
+  }
+
+  const handleUpdateProgramDegree = async (id: string, degreeName: string) => {
+    const updated = (await onUpdateProgramDegree?.(id, degreeName)) ?? null
+    if (updated) replaceDraftDegree(id, [updated.name])
+    return updated
+  }
+
+  const handleDeleteProgramDegree = async (id: string) => {
+    const isDeleted = (await onDeleteProgramDegree?.(id)) ?? false
+    if (isDeleted) replaceDraftDegree(id, [])
+    return isDeleted
   }
 
   const handleProgramSubmit = async (draft: ProgramGroupDraft) => {
@@ -189,6 +212,12 @@ export function CreateUniversityDialog({
       return
     }
 
+    const programWithoutDegree = normalizedPrograms.find((program) => program.degrees.length === 0)
+    if (programWithoutDegree) {
+      setFormError(`"${programWithoutDegree.name}" dasturi uchun daraja tanlang`)
+      return
+    }
+
     const payload: CreateUniversityPayload = {
       name: trimmedName,
       country: country.trim() || 'Turkey',
@@ -200,12 +229,14 @@ export function CreateUniversityDialog({
       brochurePdfSizeBytes: brochurePdf?.sizeBytes ?? null,
       description: description.trim() || null,
       isActive,
-      faculties: facultyOptions.map((facultyName) => ({ name: facultyName })),
+      faculties: Array.from(new Set(facultySelectOptions.map((option) => option.label))).map(
+        (facultyName) => ({ name: facultyName })
+      ),
       programs: flattenProgramGroupsForCreate(normalizedPrograms).map((program) => ({
         ...program,
         currency: normalizeCurrencyForStorage(program.currency),
       })),
-      customFields: buildCustomFieldPayload(customFieldValues),
+      customFields: buildCustomFieldPayload(customFieldValues, customFieldDefinitions),
     }
 
     setSubmitting(true)
@@ -237,7 +268,7 @@ export function CreateUniversityDialog({
       </DialogTrigger>
       <DialogContent className="flex h-[88vh] max-h-[88vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-4 py-4 sm:px-5">
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-4 pr-10 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2">
               <DialogTitle className="text-xl">Yangi universitet</DialogTitle>
               <DialogDescription>
@@ -258,12 +289,6 @@ export function CreateUniversityDialog({
         >
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="space-y-4 px-4 py-4 sm:px-5">
-              {formError ? (
-                <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {formError}
-                </div>
-              ) : null}
-
               <Card className="gap-0">
                 <CardHeader className="border-b">
                   <CardTitle>Asosiy ma&apos;lumotlar</CardTitle>
@@ -280,7 +305,8 @@ export function CreateUniversityDialog({
                         value={name}
                         onChange={(event) => setName(event.target.value)}
                         placeholder="Masalan: Istanbul Aydin University"
-                        required
+                        // `required` emas: brauzer formani o'zi to'xtatadi va pastdagi o'zbekcha xato chiqmaydi
+                        aria-required="true"
                       />
                     </div>
                     <div className="space-y-2">
@@ -337,11 +363,11 @@ export function CreateUniversityDialog({
                     <div className="space-y-1">
                       <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Faol holat</p>
                       <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                        Faol bo&apos;lmagan universitetlar listda saqlanadi, lekin yangi
-                        oqimlarda cheklanishi mumkin.
+                        Faol bo&apos;lmagan universitet ro&apos;yxatda qoladi, lekin yangi
+                        arizalarda tanlanmaydi.
                       </p>
                     </div>
-                    <Switch checked={isActive} onCheckedChange={setIsActive} />
+                    <Switch aria-label="Faol holat" checked={isActive} onCheckedChange={setIsActive} />
                   </div>
                 </CardContent>
               </Card>
@@ -364,10 +390,10 @@ export function CreateUniversityDialog({
                 </CardHeader>
                 <CardContent className="space-y-3 pt-6">
                   {faculties.map((faculty, index) => (
-                    <div key={`faculty-${index}`} className="flex gap-2">
+                    <div key={faculty.id} className="flex gap-2">
                       <Input
-                        value={faculty}
-                        onChange={(event) => setFacultyAt(index, event.target.value)}
+                        value={faculty.name}
+                        onChange={(event) => setFacultyName(faculty.id, event.target.value)}
                         placeholder={`Fakultet ${index + 1} nomi`}
                       />
                       <Button
@@ -375,7 +401,8 @@ export function CreateUniversityDialog({
                         variant="ghost"
                         size="icon"
                         className="text-neutral-500 dark:text-neutral-400"
-                        onClick={() => removeFaculty(index)}
+                        aria-label={`Fakultet ${index + 1}: o'chirish`}
+                        onClick={() => removeFaculty(faculty.id)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -390,8 +417,7 @@ export function CreateUniversityDialog({
                     <div className="space-y-1">
                       <CardTitle>Dasturlar</CardTitle>
                       <CardDescription>
-                        Dasturlar grouped ko&apos;rinishda saqlanadi, har biri ichida bir nechta
-                        daraja tanlanishi mumkin.
+                        Har bir dastur uchun bir nechta daraja tanlash mumkin.
                       </CardDescription>
                     </div>
                     <Button
@@ -474,8 +500,22 @@ export function CreateUniversityDialog({
             </div>
           </div>
 
+          {/* Aylanadigan qismdan tashqarida: pastdagi tugma bosilganda ham ko'rinadi */}
+          {formError ? (
+            <div role="alert" className="mx-4 my-3 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-5">
+              {formError}
+            </div>
+          ) : null}
+
           <DialogFooter className="border-t bg-neutral-50/90 dark:bg-neutral-950/90 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-neutral-50 dark:bg-neutral-950/75 sm:px-5">
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                resetForm()
+                onOpenChange(false)
+              }}
+            >
               Bekor qilish
             </Button>
             <Button type="submit" disabled={submitting || !canCreate}>
@@ -489,7 +529,7 @@ export function CreateUniversityDialog({
           title={editingProgram ? 'Dasturni tahrirlash' : 'Yangi dastur'}
           description={
             editingProgram
-              ? "Dastur maydonlarini yangilang. Tanlangan darajalar alohida program row'lar sifatida saqlanadi."
+              ? "Dastur maydonlarini va u mavjud bo'lgan darajalarni yangilang."
               : "Yangi dastur qo'shing va u qaysi darajalarda mavjudligini bir martada belgilang."
           }
           submitLabel={editingProgram ? 'Yangilash' : "Dastur qo'shish"}
@@ -497,8 +537,8 @@ export function CreateUniversityDialog({
           facultyOptions={facultySelectOptions}
           initialValue={editingProgram ?? createEmptyProgramGroup(fallbackDegreeName)}
           onCreateProgramDegree={onCreateProgramDegree}
-          onUpdateProgramDegree={onUpdateProgramDegree}
-          onDeleteProgramDegree={onDeleteProgramDegree}
+          onUpdateProgramDegree={onUpdateProgramDegree && handleUpdateProgramDegree}
+          onDeleteProgramDegree={onDeleteProgramDegree && handleDeleteProgramDegree}
           onOpenChange={(nextOpen) => {
             setProgramDialogOpen(nextOpen)
             if (!nextOpen) {

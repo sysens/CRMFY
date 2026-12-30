@@ -149,6 +149,32 @@ function checkRateLimitInMemory(
 }
 
 /**
+ * Oyna birinchi so'rovdan boshlanadi (soat chegarasiga moslanmagan), shuning uchun
+ * kutish vaqti kalitning haqiqiy TTL'idan olinadi.
+ */
+async function buildBlockedResult(key: string, windowMs: number): Promise<RateLimitResult> {
+  let waitMs = windowMs
+  try {
+    const ttlMs = await withRedisTimeout(redis.pttl(key), "pttl")
+    if (ttlMs === -1) {
+      // INCR o'tib PEXPIRE bajarilmagan kalit o'zi o'chmaydi va doimiy blokka aylanadi.
+      await withRedisTimeout(redis.pexpire(key, windowMs), "pexpire")
+    } else {
+      waitMs = Math.max(0, ttlMs)
+    }
+  } catch (error) {
+    logger.warn({ err: error }, "Rate limit TTL lookup failed; reporting the full window")
+  }
+
+  return {
+    allowed: false,
+    remaining: 0,
+    resetAt: new Date(Date.now() + waitMs),
+    retryAfter: Math.max(1, Math.ceil(waitMs / 1000)),
+  }
+}
+
+/**
  * Fixed window rate limiter
  */
 export async function checkRateLimit(
@@ -176,21 +202,16 @@ export async function checkRateLimit(
     const count = typeof current === "string" ? Number.parseInt(current, 10) || 0 : 0
 
     if (count >= maxRequests) {
-      const retryAfter = Math.ceil((windowEnd - now) / 1000)
-      
+      const blocked = await buildBlockedResult(key, windowMs)
+
       logger.debug?.({
         identifier,
         count,
         maxRequests,
-        retryAfter,
+        retryAfter: blocked.retryAfter,
       }, "Rate limit exceeded")
 
-      return {
-        allowed: false,
-        remaining: 0,
-        resetAt,
-        retryAfter,
-      }
+      return blocked
     }
 
     // Increment counter
@@ -252,24 +273,25 @@ export async function peekRateLimit(
   const now = Date.now()
   const windowEnd = Math.floor(now / windowMs) * windowMs + windowMs
   const resetAt = new Date(windowEnd)
-  const blocked = (): RateLimitResult => ({
-    allowed: false,
-    remaining: 0,
-    resetAt,
-    retryAfter: Math.max(1, Math.ceil((windowEnd - now) / 1000)),
-  })
 
   try {
     const current = await withRedisTimeout(redis.get<string>(key), "get")
     const count = typeof current === "string" ? Number.parseInt(current, 10) || 0 : 0
     if (count >= maxRequests) {
-      return blocked()
+      return await buildBlockedResult(key, windowMs)
     }
     return { allowed: true, remaining: Math.max(0, maxRequests - count), resetAt }
   } catch (error) {
     if (effectiveOnError === "deny") {
       logger.error({ err: error, identifier }, "Rate limit peek failed")
-      return blocked()
+      // Redis uzilishi limit tugagani emas: to'liq oynani emas, bir daqiqa kutish yetarli.
+      const waitMs = Math.min(windowMs, 60_000)
+      return {
+        allowed: false,
+        remaining: 0,
+        resetAt: new Date(now + waitMs),
+        retryAfter: Math.ceil(waitMs / 1000),
+      }
     }
 
     if (effectiveOnError === "memory-fallback") {

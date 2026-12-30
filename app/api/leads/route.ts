@@ -3,8 +3,14 @@ import { z } from "zod"
 import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { IdentityConflictError } from "@/lib/server/contacts"
-import { LEAD_CONVERSION_REQUIRED_ERROR, leadManagementService } from "@/lib/server/services/lead-management.service"
+import {
+  LEAD_CONVERSION_REQUIRED_ERROR,
+  LEAD_INVALID_PHONE_ERROR,
+  LEAD_USERNAME_SOURCE_ERROR,
+  leadManagementService,
+} from "@/lib/server/services/lead-management.service"
 import { leadService } from "@/lib/server/services/lead.service"
 import { customFieldValueSchema, leadSearchSchema } from "@/lib/validations/schemas"
 import { logger } from "@/lib/server/logger"
@@ -82,6 +88,15 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       leadId: lead.id,
       workspaceId: auth.workspace.id,
     })
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "lead",
+      entityId: lead.id,
+      payload: parsedBody.data,
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
+    })
 
     const serializedLead = await serializeEntityWithCustomFields(
       CustomFieldEntityType.lead,
@@ -99,6 +114,8 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         err.message === "Owner not in workspace" ||
         err.name === "OwnerNotEligibleError" ||
         err.message === LEAD_CONVERSION_REQUIRED_ERROR ||
+        err.message === LEAD_INVALID_PHONE_ERROR ||
+        err.message === LEAD_USERNAME_SOURCE_ERROR ||
         err.message === "Lead source not found" ||
         err.message === "Lead bosqichi topilmadi"
       ) {

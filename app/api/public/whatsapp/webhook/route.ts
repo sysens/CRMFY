@@ -1,4 +1,4 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -13,8 +13,21 @@ import { logger } from "@/lib/server/logger"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { uploadRemoteMediaToR2 } from "@/lib/server/media-storage"
 import { resolveWhatsAppCloudWebhookAccount } from "@/lib/server/whatsapp-accounts"
+import {
+  formatWhatsAppContact,
+  formatWhatsAppLocation,
+  UNSUPPORTED_WHATSAPP_MESSAGE_TEXT,
+} from "@/lib/server/whatsapp/message-text"
+import { startConversationSla } from "@/lib/server/inbox/conversation-sla"
+import { moveLastMessageAtForward } from "@/lib/server/inbox/last-message-at"
+import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import {
+  findContactByPhoneCandidates,
+  restoreContactOnInbound,
+} from "@/lib/server/services/contact/contact.repository"
+import { normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 import {
   Direction,
   MessageStatus,
@@ -41,6 +54,33 @@ const messageSchema = z.object({
   audio: mediaSchema.optional(),
   document: mediaSchema.optional(),
   sticker: mediaSchema.optional(),
+  // catch: kutilmagan ko'rinishdagi bitta maydon butun webhook'ni yaroqsiz qilmasin.
+  location: z
+    .object({
+      latitude: z.coerce.number(),
+      longitude: z.coerce.number(),
+      name: z.string().optional(),
+      address: z.string().optional(),
+    })
+    .optional()
+    .catch(undefined),
+  contacts: z
+    .array(
+      z.object({
+        name: z.object({ formatted_name: z.string().optional() }).optional(),
+        phones: z.array(z.object({ phone: z.string().optional() })).optional(),
+      })
+    )
+    .optional()
+    .catch(undefined),
+  button: z.object({ text: z.string() }).optional().catch(undefined),
+  interactive: z
+    .object({
+      button_reply: z.object({ title: z.string() }).optional(),
+      list_reply: z.object({ title: z.string() }).optional(),
+    })
+    .optional()
+    .catch(undefined),
 })
 
 const statusSchema = z.object({
@@ -80,7 +120,14 @@ const webhookSchema = z.object({
 type MatchedOutgoingMessageRow = {
   id: string
   conversationId: string
-  status: MessageStatus
+}
+
+/** Kechikkan yoki takroriy hodisa xabarni orqaga ("o'qildi" -> "yuborildi") qaytarmasligi uchun. */
+const PREVIOUS_STATUSES: Record<MessageStatus, MessageStatus[]> = {
+  pending: [],
+  sent: [MessageStatus.pending],
+  failed: [MessageStatus.pending, MessageStatus.sent],
+  read: [MessageStatus.pending, MessageStatus.sent, MessageStatus.failed],
 }
 
 const MAX_BODY_BYTES = 256 * 1024
@@ -159,7 +206,7 @@ async function recordWebhookLog(params: {
   })
 }
 
-async function fetchWhatsappMedia(params: {
+type WhatsappMediaParams = {
   mediaId: string
   workspaceId: string
   channelAccountId: string
@@ -167,11 +214,29 @@ async function fetchWhatsappMedia(params: {
   fileName?: string
   mediaTypeHint?: string
   accessToken?: string | null
-}): Promise<{ url: string; type: string } | null> {
+}
+
+const MEDIA_FETCH_ATTEMPTS = 3
+/** Webhook javobi kutilmoqda: shu vaqtdan keyin yangi urinish boshlanmaydi. */
+const MEDIA_RETRY_WINDOW_MS = 20_000
+const MEDIA_META_TIMEOUT_MS = 10_000
+
+/** Bir martalik tarmoq xatosi mijoz yuborgan faylni butunlay yo'qotmasligi uchun qayta uriniladi. */
+async function fetchWhatsappMedia(params: WhatsappMediaParams): Promise<{ url: string; type: string } | null> {
   if (!params.accessToken) return null
+  const startedAt = Date.now()
+  for (let attempt = 1; ; attempt += 1) {
+    const media = await fetchWhatsappMediaOnce(params)
+    if (media || attempt >= MEDIA_FETCH_ATTEMPTS || Date.now() - startedAt > MEDIA_RETRY_WINDOW_MS) return media
+    await new Promise((resolve) => setTimeout(resolve, attempt * 500))
+  }
+}
+
+async function fetchWhatsappMediaOnce(params: WhatsappMediaParams): Promise<{ url: string; type: string } | null> {
   try {
     const metaRes = await fetch(`https://graph.facebook.com/v19.0/${params.mediaId}`, {
       headers: { Authorization: `Bearer ${params.accessToken}` },
+      signal: AbortSignal.timeout(MEDIA_META_TIMEOUT_MS),
     })
     if (!metaRes.ok) return null
 
@@ -220,20 +285,34 @@ function getMessageMediaPayload(msg: z.infer<typeof messageSchema>) {
 }
 
 function getWhatsappMessageText(msg: z.infer<typeof messageSchema>): string {
-  const placeholder =
-    msg.type === "video"
-      ? "[Video]"
-      : msg.type === "audio"
-        ? "[Audio]"
-        : msg.type === "document"
-          ? msg.document?.filename || "[Document]"
-          : msg.type === "sticker"
-            ? "[Sticker]"
-            : msg.type === "image"
-              ? "[Image]"
-              : ""
+  const written =
+    msg.text?.body ||
+    msg.image?.caption ||
+    msg.video?.caption ||
+    msg.document?.caption ||
+    msg.button?.text ||
+    msg.interactive?.button_reply?.title ||
+    msg.interactive?.list_reply?.title
+  if (written) return written
 
-  return msg.text?.body ?? msg.image?.caption ?? msg.video?.caption ?? msg.document?.caption ?? placeholder
+  if (msg.location) return formatWhatsAppLocation(msg.location)
+  if (msg.contacts?.length) {
+    return msg.contacts
+      .map((contact) =>
+        formatWhatsAppContact({
+          name: contact.name?.formatted_name,
+          phones: contact.phones?.map((item) => item.phone) ?? [],
+        })
+      )
+      .join("\n")
+  }
+
+  if (msg.type === "video") return "[Video]"
+  if (msg.type === "audio") return "[Audio]"
+  if (msg.type === "document") return msg.document?.filename || "[Document]"
+  if (msg.type === "sticker") return "[Sticker]"
+  if (msg.type === "image") return "[Image]"
+  return UNSUPPORTED_WHATSAPP_MESSAGE_TEXT
 }
 
 function mapWhatsAppDeliveryStatus(status: string): MessageStatus | null {
@@ -343,11 +422,11 @@ export async function POST(req: NextRequest) {
               workspaceId,
               externalMessageId: statusEvent.id,
               direction: Direction.out,
+              status: { in: PREVIOUS_STATUSES[mappedStatus] },
             },
             select: {
               id: true,
               conversationId: true,
-              status: true,
             },
           })) as MatchedOutgoingMessageRow[]
           if (matchedMessages.length === 0) continue
@@ -355,7 +434,7 @@ export async function POST(req: NextRequest) {
           await prisma.message.updateMany({
             where: {
               id: { in: matchedMessages.map((item: MatchedOutgoingMessageRow) => item.id) },
-              status: { not: mappedStatus },
+              status: { in: PREVIOUS_STATUSES[mappedStatus] },
             },
             data: {
               status: mappedStatus,
@@ -363,7 +442,6 @@ export async function POST(req: NextRequest) {
           })
 
           for (const message of matchedMessages as MatchedOutgoingMessageRow[]) {
-            if (message.status === mappedStatus) continue
             await broadcastRealtime(workspaceId, {
               type: "message.sent",
               payload: {
@@ -376,6 +454,9 @@ export async function POST(req: NextRequest) {
         }
 
         for (const msg of messages) {
+          // Reaksiya (emoji) yangi xabar emas: bo'sh pufak va o'qilmagan belgi yaratmaydi.
+          if (msg.type === "reaction") continue
+
           const externalEventId = msg.id
           let idempotent: { id: string } | null = null
           try {
@@ -403,6 +484,8 @@ export async function POST(req: NextRequest) {
           }
 
           const waId = msg.from
+          const phone = normalizePhoneNumber(`+${waId}`)
+          const phoneCandidates = phoneLookupCandidates(phone)
           const contactProfile = contacts.find((contact) => contact.wa_id === waId) ?? contacts[0]
           const contactName = contactProfile?.profile?.name || `WhatsApp ${waId}`
           const messageAt = msg.timestamp ? new Date(Number(msg.timestamp) * 1000) : new Date()
@@ -433,6 +516,7 @@ export async function POST(req: NextRequest) {
           //    hammasi rollback, idempotency qatori o'chiriladi va 500 qaytadi.
           let persisted: {
             conversationId: string
+            contactId: string
             savedMessage: {
               id: string
               externalMessageId: string | null
@@ -473,18 +557,34 @@ export async function POST(req: NextRequest) {
 
               let contactId = identity?.contactId ?? null
               if (!contactId) {
-                const resolvedLeadSourceId =
-                  leadSourceId ?? (await ensureLeadSource(workspaceId, "whatsapp", "WhatsApp")).id
-                const contact = await tx.contact.create({
-                  data: {
+                // Raqam WhatsApp Web orqali yoki CRM'da qo'lda qo'shilgan bo'lishi mumkin.
+                const phoneIdentity = await tx.contactIdentity.findFirst({
+                  where: {
                     workspaceId,
-                    name: contactName,
-                    leadSourceId: resolvedLeadSourceId,
-                    phone: waId,
+                    provider: Provider.whatsapp,
+                    phone: { in: phoneCandidates },
                   },
-                  select: { id: true },
+                  select: { contactId: true },
                 })
-                contactId = contact.id
+                contactId =
+                  phoneIdentity?.contactId ??
+                  (await findContactByPhoneCandidates(workspaceId, phoneCandidates, undefined, tx))?.id ??
+                  null
+
+                if (!contactId) {
+                  const resolvedLeadSourceId =
+                    leadSourceId ?? (await ensureLeadSource(workspaceId, "whatsapp", "WhatsApp")).id
+                  const contact = await tx.contact.create({
+                    data: {
+                      workspaceId,
+                      name: contactName,
+                      leadSourceId: resolvedLeadSourceId,
+                      phone,
+                    },
+                    select: { id: true },
+                  })
+                  contactId = contact.id
+                }
 
                 await tx.contactIdentity.create({
                   data: {
@@ -492,10 +592,15 @@ export async function POST(req: NextRequest) {
                     contactId,
                     provider: Provider.whatsapp,
                     externalId: waId,
-                    phone: waId,
+                    // (workspaceId, provider, phone) unique: raqam boshqa identity'da bo'lsa yozilmaydi.
+                    phone: phoneIdentity ? undefined : phone,
                   },
                 })
               }
+              contactId = await restoreContactOnInbound(
+                { workspaceId, contactId, provider: Provider.whatsapp },
+                tx
+              )
 
               const conversation = await tx.conversation.upsert({
                 where: {
@@ -506,10 +611,12 @@ export async function POST(req: NextRequest) {
                   },
                 },
                 update: {
-                  lastMessageAt: messageAt,
                   unreadCount: { increment: 1 },
                   contactId,
                   channelAccountId: account.id,
+                  archivedAt: null,
+                  deletedAt: null,
+                  ...startConversationSla(messageAt),
                 },
                 create: {
                   workspaceId,
@@ -518,9 +625,11 @@ export async function POST(req: NextRequest) {
                   contactId,
                   lastMessageAt: messageAt,
                   unreadCount: 1,
+                  ...startConversationSla(messageAt),
                 },
                 select: { id: true },
               })
+              await moveLastMessageAtForward({ workspaceId, conversationId: conversation.id, messageAt }, tx)
 
               const savedMessage = await tx.message.create({
                 data: {
@@ -545,7 +654,7 @@ export async function POST(req: NextRequest) {
                 },
               })
 
-              return { conversationId: conversation.id, savedMessage }
+              return { conversationId: conversation.id, contactId, savedMessage }
             }, PERSIST_TRANSACTION_OPTIONS)
           } catch (err) {
             if (isMessageAlreadyPersistedError(err)) {
@@ -575,8 +684,16 @@ export async function POST(req: NextRequest) {
 
           // 2) Ikkilamchi side-effect'lar: xabar saqlangan, shuning uchun bu
           //    yerdagi xato retry'ga olib kelmaydi (aks holda P2002 loop).
-          const { conversationId, savedMessage } = persisted
+          const { conversationId, contactId, savedMessage } = persisted
           try {
+            await ensureLeadForConversation({
+              workspaceId,
+              conversationId,
+              contactId,
+              provider: Provider.whatsapp,
+              providerLabel: "WhatsApp",
+            })
+
             await recordWebhookLog({
               workspaceId,
               externalEventId,

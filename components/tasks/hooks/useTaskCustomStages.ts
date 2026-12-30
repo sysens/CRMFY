@@ -9,6 +9,7 @@
 import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { toast } from "sonner"
 import type { CustomTaskStage } from "../types"
+import { MIN_TASK_DATE } from "../utils/validation"
 
 const STORAGE_KEY = "crmfy:tasks:custom-stages:v1"
 const MAX_CUSTOM_STAGES = 20
@@ -23,7 +24,8 @@ interface AddCustomStageInput {
 
 interface UseTaskCustomStagesReturn {
   customStages: CustomTaskStage[]
-  addCustomStage: (input: AddCustomStageInput) => void
+  /** false — bosqich qabul qilinmadi (sababi toast'da) */
+  addCustomStage: (input: AddCustomStageInput) => boolean
   removeCustomStage: (stageId: string) => void
 }
 
@@ -83,7 +85,7 @@ function saveStages(stages: CustomTaskStage[]): void {
 }
 
 function isValidDateInput(value: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(value)
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && value >= MIN_TASK_DATE
 }
 
 function sortStages(stages: CustomTaskStage[]): CustomTaskStage[] {
@@ -163,12 +165,12 @@ export function useTaskCustomStages(): UseTaskCustomStagesReturn {
     const normalizedTitle = normalizeTitle(input.title)
     if (!normalizedTitle) {
       toast.error("Bosqich nomini kiriting")
-      return
+      return false
     }
 
     if (!isValidDateInput(input.date)) {
       toast.error("Bosqich uchun to'g'ri sana tanlang")
-      return
+      return false
     }
 
     const stageId = `date-${input.date}` as `date-${string}`
@@ -177,13 +179,13 @@ export function useTaskCustomStages(): UseTaskCustomStagesReturn {
       const updated = [...customStages]
       updated[existingIndex] = { ...updated[existingIndex], title: normalizedTitle }
       saveStages(updated)
-      toast.success("Custom bosqich yangilandi")
-      return
+      toast.success("Bosqich yangilandi")
+      return true
     }
 
     if (customStages.length >= MAX_CUSTOM_STAGES) {
-      toast.error(`Maksimal ${MAX_CUSTOM_STAGES} ta custom bosqich qo'shish mumkin`)
-      return
+      toast.error(`Maksimal ${MAX_CUSTOM_STAGES} ta bosqich qo'shish mumkin`)
+      return false
     }
 
     saveStages([
@@ -194,7 +196,8 @@ export function useTaskCustomStages(): UseTaskCustomStagesReturn {
         date: input.date,
       },
     ])
-    toast.success("Custom bosqich qo'shildi")
+    toast.success("Bosqich qo'shildi")
+    return true
   }, [customStages])
 
   const removeCustomStage = useCallback((stageId: string) => {

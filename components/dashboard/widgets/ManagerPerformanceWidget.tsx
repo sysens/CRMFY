@@ -55,10 +55,12 @@ export function ManagerPerformanceWidget({ managers, onClickManager, currency: r
           </div>
         </div>
 
-        <div className="mt-5 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
+        <div className="mt-5 max-h-120 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
           {distribution.map((manager) => (
             <button
               className="group w-full text-left"
+              // Bitimlar taxtasida "mas'ulsiz" filtri yo'q
+              disabled={!manager.id}
               key={manager.id}
               onClick={() => onClickManager(manager.id)}
               type="button"
@@ -101,22 +103,21 @@ export function ManagerPerformanceWidget({ managers, onClickManager, currency: r
 function buildDistribution(managers: ManagerStats[]): ManagerDistributionItem[] {
   const sortedManagers = [...managers]
     .sort((left, right) => right.totalValueCents - left.totalValueCents || right.dealCount - left.dealCount)
-    .slice(0, managerColors.length)
   const maxValue = Math.max(...sortedManagers.map((manager) => manager.totalValueCents), 0)
   const maxDealCount = Math.max(...sortedManagers.map((manager) => manager.dealCount), 0)
 
   return sortedManagers.map((manager, index) => {
     const colors = managerColors[index % managerColors.length]
-    const valueWidth = maxValue > 0 ? (manager.totalValueCents / maxValue) * 100 : 0
-    const countWidth = maxDealCount > 0 ? (manager.dealCount / maxDealCount) * 100 : 0
-    const widthPercent = Math.max(5, valueWidth || countWidth)
+    // Barcha qatorlar bitta o'lchovda: summa bo'yicha, hech kimda summa bo'lmasa — bitimlar soni bo'yicha
+    const [amount, maxAmount] = maxValue > 0 ? [manager.totalValueCents, maxValue] : [manager.dealCount, maxDealCount]
+    const widthPercent = maxAmount > 0 ? (amount / maxAmount) * 100 : 0
 
     return {
       id: manager.id,
       name: manager.name || "Noma'lum",
       dealCount: manager.dealCount,
       totalValueCents: manager.totalValueCents,
-      widthPercent: Math.min(100, widthPercent),
+      widthPercent,
       colorClassName: colors.bar,
       iconColorClassName: colors.icon,
     }

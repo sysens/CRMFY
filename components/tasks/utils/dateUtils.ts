@@ -5,6 +5,7 @@
  * Timezone-aware implementation
  */
 
+import { formatUzDate } from '@/lib/shared/uz-date'
 import type { TaskBucket } from '../types'
 
 /**
@@ -74,6 +75,9 @@ export function bucketDueAt(target: TaskBucket, current?: string, tzOffsetMinute
     case 'next_week':
       result.setDate(result.getDate() + 7)
       break
+    case 'later':
+      result.setDate(result.getDate() + 8)
+      break
     default:
       if (target.startsWith('date-')) {
         const dateStr = target.slice(5)
@@ -102,16 +106,9 @@ export function bucketDueAt(target: TaskBucket, current?: string, tzOffsetMinute
 /**
  * Format date for display
  * @param date - Date to format
- * @param locale - Locale string (default: 'uz-UZ')
  */
-export function formatDate(date: Date | string, locale: string = 'uz-UZ'): string {
-  const d = typeof date === 'string' ? new Date(date) : date
-  return d.toLocaleDateString(locale, { 
-    weekday: 'short', 
-    month: 'short', 
-    day: 'numeric',
-    year: 'numeric'
-  })
+export function formatDate(date: Date | string): string {
+  return formatUzDate(date, { weekday: true, year: true })
 }
 
 /**

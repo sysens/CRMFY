@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server"
+import type { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
 import { emitEvent } from "@/lib/server/events"
+import { zonedDayKey } from "@/lib/server/services/analytics/time-zone"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 
 type RouteParams = {
   params: Promise<{ token: string }>
@@ -39,6 +42,7 @@ async function findPublicDocument(token: string) {
       status: true,
       fileUrl: true,
       publicUrl: true,
+      valuesJson: true,
       templateId: true,
       createdByUserId: true,
       viewedAt: true,
@@ -94,29 +98,72 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
   }
 
-  if (document.fileUrl) {
+  const awaitingSignature = document.status === "sent_for_signature" && !document.recipientSignedAt
+  if (document.fileUrl && !awaitingSignature && !document.recipientSignedAt) {
     return NextResponse.redirect(document.fileUrl)
   }
 
   const title = escapeHtml(document.title)
+  const content = readDocumentContent(document.valuesJson)
+  const contentHtml = content ? `<div style="white-space: pre-wrap">${escapeHtml(content)}</div>` : ""
+  const fileHtml = document.fileUrl
+    ? `<p><a href="${escapeHtml(document.fileUrl)}">Hujjat faylini ochish</a></p>`
+    : ""
+  const signatureHtml = document.recipientSignedAt
+    ? `<p><strong>Hujjat imzolangan:</strong> ${zonedDayKey(document.recipientSignedAt, await getWorkspaceTimeZone(document.workspaceId))}</p>`
+    : awaitingSignature
+      ? `<form method="post">
+            <input type="hidden" name="role" value="recipient">
+            <p>Tugmani bosish orqali hujjat bilan tanishganingizni va uni imzolashingizni tasdiqlaysiz.</p>
+            <button type="submit">Hujjatni imzolash</button>
+          </form>`
+      : ""
+
   return htmlResponse(`
     <!doctype html>
     <html lang="uz">
-      <head><meta charset="utf-8"><title>${title}</title></head>
+      <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>${title}</title>
+      </head>
       <body>
         <main>
           <h1>${title}</h1>
-          <p>Hujjat CRMFY’da yaratildi. PDF fayl hali biriktirilmagan.</p>
+          ${contentHtml || fileHtml ? "" : "<p>Hujjat CRMFY’da yaratildi. PDF fayl hali biriktirilmagan.</p>"}
+          ${contentHtml}
+          ${fileHtml}
+          ${signatureHtml}
         </main>
       </body>
     </html>
   `)
 }
 
+/** Robot yaratgan hujjat matni (createDocumentRecord uni valuesJson.content ga yozadi). */
+function readDocumentContent(values: Prisma.JsonValue): string {
+  if (!values || typeof values !== "object" || Array.isArray(values)) return ""
+  return typeof values.content === "string" ? values.content.trim() : ""
+}
+
+function isFormRequest(request: NextRequest): boolean {
+  return (request.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")
+}
+
 async function readSignatureRole(request: NextRequest): Promise<SignatureRole | null> {
-  const body = await request.json().catch(() => null) as { role?: string } | null
-  if (body?.role === "sender" || body?.role === "recipient") return body.role
-  return null
+  const role = isFormRequest(request)
+    ? (await request.formData().catch(() => null))?.get("role")
+    : (await request.json().catch(() => null) as { role?: string } | null)?.role
+  return role === "sender" || role === "recipient" ? role : null
+}
+
+/** Sahifadagi formadan kelgan mijoz JSON emas, imzolangan hujjat sahifasini ko'radi. */
+function signedResponse(request: NextRequest, token: string, status: string) {
+  if (!isFormRequest(request)) return NextResponse.json({ ok: true, status })
+  return new NextResponse(null, {
+    status: 303,
+    headers: { Location: `/api/public/documents/${encodeURIComponent(token)}` },
+  })
 }
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -143,7 +190,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   if (document.recipientSignedAt) {
     // Takroriy so'rovlar avtomatizatsiya hodisalarini qayta ishga tushirmasin.
     const currentStatus = document.senderSignedAt ? "completed" : "recipient_signed"
-    return NextResponse.json({ ok: true, status: currentStatus })
+    return signedResponse(request, token, currentStatus)
   }
 
   const signedAt = new Date()
@@ -152,8 +199,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const allSigned = Boolean(senderSignedAt)
   const nextStatus = allSigned ? "completed" : "recipient_signed"
 
-  await prisma.crmDocument.update({
-    where: { id: document.id, workspaceId: document.workspaceId },
+  // Tugma ikki marta bosilsa ham imzo va robot hodisalari faqat bir marta bo'lsin.
+  const { count } = await prisma.crmDocument.updateMany({
+    where: { id: document.id, workspaceId: document.workspaceId, recipientSignedAt: null },
     data: {
       status: nextStatus,
       senderSignedAt,
@@ -161,7 +209,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     },
   })
 
-  if (document.dealId) {
+  if (count > 0 && document.dealId) {
     await emitDocumentEvent({
       name: "document.recipient_signed",
       workspaceId: document.workspaceId,
@@ -182,5 +230,5 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
   }
 
-  return NextResponse.json({ ok: true, status: nextStatus })
+  return signedResponse(request, token, nextStatus)
 }

@@ -9,11 +9,15 @@ import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import type { Deal, DealEditForm } from '../types'
 import { validateDealEdit } from '../utils/validators'
-import { valueToCents, centsToValue } from '../utils/formatters'
+import { parseMoneyInputToCents, centsToValue } from '../utils/formatters'
+import { ApiError } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { currencyToSelectValue, DEFAULT_CURRENCY_CODE } from '@/lib/currency'
 import {
   API_DEALS,
   FETCH_TIMEOUT_MS,
+  DEAL_ERROR_TEXT,
+  ERROR_TIMEOUT,
   ERROR_UPDATE_DEAL,
   ERROR_DEAL_VERSION_CONFLICT,
   SUCCESS_DEAL_UPDATED,
@@ -24,6 +28,15 @@ class DealVersionConflictError extends Error {
   constructor() {
     super('Deal version conflict')
     this.name = 'DealVersionConflictError'
+  }
+}
+
+function toEditForm(deal: Deal): DealEditForm {
+  return {
+    title: deal.title,
+    value: centsToValue(deal.valueCents).toString(),
+    currency: currencyToSelectValue(deal.currency),
+    stageId: deal.stageId,
   }
 }
 
@@ -49,26 +62,34 @@ export function useDealEdit({
   onRefetch,
 }: UseDealEditProps): UseDealEditReturn {
   const [isEditing, setIsEditing] = useState(false)
-  const [editForm, setEditForm] = useState<DealEditForm>({
-    title: deal?.title || '',
-    value: deal ? centsToValue(deal.valueCents).toString() : '0',
-    stageId: deal?.stageId || '',
-  })
+  const [editForm, setEditForm] = useState<DealEditForm>(() =>
+    deal ? toEditForm(deal) : { title: '', value: '0', currency: DEFAULT_CURRENCY_CODE, stageId: '' }
+  )
   const [saving, setSaving] = useState(false)
   const [validationErrors, setValidationErrors] = useState<Record<string, string>>({})
   
   const abortControllerRef = useRef<AbortController | null>(null)
+  /** Forma oxirgi marta moslangan server holati */
+  const syncedRef = useRef<{ dealId: string; form: DealEditForm } | null>(null)
 
-  // Update form when deal changes
+  // Bitim qayta yuklansa, tahrirlash paytida foydalanuvchi o'zgartirgan maydonlar saqlanib qoladi,
+  // tegilmaganlari yangi server qiymatini oladi. Tahrirlash yopilganda forma to'liq tiklanadi.
   useEffect(() => {
-    if (deal) {
-      setEditForm({
-        title: deal.title,
-        value: centsToValue(deal.valueCents).toString(),
-        stageId: deal.stageId,
-      })
-    }
-  }, [deal])
+    if (!deal) return
+    const next = toEditForm(deal)
+    const synced = syncedRef.current
+    syncedRef.current = { dealId: deal.id, form: next }
+
+    setEditForm((current) => {
+      if (!isEditing || synced?.dealId !== deal.id) return next
+      return {
+        title: current.title === synced.form.title ? next.title : current.title,
+        value: current.value === synced.form.value ? next.value : current.value,
+        currency: current.currency === synced.form.currency ? next.currency : current.currency,
+        stageId: current.stageId === synced.form.stageId ? next.stageId : current.stageId,
+      }
+    })
+  }, [deal, isEditing])
 
   const handleSave = useCallback(async () => {
     if (!deal) return
@@ -92,7 +113,9 @@ export function useDealEdit({
     }
 
     abortControllerRef.current = new AbortController()
+    let timedOut = false
     const timeoutId = setTimeout(() => {
+      timedOut = true
       abortControllerRef.current?.abort()
     }, FETCH_TIMEOUT_MS)
 
@@ -108,7 +131,9 @@ export function useDealEdit({
         headers,
         body: JSON.stringify({
           title: editForm.title.trim(),
-          valueCents: valueToCents(editForm.value),
+          valueCents: parseMoneyInputToCents(editForm.value),
+          // O'zgarmagan valyuta yuborilmaydi: ro'yxatda yo'q eski valyutani server rad etadi
+          ...(editForm.currency !== currencyToSelectValue(deal.currency) ? { currency: editForm.currency } : {}),
           stageId: editForm.stageId,
         }),
         signal: abortControllerRef.current.signal,
@@ -121,9 +146,8 @@ export function useDealEdit({
       }
 
       if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: `HTTP error! status: ${res.status}` }))
-        const message = typeof data.error === 'string' ? data.error : `HTTP error! status: ${res.status}`
-        throw new Error(message)
+        const data = (await res.json().catch(() => null)) as { error?: unknown } | null
+        throw new ApiError(typeof data?.error === 'string' && data.error ? data.error : ERROR_UPDATE_DEAL, res.status)
       }
 
       setIsEditing(false)
@@ -146,8 +170,12 @@ export function useDealEdit({
             extra: { dealId: deal.id },
           })
         }
+      } else if (timedOut) {
+        toast.error(ERROR_TIMEOUT)
       } else if (err instanceof Error && err.name !== 'AbortError') {
-        toast.error(ERROR_UPDATE_DEAL)
+        toast.error(
+          err instanceof ApiError && err.status < 500 ? DEAL_ERROR_TEXT[err.message] ?? err.message : ERROR_UPDATE_DEAL
+        )
         Sentry.captureException(err, {
           tags: { component: 'DealDetailModal', action: 'update-deal' },
           extra: { dealId: deal.id, editForm },

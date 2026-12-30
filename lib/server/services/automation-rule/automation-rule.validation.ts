@@ -10,6 +10,7 @@ import {
   findWorkspaceOrgUnitIds,
   findWorkspacePipelineIds,
   findWorkspaceStageIds,
+  isLeadPipelineScope,
 } from "./automation-rule.repository"
 
 /** Workspace bo'yicha cheklovlar (S29) */
@@ -23,6 +24,9 @@ const UNSUPPORTED_TRIGGER_TYPES: ReadonlyMap<string, string> = new Map([
     "\"Bitim summasi o'zgardi\" triggeri hozircha qo'llab-quvvatlanmaydi (summa o'zgarishi eventi chiqarilmaydi).",
   ],
 ])
+
+/** Lid runner bajaradigan triggerlar (lead-runner.ts) */
+const LEAD_TRIGGER_TYPES: ReadonlySet<string> = new Set(["stage_entry", "lead_status_changed", "lead_created"])
 
 const USER_ID_KEYS = [
   "ownerId",
@@ -105,7 +109,11 @@ export async function assertAutomationReferencesBelongToWorkspace(input: {
     orgUnitIds: new Set(),
   }
   collectReferences(input.triggerConfigJson ?? null, refs)
-  for (const action of input.actions ?? []) collectReferences(action.configJson, refs)
+  for (const { configJson } of input.actions ?? []) {
+    // change_field ID'ni "value" kalitida saqlaydi: { field: "stageId", value: "<id>" }
+    const { field, value } = configJson
+    collectReferences(field === "stageId" || field === "ownerId" ? { ...configJson, [field]: value ?? null } : configJson, refs)
+  }
 
   const [memberUserIds, stageIds, pipelineIds, orgUnitIds] = await Promise.all([
     findWorkspaceMemberUserIds(input.workspaceId, [...refs.userIds]),
@@ -160,6 +168,7 @@ export function isLeadAutomationRule(input: {
 export async function assertAutomationRuleShape(input: {
   workspaceId: string
   kind?: string | null
+  pipelineId?: string | null
   stageId?: string | null
   triggerType: TriggerType | string
   triggerConfigJson?: JsonObject | null
@@ -168,13 +177,29 @@ export async function assertAutomationRuleShape(input: {
   const unsupported = UNSUPPORTED_TRIGGER_TYPES.get(input.triggerType)
   if (unsupported) throw new AutomationRuleValidationError(unsupported)
 
+  if (input.kind !== "trigger" && input.actions.length === 0) {
+    throw new AutomationRuleValidationError("Robotda kamida bitta amal bo'lishi kerak")
+  }
+
   if (input.actions.length > MAX_ACTIONS_PER_AUTOMATION_RULE) {
     throw new AutomationRuleValidationError(
       `Bitta qoidada ko'pi bilan ${MAX_ACTIONS_PER_AUTOMATION_RULE} ta amal bo'lishi mumkin`
     )
   }
 
-  if (input.kind !== "trigger" && isLeadAutomationRule(input)) {
+  const isLeadScope = await isLeadPipelineScope(
+    input.workspaceId,
+    [input.stageId, input.triggerConfigJson?.stageId].filter(isConcreteId),
+    [input.pipelineId, input.triggerConfigJson?.pipelineId].filter(isConcreteId)
+  )
+  // Trigger bitimni bosqichga o'tkazadi, qolgan triggerlar esa faqat bitim hodisalarida ishlaydi
+  if (isLeadScope && (input.kind === "trigger" || !LEAD_TRIGGER_TYPES.has(input.triggerType))) {
+    throw new AutomationRuleValidationError(
+      "Lid voronkasida bu trigger ishlamaydi. Bosqichga kirish yoki lid yaratilganda ishlaydigan robotni tanlang"
+    )
+  }
+
+  if (isLeadScope || (input.kind !== "trigger" && isLeadAutomationRule(input))) {
     const unsupportedForLead = input.actions
       .map((action) => action.type)
       .filter((type) => !LEAD_SUPPORTED_ACTION_TYPES.has(type as ActionType))

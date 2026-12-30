@@ -7,7 +7,11 @@
  */
 
 import { logger } from "@/lib/server/logger"
-import { assertSafeOutboundUrl, OutboundUrlBlockedError } from "@/lib/server/telephony/ssrf-guard"
+import {
+  assertSafeOutboundUrl,
+  OutboundUrlBlockedError,
+  type AssertSafeOutboundUrlOptions,
+} from "@/lib/server/telephony/ssrf-guard"
 import {
   UtelApiError,
   type UtelApiResponseBody,
@@ -168,8 +172,11 @@ export async function utelListWebhooks(input: {
     token: input.token,
   })
 
-  if (Array.isArray(response)) return response
-  return response?.data ?? []
+  const webhooks = Array.isArray(response) ? response : response?.result === undefined ? response?.data : response.result
+  if (webhooks === null) return []
+  // PUT ro'yxatni to'liq almashtiradi: notanish javobni "bo'sh" deb olsak, mijozning boshqa webhook'lari o'chib ketadi.
+  if (!Array.isArray(webhooks)) throw new UtelApiError(0, "Utel webhook list response has an unexpected format")
+  return webhooks
 }
 
 /**
@@ -308,15 +315,25 @@ export function resolveUtelRecordingContentType(headerValue: string | null, url:
   return null
 }
 
-async function assertUtelRecordingUrl(rawUrl: string | URL): Promise<URL> {
+export function recordingFileExtension(contentType: string): string {
+  const type = contentType.toLowerCase()
+  if (type.includes("mpeg") || type.includes("mp3")) return "mp3"
+  if (type.includes("ogg") || type.includes("opus")) return "ogg"
+  if (type.includes("mp4") || type.includes("m4a")) return "m4a"
+  if (type.includes("aac")) return "aac"
+  if (type.includes("flac")) return "flac"
+  return "wav"
+}
+
+async function assertRecordingUrl(
+  rawUrl: string | URL,
+  urlRules: AssertSafeOutboundUrlOptions,
+): Promise<URL> {
   try {
-    return await assertSafeOutboundUrl(rawUrl, {
-      allowedProtocols: ["https:"],
-      isHostAllowed: isAllowedUtelRecordingHost,
-    })
+    return await assertSafeOutboundUrl(rawUrl, urlRules)
   } catch (error) {
     if (error instanceof OutboundUrlBlockedError) {
-      throw new UtelApiError(0, `Utel recording URL rejected: ${error.reason}`)
+      throw new UtelApiError(0, `Recording URL rejected: ${error.reason}`)
     }
     throw error
   }
@@ -335,7 +352,7 @@ async function readRecordingBodyWithLimit(response: Response, maxBytes: number):
       totalBytes += value.byteLength
       if (totalBytes > maxBytes) {
         await reader.cancel().catch(() => {})
-        throw new UtelApiError(0, `Utel recording exceeds ${maxBytes} bytes`)
+        throw new UtelApiError(0, `Recording exceeds ${maxBytes} bytes`)
       }
       chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength))
     }
@@ -358,9 +375,30 @@ async function readRecordingBodyWithLimit(response: Response, maxBytes: number):
  * shuning uchun Bearer token hech qachon boshqa hostga yuborilmaydi. Hajm 50MB bilan cheklangan
  * (Content-Length va real o'qilgan baytlar), faqat audio kontent qabul qilinadi.
  */
-export async function utelDownloadRecording(input: {
+export function utelDownloadRecording(input: {
   recordingUrl: string
   token: string
+  timeoutMs?: number
+  maxBytes?: number
+}): Promise<{ buffer: Buffer; contentType: string }> {
+  return downloadRecordingAudio({
+    ...input,
+    urlRules: { allowedProtocols: ["https:"], isHostAllowed: isAllowedUtelRecordingHost },
+  })
+}
+
+/**
+ * Boshqa ATS (SIP, Sipuni) yozuvi: hosti oldindan ma'lum emas, shuning uchun hech qanday token yuborilmaydi.
+ * Ichki tarmoq manzillari, hajm va kontent turi Utel yozuvlaridagi kabi tekshiriladi.
+ */
+export function downloadPublicRecording(recordingUrl: string): Promise<{ buffer: Buffer; contentType: string }> {
+  return downloadRecordingAudio({ recordingUrl, urlRules: {} })
+}
+
+async function downloadRecordingAudio(input: {
+  recordingUrl: string
+  urlRules: AssertSafeOutboundUrlOptions
+  token?: string
   timeoutMs?: number
   maxBytes?: number
 }): Promise<{ buffer: Buffer; contentType: string }> {
@@ -369,13 +407,13 @@ export async function utelDownloadRecording(input: {
   const signal = AbortSignal.timeout(timeoutMs)
 
   try {
-    let currentUrl = await assertUtelRecordingUrl(input.recordingUrl)
+    let currentUrl = await assertRecordingUrl(input.recordingUrl, input.urlRules)
 
     for (let redirects = 0; ; redirects += 1) {
       const response = await fetch(currentUrl, {
         method: "GET",
         headers: {
-          Authorization: `Bearer ${input.token}`,
+          ...(input.token ? { Authorization: `Bearer ${input.token}` } : {}),
           Accept: "audio/*, application/octet-stream;q=0.5",
         },
         redirect: "manual",
@@ -386,10 +424,10 @@ export async function utelDownloadRecording(input: {
         await response.body?.cancel().catch(() => {})
         const location = response.headers.get("location")
         if (!location || redirects >= UTEL_RECORDING_MAX_REDIRECTS) {
-          throw new UtelApiError(response.status, "Utel recording download failed: redirect not allowed")
+          throw new UtelApiError(response.status, "Recording download failed: redirect not allowed")
         }
-        // Redirect target is re-validated (https + *.utel.uz + public IP) before the token is sent again.
-        currentUrl = await assertUtelRecordingUrl(new URL(location, currentUrl))
+        // Redirect target is re-validated by the same URL rules before the request (and token) is sent again.
+        currentUrl = await assertRecordingUrl(new URL(location, currentUrl), input.urlRules)
         continue
       }
 
@@ -397,31 +435,31 @@ export async function utelDownloadRecording(input: {
         await response.body?.cancel().catch(() => {})
         throw new UtelApiError(
           response.status,
-          `Utel recording download failed: ${response.status} ${response.statusText}`,
+          `Recording download failed: ${response.status} ${response.statusText}`,
         )
       }
 
       const contentType = resolveUtelRecordingContentType(response.headers.get("content-type"), currentUrl)
       if (!contentType) {
         await response.body?.cancel().catch(() => {})
-        throw new UtelApiError(0, "Utel recording has unsupported content type")
+        throw new UtelApiError(0, "Recording has unsupported content type")
       }
 
       const declaredLength = Number(response.headers.get("content-length") ?? Number.NaN)
       if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
         await response.body?.cancel().catch(() => {})
-        throw new UtelApiError(0, `Utel recording exceeds ${maxBytes} bytes`)
+        throw new UtelApiError(0, `Recording exceeds ${maxBytes} bytes`)
       }
 
       const buffer = await readRecordingBodyWithLimit(response, maxBytes)
       if (buffer.length === 0) {
-        throw new UtelApiError(0, "Utel recording is empty")
+        throw new UtelApiError(0, "Recording is empty")
       }
       return { buffer, contentType }
     }
   } catch (error) {
     if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-      throw new UtelApiError(0, `Utel recording download timed out after ${timeoutMs}ms`)
+      throw new UtelApiError(0, `Recording download timed out after ${timeoutMs}ms`)
     }
     throw error
   }

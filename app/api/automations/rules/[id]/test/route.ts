@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { NotFoundError } from "@/lib/server/errors"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { automationTestRunService } from "@/lib/server/services/automation-test-run"
 import { jsonObjectSchema } from "@/lib/server/services/automation-rule/automation-rule.schemas"
@@ -50,6 +51,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     })
     return NextResponse.json(run, { status: 201 })
   } catch (error) {
+    if (error instanceof NotFoundError) {
+      return NextResponse.json({ error: "Robot topilmadi" }, { status: 404 })
+    }
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to run automation test" },
       { status: 400 }

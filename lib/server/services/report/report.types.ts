@@ -1,5 +1,5 @@
 import { ReportType } from "@/lib/shared/prisma-enums"
-import type { JsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue } from "@prisma/client/runtime/client"
 
 export type ReportEntity = "applications" | "deals" | "contacts"
 export type ReportLegacyOperator = "equals" | "contains" | "gt" | "lt" | "gte" | "lte"
@@ -64,6 +64,7 @@ export interface ReportCreateInput {
 export interface ReportUpdateInput {
   name?: string
   description?: string | null
+  type?: ReportType
   config?: ReportConfig
   schedule?: string | null
   isPublic?: boolean
@@ -84,6 +85,8 @@ export interface ReportDataRow {
 
 export interface ReportRunResult {
   data: ReportDataRow[]
+  /** Shartga mos barcha yozuvlar soni: `data` so'rov chegarasida kesilgan bo'lishi mumkin. */
+  total: number
   report: {
     id: string
     name: string

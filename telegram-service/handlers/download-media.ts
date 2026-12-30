@@ -7,6 +7,8 @@ import { DownloadMediaData } from '../utils/types'
 import { isAuthError, toSafeError } from '../utils/error-handler'
 import { trackMediaDownload } from '../utils/metrics'
 import { toByteCount } from '../utils/utils'
+import { connectClient } from '../utils/client-connection'
+import { describeIncomingDocument } from '../utils/attachment'
 import type { Redis } from 'ioredis'
 
 const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
@@ -90,12 +92,13 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
 
       if (!client.connected) {
         logger.warn(`Client ${channelAccountId} not connected, attempting reconnect...`)
-        await client.connect()
+        await connectClient(client)
       }
 
       let buffer: Buffer
       let fileName: string
       let mimeType: string
+      let contentDisposition: string | undefined
 
       const isPhoto = fileId.startsWith('photo_')
       const cleanFileId = isPhoto ? fileId.replace('photo_', '') : fileId
@@ -105,7 +108,8 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
         throw new Error(`Invalid fileId format: ${fileId}`)
       }
 
-      const [idStr, accessHashStr, fileRefBase64] = parts
+      // Photos saved before the size was part of the id are asked for in the usual one.
+      const [idStr, accessHashStr, fileRefBase64, photoSizeType = 'y'] = parts
 
       let id: bigInt.BigInteger
       let accessHash: bigInt.BigInteger
@@ -129,7 +133,7 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
             id,
             accessHash,
             fileReference,
-            thumbSize: 'y',
+            thumbSize: photoSizeType,
           }),
           { dcId: undefined, progressCallback: abortWhenTooLarge }
         )) as Buffer
@@ -155,14 +159,17 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
           throw fileTooLargeError(buffer.length)
         }
 
-        fileName = `document_${idStr}`
-        mimeType = 'application/octet-stream'
+        ;({ fileName, mimeType, contentDisposition } = describeIncomingDocument(
+          id.toString(),
+          data.fileName,
+          data.mediaType
+        ))
       }
 
       // ✅ Upload to R2 instead of storing in Redis
       const { uploadToR2 } = await import('../utils/r2-storage')
       const r2Key = `${workspaceId}/telegram/${fileName}`
-      const url = await uploadToR2(r2Key, buffer, mimeType)
+      const url = await uploadToR2(r2Key, buffer, mimeType, contentDisposition)
 
       const responseData = {
         success: true,

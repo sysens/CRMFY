@@ -116,6 +116,8 @@ describe('Register API', () => {
   describe('Rate Limiting', () => {
     it('should return 429 when rate limit exceeded', async () => {
       mockGetIP.mockReturnValue('127.0.0.1')
+      mockValidatePassword.mockReturnValue({ valid: true })
+      mockIsAllowedEmailDomain.mockReturnValue(true)
       mockRateLimit.mockResolvedValue({
         isAllowed: false,
         remaining: 0,
@@ -135,8 +137,8 @@ describe('Register API', () => {
       expect(result.headers.get('Retry-After')).toBe('1800')
 
       const data = await result.json()
-      expect(data.error).toContain('Too many registration attempts')
-      expect(data.error).toContain('30 minutes')
+      expect(data.error).toContain("Juda ko'p urinish")
+      expect(data.error).toContain('30 daqiqa')
     })
 
     it('should allow request when within rate limit', async () => {
@@ -156,6 +158,7 @@ describe('Register API', () => {
       })
 
       mockValidatePassword.mockReturnValue({ valid: true })
+      mockIsAllowedEmailDomain.mockReturnValue(true)
       mockPrisma.user.findUnique.mockResolvedValue({ id: 'existing-user' })
 
       const result = await POST(mockRequest)
@@ -193,7 +196,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toBe('Invalid body')
+      expect(data.error).toBe("Kiritilgan ma'lumotlar noto'g'ri")
       expect(data.issues).toBeDefined()
     })
 
@@ -206,7 +209,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toBe('Invalid body')
+      expect(data.error).toBe("Kiritilgan ma'lumotlar noto'g'ri")
       expect(data.issues).toBeDefined()
     })
 
@@ -221,7 +224,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toBe('Invalid body')
+      expect(data.error).toBe("Kiritilgan ma'lumotlar noto'g'ri")
       expect(data.issues).toBeDefined()
     })
 
@@ -237,7 +240,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toBe('Invalid body')
+      expect(data.error).toBe("Kiritilgan ma'lumotlar noto'g'ri")
       expect(data.issues).toBeDefined()
     })
   })
@@ -345,6 +348,8 @@ describe('Register API', () => {
       expect(result.status).toBe(400)
       const data = await result.json()
       expect(data.error).toBe('Password too weak')
+      // Formadagi xato urinishlar limitini sarflamaydi
+      expect(mockRateLimit).not.toHaveBeenCalled()
     })
 
     it('should accept valid password', async () => {
@@ -554,7 +559,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(500)
       const data = await result.json()
-      expect(data.error).toBe('Internal server error')
+      expect(data.error).toBe("Server xatosi. Keyinroq qayta urinib ko'ring.")
     })
   })
 
@@ -691,6 +696,26 @@ describe('Register API', () => {
         ipAddress: '127.0.0.1',
       })
       mockCreateAuditLog.mockResolvedValue(undefined)
+    })
+
+    it('names the workspace when only spaces were typed and explains a failed auto login', async () => {
+      const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-123', name: 'My Workspace' })
+      mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          user: { create: vi.fn().mockResolvedValue({ id: 'user-123', email: 'blank@example.com' }) },
+          workspace: { create: createWorkspace },
+          workspaceMember: { create: vi.fn().mockResolvedValue({ role: Role.admin }) },
+        })
+      )
+      mockCreateSession.mockRejectedValue(new Error('Redis down'))
+
+      const result = await POST(
+        createMockRequest({ email: 'blank@example.com', password: 'password123', workspaceName: '   ' })
+      )
+
+      expect(createWorkspace.mock.calls[0][0].data.name).toBe('My Workspace')
+      expect(result.status).toBe(500)
+      expect((await result.json()).error).toContain('Hisob yaratildi')
     })
 
     it('should return user, workspace, and membership data', async () => {

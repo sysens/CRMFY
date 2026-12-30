@@ -7,7 +7,7 @@
 import { useState, useCallback, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
-import { api } from '@/lib/client/api'
+import { api, getAccessErrorMessage } from '@/lib/client/api'
 import type { FileUploadResult } from '../types'
 import { getFileValidationError } from '../utils/validators'
 import {
@@ -15,6 +15,7 @@ import {
   FETCH_TIMEOUT_MS,
   MAX_FILE_SIZE_BYTES,
   ACCEPTED_FILE_TYPES,
+  ERROR_TIMEOUT,
   ERROR_UPLOAD_FILE,
   SUCCESS_FILE_UPLOADED,
 } from '../constants'
@@ -46,7 +47,9 @@ export function useFileUpload(): UseFileUploadReturn {
     }
 
     abortControllerRef.current = new AbortController()
+    let timedOut = false
     const timeoutId = setTimeout(() => {
+      timedOut = true
       abortControllerRef.current?.abort()
     }, FETCH_TIMEOUT_MS)
 
@@ -62,12 +65,15 @@ export function useFileUpload(): UseFileUploadReturn {
       clearTimeout(timeoutId)
       toast.success(SUCCESS_FILE_UPLOADED)
       
-      return data
+      // Server faqat saqlangan (o'zgartirilgan) nomli havolani qaytaradi
+      return { url: data.url, text: file.name }
     } catch (err) {
       clearTimeout(timeoutId)
 
-      if (err instanceof Error && err.name !== 'AbortError') {
-        toast.error(ERROR_UPLOAD_FILE)
+      if (timedOut) {
+        toast.error(ERROR_TIMEOUT)
+      } else if (err instanceof Error && err.name !== 'AbortError') {
+        toast.error(getAccessErrorMessage(err, ERROR_UPLOAD_FILE))
         Sentry.captureException(err, {
           tags: { component: 'DealDetailModal', action: 'upload-file' },
           extra: { fileName: file.name, fileSize: file.size },

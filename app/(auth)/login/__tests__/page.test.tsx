@@ -1,8 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
+import { showSessionNotification } from "@/lib/client/session-notifications"
+
 import { LoginForm } from "../components/LoginForm"
+import LoginPage from "../page"
 
 import type { LoginFormData, LoginFormErrors } from "../types"
 import type { PasswordStrengthResult } from "../types"
@@ -200,12 +203,67 @@ describe("LoginForm", () => {
   it("asosiy login formani render qiladi", () => {
     render(<LoginForm />)
 
-    expect(screen.getByText("Ta'lim agentligingiz hisobiga kiring")).toBeInTheDocument()
+    expect(screen.getByText("Kompaniyangiz hisobiga kiring")).toBeInTheDocument()
     expect(screen.getByLabelText("Email manzili")).toBeInTheDocument()
     expect(screen.getByLabelText("Parol")).toBeInTheDocument()
     expect(screen.getByRole("checkbox", { name: "Meni eslab qol" })).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Parolni unutdingizmi?" })).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Hisob ochish" })).toHaveAttribute("href", "/register")
     expect(screen.getByRole("button", { name: "Tizimga kirish" })).toBeInTheDocument()
+  })
+
+  it("email xatosini maydondan chiqqandan keyin ko'rsatadi, yozish paytida emas", () => {
+    const formData = { ...createDefaultFormData(), email: "a" }
+    const emailValidation = { valid: false, message: "Email formati noto'g'ri" }
+
+    setupHookMocks({ formData, emailValidation, emailTouched: false })
+    const { unmount } = render(<LoginForm />)
+    expect(screen.queryByText("Email formati noto'g'ri")).not.toBeInTheDocument()
+    unmount()
+
+    setupHookMocks({ formData, emailValidation, emailTouched: true })
+    render(<LoginForm />)
+    expect(screen.getByText("Email formati noto'g'ri")).toBeInTheDocument()
+  })
+
+  it("maydon tahrirlanganda faqat uning xatosi yo'qoladi", async () => {
+    const actual = {
+      form: await vi.importActual<typeof import("../hooks/useLoginForm")>("../hooks/useLoginForm"),
+      email: await vi.importActual<typeof import("../hooks/useEmailValidation")>("../hooks/useEmailValidation"),
+      submit: await vi.importActual<typeof import("../hooks/useLoginSubmit")>("../hooks/useLoginSubmit"),
+    }
+    vi.mocked(useLoginForm).mockImplementation(actual.form.useLoginForm)
+    vi.mocked(useEmailValidation).mockImplementation(actual.email.useEmailValidation)
+    vi.mocked(useLoginSubmit).mockImplementation(actual.submit.useLoginSubmit)
+    render(<LoginForm />)
+    const email = screen.getByLabelText("Email manzili")
+
+    fireEvent.click(screen.getByRole("button", { name: "Tizimga kirish" }))
+    expect(await screen.findByText("Email kiritilishi shart")).toBeInTheDocument()
+
+    fireEvent.change(email, { target: { value: "a" } })
+    expect(screen.queryByText("Email kiritilishi shart")).not.toBeInTheDocument()
+    expect(screen.getByText("Parol kiritilishi shart")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText("Parol"), { target: { value: "x" } })
+    expect(screen.queryByText("Parol kiritilishi shart")).not.toBeInTheDocument()
+
+    fireEvent.blur(email)
+    expect(screen.getByText("Email formati noto'g'ri")).toBeInTheDocument()
+    fireEvent.change(email, { target: { value: "al" } })
+    expect(screen.queryByText("Email formati noto'g'ri")).not.toBeInTheDocument()
+  })
+
+  it("bo'sh email maydonidan chiqish xato chiqarib havolalarni surmaydi", () => {
+    const { unmount } = render(<LoginForm />)
+    fireEvent.blur(screen.getByLabelText("Email manzili"))
+    expect(mockSetEmailTouched).not.toHaveBeenCalled()
+    unmount()
+
+    setupHookMocks({ formData: { ...createDefaultFormData(), email: "a" } })
+    render(<LoginForm />)
+    fireEvent.blur(screen.getByLabelText("Email manzili"))
+    expect(mockSetEmailTouched).toHaveBeenCalledWith(true)
   })
 
   it("csrf xatosida xavfsizlik alertini ko'rsatadi", () => {
@@ -240,6 +298,46 @@ describe("LoginForm", () => {
     expect(screen.getByText("Invalid credentials")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Xatoni nusxalash" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Xabarni yopish" })).toBeInTheDocument()
+  })
+
+  it("parol yangilangandan keyin mahalliy urinishlar hisobini tozalaydi", () => {
+    const clearAttempts = vi.fn()
+    vi.mocked(useLocalBruteForce).mockReturnValue({
+      localAttempts: [],
+      addAttempt: vi.fn(),
+      clearAttempts,
+      localBlocked: true,
+      remainingTime: 600,
+    })
+
+    render(<LoginForm resetStatus="success" />)
+
+    expect(clearAttempts).toHaveBeenCalledTimes(1)
+  })
+
+  it("email tasdiqlash natijasini o'zbekcha xabar bilan ko'rsatadi, xom error matnini emas", async () => {
+    const success = await LoginPage({ searchParams: Promise.resolve({ verified: "success" }) })
+    const { unmount } = render(success)
+    expect(showSessionNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Email tasdiqlandi", type: "success" })
+    )
+    unmount()
+
+    vi.mocked(showSessionNotification).mockClear()
+    render(await LoginPage({ searchParams: Promise.resolve({ error: "Token expired or invalid" }) }))
+    expect(showSessionNotification).toHaveBeenCalledTimes(1)
+    expect(showSessionNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Email tasdiqlanmadi", type: "error" })
+    )
+    expect(JSON.stringify(vi.mocked(showSessionNotification).mock.calls)).not.toContain("Token expired")
+  })
+
+  it("sessiya tugagani uchun qaytarilganda sababini aytadi", async () => {
+    render(await LoginPage({ searchParams: Promise.resolve({ expired: "1" }) }))
+    expect(showSessionNotification).toHaveBeenCalledTimes(1)
+    expect(showSessionNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Sessiya muddati tugadi", type: "warning" })
+    )
   })
 
   it("csrf token bo'lmasa submit disabled bo'ladi", () => {

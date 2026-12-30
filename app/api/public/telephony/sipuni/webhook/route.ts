@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { logger } from "@/lib/server/logger"
 import {
   normalizeSipuniWebhookEvent,
   processSipWebhookEvent,
@@ -37,7 +38,16 @@ function parseSipuniBody(contentTypeHeader: string | null, text: string): Record
   return result
 }
 
+/** Sipuni hodisalarni GET yoki POST bilan yuboradi (GET'da parametrlar URL ichida keladi). */
+export async function GET(req: NextRequest) {
+  return handleSipuniWebhook(req)
+}
+
 export async function POST(req: NextRequest) {
+  return handleSipuniWebhook(req)
+}
+
+async function handleSipuniWebhook(req: NextRequest) {
   const url = new URL(req.url)
   const accountId = url.searchParams.get("accountId")
   if (!accountId || accountId.length > 100) {
@@ -62,10 +72,15 @@ export async function POST(req: NextRequest) {
 
   const body = await readWebhookBodyWithLimit(req, SIPUNI_WEBHOOK_MAX_BODY_BYTES)
   if (!body.ok) return body.response
-  const rawBody = parseSipuniBody(req.headers.get("content-type"), body.text)
-  const payload = normalizeSipuniWebhookEvent(rawBody, accountId)
+  const rawEvent =
+    req.method === "GET"
+      ? Object.fromEntries(url.searchParams)
+      : parseSipuniBody(req.headers.get("content-type"), body.text)
+  const payload = normalizeSipuniWebhookEvent(rawEvent, accountId)
   if (!payload) {
-    return NextResponse.json({ error: "Unsupported Sipuni event" }, { status: 400 })
+    // {"success": true} qaytmasa Sipuni hodisa yuborishni to'xtatib qo'yishi mumkin (ichki qo'ng'iroq, event=4).
+    logger.info({ accountId, fields: Object.keys(rawEvent) }, "[sipuni] event skipped")
+    return NextResponse.json({ success: true, skipped: true })
   }
 
   const result = await processSipWebhookEvent({

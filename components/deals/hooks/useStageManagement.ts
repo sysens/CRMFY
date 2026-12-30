@@ -3,7 +3,7 @@
 import { useState, useCallback } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
-import { api } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import {
   ERROR_ADD_STAGE_DEFAULT,
   ERROR_DELETE_STAGE_DEFAULT,
@@ -64,7 +64,7 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
         tags: { component: 'DealsBoard', action: 'add-stage' },
         extra: { pipelineId, stageName: newStageName, stageType: newStageType },
       })
-      toast.error(ERROR_ADD_STAGE_DEFAULT)
+      toast.error(err instanceof ApiError ? err.message : ERROR_ADD_STAGE_DEFAULT)
     } finally {
       setIsAddingStage(false)
     }
@@ -111,7 +111,7 @@ export function useStageManagement(onSuccess: () => Promise<void>): UseStageMana
               tags: { component: 'DealsBoard', action: 'delete-stage' },
               extra: { stageId, stageName },
             })
-            toast.error(ERROR_DELETE_STAGE_DEFAULT)
+            toast.error(err instanceof ApiError ? err.message : ERROR_DELETE_STAGE_DEFAULT)
           }
         }
       },

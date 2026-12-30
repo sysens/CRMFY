@@ -217,6 +217,7 @@ export const ThemeToggleButton2 = ({
   return (
     <button
       type="button"
+      aria-label={isDark ? "Yorug' ko'rinishga o'tish" : "Tungi ko'rinishga o'tish"}
       className={cn(
         "rounded-full transition-all duration-300 active:scale-95",
         isDark ? "bg-neutral-950 text-white" : "bg-neutral-50 text-black",
@@ -240,12 +241,14 @@ export const ThemeToggleButton2 = ({
         </clipPath>
         <g clipPath="url(#skiper-btn-2)">
           <motion.circle
+            initial={false}
             animate={{ r: isDark ? 10 : 8 }}
             transition={{ ease: "easeInOut", duration: 0.35 }}
             cx="16"
             cy="16"
           />
           <motion.g
+            initial={false}
             animate={{
               rotate: isDark ? -100 : 0,
               scale: isDark ? 0.5 : 1,

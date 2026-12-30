@@ -35,12 +35,12 @@ export function FileUploadZone({ file, onFileChange, disabled }: FileUploadZoneP
           'flex flex-col items-center justify-center w-full px-4 py-6 border-2 border-dashed rounded-lg cursor-pointer transition-all',
           disabled
             ? 'opacity-50 cursor-not-allowed border-border'
-            : 'border-border hover:border-orange-500 hover:bg-orange-500/5'
+            : 'border-border hover:border-primary hover:bg-primary/5'
         )}
       >
         {file ? (
           <>
-            <FileText size={32} className="text-orange-500 mb-2" />
+            <FileText size={32} className="text-primary mb-2" />
             <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">{file.name}</p>
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
               {(file.size / 1024).toFixed(2)} KB

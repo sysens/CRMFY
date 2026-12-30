@@ -6,8 +6,10 @@ import * as Sentry from "@sentry/nextjs";
 import {
   getSentryEnvironment,
   getSentryRelease,
+  getSentrySamplingName,
   getServerSentryDsn,
   isSentryEnabledForCurrentRuntime,
+  SENTRY_DATA_COLLECTION,
 } from "@/lib/shared/sentry-runtime";
 import {
   getSentryTraceSampleRateForName,
@@ -19,13 +21,15 @@ if (isSentryEnabledForCurrentRuntime()) {
     dsn: getServerSentryDsn(),
     environment: getSentryEnvironment(),
     release: getSentryRelease(),
-    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
+    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(getSentrySamplingName(samplingContext)),
+    // The default 'stream' mode ignores beforeSendTransaction, which drops health and cron traces
+    traceLifecycle: 'static',
 
     // Disable logs in production to reduce quota usage
-    enableLogs: process.env.NODE_ENV !== 'production',
+    beforeSendLog: (log) => (process.env.NODE_ENV === 'production' ? null : log),
 
     // Disable PII to reduce data sent
-    sendDefaultPii: false,
+    dataCollection: SENTRY_DATA_COLLECTION,
     
     beforeSend(event) {
       if (event.request?.url?.includes('/api/health') || 

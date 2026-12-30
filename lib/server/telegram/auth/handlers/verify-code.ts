@@ -18,8 +18,9 @@ import {
   setRedisValue,
   getRedisValue,
   deleteRedisValue,
+  findFinishedTelegramLogin,
   resetTelegramAuthState,
-  extractWaitSeconds,
+  isTelegramLoginLost,
   REDIS_KEY_PREFIX,
   REDIS_SESSION_ID_PREFIX,
   getPendingAuthSessionId,
@@ -60,7 +61,19 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
     return { success: false, error: "Telegram akkaunt topilmadi", status: 404 }
   }
 
+  if (telegramSession.status === "pending_2fa") {
+    return {
+      success: true,
+      step: "need_2fa",
+      channelAccountId,
+      message: "Ikki bosqichli parol kerak",
+    }
+  }
+
   if (telegramSession.status !== "pending_code" || !telegramSession.phoneCodeHash) {
+    const connectedUser = await findFinishedTelegramLogin(channelAccountId)
+    if (connectedUser) return { success: true, step: "connected", user: connectedUser }
+
     await resetTelegramAuthState(channelAccountId)
     return {
       success: false,
@@ -104,18 +117,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
     const finalSessionString = getSessionString(client)
     const phoneNormalized = normalizeTelegramPhone(telegramSession.phone)
 
-    await prisma.telegramSession.update({
-      where: { channelAccountId },
-      data: {
-        sessionString: encryptTelegramSession(finalSessionString),
-        phoneNormalized: phoneNormalized || null,
-        status: "connected",
-        connectedUserId: user.id?.toString(),
-        connectedUsername: user.username,
-        connectedFirstName: user.firstName,
-      },
-    })
-
+    // First: the phone and the Telegram id are unique per workspace and may still be on the old account.
     await mergeTelegramChannelAccountDuplicates({
       workspaceId,
       keepChannelAccountId: channelAccountId,
@@ -125,22 +127,36 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
 
     await linkTelegramAccountToUser(workspaceId, userId, channelAccountId, userId)
 
-    await prisma.channelAccount.update({
-      where: { id: channelAccountId },
-      data: {
-        status: "active",
-        name: user.firstName || user.username || "Telegram Account",
-        externalId: user.id?.toString(),
-        accessTokenEncrypted: encryptSecret(finalSessionString),
-        credentials: {
-          id: user.id?.toString(),
-          phone: telegramSession.phone,
-          username: user.username,
-          firstName: user.firstName,
-          lastName: user.lastName,
+    // Together: a repeated request treats a "connected" session as a finished login.
+    await prisma.$transaction([
+      prisma.telegramSession.update({
+        where: { channelAccountId },
+        data: {
+          sessionString: encryptTelegramSession(finalSessionString),
+          phoneNormalized: phoneNormalized || null,
+          status: "connected",
+          connectedUserId: user.id?.toString(),
+          connectedUsername: user.username,
+          connectedFirstName: user.firstName,
         },
-      },
-    })
+      }),
+      prisma.channelAccount.update({
+        where: { id: channelAccountId },
+        data: {
+          status: "active",
+          name: user.firstName || user.username || "Telegram Account",
+          externalId: user.id?.toString(),
+          accessTokenEncrypted: encryptSecret(finalSessionString),
+          credentials: {
+            id: user.id?.toString(),
+            phone: telegramSession.phone,
+            username: user.username,
+            firstName: user.firstName,
+            lastName: user.lastName,
+          },
+        },
+      }),
+    ])
 
     await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
     await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
@@ -171,6 +187,9 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       user: currentUser,
     }
   } catch (error) {
+    const connectedUser = await findFinishedTelegramLogin(channelAccountId)
+    if (connectedUser) return { success: true, step: "connected", user: connectedUser }
+
     const errorObj = error as TelegramError
     const currentSessionString = errorObj?.details?.sessionString || (client ? getSessionString(client) : "")
 
@@ -210,7 +229,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       errorMessage = "Noto'g'ri kod kiritildi. Iltimos, tekshirib qaytadan kiriting."
     }
 
-    if (errorMessage.includes("AUTH_KEY_UNREGISTERED")) {
+    if (isTelegramLoginLost(errorObj)) {
       await resetTelegramAuthState(channelAccountId)
       return {
         success: false,
@@ -220,13 +239,10 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       }
     }
 
-    const waitSeconds = extractWaitSeconds(errorMessage)
-    const responseMessage = waitSeconds ? `Telegram limit. ${waitSeconds} soniya kuting.` : errorMessage
-
     return {
       success: false,
-      error: responseMessage,
-      waitSeconds,
+      error: errorMessage,
+      waitSeconds: errorObj?.details?.waitSeconds ?? null,
       status: 400,
     }
   }

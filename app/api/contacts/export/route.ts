@@ -4,9 +4,12 @@ import { checkPermission, hasPermissionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
+import { createNotifications } from "@/lib/server/notifications"
 import { emitEvent } from "@/lib/server/events"
 import { escapeCsvCell } from "@/lib/shared/csv"
-import { sanitizeSearchQuery } from "@/lib/server/sanitize"
+import { buildContactSearchWhere } from "@/lib/server/contact-search"
+import { formatZonedDateTime } from "@/lib/server/services/analytics/time-zone"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 import { queryBooleanSchema } from "@/lib/validations/schemas"
 import type { Prisma } from "@prisma/client"
 
@@ -49,8 +52,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing permission: contacts:view_all" }, { status: 403 })
   }
   const ownerScope = canViewAllContacts ? requestedOwnerId : userId
-  const rawQuery = searchParams.get("q")?.trim()
-  const q = rawQuery ? sanitizeSearchQuery(rawQuery) : undefined
+  const q = searchParams.get("q")?.trim()
   const leadSourceId = searchParams.get("leadSourceId")?.trim() || undefined
   const includeArchived = queryBooleanSchema.catch(false).parse(searchParams.get("includeArchived") ?? "false")
 
@@ -61,15 +63,7 @@ export async function GET(req: NextRequest) {
     ...(ownerScope ? { ownerId: ownerScope } : {}),
     ...(leadSourceId ? { leadSourceId } : {}),
     ...(includeArchived ? {} : { archivedAt: null }),
-    ...(q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" as const } },
-            { email: { contains: q, mode: "insensitive" as const } },
-            { phone: { contains: q } },
-          ],
-        }
-      : {}),
+    ...(q ? buildContactSearchWhere(q) : {}),
   }
 
   const rateLimitResult = await checkExportRateLimit(`${userId}:${workspaceId}`)
@@ -97,7 +91,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(
       { 
-        error: `Export limit reached. You can export up to 10 times per minute. Please try again in ${Math.ceil((rateLimitResult.retryAfter || 60) / 60)} minutes.`,
+        error: `Eksport juda ko'p so'raldi. ${Math.ceil((rateLimitResult.retryAfter || 60) / 60)} daqiqadan keyin qayta urinib ko'ring.`,
         retryAfter: rateLimitResult.retryAfter,
       },
       { status: 429 }
@@ -160,19 +154,21 @@ export async function GET(req: NextRequest) {
       })) as ExportWorkspaceAdminRow[]
 
     if (admins.length > 0) {
-      await prisma.notification.createMany({
-        data: admins.map((admin: ExportWorkspaceAdminRow) => ({
+      await createNotifications(
+        admins.map((admin: ExportWorkspaceAdminRow) => ({
           userId: admin.userId,
           workspaceId,
           type: "security_alert",
           title: "Large Data Export",
           body: `${auth.user.name || auth.user.email} is exporting ${totalCount} contacts`,
-        })),
-      })
+          link: "/admin/audit",
+        }))
+      )
     }
   }
 
-  const headers = ["ID", "Name", "Email", "Phone", "Lead Source", "Owner", "Created At"]
+  const headers = ["ID", "Ism", "Email", "Telefon", "Manba", "Mas'ul", "Yaratilgan sana"]
+  const timeZone = await getWorkspaceTimeZone(workspaceId)
   const encoder = new TextEncoder()
   let exportedCount = 0
   const exportStartTime = Date.now()
@@ -180,8 +176,9 @@ export async function GET(req: NextRequest) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
+        // BOM: Excel faylni UTF-8 deb ochsin, aks holda kirill va ʻ harflari buziladi
         controller.enqueue(
-          encoder.encode(headers.map((cell) => escapeCsvCell(cell)).join(",") + "\n")
+          encoder.encode("\uFEFF" + headers.map((cell) => escapeCsvCell(cell)).join(",") + "\n")
         )
 
         let cursor: string | null = null
@@ -192,7 +189,7 @@ export async function GET(req: NextRequest) {
           // qo'shilsa ham dublikat/tushib qolish bo'lmaydi
           const contacts = (await prisma.contact.findMany({
             where: exportWhere,
-            include: { leadSource: true, owner: true },
+            include: { leadSource: true, owner: { select: { name: true, email: true } } },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
             take,
@@ -209,7 +206,7 @@ export async function GET(req: NextRequest) {
                 contact.phone || "",
                 contact.leadSource?.name || "",
                 contact.owner?.name || contact.owner?.email || "",
-                contact.createdAt.toISOString(),
+                formatZonedDateTime(contact.createdAt, timeZone),
               ]
               return row.map((cell) => escapeCsvCell(cell)).join(",")
             })
@@ -268,7 +265,7 @@ export async function GET(req: NextRequest) {
 
   return new NextResponse(stream, {
     headers: {
-      "Content-Type": "text/csv",
+      "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="contacts-${workspaceId}-${Date.now()}.csv"`,
       "Transfer-Encoding": "chunked",
     },

@@ -1,3 +1,4 @@
+import { bumpDashboardCacheVersion, invalidateCache } from "@/lib/server/cache"
 import { OrgStructureValidationError } from "./org-structure.errors"
 import * as repository from "./org-structure.repository"
 import type {
@@ -76,6 +77,27 @@ function ensureMemberExists(members: OrgStructureMemberRecord[], userId: string 
   }
 }
 
+function normalizeUnitName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLocaleLowerCase("uz-UZ")
+}
+
+/** Bir joydagi bir xil nomlar xodim, voronka va rahbar tanlovlarida farqlanmaydi */
+function ensureUniqueSiblingName(
+  units: OrgUnitRecord[],
+  candidate: { id?: string; name: string; parentId?: string | null }
+): void {
+  const name = normalizeUnitName(candidate.name)
+  const isTaken = units.some(
+    (unit) =>
+      unit.id !== candidate.id &&
+      unit.parentId === (candidate.parentId ?? null) &&
+      normalizeUnitName(unit.name) === name
+  )
+  if (isTaken) {
+    throw new OrgStructureValidationError("Shu joyda bunday nomli filial yoki bo'lim allaqachon bor. Boshqa nom kiriting.")
+  }
+}
+
 function validateCreateInput(
   units: OrgUnitRecord[],
   members: OrgStructureMemberRecord[],
@@ -132,7 +154,10 @@ function validateUpdateInput(
   existing: OrgUnitRecord,
   input: OrgUnitUpdateInput
 ): OrgUnitUpdateInput {
-  ensureMemberExists(members, input.managerUserId)
+  // Forma hozirgi rahbarni qayta yuboradi: u jamoadan chiqqan bo'lsa ham bo'limni tahrirlash mumkin bo'lsin
+  if (input.managerUserId !== existing.managerUserId) {
+    ensureMemberExists(members, input.managerUserId)
+  }
   const rootUnit = units.find((unit) => unit.type === "ROOT") ?? null
 
   if (existing.type === "ROOT") {
@@ -204,7 +229,18 @@ class OrgStructureService {
   async create(input: OrgUnitCreateInput): Promise<OrgUnitRecord> {
     const snapshot = await this.listSnapshot(input.workspaceId)
     const validated = validateCreateInput(snapshot.flatUnits, snapshot.members, input)
-    return repository.createOrgUnit(validated)
+    ensureUniqueSiblingName(snapshot.flatUnits, validated)
+    const orgUnit = await repository.createOrgUnit(validated)
+    await this.invalidateCaches(input.workspaceId)
+    return orgUnit
+  }
+
+  /**
+   * Voronkalar ro'yxati bo'lim nomini saqlaydi va bo'limning standart voronkasini faqat qayta qurilganda yaratadi.
+   * Bosh sahifa filiallar nomi va natijasini ko'rsatadi.
+   */
+  private async invalidateCaches(workspaceId: string): Promise<void> {
+    await Promise.all([invalidateCache(`pipelines:${workspaceId}`), bumpDashboardCacheVersion(workspaceId)])
   }
 
   async update(workspaceId: string, orgUnitId: string, input: OrgUnitUpdateInput): Promise<OrgUnitRecord | null> {
@@ -214,12 +250,22 @@ class OrgStructureService {
       return null
     }
     const validated = validateUpdateInput(snapshot.flatUnits, snapshot.members, existing, input)
-    return repository.updateOrgUnit(workspaceId, orgUnitId, validated)
+    const name = validated.name ?? existing.name
+    const parentId = validated.parentId !== undefined ? validated.parentId : existing.parentId
+    // Eski takror nomli bo'limning rahbari yoki tartibini o'zgartirish bloklanmasin
+    if (parentId !== existing.parentId || normalizeUnitName(name) !== normalizeUnitName(existing.name)) {
+      ensureUniqueSiblingName(snapshot.flatUnits, { id: existing.id, name, parentId })
+    }
+    const orgUnit = await repository.updateOrgUnit(workspaceId, orgUnitId, validated)
+    await this.invalidateCaches(workspaceId)
+    return orgUnit
   }
 
   async delete(workspaceId: string, orgUnitId: string): Promise<boolean> {
     await repository.ensureCompatibilityBackfill(workspaceId)
-    return repository.deleteOrgUnit(workspaceId, orgUnitId)
+    const deleted = await repository.deleteOrgUnit(workspaceId, orgUnitId)
+    await this.invalidateCaches(workspaceId)
+    return deleted
   }
 
   async assignManager(workspaceId: string, orgUnitId: string, managerUserId: string | null): Promise<OrgUnitRecord | null> {

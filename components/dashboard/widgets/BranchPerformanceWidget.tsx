@@ -24,8 +24,8 @@ export function BranchPerformanceWidget({ branches, currency: responseCurrency }
           <BarChart3 size={18} />
           <h3 className="font-bold text-xs uppercase tracking-wider">Filiallar samaradorligi</h3>
         </div>
-        <div className="space-y-4">
-          {(branches ?? []).slice(0, 5).map((branch, index) => {
+        <div className="max-h-72 space-y-4 overflow-y-auto pr-1">
+          {(branches ?? []).map((branch, index) => {
             const wonValueCents = branch?.wonValueCents ?? 0
             const percentage = maxBranchWonValue > 0 ? (wonValueCents / maxBranchWonValue) * 100 : 0
             return (

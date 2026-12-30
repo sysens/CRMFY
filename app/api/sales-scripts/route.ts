@@ -71,11 +71,15 @@ const createSchema = z.object({
 }).superRefine(validatePublishedScript)
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
-  if (!(await hasResourceActionForAuth(auth, "settings", "view"))) {
+  const activeOnly = new URL(req.url).searchParams.get("activeOnly") === "true"
+
+  // Faol skriptlarni inbox panelida operatorlar o'qiydi; qoralamalar faqat sozlamalar uchun
+  const canView =
+    (await hasResourceActionForAuth(auth, "settings", "view")) ||
+    (activeOnly && (await hasResourceActionForAuth(auth, "inbox", "view")))
+  if (!canView) {
     return forbidden("Ruxsat yo'q")
   }
-
-  const activeOnly = new URL(req.url).searchParams.get("activeOnly") === "true"
 
   const scripts = await salesScriptService.list({
     workspaceId: auth.workspace.id,

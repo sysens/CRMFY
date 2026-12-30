@@ -15,7 +15,8 @@ interface AnimatedItemProps {
 
 const AnimatedItem: React.FC<AnimatedItemProps> = ({ children, delay = 0, index, wrapper = 'div', rowClassName, onMouseEnter, onClick }) => {
   const ref = useRef<HTMLDivElement | HTMLTableRowElement>(null);
-  const inView = useInView(ref, { amount: 0.5, once: false });
+  // 'some': telefonda jadval qatori ekrandan keng, 50% chegarasiga hech qachon yetmay ko'rinmas bo'lib qolardi.
+  const inView = useInView(ref, { amount: 'some', once: false });
   const motionProps = {
     'data-index': index,
     onMouseEnter,

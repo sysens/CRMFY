@@ -1,7 +1,11 @@
+import { isIPv6 } from "node:net"
+
 import nodemailer from "nodemailer"
 
 import { decryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
+import { assertSafeOutboundUrl, OutboundUrlBlockedError } from "@/lib/server/telephony/ssrf-guard"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 export type WorkspaceEmailCredentials = {
@@ -90,6 +94,67 @@ function formatFromAddress(credentials: WorkspaceEmailCredentials): string {
   return `"${credentials.fromName.replaceAll('"', '\\"')}" <${credentials.fromEmail}>`
 }
 
+function smtpTransportOptions(
+  server: Pick<WorkspaceEmailCredentials, "smtpHost" | "smtpPort" | "secure">,
+  secrets: WorkspaceEmailSecrets
+) {
+  return {
+    host: server.smtpHost,
+    port: server.smtpPort,
+    secure: server.secure,
+    auth: {
+      user: secrets.username,
+      pass: secrets.password,
+    },
+  }
+}
+
+const SMTP_CHECK_TIMEOUT_MS = 10_000
+const SMTP_UNREACHABLE = "SMTP serverga ulanib bo'lmadi. Host, port va SSL/TLS sozlamasini tekshiring."
+const SMTP_INTERNAL_HOST =
+  "Bu SMTP host lokal yoki ichki tarmoq manzili, bunday manzillarga ruxsat berilmaydi. Internetdagi SMTP server nomini kiriting, masalan: smtp.gmail.com"
+
+/** Host ixtiyoriy kiritiladi: server ichki tarmoqdagi manzilga ulanmasin. Rad etish sababini yoki null qaytaradi. */
+async function smtpHostProblem(host: string): Promise<string | null> {
+  return assertSafeOutboundUrl(`http://${isIPv6(host) ? `[${host}]` : host}`).then(
+    () => null,
+    (error: unknown) =>
+      error instanceof OutboundUrlBlockedError && ["blocked_hostname", "blocked_ip"].includes(error.reason)
+        ? SMTP_INTERNAL_HOST
+        : SMTP_UNREACHABLE
+  )
+}
+
+/** Saqlashdan oldingi tekshiruv: SMTP serverga ulanib, login qiladi. Xato matnini yoki null qaytaradi. */
+export async function checkSmtpAccount(
+  server: Pick<WorkspaceEmailCredentials, "smtpHost" | "smtpPort" | "secure">,
+  secrets: WorkspaceEmailSecrets
+): Promise<string | null> {
+  const hostProblem = await smtpHostProblem(server.smtpHost)
+  if (hostProblem) return hostProblem
+
+  const transporter = nodemailer.createTransport({
+    ...smtpTransportOptions(server, secrets),
+    dnsTimeout: SMTP_CHECK_TIMEOUT_MS,
+    connectionTimeout: SMTP_CHECK_TIMEOUT_MS,
+    greetingTimeout: SMTP_CHECK_TIMEOUT_MS,
+    socketTimeout: SMTP_CHECK_TIMEOUT_MS,
+  })
+  try {
+    await transporter.verify()
+    return null
+  } catch (error) {
+    const code = (error as { code?: string }).code
+    logger.warn({ code }, "[workspace-email] smtp check failed")
+    // Server javobi mijozga qaytarilmaydi: host ixtiyoriy, u orqali ichki tarmoqni tekshirib bo'lmasin.
+    return code === "EAUTH"
+      ? "SMTP username yoki parol noto'g'ri. Gmail kabi xizmatlarda app password kerak bo'ladi."
+      : SMTP_UNREACHABLE
+  } finally {
+    transporter.close()
+  }
+}
+
 export async function getActiveWorkspaceEmailAccount(workspaceId: string): Promise<WorkspaceEmailAccount | null> {
   const account = await prisma.channelAccount.findFirst({
     where: {
@@ -122,16 +187,13 @@ export async function sendWorkspaceEmail(input: WorkspaceSendEmailInput): Promis
   if (!credentials || !secrets) {
     return { success: false, error: "Workspace email integration is invalid", accountId: account.id }
   }
+  // Ulangandan keyin DNS yozuvi ichki manzilga o'zgartirilgan bo'lishi mumkin
+  const hostProblem = await smtpHostProblem(credentials.smtpHost)
+  if (hostProblem) {
+    return { success: false, error: hostProblem, accountId: account.id }
+  }
 
-  const transporter = nodemailer.createTransport({
-    host: credentials.smtpHost,
-    port: credentials.smtpPort,
-    secure: credentials.secure,
-    auth: {
-      user: secrets.username,
-      pass: secrets.password,
-    },
-  })
+  const transporter = nodemailer.createTransport(smtpTransportOptions(credentials, secrets))
 
   try {
     await transporter.sendMail({

@@ -38,15 +38,17 @@ export function SalesScriptNodeEditor({
   disabled = false,
 }: SalesScriptNodeEditorProps) {
   const availableNodes = nodes.filter((item) => item.id !== node.id)
+  const nodeLabel = (item: ScriptNodeDraft) => item.title.trim() || `${nodes.indexOf(item) + 1}-qadam`
 
   const updateNode = (patch: Partial<ScriptNodeDraft>) => {
     onChange({ ...node, ...patch })
   }
 
-  const updateOption = (optionId: string, patch: { label?: string; nextNodeId?: string }) => {
+  // Variantlar bazada id'siz saqlanadi, shuning uchun ular tartib raqami bilan ajratiladi
+  const updateOption = (optionIndex: number, patch: { label?: string; nextNodeId?: string }) => {
     updateNode({
-      options: node.options.map((option) =>
-        option.id === optionId
+      options: node.options.map((option, index) =>
+        index === optionIndex
           ? {
               ...option,
               ...(patch.label !== undefined ? { label: patch.label } : {}),
@@ -60,10 +62,7 @@ export function SalesScriptNodeEditor({
   return (
     <div className="space-y-4 rounded-lg border border-border p-4">
       <div className="flex items-center justify-between gap-3">
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">{node.title.trim() || 'Yangi qadam'}</p>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">ID: {node.id}</p>
-        </div>
+        <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">{node.title.trim() || 'Yangi qadam'}</p>
         <Button type="button" variant="ghost" size="sm" className="text-destructive" onClick={onRemove} disabled={disabled}>
           <Trash2 className="h-4 w-4" />
           <span className="ml-2">O'chirish</span>
@@ -96,7 +95,7 @@ export function SalesScriptNodeEditor({
               <SelectItem value="root">Boshlanish</SelectItem>
               {availableNodes.map((candidate) => (
                 <SelectItem key={candidate.id} value={candidate.id}>
-                  {candidate.title.trim() || candidate.id}
+                  {nodeLabel(candidate)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -108,15 +107,17 @@ export function SalesScriptNodeEditor({
             type="number"
             value={node.order}
             disabled={disabled}
-            onChange={(event) => updateNode({ order: Number(event.target.value) })}
+            onChange={(event) => updateNode({ order: Math.trunc(Number(event.target.value)) })}
           />
         </div>
         <div className="space-y-1">
           <Label>Taglar</Label>
+          {/* Matn faqat maydondan chiqqanda ajratiladi, aks holda yozilgan vergul va bo'shliq o'chib ketadi */}
           <Input
-            value={node.tags.join(', ')}
+            key={node.tags.join(',')}
+            defaultValue={node.tags.join(', ')}
             disabled={disabled}
-            onChange={(event) =>
+            onBlur={(event) =>
               updateNode({
                 tags: event.target.value
                   .split(',')
@@ -161,7 +162,7 @@ export function SalesScriptNodeEditor({
               updateNode({
                 options: [
                   ...node.options,
-                  { id: `${node.id}-option-${node.options.length + 1}`, label: '', nextNodeId: undefined },
+                  { label: '', nextNodeId: undefined },
                 ],
               })
             }
@@ -178,13 +179,13 @@ export function SalesScriptNodeEditor({
             </div>
           ) : (
             node.options.map((option, index) => (
-              <div key={option.id} className="grid gap-3 rounded-md border border-border/70 p-3 md:grid-cols-[1fr_1fr_auto]">
+              <div key={index} className="grid gap-3 rounded-md border border-border/70 p-3 md:grid-cols-[1fr_1fr_auto]">
                 <div className="space-y-1">
                   <Label>{index + 1}. variant</Label>
                   <Input
                     value={option.label}
                     disabled={disabled}
-                    onChange={(event) => updateOption(option.id, { label: event.target.value })}
+                    onChange={(event) => updateOption(index, { label: event.target.value })}
                     placeholder="Masalan: Narxni so'radi"
                   />
                 </div>
@@ -193,7 +194,7 @@ export function SalesScriptNodeEditor({
                   <Select
                     value={option.nextNodeId ?? 'none'}
                     disabled={disabled}
-                    onValueChange={(value) => updateOption(option.id, { nextNodeId: value === 'none' ? '' : value })}
+                    onValueChange={(value) => updateOption(index, { nextNodeId: value === 'none' ? '' : value })}
                   >
                     <SelectTrigger className="w-full">
                       <SelectValue placeholder="Keyingi tugunni tanlang" />
@@ -202,7 +203,7 @@ export function SalesScriptNodeEditor({
                       <SelectItem value="none">Tanlanmagan</SelectItem>
                       {availableNodes.map((candidate) => (
                         <SelectItem key={candidate.id} value={candidate.id}>
-                          {candidate.title.trim() || candidate.id}
+                          {nodeLabel(candidate)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -215,7 +216,7 @@ export function SalesScriptNodeEditor({
                     size="sm"
                     className="text-destructive"
                     disabled={disabled}
-                    onClick={() => updateNode({ options: node.options.filter((item) => item.id !== option.id) })}
+                    onClick={() => updateNode({ options: node.options.filter((_, itemIndex) => itemIndex !== index) })}
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>

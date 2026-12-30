@@ -82,6 +82,8 @@ export async function processTelegramMediaJob(data: TelegramMediaJobData): Promi
         workspaceId: data.workspaceId,
         fileId: data.fileId,
         requestId,
+        fileName: data.fileName,
+        mediaType: data.mediaType,
         ...(typeof data.fileSize === "number" ? { fileSize: data.fileSize } : {}),
       })
     )

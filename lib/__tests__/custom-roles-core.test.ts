@@ -12,7 +12,11 @@ import {
 
 type RoleRow = { id: string; workspaceId: string; name: string; description: string | null; isDefault: boolean }
 
-function createDb(initialRoles: RoleRow[], adminPermissions: Array<{ resource: string; action: string; allowed: boolean }> = []) {
+function createDb(
+  initialRoles: RoleRow[],
+  adminPermissions: Array<{ resource: string; action: string; allowed: boolean }> = [],
+  deletedRoleNames: string[] = []
+) {
   const roles = [...initialRoles]
   const db = {
     customRole: {
@@ -37,6 +41,12 @@ function createDb(initialRoles: RoleRow[], adminPermissions: Array<{ resource: s
       updateMany: vi.fn(async () => ({ count: 0 })),
       deleteMany: vi.fn(async () => ({ count: 0 })),
       upsert: vi.fn(),
+    },
+    auditLog: {
+      findFirst: vi.fn(
+        async ({ where }: { where: { payload: { equals: string } } }): Promise<{ id: string } | null> =>
+          deletedRoleNames.includes(where.payload.equals) ? { id: "audit-1" } : null
+      ),
     },
   }
   return { db, roles }
@@ -71,10 +81,11 @@ describe("custom role policies", () => {
     ).toEqual({ allowed: true })
   })
 
-  it("prevents non-admins from removing admins", () => {
-    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: false, targetIsAdmin: true })).toMatchObject({ allowed: false })
-    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: true, targetIsAdmin: true })).toEqual({ allowed: true })
-    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: false, targetIsAdmin: false })).toEqual({ allowed: true })
+  it("prevents non-admins from removing admins and anyone from removing themselves", () => {
+    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: false, isSelf: false, targetIsAdmin: true })).toMatchObject({ allowed: false })
+    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: true, isSelf: false, targetIsAdmin: true })).toEqual({ allowed: true })
+    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: false, isSelf: false, targetIsAdmin: false })).toEqual({ allowed: true })
+    expect(evaluateMemberRemoval({ actorIsWorkspaceAdmin: true, isSelf: true, targetIsAdmin: true })).toMatchObject({ allowed: false, status: 403 })
   })
 
   it("locks the admin role and the caller's own role", () => {
@@ -141,6 +152,23 @@ describe("ensureWorkspaceDefaultRoles", () => {
       expect(call[0]).toMatchObject({ skipDuplicates: true })
     }
     expect(db.permission.upsert).not.toHaveBeenCalled()
+  })
+
+  it("does not bring back a preset role the admin deleted", async () => {
+    const { db, roles } = createDb(
+      [{ id: "admin", workspaceId: "ws-1", name: "Admin", description: "Tizim administratori: barcha modullar va ruxsatlarni boshqaradi.", isDefault: true }],
+      allAdminPermissions,
+      ["Operator"]
+    )
+
+    await ensureWorkspaceDefaultRoles("ws-1", db as unknown as CustomRoleDbClient)
+
+    expect(roles.map((role) => role.name)).toEqual(["Admin", "Sotuvchi", "Hujjatchi", "Menejer"])
+    expect(db.auditLog.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ workspaceId: "ws-1", entityType: "custom_role", action: "DELETE" }),
+      })
+    )
   })
 
   it("seeds the Hujjatchi preset when the education module is enabled", async () => {

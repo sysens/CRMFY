@@ -6,7 +6,7 @@ import { prisma } from "./db"
 import { logger } from "./logger"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { broadcastRealtime } from "./realtime"
-import { createQueue, type JobContext } from "./queue"
+import { createQueue, JobDeferredError, type JobContext } from "./queue"
 import { sendTelegramMessage } from "./telegram"
 import {
   createWhatsAppClient,
@@ -34,7 +34,24 @@ const OUTBOUND_MESSAGE_LOCK_PREFIX = "lock:outbound-message:"
 const OUTBOUND_SENT_MARKER_PREFIX = "outbound:sent:"
 const OUTBOUND_SENT_MARKER_TTL_SECONDS = 2 * 24 * 60 * 60
 const OUTBOUND_HTTP_TIMEOUT_MS = 20_000
-const OUTBOUND_MAX_ATTEMPTS = 3
+/** About 10 minutes of backoff in total: long enough for a reconnect or a service restart. */
+const OUTBOUND_MAX_ATTEMPTS = 8
+/** Failures that may hide a delivery (timeouts, lost responses) stop earlier to limit duplicates. */
+const OUTBOUND_MAX_UNCONFIRMED_ATTEMPTS = 3
+/** Slightly longer than all retries of one message, so a stuck row cannot block its chat for good. */
+const OUTBOUND_ORDER_WINDOW_MS = 15 * 60_000
+const OUTBOUND_ORDER_RECHECK_MS = 5_000
+/** Messages written in a row usually wait only for a send that is running right now. */
+const OUTBOUND_ORDER_FRESH_MS = 30_000
+const OUTBOUND_ORDER_FRESH_RECHECK_MS = 1_000
+/** Connection never opened. The last two are the names older Bun versions use. */
+const UNREACHABLE_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "ConnectionRefused",
+  "FailedToOpenSocket",
+])
 const WHATSAPP_CLOUD_GRAPH_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION?.trim() || "v21.0"
 
 export type OutboundMessageJob = {
@@ -75,7 +92,9 @@ function buildMetaAttachmentPayload(media: { url: string; mediaType: string }) {
   }
 }
 
-const outboundQueue = createQueue<OutboundMessageJob>(OUTBOUND_MESSAGE_QUEUE)
+const outboundQueue = createQueue<OutboundMessageJob>(OUTBOUND_MESSAGE_QUEUE, {
+  onAbandoned: settleAbandonedMessage,
+})
 
 type OutboundMessageLock = {
   key: string
@@ -146,9 +165,17 @@ async function deleteSentMarker(messageId: string): Promise<void> {
 }
 
 export async function enqueueOutboundMessage(job: OutboundMessageJob) {
-  await outboundQueue.add("send", job, {
-    maxAttempts: OUTBOUND_MAX_ATTEMPTS,
-  })
+  try {
+    await outboundQueue.add("send", job, {
+      maxAttempts: OUTBOUND_MAX_ATTEMPTS,
+    })
+  } catch (error) {
+    // Without a job nothing would ever send it, and a pending row holds back newer messages.
+    await markMessageFailed(job, job.messageId, job.conversationId).catch((markError: unknown) => {
+      logger.error({ err: markError, job }, "[outbound] failed to mark unqueued message as failed")
+    })
+    throw error
+  }
 }
 
 async function loadOutboundMessage(job: OutboundMessageJob) {
@@ -167,6 +194,39 @@ async function loadOutboundMessage(job: OutboundMessageJob) {
 }
 
 type OutboundMessageRecord = NonNullable<Awaited<ReturnType<typeof loadOutboundMessage>>>
+
+async function hasOlderPendingMessage(message: OutboundMessageRecord): Promise<boolean> {
+  const count = await prisma.message.count({
+    where: {
+      workspaceId: message.workspaceId,
+      conversationId: message.conversationId,
+      direction: "out",
+      status: "pending",
+      deletedAt: null,
+      createdAt: { gte: new Date(Date.now() - OUTBOUND_ORDER_WINDOW_MS) },
+      // Attachments of one send can share a millisecond, so ties follow the id, like the chat list.
+      OR: [
+        { createdAt: { lt: message.createdAt } },
+        { createdAt: message.createdAt, id: { lt: message.id } },
+      ],
+    },
+  })
+  return count > 0
+}
+
+/** True only when the provider certainly did not take the message, so more retries cannot duplicate it. */
+function isKnownUndelivered(error: unknown): boolean {
+  if (!(error instanceof Error)) return false
+  const { code, status, cause } = error as Error & { code?: unknown; status?: unknown; cause?: unknown }
+  const networkCode = code ?? (cause as { code?: unknown } | null | undefined)?.code
+  return (
+    error.message === "WhatsApp client not connected" ||
+    status === 429 ||
+    status === 503 ||
+    (typeof networkCode === "string" && UNREACHABLE_ERROR_CODES.has(networkCode))
+  )
+}
+
 type OutboundConversation = OutboundMessageRecord["conversation"]
 type OutboundChannelAccount = OutboundConversation["channelAccount"]
 
@@ -230,6 +290,15 @@ function resolveWhatsAppCloudCredentials(account: OutboundChannelAccount): {
   return { phoneNumberId, accessToken }
 }
 
+/** Uploads keep the original file name as the last part of their URL. */
+function fileNameFromUrl(url: string): string | undefined {
+  try {
+    return decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "") || undefined
+  } catch {
+    return undefined
+  }
+}
+
 function toWhatsAppCloudRecipient(externalChatId: string): string {
   const base = externalChatId.includes("@") ? externalChatId.split("@")[0] : externalChatId
   return base.replace(/[^\d]/g, "")
@@ -269,7 +338,7 @@ async function postWhatsAppCloudMessage(
     if (res.status >= 400 && res.status < 500 && res.status !== 429) {
       throw new OutboundPermanentError(message)
     }
-    throw new Error(message)
+    throw Object.assign(new Error(message), { status: res.status })
   }
 
   const id = payload.messages?.[0]?.id
@@ -328,15 +397,7 @@ async function sendWhatsAppCloudApiMessage(
     const mediaObject: Record<string, unknown> = { link: message.mediaUrl }
     if (caption) mediaObject.caption = caption
     if (type === "document") {
-      const fileName = (() => {
-        try {
-          const last = new URL(message.mediaUrl).pathname.split("/").pop()
-          return last ? decodeURIComponent(last) : "attachment"
-        } catch {
-          return "attachment"
-        }
-      })()
-      mediaObject.filename = fileName
+      mediaObject.filename = fileNameFromUrl(message.mediaUrl) ?? "attachment"
     }
 
     return postWhatsAppCloudMessage(phoneNumberId, accessToken, {
@@ -358,13 +419,23 @@ async function sendWhatsAppCloudApiMessage(
 }
 
 /**
+ * A refusal, or a server error after which the customer may already have the message: Zernio
+ * frees the idempotency key then, so a retry could deliver twice. 503 follows isKnownUndelivered.
+ */
+function isFinalZernioError(error: unknown): error is Error & { status: number } {
+  const status = error instanceof Error ? (error as Error & { status?: unknown }).status : undefined
+  return typeof status === "number" && status >= 400 && ![408, 409, 429, 503].includes(status)
+}
+
+/**
  * Sends the message through the provider. Throws OutboundPermanentError for
  * non-retryable problems; any other error is treated as transient (retried).
  */
 async function sendViaProvider(
   job: OutboundMessageJob,
   message: OutboundMessageRecord,
-  conversation: OutboundConversation
+  conversation: OutboundConversation,
+  jobId: string | undefined
 ): Promise<OutboundSendResult> {
   const account = conversation.channelAccount
   const provider = account.provider
@@ -383,6 +454,10 @@ async function sendViaProvider(
       text: message.text,
       mediaUrl: message.mediaUrl,
       mediaType: message.mediaType,
+      // The job id is stable across retries and new for a manual resend, which must really send again.
+      idempotencyKey: jobId ? `${message.id}:${jobId}` : message.id,
+    }).catch((error: unknown) => {
+      throw isFinalZernioError(error) ? new OutboundPermanentError(error.message) : error
     })
     return {
       externalMessageId: result?.data?.messageId ?? message.id,
@@ -400,6 +475,7 @@ async function sendViaProvider(
       account.id,
       conversation.externalChatId,
       textToSend,
+      message.id,
       message.mediaUrl ? { url: message.mediaUrl } : undefined
     )
 
@@ -417,7 +493,7 @@ async function sendViaProvider(
   if (provider === Provider.whatsapp) {
     const media =
       message.mediaUrl && message.mediaType
-        ? { url: message.mediaUrl, mediaType: message.mediaType }
+        ? { url: message.mediaUrl, mediaType: message.mediaType, fileName: fileNameFromUrl(message.mediaUrl) }
         : undefined
 
     if (isWhatsAppCloudAccount(account)) {
@@ -433,14 +509,21 @@ async function sendViaProvider(
         conversation.externalChatId,
         message.text,
         media
-      )
+      ).catch((error: unknown) => {
+        // The service may still be delivering it, so a retry could send the message twice.
+        if (error instanceof Error && error.name === "TimeoutError") {
+          throw new OutboundPermanentError("whatsapp_send_timeout")
+        }
+        throw error
+      })
       externalMessageId = result.messageId
     } else {
       let client = await getWhatsAppClient(account.id)
 
       if (!client) {
         await createWhatsAppClient(account.id, job.workspaceId).catch(() => {})
-        client = await waitForWhatsAppClientConnected(account.id, 20000)
+        // Short wait: it blocks the whole queue, and longer outages are covered by the retries.
+        client = await waitForWhatsAppClientConnected(account.id, 5000)
       }
 
       if (!client) {
@@ -470,7 +553,7 @@ async function sendViaProvider(
     }
     const apiKey = decryptOrRaw(account.accessTokenEncrypted)
 
-    const creds = account.credentials as { encrypted?: boolean; phoneNumber?: string } | null
+    const creds = account.credentials as { phoneNumber?: string } | null
     const from = account.externalId || creds?.phoneNumber
     if (!from) {
       throw new OutboundPermanentError("httpsms phone number missing")
@@ -482,7 +565,6 @@ async function sendViaProvider(
       from,
       to: conversation.externalChatId,
       content: message.text,
-      encrypted: creds?.encrypted ?? false,
       requestId,
     })
 
@@ -509,27 +591,22 @@ async function sendViaProvider(
     const accessToken = decryptOrRaw(account.accessTokenEncrypted)
     const recipientId = conversation.externalChatId
 
-    const res = await fetch(
-      `https://graph.facebook.com/v21.0/${igUserId}/messages`,
-      {
+    const postInstagramMessage = (payload: Record<string, unknown>) =>
+      fetch(`https://graph.facebook.com/v21.0/${igUserId}/messages`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${accessToken}`,
         },
-        body: JSON.stringify({
-          recipient: { id: recipientId },
-          message:
-            message.mediaUrl && message.mediaType
-              ? buildMetaAttachmentPayload({
-                  url: message.mediaUrl,
-                  mediaType: message.mediaType,
-                })
-              : { text: message.text },
-        }),
+        body: JSON.stringify({ recipient: { id: recipientId }, message: payload }),
         signal: AbortSignal.timeout(OUTBOUND_HTTP_TIMEOUT_MS),
-      }
-    )
+      })
+
+    const attachment =
+      message.mediaUrl && message.mediaType
+        ? buildMetaAttachmentPayload({ url: message.mediaUrl, mediaType: message.mediaType })
+        : null
+    const res = await postInstagramMessage(attachment ?? { text: message.text })
 
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}))
@@ -537,10 +614,21 @@ async function sendViaProvider(
       if (res.status >= 400 && res.status < 500 && res.status !== 429) {
         throw new OutboundPermanentError(errMsg)
       }
-      throw new Error(errMsg)
+      throw Object.assign(new Error(errMsg), { status: res.status })
     }
 
     const resData = await res.json().catch(() => ({})) as { message_id?: string }
+    if (attachment && message.text.trim()) {
+      // The attachment request has no caption field, so the text follows it (best effort, as above:
+      // an error here must not re-send the attachment).
+      const textError = await postInstagramMessage({ text: message.text }).then(
+        (textRes) => (textRes.ok ? null : new Error(`Instagram text send failed: ${textRes.status}`)),
+        (error: unknown) => error
+      )
+      if (textError) {
+        logger.warn({ err: textError, messageId: message.id }, "[outbound] instagram caption send failed")
+      }
+    }
     return {
       externalMessageId: resData.message_id ?? null,
       timelineProvider: "instagram",
@@ -558,9 +646,11 @@ async function sendViaProvider(
       throw new OutboundPermanentError("TikTok Business ID missing")
     }
 
-    const accessToken = decryptOrRaw(account.accessTokenEncrypted)
-
-    const { sendTikTokMessage } = await import("./tiktok-client")
+    const { getTikTokAccessToken, sendTikTokMessage } = await import("./tiktok-client")
+    const accessToken = await getTikTokAccessToken(account.id)
+    if (!accessToken) {
+      throw new OutboundPermanentError("TikTok ruxsati tugagan — sozlamalarda TikTok'ni qayta ulang")
+    }
     const result = await sendTikTokMessage(
       accessToken,
       account.externalId,
@@ -577,10 +667,10 @@ async function sendViaProvider(
   throw new OutboundPermanentError("unsupported provider")
 }
 
-async function markMessageSent(messageId: string, externalMessageId: string | null): Promise<void> {
+async function markMessageSent(message: OutboundMessageRecord, externalMessageId: string | null): Promise<void> {
   try {
     await prisma.message.update({
-      where: { id: messageId },
+      where: { id: message.id },
       data: {
         status: "sent",
         ...(externalMessageId ? { externalMessageId } : {}),
@@ -593,12 +683,21 @@ async function markMessageSent(messageId: string, externalMessageId: string | nu
     // An echo / sync row with this provider id already exists: the provider accepted our
     // message, so reconcile it as sent instead of marking a delivered message failed.
     logger.warn(
-      { messageId, externalMessageId },
+      { messageId: message.id, externalMessageId },
       "[outbound] externalMessageId already stored by echo/sync, reconciling as sent"
     )
+    // That row is a second copy of this message and would stay in the chat as a duplicate bubble.
+    const { count } = await prisma.message.deleteMany({
+      where: {
+        workspaceId: message.workspaceId,
+        conversationId: message.conversationId,
+        externalMessageId,
+        direction: "out",
+      },
+    })
     await prisma.message.update({
-      where: { id: messageId },
-      data: { status: "sent" },
+      where: { id: message.id },
+      data: { status: "sent", ...(count > 0 ? { externalMessageId } : {}) },
     })
   }
 }
@@ -610,7 +709,7 @@ async function finalizeSentMessage(
   result: OutboundSendResult
 ): Promise<void> {
   // Must succeed (throws -> job retry; the sent marker prevents a re-send).
-  await markMessageSent(message.id, result.externalMessageId)
+  await markMessageSent(message, result.externalMessageId)
 
   const provider = conversation.channelAccount.provider
 
@@ -694,6 +793,23 @@ async function markMessageFailed(job: OutboundMessageJob, messageId: string, con
   })
 }
 
+/** The worker died on the last attempt: without this the message would stay "pending" for good. */
+async function settleAbandonedMessage(job: OutboundMessageJob): Promise<void> {
+  const message = await loadOutboundMessage(job)
+  if (message?.status !== "pending") return
+
+  const marker = await readSentMarker(message.id)
+  if (!marker) {
+    await markMessageFailed(job, message.id, message.conversationId)
+    return
+  }
+  // The provider had already taken it, so only the result is recorded.
+  await finalizeSentMessage(job, message, message.conversation, {
+    externalMessageId: marker.externalMessageId,
+    timelineProvider: message.conversation.channelAccount.provider,
+  })
+}
+
 export async function processOutboundMessage(job: OutboundMessageJob, context?: JobContext) {
   // Lock first, then read the status, so two consumers can never both see "pending".
   const lock = await acquireOutboundMessageLock(job.messageId)
@@ -724,16 +840,28 @@ export async function processOutboundMessage(job: OutboundMessageJob, context?: 
       result = { externalMessageId: marker.externalMessageId, timelineProvider: provider }
       logger.info({ messageId: message.id }, "[outbound] message already delivered, finalizing")
     } else {
-      try {
-        result = await sendViaProvider(job, message, conversation)
-      } catch (err) {
-        const permanent = err instanceof OutboundPermanentError
-        const isFinalAttempt = permanent || !context || context.isFinalAttempt
+      if (context && (await hasOlderPendingMessage(message))) {
+        const isFresh = Date.now() - message.createdAt.getTime() < OUTBOUND_ORDER_FRESH_MS
+        throw new JobDeferredError(
+          "older_message_pending",
+          isFresh ? OUTBOUND_ORDER_FRESH_RECHECK_MS : OUTBOUND_ORDER_RECHECK_MS
+        )
+      }
 
-        if (!isFinalAttempt) {
+      try {
+        result = await sendViaProvider(job, message, conversation, context?.jobId)
+      } catch (err) {
+        const retry = context && !context.isFinalAttempt ? context : null
+        const permanent =
+          err instanceof OutboundPermanentError ||
+          (retry !== null &&
+            retry.attempt >= OUTBOUND_MAX_UNCONFIRMED_ATTEMPTS &&
+            !isKnownUndelivered(err))
+
+        if (retry && !permanent) {
           // Keep the message pending; the queue retries with backoff.
           logger.warn(
-            { job, err, attempt: context?.attempt, maxAttempts: context?.maxAttempts, provider },
+            { job, err, attempt: retry.attempt, maxAttempts: retry.maxAttempts, provider },
             "[outbound] send failed, will retry"
           )
           throw err

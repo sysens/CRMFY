@@ -1,8 +1,10 @@
 import type { Prisma } from "@prisma/client"
 
+import { phoneSearchDigits } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { getWorkspaceLeadStageFilterIds } from "@/lib/server/lead-stages"
+import { BOARD_TOP_ORDER, DealStatus } from "@/lib/server/services/deal/deal.enums"
 
 type LeadDbClient = TransactionClient | typeof prisma
 
@@ -22,6 +24,9 @@ const leadDetailInclude = {
   ...leadListInclude,
   contact: {
     select: {
+      name: true,
+      phone: true,
+      email: true,
       identities: {
         select: {
           provider: true,
@@ -108,28 +113,73 @@ interface LeadConversionSource {
   contactId: string | null
   orgUnitId: string | null
   leadSourceId: string | null
+  serviceTypeId: string | null
+  universityId: string | null
+  facultyId: string | null
+  programId: string | null
   utmSource: string | null
   utmMedium: string | null
   utmCampaign: string | null
 }
 
-export async function findNextLeadBoardOrder(
-  workspaceId: string,
-  status: string,
+/** Teng boardOrder'da ustunga oxirgi kelgan lid birinchi turadi (yangi va ko'chirilgan lidlar BOARD_TOP_ORDER oladi) */
+const LEAD_BOARD_ORDER_BY = [
+  { boardOrder: "asc" },
+  { statusChangedAt: "desc" },
+  { id: "desc" },
+] satisfies Prisma.LeadOrderByWithRelationInput[]
+
+/**
+ * Ustunda `afterLeadId` kartasidan keyin (null yoki topilmasa — ustun boshida) joy ochadi va yangi boardOrder'ni qaytaradi.
+ * Keyingi kartalar 2 taga suriladi: o'z ustunida ko'chgan lidning statusChangedAt'i eski qoladi, teng tartib uni siljitib yuborardi.
+ */
+export async function openLeadBoardSlotAfter(
+  params: { workspaceId: string; statusKeys: readonly string[]; afterLeadId: string | null },
   db: LeadDbClient = prisma
 ): Promise<number> {
-  const result = await db.lead.aggregate({
+  const { workspaceId, afterLeadId } = params
+  const statuses = expandLeadStatusKeys(workspaceId, params.statusKeys)
+  const after = afterLeadId
+    ? await db.lead.findFirst({
+        where: { id: afterLeadId, workspaceId, deletedAt: null, status: { in: statuses } },
+        select: { id: true, boardOrder: true, statusChangedAt: true },
+      })
+    : null
+
+  await db.lead.updateMany({
     where: {
       workspaceId,
-      status,
       deletedAt: null,
+      status: { in: statuses },
+      ...(after
+        ? {
+            OR: [
+              { boardOrder: { gt: after.boardOrder } },
+              { boardOrder: after.boardOrder, statusChangedAt: { lt: after.statusChangedAt } },
+              { boardOrder: after.boardOrder, statusChangedAt: after.statusChangedAt, id: { lt: after.id } },
+            ],
+          }
+        : {}),
     },
-    _max: {
-      boardOrder: true,
-    },
+    data: { boardOrder: { increment: 2 } },
   })
 
-  return (result._max.boardOrder ?? -1) + 1
+  return after ? after.boardOrder + 1 : BOARD_TOP_ORDER
+}
+
+/** Karta lidga bog'langan mijozning ismi/telefonini ko'rsatadi, shuning uchun qidiruv uni ham qamraydi */
+function buildLeadSearchWhere(q: string): Prisma.LeadWhereInput {
+  const contains = { contains: q, mode: INSENSITIVE_MODE }
+  const phone = { contains: phoneSearchDigits(q) ?? q }
+  return {
+    OR: [
+      { title: contains },
+      { name: contains },
+      { email: contains },
+      { phone },
+      { contact: { is: { OR: [{ name: contains }, { email: contains }, { phone }] } } },
+    ],
+  }
 }
 
 export async function findLeads(filters: LeadListFilters) {
@@ -157,16 +207,7 @@ export async function findLeads(filters: LeadListFilters) {
         }),
     ...(leadSourceId ? { leadSourceId } : {}),
     ...(ownerId ? { ownerId } : {}),
-    ...(q
-      ? {
-          OR: [
-            { title: { contains: q, mode: INSENSITIVE_MODE } },
-            { name: { contains: q, mode: INSENSITIVE_MODE } },
-            { email: { contains: q, mode: INSENSITIVE_MODE } },
-            { phone: { contains: q, mode: INSENSITIVE_MODE } },
-          ],
-        }
-      : {}),
+    ...(q ? buildLeadSearchWhere(q) : {}),
   }
 
   const take = limit + 1
@@ -174,7 +215,7 @@ export async function findLeads(filters: LeadListFilters) {
     prisma.lead.findMany({
       where,
       include: leadListInclude,
-      orderBy: [{ boardOrder: "asc" }, { createdAt: "desc" }, { id: "desc" }],
+      orderBy: LEAD_BOARD_ORDER_BY,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : { skip: (page - 1) * limit }),
       take,
     }),
@@ -203,7 +244,7 @@ export async function findLeadById(id: string, workspaceId: string, db: LeadDbCl
 export async function findLeadStatusRecord(id: string, workspaceId: string, db: LeadDbClient = prisma) {
   return db.lead.findFirst({
     where: { id, workspaceId, deletedAt: null },
-    select: { status: true },
+    select: { status: true, ownerId: true },
   })
 }
 
@@ -243,8 +284,13 @@ export interface LeadKanbanScope {
   /** Faqat shu egasi (yoki egasiz) lidlar; undefined — hammasi */
   ownerId?: string
   pipelineId?: string | null
-  /** Voronkada faol bitimlar bo'lsa — lid bitim bosqichi bo'yicha joylanadi (eski xatti-harakat) */
+  /** Bitim voronkasida faol bitimlar bo'lsa — lid bitim bosqichi bo'yicha joylanadi (eski xatti-harakat) */
   useDealMapping: boolean
+  /** Doska qidiruvi va manba filtri */
+  q?: string
+  leadSourceId?: string
+  /** Konvertatsiya ustuni sanog'i uchun: bitimga o'tgan lidlar doskada ko'rsatilmaydi, lekin sanaladi */
+  includeConverted?: boolean
 }
 
 export interface LeadKanbanColumnQuery extends LeadKanbanScope {
@@ -255,20 +301,12 @@ export interface LeadKanbanColumnQuery extends LeadKanbanScope {
   cursor?: string | null
 }
 
-const KANBAN_LEAD_ORDER_BY: Prisma.LeadOrderByWithRelationInput[] = [
-  { boardOrder: "asc" },
-  { createdAt: "desc" },
-  { id: "desc" },
-]
-
 function expandLeadStatusKeys(workspaceId: string, keys: readonly string[]): string[] {
   return Array.from(new Set(keys.flatMap((key) => getWorkspaceLeadStageFilterIds(workspaceId, key))))
 }
 
-function buildKanbanScopeWhere(scope: LeadKanbanScope): Prisma.LeadWhereInput {
-  const hiddenLeadStatuses = Array.from(
-    new Set(HIDDEN_LEAD_STATUSES.flatMap((status) => getWorkspaceLeadStageFilterIds(scope.workspaceId, status)))
-  )
+function buildKanbanScopeWhere(scope: LeadKanbanScope): Prisma.LeadWhereInput & { AND: Prisma.LeadWhereInput[] } {
+  const hiddenLeadStatuses = scope.includeConverted ? [] : expandLeadStatusKeys(scope.workspaceId, HIDDEN_LEAD_STATUSES)
   const unassignedLeadStatuses = getWorkspaceLeadStageFilterIds(scope.workspaceId, "UNASSIGNED")
   // Owner-scope qo'llanganda (non-admin) UNASSIGNED ("Saralanmaganlar") ko'rinmaydi;
   // webhook/form orqali yaratilgan egasiz lidlar (per-user rejim) ko'rinadi.
@@ -278,7 +316,10 @@ function buildKanbanScopeWhere(scope: LeadKanbanScope): Prisma.LeadWhereInput {
     workspaceId: scope.workspaceId,
     deletedAt: null,
     status: { notIn: blocklist },
+    ...(scope.leadSourceId ? { leadSourceId: scope.leadSourceId } : {}),
     ...(scope.ownerId ? { OR: [{ ownerId: scope.ownerId }, { ownerId: null }] } : {}),
+    // AND ichida: egasi bo'yicha OR cheklovini qidiruvning OR sharti almashtirib qo'ymasligi uchun
+    AND: scope.q ? [buildLeadSearchWhere(scope.q)] : [],
   }
 }
 
@@ -307,9 +348,10 @@ function buildKanbanColumnWhere(query: LeadKanbanColumnQuery): Prisma.LeadWhereI
         }
       : { status: { in: statusIds } }
 
+  const scopeWhere = buildKanbanScopeWhere(query)
   return {
-    ...buildKanbanScopeWhere(query),
-    AND: [columnCondition],
+    ...scopeWhere,
+    AND: [...scopeWhere.AND, columnCondition],
   }
 }
 
@@ -360,7 +402,7 @@ export async function findKanbanColumnLeads(query: LeadKanbanColumnQuery, db: Le
   return db.lead.findMany({
     where: buildKanbanColumnWhere(query),
     include: kanbanLeadInclude(query.workspaceId, query.pipelineId),
-    orderBy: KANBAN_LEAD_ORDER_BY,
+    orderBy: LEAD_BOARD_ORDER_BY,
     ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
     take: query.limit + 1,
   })
@@ -378,9 +420,13 @@ export async function findKanbanLeadCard(scope: LeadKanbanScope, leadId: string,
   })
 }
 
+/**
+ * Lid voronkasida har doim false: u yerda lidning o'z statusi hal qiladi. Aks holda eski forma bitimi
+ * kartani ushlab turadi va ustun almashtirilgach karta joyiga qaytib qoladi.
+ */
 export async function pipelineHasActiveDeals(workspaceId: string, pipelineId: string, db: LeadDbClient = prisma) {
   const deal = await db.deal.findFirst({
-    where: { workspaceId, pipelineId, deletedAt: null },
+    where: { workspaceId, pipelineId, deletedAt: null, pipeline: { entityType: { not: "leads" } } },
     select: { id: true },
   })
   return Boolean(deal)
@@ -431,59 +477,30 @@ export async function findLeadTaskStats(
   return stats
 }
 
-export async function findLeadAccessRows(workspaceId: string, ids: string[], db: LeadDbClient = prisma) {
-  return db.lead.findMany({
-    where: { workspaceId, id: { in: ids }, deletedAt: null },
-    select: { id: true, ownerId: true, status: true, boardOrder: true },
+/** Ustun ichidagi tartib: faqat boardOrder o'zgaradi */
+export async function setLeadBoardOrder(id: string, workspaceId: string, boardOrder: number, db: LeadDbClient = prisma) {
+  await db.lead.updateMany({
+    where: { id, workspaceId, deletedAt: null },
+    data: { boardOrder },
   })
 }
 
 /**
- * Ustun ichidagi tartib: faqat boardOrder. Yuklangan kartalar [start, start+N) ga joylanadi,
- * shu ustundagi (statuslar to'plami) qolgan lidlar N ga suriladi — o'zaro tartibi saqlanadi.
+ * Lidning yutqazilmagan bitimi bormi. Lid voronkasida qolgan eski forma bitimlari hisobga olinmaydi —
+ * ular hech qaysi doskada ko'rinmaydi.
  */
-export async function reorderLeadsInColumn(params: {
-  workspaceId: string
-  statusKeys: readonly string[]
-  orderedIds: string[]
-}): Promise<number> {
-  const { workspaceId, orderedIds } = params
-
-  return prisma.$transaction(async (tx: TransactionClient) => {
-    const rows = await tx.lead.findMany({
-      where: { workspaceId, deletedAt: null, id: { in: orderedIds } },
-      select: { id: true, status: true, boardOrder: true },
-    })
-    if (rows.length !== orderedIds.length) {
-      throw new Error("lead_reorder_mismatch")
-    }
-
-    const columnStatuses = Array.from(
-      new Set([...expandLeadStatusKeys(workspaceId, params.statusKeys), ...rows.map((row) => row.status)])
-    )
-    const start = Math.max(0, Math.min(...rows.map((row) => row.boardOrder)))
-    const span = orderedIds.length
-
-    await tx.lead.updateMany({
-      where: {
-        workspaceId,
-        deletedAt: null,
-        status: { in: columnStatuses },
-        id: { notIn: orderedIds },
-        boardOrder: { gte: start },
-      },
-      data: { boardOrder: { increment: span } },
-    })
-
-    for (const [index, id] of orderedIds.entries()) {
-      await tx.lead.updateMany({
-        where: { id, workspaceId, deletedAt: null },
-        data: { boardOrder: start + index },
-      })
-    }
-
-    return orderedIds.length
-  }, { timeout: 20_000 })
+export async function leadHasLiveDeal(workspaceId: string, leadId: string, db: LeadDbClient = prisma): Promise<boolean> {
+  const deal = await db.deal.findFirst({
+    where: {
+      workspaceId,
+      leadId,
+      deletedAt: null,
+      status: { not: DealStatus.LOST },
+      pipeline: { entityType: { not: "leads" } },
+    },
+    select: { id: true },
+  })
+  return Boolean(deal)
 }
 
 export async function findLegacyKanbanLeads(workspaceId: string, ownerId?: string, db: LeadDbClient = prisma) {
@@ -564,6 +581,10 @@ export async function findLeadForConversion(
       contactId: true,
       orgUnitId: true,
       leadSourceId: true,
+      serviceTypeId: true,
+      universityId: true,
+      facultyId: true,
+      programId: true,
       utmSource: true,
       utmMedium: true,
       utmCampaign: true,
@@ -605,7 +626,12 @@ export async function createDealFromLeadConversion(
     leadId: string
     ownerId: string
     title: string
+    currency: string
     leadSourceId: string | null
+    serviceTypeId: string | null
+    universityId: string | null
+    facultyId: string | null
+    programId: string | null
     utmSource: string | null
     utmMedium: string | null
     utmCampaign: string | null
@@ -625,7 +651,12 @@ export async function createDealFromLeadConversion(
       leadId: input.leadId,
       ownerId: input.ownerId,
       title: input.title,
+      currency: input.currency,
       leadSourceId: input.leadSourceId,
+      serviceTypeId: input.serviceTypeId,
+      universityId: input.universityId,
+      facultyId: input.facultyId,
+      programId: input.programId,
       utmSource: input.utmSource,
       utmMedium: input.utmMedium,
       utmCampaign: input.utmCampaign,
@@ -635,14 +666,6 @@ export async function createDealFromLeadConversion(
     },
     select: { id: true, pipelineId: true, stageId: true, leadSourceId: true },
   })
-}
-
-export async function findMaxDealBoardOrderForStage(workspaceId: string, stageId: string, db: LeadDbClient) {
-  const result = await db.deal.aggregate({
-    where: { workspaceId, stageId, deletedAt: null },
-    _max: { boardOrder: true },
-  })
-  return result._max.boardOrder ?? -1
 }
 
 /** Lid suhbatlarini (hali bitimga bog'lanmagan) yangi bitimga bog'lash */

@@ -1,9 +1,11 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { startConversationSla } from "@/lib/server/inbox/conversation-sla"
+import { restoreContactOnInbound } from "@/lib/server/services/contact/contact.repository"
 import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
@@ -114,7 +116,13 @@ async function ensureInstagramContactIdentity(params: {
   })
 
   if (existingIdentity?.contactId) {
-    return { contactId: existingIdentity.contactId }
+    return {
+      contactId: await restoreContactOnInbound({
+        workspaceId: params.workspaceId,
+        contactId: existingIdentity.contactId,
+        provider: Provider.instagram,
+      }),
+    }
   }
 
   const leadSource = await ensureLeadSource(params.workspaceId, "instagram", "Instagram")
@@ -453,6 +461,9 @@ export async function POST(req: NextRequest) {
                 unreadCount: { increment: 1 },
                 contactId,
                 channelAccountId: account.id,
+                archivedAt: null,
+                deletedAt: null,
+                ...startConversationSla(messageAt),
               },
               create: {
                 workspaceId,
@@ -461,6 +472,7 @@ export async function POST(req: NextRequest) {
                 contactId,
                 lastMessageAt: messageAt,
                 unreadCount: 1,
+                ...startConversationSla(messageAt),
               },
               select: { id: true },
             })

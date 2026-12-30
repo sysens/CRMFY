@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import useSWR from 'swr'
 import { Phone, PhoneIncoming, PhoneOutgoing, PhoneMissed, Clock, RefreshCcw } from 'lucide-react'
 
@@ -31,17 +32,20 @@ interface CallData {
 }
 
 function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
+  if (seconds < 60) return `${seconds} soniya`
   const m = Math.floor(seconds / 60)
   const s = seconds % 60
-  if (m < 60) return `${m}d ${s}s`
+  if (m < 60) return `${m} daq ${s} soniya`
   const h = Math.floor(m / 60)
-  return `${h}s ${m % 60}d`
+  return `${h} soat ${m % 60} daq`
 }
+
+const TOP_EMPLOYEES = 5
 
 const fetchCalls = (url: string) => fetchAnalyticsJson<CallData>(url)
 
 export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
+  const [showAll, setShowAll] = useState(false)
   const params = new URLSearchParams()
   if (from) params.set('from', from)
   if (to) params.set('to', to)
@@ -96,7 +100,12 @@ export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
   return (
     <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-5">
       <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h3>
+        <div>
+          <h3 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h3>
+          {from || to ? null : (
+            <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">Butun davr uchun</p>
+          )}
+        </div>
         <div className="flex items-center gap-1.5 text-xs text-neutral-500 dark:text-neutral-400">
           <Clock className="h-3.5 w-3.5" />
           O'rtacha: {formatDuration(summary.avgDurationSeconds)}
@@ -119,7 +128,7 @@ export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
         <div className="mt-4">
           <h4 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-2">Xodimlar bo'yicha</h4>
           <div className="space-y-1.5">
-            {employees.slice(0, 5).map((emp) => (
+            {(showAll ? employees : employees.slice(0, TOP_EMPLOYEES)).map((emp) => (
               <div key={emp.userId} className="flex items-center justify-between rounded-md border border-border/50 px-3 py-2">
                 <div className="flex items-center gap-2">
                   <div className="flex h-7 w-7 items-center justify-center rounded-full bg-orange-500/10 text-[11px] font-bold text-orange-500">
@@ -136,6 +145,17 @@ export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
               </div>
             ))}
           </div>
+          {employees.length > TOP_EMPLOYEES && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-2 h-7 px-2 text-xs"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((prev) => !prev)}
+            >
+              {showAll ? "Kamroq ko'rsatish" : `Yana ${employees.length - TOP_EMPLOYEES} ta xodim`}
+            </Button>
+          )}
         </div>
       )}
     </div>

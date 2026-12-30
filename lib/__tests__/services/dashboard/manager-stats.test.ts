@@ -127,7 +127,7 @@ describe("Dashboard Manager Stats Service", () => {
       expect(mockPrismaDealGroupBy).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            branchId: "branch-1",
+            OR: expect.arrayContaining([{ branchId: "branch-1" }]),
           }),
         })
       )

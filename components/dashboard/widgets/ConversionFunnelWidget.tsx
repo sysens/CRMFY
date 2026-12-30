@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { Bar, BarChart, Cell, XAxis } from 'recharts'
 import { type ChartConfig, ChartContainer } from '@/components/evilcharts/ui/chart'
+import { ChartTooltip, ChartTooltipContent } from '@/components/evilcharts/ui/tooltip'
 import { Card, CardContent } from '@/components/ui/card'
 
 const SQUARE_SIZE = 10
@@ -15,13 +16,14 @@ interface FunnelData {
   stageName: string
   count: number
   stageColor: string
+  /** Oldingi bosqichdagi bitimlar soniga nisbatan foiz */
   conversionRate?: number
-  dropOffRate?: number
 }
 
 interface FunnelChartPoint {
   axisLabel: string
   color: string
+  conversionRate?: number
   count: number
   stageId?: string
   stageName: string
@@ -33,6 +35,7 @@ interface ConversionFunnelWidgetProps {
 }
 
 interface GridBarProps {
+  className?: string
   x?: number
   y?: number
   width?: number
@@ -87,7 +90,7 @@ function GridBarBackground(props: GridBarProps) {
 }
 
 function GridBarShape(props: GridBarProps) {
-  const { fill, x, y, width, height } = props
+  const { className, fill, x, y, width, height } = props
   const xPos = Number(x ?? 0)
   const yPos = Number(y ?? 0)
   const realWidth = Number(width ?? 0)
@@ -108,6 +111,7 @@ function GridBarShape(props: GridBarProps) {
         const squareY = bottomY - (i + 1) * CELL_SIZE + GAP
         return (
           <rect
+            className={className}
             fill={fill}
             height={squareSize}
             key={i}
@@ -182,23 +186,32 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
                 tickLine={false}
                 tickMargin={12}
               />
+              <ChartTooltip
+                cursor={false}
+                content={
+                  <ChartTooltipContent
+                    formatter={(value, _name, item) => <StageTooltip count={Number(value)} stage={item.payload as FunnelChartPoint} />}
+                    hideLabel
+                  />
+                }
+              />
               <Bar
                 activeBar={GridBarShape}
                 background={GridBarBackground}
                 dataKey="count"
                 fill="var(--muted-foreground)"
+                // Cell'dagi onClick maxsus shape bilan ishlamaydi
+                onClick={(bar) => {
+                  const stageId = (bar.payload as FunnelChartPoint | undefined)?.stageId
+                  if (stageId) onClickStage?.(stageId)
+                }}
                 shape={GridBarShape}
               >
                 {chartData.map((stage) => (
                   <Cell
-                    className={stage.stageId ? 'cursor-pointer' : undefined}
+                    className={stage.stageId && onClickStage ? 'cursor-pointer' : undefined}
                     fill={stage.color}
                     key={`${stage.stageId ?? stage.stageName}-${stage.axisLabel}`}
-                    onClick={() => {
-                      if (stage.stageId) {
-                        onClickStage?.(stage.stageId)
-                      }
-                    }}
                   />
                 ))}
               </Bar>
@@ -214,12 +227,25 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
   )
 }
 
+function StageTooltip({ count, stage }: { count: number; stage: FunnelChartPoint }) {
+  return (
+    <div className="grid gap-1">
+      <span className="font-medium">{stage.stageName}</span>
+      <span>{count.toLocaleString('en-US')} ta bitim</span>
+      {stage.conversionRate !== undefined ? (
+        <span className="text-neutral-500 dark:text-neutral-400">Oldingi bosqichga nisbatan {stage.conversionRate}%</span>
+      ) : null}
+    </div>
+  )
+}
+
 function buildChartData(data: FunnelData[]): FunnelChartPoint[] {
   return data
     .filter((stage) => stage.count > 0 || stage.stageName.trim().length > 0)
     .map((stage, index) => ({
       axisLabel: shortenStageLabel(stage.stageName, index),
       color: FUNNEL_COLORS[index % FUNNEL_COLORS.length],
+      conversionRate: stage.conversionRate,
       count: stage.count,
       stageId: stage.stageId,
       stageName: stage.stageName,

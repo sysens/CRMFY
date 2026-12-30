@@ -12,7 +12,7 @@ export function ShimmerButton({ children, className, ...props }: ShimmerButtonPr
     <button
       className={cn(
         "relative overflow-hidden px-6 py-3 rounded-lg font-medium",
-        "bg-orange-500 text-white",
+        "bg-primary text-white",
         "hover:shadow-lg transition-shadow duration-300",
         "group",
         className
@@ -39,6 +39,8 @@ interface TimedUndoActionProps {
   initialSeconds?: number;
   onConfirm?: () => Promise<void> | void;
   onImmediateDelete?: () => Promise<void> | void;
+  /** Ortga sanash boshlansa `true`, tugasa yoki bekor qilinsa `false` */
+  onPendingChange?: (pending: boolean) => void;
   undoLabel?: string;
 }
 
@@ -50,10 +52,15 @@ export function TimedUndoAction({
   initialSeconds = 8,
   onConfirm,
   onImmediateDelete,
+  onPendingChange,
   undoLabel = "Bekor qilish",
 }: TimedUndoActionProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [countDown, setCountDown] = useState(initialSeconds);
+
+  useEffect(() => {
+    onPendingChange?.(isDeleting);
+  }, [isDeleting, onPendingChange]);
 
   useEffect(() => {
     if (!isDeleting) return;

@@ -36,9 +36,17 @@ interface FunnelData {
   otherCurrencyDealCount?: number
 }
 
+const PERIOD_LABELS = {
+  '7d': "So'nggi 7 kunda yaratilgan bitimlar",
+  '30d': "So'nggi 30 kunda yaratilgan bitimlar",
+  '90d': "So'nggi 90 kunda yaratilgan bitimlar",
+  '365d': "So'nggi 365 kunda yaratilgan bitimlar",
+  all: 'Butun davrdagi bitimlar',
+}
+
 const fetchFunnel = (url: string) => fetchAnalyticsJson<FunnelData>(url)
 
-export function SalesFunnel({ period = '30d' }: { period?: string }) {
+export function SalesFunnel({ period = '30d' }: { period?: keyof typeof PERIOD_LABELS }) {
   const [selectedPipeline, setSelectedPipeline] = useState<string>('')
   const { settings } = useWorkspaceSettings()
 
@@ -84,10 +92,38 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
     )
   }
 
+  // Bosqichsiz yoki tanlangandan keyin o'chirilgan voronkadan ham boshqasiga o'tish mumkin bo'lsin.
+  const header = (
+    <div className="flex items-center justify-between mb-4">
+      <div>
+        <h3 className="text-sm font-semibold">Sotuv voronkasi</h3>
+        <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">{PERIOD_LABELS[period]}</p>
+      </div>
+      {data.pipelines.some(p => p.id !== data.pipeline?.id) && (
+        <Select
+          value={data.pipelines.some(p => p.id === selectedPipeline) ? selectedPipeline : data.pipeline?.id ?? ''}
+          onValueChange={setSelectedPipeline}
+        >
+          <SelectTrigger aria-label="Voronka" className="h-7 min-w-40 rounded-md px-2 text-xs">
+            <SelectValue placeholder="Voronka" />
+          </SelectTrigger>
+          <SelectContent>
+          {data.pipelines.map(p => (
+            <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+          ))}
+          </SelectContent>
+        </Select>
+      )}
+    </div>
+  )
+
   if (data.funnel.length === 0) {
     return (
-      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
-        Voronka ma'lumotlari mavjud emas
+      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-5">
+        {header}
+        <p className="py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
+          Voronka ma'lumotlari mavjud emas
+        </p>
       </div>
     )
   }
@@ -98,24 +134,7 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
 
   return (
     <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold">Sotuv voronkasi</h3>
-        {data.pipelines.length > 1 && (
-          <Select
-            value={selectedPipeline || data.pipeline?.id || ''}
-            onValueChange={setSelectedPipeline}
-          >
-            <SelectTrigger className="h-7 min-w-40 rounded-md px-2 text-xs">
-              <SelectValue placeholder="Voronka" />
-            </SelectTrigger>
-            <SelectContent>
-            {data.pipelines.map(p => (
-              <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-            ))}
-            </SelectContent>
-          </Select>
-        )}
-      </div>
+      {header}
 
       <div className="space-y-2">
         {data.funnel.map((stage, i) => {
@@ -129,19 +148,24 @@ export function SalesFunnel({ period = '30d' }: { period?: string }) {
                 <div className="flex-1 min-w-0">
                   <div
                     className={cn(
-                      "relative h-9 rounded-md transition-all duration-300 group-hover:opacity-90",
+                      // Eng kichik kenglik: aks holda son va foiz ustma-ust tushadi
+                      "relative h-9 min-w-18 rounded-md transition-all duration-300 group-hover:opacity-90",
                       i === 0 && "rounded-t-lg",
                       i === data.funnel.length - 1 && "rounded-b-lg"
                     )}
-                    style={{
-                      width: `${widthPct}%`,
-                      backgroundColor: stage.color || '#6366f1',
-                      opacity: 0.15 + (0.85 * (data.funnel.length - i) / data.funnel.length),
-                    }}
+                    style={{ width: `${widthPct}%` }}
                   >
-                    <div className="absolute inset-0 flex items-center justify-between px-3">
-                      <span className="text-xs font-bold text-neutral-950 dark:text-neutral-50">{stage.count}</span>
-                      <span className="text-[10px] text-neutral-500 dark:text-neutral-400">{stage.percentage}%</span>
+                    {/* Shaffoflik faqat fonga: yozuvga ham ta'sir qilsa, oxirgi bosqichlar o'qilmaydi */}
+                    <div
+                      className="absolute inset-0 rounded-[inherit]"
+                      style={{
+                        backgroundColor: stage.color || '#6366f1',
+                        opacity: 0.15 + (0.85 * (data.funnel.length - i) / data.funnel.length),
+                      }}
+                    />
+                    <div className="absolute inset-0 flex items-center justify-between gap-2 px-3 text-neutral-950 dark:text-neutral-50">
+                      <span className="text-xs font-bold">{stage.count}</span>
+                      <span className="text-[10px]">{stage.percentage}%</span>
                     </div>
                   </div>
                 </div>

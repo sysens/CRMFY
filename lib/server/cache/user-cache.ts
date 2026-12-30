@@ -3,7 +3,7 @@ import { prisma } from "../db"
 import { logger } from "../logger"
 import { getWorkspaceTimeZone } from "../services/analytics/workspace-time-zone"
 import { DEFAULT_WORKSPACE_LOCALIZATION } from "@/lib/shared/workspace-modules"
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 
 const USER_CACHE_PREFIX = "user:"
 const USER_PREFS_PREFIX = "userprefs:"

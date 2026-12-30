@@ -46,11 +46,13 @@ type SmsContactOption = {
 }
 
 type SmsSendResponse = {
-  successCount?: number
-  errorCount?: number
-  total?: number
+  queuedCount?: number
   error?: string
 }
+
+const PAGE_SIZE = 50
+// app/api/contacts/sms/route.ts dagi chegara bilan bir xil
+const MAX_SMS_LENGTH = 1000
 
 const readJsonSafe = async (res: Response) => {
   const text = await res.text()
@@ -78,6 +80,8 @@ export function SmsBroadcastModal({
   const { confirmAsync } = useConfirmDialog()
   const [query, setQuery] = useState("")
   const [contacts, setContacts] = useState<SmsContactOption[]>([])
+  const [totalContacts, setTotalContacts] = useState(0)
+  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(false)
   const [sendToAll, setSendToAll] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
@@ -85,13 +89,21 @@ export function SmsBroadcastModal({
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Sekin kelgan eski javob yangi qidiruv natijasini bosib ketmasin
+  const requestIdRef = useRef(0)
+  // Xatodan keyin o'sha SMS qayta yuborilsa id o'zgarmaydi — server uni ikkinchi marta yubormaydi.
+  const broadcastRef = useRef<{ content: string; id: string } | null>(null)
 
   const selectedCount = selectedIds.size
-  const totalContacts = contacts.length
+  const messageLength = message.trim().length
+  const isTooLong = messageLength > MAX_SMS_LENGTH
 
   const resetState = useCallback(() => {
+    requestIdRef.current += 1
     setQuery("")
     setContacts([])
+    setTotalContacts(0)
+    setPage(1)
     setSelectedIds(new Set())
     setSendToAll(false)
     setMessage("")
@@ -104,21 +116,24 @@ export function SmsBroadcastModal({
     }
   }, [open, resetState])
 
-  const fetchContacts = useCallback(async (search: string) => {
+  const fetchContacts = useCallback(async (search: string, nextPage = 1) => {
+    const requestId = ++requestIdRef.current
     setLoading(true)
     setError(null)
     try {
       const params = new URLSearchParams()
       if (search.trim()) params.set("q", search.trim())
-      params.set("limit", "50")
-      params.set("page", "1")
+      params.set("hasPhone", "true")
+      params.set("limit", String(PAGE_SIZE))
+      params.set("page", String(nextPage))
       const res = await fetch(`/api/contacts/search?${params.toString()}`, {
         credentials: "include",
         cache: "no-store",
       })
       const body = await readJsonSafe(res)
+      if (requestId !== requestIdRef.current) return
       if (!res.ok) {
-        throw new Error(body.error || "Kontaktlarni yuklashda xatolik")
+        throw new Error("Kontaktlarni yuklashda xatolik")
       }
       const rawContacts = (body.contacts || []) as SmsContact[]
       const nextContacts = rawContacts
@@ -135,12 +150,23 @@ export function SmsBroadcastModal({
           }
         })
         .filter((item): item is SmsContactOption => Boolean(item))
-      setContacts(nextContacts)
-    } catch (err) {
-      setContacts([])
-      setError(err instanceof Error ? err.message : "Kontaktlarni yuklashda xatolik")
+      setContacts((prev) => {
+        if (nextPage === 1) return nextContacts
+        // Sahifalar orasida yangi kontakt qo'shilsa, oxirgi qator ikkinchi marta keladi
+        const shown = new Set(prev.map((contact) => contact.id))
+        return [...prev, ...nextContacts.filter((contact) => !shown.has(contact.id))]
+      })
+      setTotalContacts(body.total ?? nextContacts.length)
+      setPage(nextPage)
+    } catch {
+      if (requestId !== requestIdRef.current) return
+      if (nextPage === 1) {
+        setContacts([])
+        setTotalContacts(0)
+      }
+      setError("Kontaktlarni yuklashda xatolik")
     } finally {
-      setLoading(false)
+      if (requestId === requestIdRef.current) setLoading(false)
     }
   }, [])
 
@@ -170,7 +196,7 @@ export function SmsBroadcastModal({
   }
 
   const selectAllVisible = () => {
-    setSelectedIds(new Set(contacts.map((c) => c.id)))
+    setSelectedIds((prev) => new Set([...prev, ...contacts.map((c) => c.id)]))
   }
 
   const clearSelection = () => {
@@ -202,21 +228,33 @@ export function SmsBroadcastModal({
     setSending(true)
     setError(null)
     try {
+      const payload = {
+        sendToAll: sendToAll || undefined,
+        contactIds: sendToAll ? undefined : Array.from(selectedIds),
+        text: message.trim(),
+      }
+      const content = JSON.stringify(payload)
+      if (broadcastRef.current?.content !== content) {
+        broadcastRef.current = {
+          content,
+          id:
+            typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+        }
+      }
       const res = await fetchWithCsrf("/api/contacts/sms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sendToAll: sendToAll || undefined,
-          contactIds: sendToAll ? undefined : Array.from(selectedIds),
-          text: message.trim(),
-        }),
+        body: JSON.stringify({ ...payload, broadcastId: broadcastRef.current.id }),
       })
       const body = (await readJsonSafe(res)) as SmsSendResponse
       if (!res.ok) {
         throw new Error(body.error || "SMS yuborishda xatolik")
       }
+      broadcastRef.current = null
       toast.success(
-        `SMS yuborildi: ${body.successCount ?? 0}/${body.total ?? 0}`
+        `${body.queuedCount ?? 0} ta raqamga SMS yuborilmoqda. Tugagach, natijasi bildirishnomada chiqadi.`
       )
       setMessage("")
       setSelectedIds(new Set())
@@ -241,11 +279,11 @@ export function SmsBroadcastModal({
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <MessageSquareText className="h-5 w-5 text-orange-500" />
+            <MessageSquareText className="h-5 w-5 text-primary" />
             SMS yuborish
           </DialogTitle>
           <DialogDescription>
-            Telefon raqami bor kontaktlarga SMS yuboring. Bulk yuborish uchun bir nechta kontaktlarni tanlang.
+            Telefon raqami bor kontaktlarga SMS yuboring. Bir nechta kontaktni birdaniga tanlash mumkin.
           </DialogDescription>
         </DialogHeader>
 
@@ -262,13 +300,14 @@ export function SmsBroadcastModal({
                 <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-neutral-500 dark:text-neutral-400" />
                 <Input
                   placeholder="Kontakt qidirish..."
+                  aria-label="Kontakt qidirish"
                   className="pl-9"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </div>
               <Button variant="outline" size="sm" onClick={selectAllVisible} disabled={sendToAll || contacts.length === 0}>
-                Hammasini tanlash
+                Ko&apos;ringanlarni tanlash
               </Button>
             </div>
 
@@ -282,12 +321,12 @@ export function SmsBroadcastModal({
               </div>
               <div className="flex items-center gap-2 text-sm">
                 <span className={cn("text-neutral-500 dark:text-neutral-400", sendToAll && "text-neutral-950 dark:text-neutral-50")}>Barchaga</span>
-                <Switch checked={sendToAll} onCheckedChange={setSendToAll} />
+                <Switch checked={sendToAll} onCheckedChange={setSendToAll} aria-label="Barcha kontaktlarga yuborish" />
               </div>
             </div>
 
             <ScrollArea className="h-64 rounded-md border border-border">
-              {loading ? (
+              {loading && contacts.length === 0 ? (
                 <div className="p-4 text-sm text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</div>
               ) : contacts.length === 0 ? (
                 <div className="p-4 text-sm text-neutral-500 dark:text-neutral-400">Telefon raqamli kontakt topilmadi</div>
@@ -313,6 +352,18 @@ export function SmsBroadcastModal({
                       </div>
                     </label>
                   ))}
+                  {page * PAGE_SIZE < totalContacts && (
+                    <div className="p-2 text-center">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={loading}
+                        onClick={() => void fetchContacts(query, page + 1)}
+                      >
+                        {loading ? "Yuklanmoqda..." : "Yana yuklash"}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </ScrollArea>
@@ -333,7 +384,7 @@ export function SmsBroadcastModal({
                   if (template) setMessage(template.body)
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-label="Shablon">
                   <SelectValue placeholder="Shablon tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -353,13 +404,28 @@ export function SmsBroadcastModal({
             </div>
 
             <div className="space-y-2">
-              <Label>SMS matni</Label>
+              <Label htmlFor="sms-broadcast-text">SMS matni</Label>
               <Textarea
+                id="sms-broadcast-text"
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 rows={8}
                 placeholder="SMS matni..."
+                aria-invalid={isTooLong}
+                aria-describedby="sms-broadcast-length"
               />
+              <p
+                id="sms-broadcast-length"
+                className={cn("text-xs text-neutral-500 dark:text-neutral-400", isTooLong && "text-destructive dark:text-destructive")}
+              >
+                {messageLength}/{MAX_SMS_LENGTH}
+                {isTooLong && ` — matnni ${messageLength - MAX_SMS_LENGTH} belgiga qisqartiring`}
+              </p>
+              {message.includes("{{") && (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  {"{{contact.name}}"} kabi o'zgaruvchilar yuborishda har bir mijozning ma'lumotiga almashtiriladi.
+                </p>
+              )}
             </div>
           </div>
         </div>
@@ -368,7 +434,7 @@ export function SmsBroadcastModal({
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={sending}>
             Bekor qilish
           </Button>
-          <Button onClick={() => void handleSend()} disabled={sending}>
+          <Button onClick={() => void handleSend()} disabled={sending || isTooLong}>
             {sending ? "Yuborilmoqda..." : "SMS yuborish"}
           </Button>
         </DialogFooter>

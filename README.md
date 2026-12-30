@@ -7,15 +7,15 @@ telefoniya), vazifalar, analitika va avtomatlashtirish — har bir workspace uch
 - **CRM yadrosi har doim yoqilgan.** Sohaga xos funksiyalar workspace darajasida
   ixtiyoriy **modul** sifatida yoqiladi (`lib/shared/workspace-modules.ts`):
   - `education` — universitetlar, fakultetlar, dasturlar, arizalar, viza jarayoni, talabalar;
-  - `tr_residence` — Turkiya yashash ruxsatnomasi (e-ikamet randevu tekshiruvi, mijoz portali).
+  - `tr_residence` — Turkiya yashash ruxsatnomasi (e-ikamet randevu PDF'ini o'qish, mijoz portali).
 - **Sanoat presetlari** (`industry`) yangi workspace uchun mos default modul/pipeline beradi.
 - **Workspace lokalizatsiyasi:** valyuta (`defaultCurrency`), timezone, interfeys tili (`locale`), mamlakat.
 
 ## Tech Stack
 
-- **Runtime**: Bun 1.3.9 (+ Node.js for Next.js server)
+- **Runtime**: Bun 1.4.5 (+ Node.js for Next.js server)
 - **Framework**: Next.js 16 (App Router), Tailwind CSS, Radix UI
-- **Database**: PostgreSQL 16 (compose ichida `crmfy-postgres`, yoki tashqi baza) + Prisma 6.19 (modular schema: `prisma/schema/*.prisma`)
+- **Database**: PostgreSQL 16 (compose ichida `crmfy-postgres`, yoki tashqi baza) + Prisma 7.10 (modular schema: `prisma/schema/*.prisma`)
 - **Cache / queues / sessions**: Redis
 - **Realtime**: Pusher
 - **Storage**: Cloudflare R2
@@ -27,7 +27,7 @@ telefoniya), vazifalar, analitika va avtomatlashtirish — har bir workspace uch
 
 ### Prerequisites
 
-- Bun 1.3.9, Node.js 20+
+- Bun 1.4.5 (`bun.lock` shu versiya formatida, Bun 1.3 uni o'qiy olmaydi), Node.js 24.15+ yoki 26+
 - PostgreSQL 15+ va Redis 7+
 
 ### Installation
@@ -37,23 +37,25 @@ bun install
 cp .env.example .env          # qiymatlarni to'ldiring (izohlarda required/optional ko'rsatilgan)
 bun run migrate:deploy        # canonical migratsiyalar: prisma/schema/migrations
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD='<strong-password>' bun run create-admin
-bun run dev                   # web + whatsapp + telegram + worker
+bun run dev                   # web + whatsapp + telegram + worker + cron
 ```
 
 ### Windows'da lokal ishga tushirish
 
-Kerak: Bun, Node.js 20+, PowerShell 7, PostgreSQL va Redis (Windows'da Memurai) — oxirgi ikkisi ishlab turgan bo'lsin.
+Kerak: Bun 1.4.5, Node.js 24.15+ yoki 26+, PowerShell 7, PostgreSQL va Redis (Windows'da Memurai) — oxirgi ikkisi ishlab turgan bo'lsin.
 
 ```powershell
 bun install
 bun install --cwd telegram-service
-# .env ni joylang: DATABASE_URL, DIRECT_URL, REDIS_URL 127.0.0.1 ga qarasin
+# .env ni joylang: DATABASE_URL, DIRECT_URL, REDIS_URL 127.0.0.1 ga qarasin, CRON_SECRET to'ldirilgan bo'lsin
 pwsh -File scripts/local-setup.ps1   # bir marta: baza, jadvallar, birinchi admin
 bun run build                        # bir marta va har kod o'zgarishidan keyin
 bun run local                        # http://localhost:3000
 ```
 
 `bun run local` yig'ilgan variantni, `bun run dev` esa kod yozish rejimini ishga tushiradi (sekinroq, xotirani ko'p oladi).
+Ikkalasi ham web, whatsapp, telegram, worker va cron'ni birga ko'taradi. Web to'xtasa hammasi to'xtaydi, qolganlari yiqilsa
+o'zi qayta ishga tushadi. `CRON_SECRET` bo'lmasa cron ishlamaydi: SLA ogohlantirishlari va haftalik hisobotlar kelmaydi.
 
 - `prisma db push` ishlatilmaydi — schema o'zgarishi faqat migration orqali (`prisma/MIGRATE_README.md`).
 - Default admin akkaunt yo'q: `create-admin` uchun `ADMIN_EMAIL` va `ADMIN_PASSWORD` majburiy.

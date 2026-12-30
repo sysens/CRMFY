@@ -16,7 +16,7 @@ const DEFAULT_MAX_DEPTH = 6
 const DEFAULT_MAX_STRING_LENGTH = 800
 const DEFAULT_MAX_ARRAY_LENGTH = 50
 
-const SENSITIVE_KEY_PATTERNS = [
+export const SENSITIVE_KEY_PATTERNS = [
   "password",
   "token",
   "secret",

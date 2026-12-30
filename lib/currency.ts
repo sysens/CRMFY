@@ -75,7 +75,26 @@ export function formatCurrencyValue(
   return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: intlCurrency,
+    // uz-UZ dollarni "US$" deb yozadi, dasturning qolgan joylarida esa "$"
+    currencyDisplay: intlCurrency === "USD" ? "narrowSymbol" : "symbol",
     minimumFractionDigits,
     maximumFractionDigits,
   }).format(amount)
+}
+
+/**
+ * Forma inputidagi pul qiymatini butun cents ga o'tkazish (Math.round bilan, kasr cents yo'q).
+ * Bo'sh qiymat — 0. Noto'g'ri yoki manfiy qiymat uchun null qaytaradi.
+ * Bo'shliq va "1,500,000" ko'rinishidagi vergullar minglik ajratgich, "12,5" dagi vergul esa kasr belgisi.
+ */
+export function parseMoneyInputToCents(value: string | null | undefined): number | null {
+  const compact = (value ?? '').replace(/\s/g, '')
+  if (!compact) return 0
+  const normalized = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(compact)
+    ? compact.replace(/,/g, '')
+    : compact.replace(',', '.')
+  // Kasr qismi 2 xonadan oshsa ("1.500") minglikmi yoki kasrmi aniq emas — taxmin qilmasdan rad etamiz
+  if (!/^(\d+(\.\d{0,2})?|\.\d{1,2})$/.test(normalized)) return null
+  const cents = Math.round(Number(normalized) * 100)
+  return Number.isSafeInteger(cents) ? cents : null
 }

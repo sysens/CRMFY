@@ -67,6 +67,7 @@ export type RolePolicyDecision =
 
 export const ROLE_POLICY_MESSAGES = {
   selfRoleChange: "O'zingizning rolingizni o'zgartira olmaysiz",
+  selfRemoval: "O'zingizni ish maydonidan olib tashlay olmaysiz",
   adminGrantRequiresAdmin: "Admin rolini faqat workspace administratori bera oladi yoki olib qo'ya oladi",
   adminRemovalRequiresAdmin: "Administratorni faqat workspace administratori olib tashlay oladi",
   adminRoleLocked: "Admin roli tizim roli — uning ruxsatlarini o'zgartirib yoki o'chirib bo'lmaydi",
@@ -96,8 +97,12 @@ export function evaluateMemberRoleChange(input: {
 
 export function evaluateMemberRemoval(input: {
   actorIsWorkspaceAdmin: boolean
+  isSelf: boolean
   targetIsAdmin: boolean
 }): RolePolicyDecision {
+  if (input.isSelf) {
+    return { allowed: false, status: 403, reason: ROLE_POLICY_MESSAGES.selfRemoval }
+  }
   if (input.targetIsAdmin && !input.actorIsWorkspaceAdmin) {
     return { allowed: false, status: 403, reason: ROLE_POLICY_MESSAGES.adminRemovalRequiresAdmin }
   }
@@ -225,7 +230,7 @@ function permissionKey(entry: RolePermissionEntry): string {
 /**
  * Preset rolni FAQAT u hali mavjud bo'lmaganda yaratadi.
  * Mavjud rolning nomi/tavsifi/ruxsatlari hech qachon qayta yozilmaydi —
- * admin qilgan o'zgarishlar saqlanib qoladi.
+ * admin qilgan o'zgarishlar saqlanib qoladi. Admin o'chirgan preset qaytarilmaydi (null).
  */
 async function ensureRolePreset(
   workspaceId: string,
@@ -235,6 +240,19 @@ async function ensureRolePreset(
   const existing = await findCustomRoleByName(workspaceId, preset.name, db)
   if (existing) {
     return existing
+  }
+
+  const deletedByAdmin = await db.auditLog.findFirst({
+    where: {
+      workspaceId,
+      entityType: "custom_role",
+      action: "DELETE",
+      payload: { path: ["name"], equals: preset.name },
+    },
+    select: { id: true },
+  })
+  if (deletedByAdmin) {
+    return null
   }
 
   let role: CustomRole
@@ -442,7 +460,7 @@ export async function ensureWorkspaceDefaultRoles(
       continue
     }
     const role = await ensureRolePreset(workspaceId, preset, db)
-    presetRoles.push(role)
+    if (role) presetRoles.push(role)
   }
 
   return [adminRole, ...presetRoles]

@@ -7,6 +7,11 @@ type StoredCall = {
   recordingUrl: string | null
   durationSeconds: number
   conversationSeconds: number
+  direction?: string
+  conversationId?: string | null
+  contactId?: string | null
+  extension?: string | null
+  ownerUserId?: string | null
 }
 
 const state = vi.hoisted(() => ({
@@ -26,6 +31,7 @@ vi.mock("@/lib/server/db", () => ({
     contact: {
       findFirst: vi.fn(async () => ({ id: "contact-1" })),
       create: vi.fn(),
+      updateMany: vi.fn(async () => ({ count: 0 })),
     },
     contactIdentity: { upsert: vi.fn(async () => ({})), updateMany: vi.fn() },
     conversation: {
@@ -65,11 +71,19 @@ vi.mock("@/lib/server/redis", () => ({
   withRedisOperationTimeout: <T,>(operation: Promise<T>) => operation,
 }))
 
+import { Prisma } from "@prisma/client"
+import { prisma } from "@/lib/server/db"
+import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
 import { persistUtelCallProjection } from "@/lib/server/utel/projection"
-import { normalizeUtelWebhookPayload } from "@/lib/server/utel/payload"
-import type { UtelWebhookData } from "@/lib/server/utel/types"
+import { normalizeUtelCallHistoryRecord, normalizeUtelWebhookPayload } from "@/lib/server/utel/payload"
+import type { UtelCallHistoryRecord, UtelWebhookData } from "@/lib/server/utel/types"
 
-const account = { workspaceId: "ws-1", channelAccountId: "ca-1", defaultOwnerUserId: null }
+const account = {
+  workspaceId: "ws-1",
+  channelAccountId: "ca-1",
+  defaultOwnerUserId: null,
+  defaultExtension: null as string | null,
+}
 
 function liveEvent(name: UtelWebhookData["name"], extra: Record<string, unknown> = {}) {
   return normalizeUtelWebhookPayload({
@@ -82,15 +96,50 @@ function liveEvent(name: UtelWebhookData["name"], extra: Record<string, unknown>
   })
 }
 
-async function persist(normalized: ReturnType<typeof normalizeUtelWebhookPayload>) {
-  await persistUtelCallProjection({ account, normalized, raw: {} })
+function historyRecord() {
+  return normalizeUtelCallHistoryRecord({
+    domain: "cc999.utel.uz",
+    record: {
+      id: 7,
+      call_id: "call-1",
+      date_time: "2026-05-25 10:00:00",
+      src: "998901112233",
+      dst: "100",
+      duration: 20,
+      conversation: 0,
+      type: { number: 1, name: "Incoming" },
+      status: { number: 2, name: "Not answered" },
+    } as UtelCallHistoryRecord,
+  })
+}
+
+/** Qaysi extension qaysi xodimga biriktirilgan. */
+function mapExtensions(owners: Record<string, string>) {
+  vi.mocked(prisma.utelExtensionMapping.findFirst).mockImplementation((async (args: {
+    where: { extension: string }
+  }) => (owners[args.where.extension] ? { userId: owners[args.where.extension] } : null)) as never)
+}
+
+async function persist(
+  normalized: ReturnType<typeof normalizeUtelWebhookPayload>,
+  historical?: boolean,
+  accountOverrides: Partial<typeof account> = {},
+) {
+  const result = await persistUtelCallProjection({
+    account: { ...account, ...accountOverrides },
+    normalized,
+    raw: {},
+    historical,
+  })
   // outcome emission is fire-and-forget — flush it
   await new Promise((resolve) => setTimeout(resolve, 0))
+  return result
 }
 
 describe("Utel projection events", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mapExtensions({})
     state.call = null
     state.redisKeys.clear()
     mocks.callUpsert.mockImplementation(
@@ -110,6 +159,11 @@ describe("Utel projection events", () => {
           answeredAt: (data.answeredAt as Date | null | undefined) ?? previous.answeredAt,
           durationSeconds: (data.durationSeconds as number | undefined) ?? previous.durationSeconds,
           conversationSeconds: (data.conversationSeconds as number | undefined) ?? previous.conversationSeconds,
+          ...(Object.fromEntries(
+            ["direction", "conversationId", "contactId", "extension", "ownerUserId"]
+              .filter((key) => data[key] !== undefined)
+              .map((key) => [key, data[key]]),
+          ) as Partial<StoredCall>),
         }
         return { id: state.call.id, recordingUrl: state.call.recordingUrl }
       },
@@ -148,5 +202,154 @@ describe("Utel projection events", () => {
     expect(mocks.emitEvent).toHaveBeenCalledTimes(1)
     expect(mocks.emitEvent).toHaveBeenCalledWith(expect.objectContaining({ name: "call.missed" }))
     expect(state.call?.status).toBe("missed")
+  })
+
+  it("does not report an unanswered outgoing call as a missed call", async () => {
+    const outgoing = { src: "100", dst: "998901112233" }
+    await persist(liveEvent("call_started", outgoing))
+    await persist(liveEvent("call_ended", { ...outgoing, connected: false }))
+
+    expect(state.call?.status).toBe("missed")
+    expect(mocks.emitEvent).toHaveBeenCalledTimes(1)
+    expect(mocks.emitEvent).toHaveBeenCalledWith(expect.objectContaining({ name: "call.outbound" }))
+    expect(vi.mocked(prisma.message.upsert).mock.lastCall?.[0].update).toMatchObject({
+      direction: "out",
+      callType: "outgoing",
+    })
+  })
+
+  it("imports history without touching unread, assignee, order or automations", async () => {
+    vi.mocked(prisma.utelExtensionMapping.findFirst).mockResolvedValueOnce({ userId: "user-1" } as never)
+    vi.mocked(prisma.conversation.findUnique).mockResolvedValueOnce({
+      id: "conv-1",
+      lastMessageAt: new Date("2026-12-01T00:00:00Z"),
+    } as never)
+
+    await expect(persist(historyRecord(), true)).resolves.toMatchObject({ messageId: "msg-1" })
+
+    const upsert = vi.mocked(prisma.conversation.upsert).mock.lastCall?.[0]
+    expect(upsert?.create.unreadCount).toBe(0)
+    expect(upsert?.update).toEqual({ contactId: "contact-1" })
+    expect(mocks.emitEvent).not.toHaveBeenCalled()
+    expect(mocks.recordTimelineEvent).not.toHaveBeenCalled()
+    expect(broadcastRealtime).not.toHaveBeenCalled()
+    expect(broadcastConversationUpdated).not.toHaveBeenCalled()
+  })
+
+  describe("operator of the call", () => {
+    const answered = { extension: "100", cdr: { answered_at: 1_780_000_010, conversation: 25 } }
+    const assignedTo = () => vi.mocked(prisma.conversation.upsert).mock.lastCall?.[0].update.assignedUserId
+
+    it("does not assign the chat while phones are only ringing, but does when one answers", async () => {
+      mapExtensions({ "100": "user-1" })
+
+      await persist(liveEvent("dial_started"))
+      expect(assignedTo()).toBeUndefined()
+
+      await persist(liveEvent("dial_answered", answered))
+      expect(assignedTo()).toBe("user-1")
+      expect(state.call?.ownerUserId).toBe("user-1")
+    })
+
+    it("never takes a chat away from the employee who already works on it", async () => {
+      mapExtensions({ "100": "user-1" })
+      vi.mocked(prisma.conversation.findUnique).mockResolvedValueOnce({ id: "conv-1", assignedUserId: "user-9" } as never)
+
+      await persist(liveEvent("dial_answered", answered))
+
+      expect(assignedTo()).toBeUndefined()
+      expect(state.call?.ownerUserId).toBe("user-1")
+    })
+
+    it("gives a missed call without a mapped operator to the owner of the default extension", async () => {
+      mapExtensions({ "200": "user-2" })
+
+      await persist(liveEvent("call_ended", { connected: false }), false, { defaultExtension: "200" })
+
+      expect(assignedTo()).toBe("user-2")
+    })
+
+    it("ignores extension mappings of former employees", async () => {
+      await persist(liveEvent("dial_answered", answered))
+
+      expect(prisma.utelExtensionMapping.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ user: { memberships: { some: { workspaceId: "ws-1" } } } }),
+        }),
+      )
+    })
+
+    it("keeps the customer and chat of a transferred call whose event carries no numbers", async () => {
+      await persist(liveEvent("dial_answered", answered))
+      const { conversationId, contactId, direction } = state.call!
+
+      await persist(
+        normalizeUtelWebhookPayload({
+          time: "12:00:00",
+          data: {
+            name: "call_attended_transferred",
+            domain: "cc999.utel.uz",
+            call_first: { id: "call-1" },
+            call_second: { id: "call-2" },
+          } as UtelWebhookData,
+        }),
+      )
+
+      expect(contactId).toBe("contact-1")
+      expect(state.call).toMatchObject({ conversationId, contactId, direction })
+    })
+  })
+
+  it("stores no talk time for a call nobody answered", async () => {
+    await persist(liveEvent("call_ended", { connected: false, cdr: { duration: 20, conversation: 0 } }))
+
+    expect(vi.mocked(prisma.message.upsert).mock.lastCall?.[0]).toMatchObject({
+      create: { callType: "missed", callDurationSeconds: null },
+      update: { callDurationSeconds: null },
+    })
+  })
+
+  it("treats a finished conversation as ended although call_ended says connected: false", async () => {
+    await persist(liveEvent("call_ended", { connected: false, cdr: { duration: 110, conversation: 95 } }))
+
+    expect(state.call?.status).toBe("ended")
+    expect(vi.mocked(prisma.message.upsert).mock.lastCall?.[0].create).toMatchObject({
+      callType: "incoming",
+      callDurationSeconds: 95,
+    })
+  })
+
+  describe("when the number belongs to a trashed contact", () => {
+    beforeEach(() => {
+      vi.mocked(prisma.contact.findFirst).mockImplementation((async (args: { where: { deletedAt: unknown } }) =>
+        args.where.deletedAt === null ? null : { id: "trashed" }) as never)
+    })
+
+    it("saves a live call on a new contact and moves the Utel identity to it", async () => {
+      vi.mocked(prisma.contact.create).mockResolvedValueOnce({ id: "contact-new" } as never)
+
+      await persist(liveEvent("call_started"))
+
+      expect(prisma.contactIdentity.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ update: expect.objectContaining({ contactId: "contact-new" }) }),
+      )
+      expect(mocks.callUpsert.mock.lastCall?.[0].create.contactId).toBe("contact-new")
+    })
+
+    it("still saves the call when the phone is taken", async () => {
+      vi.mocked(prisma.contact.create).mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError("taken", { code: "P2002", clientVersion: "test" }),
+      )
+
+      await expect(persist(liveEvent("call_started"))).resolves.toMatchObject({ callId: "db-call-1" })
+      expect(mocks.callUpsert.mock.lastCall?.[0].create.contactId).toBeNull()
+    })
+
+    it("does not recreate the contact from history", async () => {
+      await persist(historyRecord(), true)
+
+      expect(prisma.contact.create).not.toHaveBeenCalled()
+      expect(mocks.callUpsert.mock.lastCall?.[0].create.contactId).toBeNull()
+    })
   })
 })

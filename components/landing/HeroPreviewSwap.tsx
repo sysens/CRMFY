@@ -13,7 +13,7 @@ const previewCards = [
 export default function HeroPreviewSwap() {
   return (
     <div className="relative flex min-h-120 w-full items-center justify-center overflow-visible">
-      <div className="relative min-h-110 w-full max-w-125">
+      <div className="relative flex min-h-110 w-full max-w-125 justify-center">
         <CardSwap
           width={500}
           height={420}
@@ -22,12 +22,12 @@ export default function HeroPreviewSwap() {
           verticalDistance={18}
           skewAmount={1}
           easing="linear"
-          containerClassName="!relative !top-auto !right-auto !translate-x-0 !translate-y-0 mx-auto max-[768px]:!scale-90 max-[480px]:!scale-[0.78]"
+          containerClassName="!relative !top-auto !right-auto !translate-x-0 !translate-y-0 shrink-0 max-[768px]:!scale-90 max-[480px]:!scale-[0.78]"
         >
           {previewCards.map((preview) => (
             <CardSwapCard
               key={preview.title}
-              customClass="!rounded-3xl !border-border/70 !bg-neutral-50/85 dark:bg-neutral-900/65 shadow-xl shadow-black/5 dark:shadow-black/20"
+              customClass="!rounded-3xl !border-border/70 !bg-neutral-50/85 dark:!bg-neutral-900/85 shadow-xl shadow-black/5 dark:shadow-black/20"
             >
               <div className="flex items-center gap-2 border-b border-border/70 px-4 py-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">
                 <BiSolidDashboard className="size-4 text-orange-500" />
@@ -38,7 +38,7 @@ export default function HeroPreviewSwap() {
                   src={preview.src}
                   alt={preview.alt}
                   fill
-                  className="object-content p-2"
+                  className="object-contain p-2"
                   sizes="(max-width: 768px) 320px, 500px"
                   quality={100}
                   priority={preview.title === "Dashboard"}

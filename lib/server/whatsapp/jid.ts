@@ -17,8 +17,8 @@ export function isWhatsAppLidJid(jid: string | null | undefined): boolean {
 }
 
 /**
- * `998901234567@s.whatsapp.net` yoki `998901234567:12@s.whatsapp.net` → `998901234567`.
- * Boshqa har qanday JID (LID, guruh, broadcast) uchun `null`.
+ * `998901234567@s.whatsapp.net` yoki `998901234567:12@s.whatsapp.net` → `+998901234567`
+ * (CRM kontaktlari bilan bir xil E.164 ko'rinish). Boshqa har qanday JID (LID, guruh, broadcast) uchun `null`.
  */
 export function getWhatsAppPhoneFromJid(jid: string | null | undefined): string | null {
   if (typeof jid !== "string") return null
@@ -28,7 +28,7 @@ export function getWhatsAppPhoneFromJid(jid: string | null | undefined): string 
   const user = trimmed.slice(0, -PHONE_NUMBER_JID_SUFFIX.length)
   const withoutDevice = user.split(":")[0] ?? ""
   const withoutAgent = withoutDevice.split("_")[0] ?? ""
-  return PHONE_DIGITS_PATTERN.test(withoutAgent) ? withoutAgent : null
+  return PHONE_DIGITS_PATTERN.test(withoutAgent) ? `+${withoutAgent}` : null
 }
 
 /** Birinchi topilgan PN JID dagi telefon raqami (LID lar e'tiborsiz qoldiriladi). */

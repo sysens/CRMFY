@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { normalizeProgramLanguageSelection } from './program-group-utils'
 
 interface ProgramLanguageSelectProps {
+  id?: string
   value: string[]
   disabled?: boolean
   placeholder?: string
@@ -35,6 +36,7 @@ function normalizeLanguageKey(value: string): string {
 }
 
 export function ProgramLanguageSelect({
+  id,
   value,
   disabled = false,
   placeholder = 'Tillarni tanlang',
@@ -112,6 +114,7 @@ export function ProgramLanguageSelect({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          id={id}
           type="button"
           variant="outline"
           role="combobox"

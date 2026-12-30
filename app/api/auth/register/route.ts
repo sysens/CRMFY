@@ -1,4 +1,4 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -34,27 +34,12 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-  const ip = getIP(req)
-  const limiter = await rateLimit({
-    key: `register:${ip}`,
-    limit: 3,
-    windowSeconds: 3600,
-    onError: "deny",
-  })
-
-  if (!limiter.isAllowed) {
-    const response = NextResponse.json(
-      { error: `Too many registration attempts. Please try again in ${Math.ceil(limiter.reset / 60)} minutes.` },
-      { status: 429, headers: { 'Retry-After': limiter.reset.toString() } }
-    )
-    return response
+    return NextResponse.json({ error: "CSRF token noto'g'ri. Sahifani yangilab, qayta urinib ko'ring." }, { status: 403 })
   }
 
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Kiritilgan ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const { email, password, name, workspaceName, ...workspaceSettingsInput } = parsed.data
@@ -73,6 +58,23 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE }, { status: 400 })
   }
 
+  // Formadagi xatolar limitni sarflamaydi: faqat bazaga yetib boradigan urinishlar sanaladi
+  const ip = getIP(req)
+  const limiter = await rateLimit({
+    key: `register:${ip}`,
+    limit: 3,
+    windowSeconds: 3600,
+    onError: "deny",
+  })
+
+  if (!limiter.isAllowed) {
+    const response = NextResponse.json(
+      { error: `Juda ko'p urinish. ${Math.ceil(limiter.reset / 60)} daqiqadan keyin qayta urinib ko'ring.` },
+      { status: 429, headers: { 'Retry-After': limiter.reset.toString() } }
+    )
+    return response
+  }
+
   const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } })
 
   if (existing) {
@@ -80,7 +82,7 @@ export async function POST(req: NextRequest) {
   }
 
   const passwordHash = await hashPassword(password)
-  const workspaceLabel = cleanWorkspaceName ?? "My Workspace"
+  const workspaceLabel = cleanWorkspaceName || "My Workspace"
   const trialEndsAt = new Date()
   trialEndsAt.setDate(trialEndsAt.getDate() + 14)
 
@@ -104,12 +106,9 @@ export async function POST(req: NextRequest) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
       return NextResponse.json({ error: REGISTRATION_FAILED_MESSAGE }, { status: 409 })
     }
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    logger.error({ err: error }, "Registration failed")
+    return NextResponse.json({ error: "Server xatosi. Keyinroq qayta urinib ko'ring." }, { status: 500 })
   }
-
-  const sessionResult = await createSession(user.id, workspace.id, req, {
-    invalidateExisting: false,
-  })
 
   const userAgent = req.headers.get("user-agent")
   try {
@@ -128,13 +127,29 @@ export async function POST(req: NextRequest) {
     logger.warn({ err: auditError, userId: user.id, workspaceId: workspace.id }, "Registration audit log failed")
   }
 
+  let sessionResult: Awaited<ReturnType<typeof createSession>>
+  try {
+    sessionResult = await createSession(user.id, workspace.id, req, { invalidateExisting: false })
+  } catch (error) {
+    logger.error({ err: error, userId: user.id }, "Failed to create session after registration")
+    return NextResponse.json(
+      { error: "Hisob yaratildi, lekin tizimga avtomatik kirib bo'lmadi. Login sahifasidan kiring." },
+      { status: 500 }
+    )
+  }
+
   const res = NextResponse.json({
     user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin },
     workspace: { id: workspace.id, name: workspace.name, trialEndsAt: workspace.trialEndsAt },
     membership: { role: membership.role, customRoleName: "admin", displayRole: "admin" },
   })
 
-  await revokeRefreshTokenValue(existingRefreshToken)
+  try {
+    await revokeRefreshTokenValue(existingRefreshToken)
+  } catch (error) {
+    logger.warn({ err: error, userId: user.id }, "Failed to revoke stale refresh token during registration")
+  }
+
   setSessionCookie(res, sessionResult.session.id, sessionResult.session.expiresAt, req)
   clearRefreshCookie(res, req)
   return res

@@ -53,7 +53,7 @@ export function PasswordField({
       </div>
       <div className="relative group">
         <Lock
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 group-focus-within:text-orange-500 transition-colors"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 group-focus-within:text-primary transition-colors"
           size={18}
           aria-hidden="true"
         />

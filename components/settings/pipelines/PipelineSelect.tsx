@@ -16,12 +16,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { Badge } from '@/components/ui/badge'
+import { PIPELINE_ENTITY_LABELS } from './types'
 import type { OrgUnitScopeOption, Pipeline } from './types'
 
 interface PipelineSelectProps {
+  canEdit: boolean
+  canDelete: boolean
   pipelines: Pipeline[]
   orgUnits: OrgUnitScopeOption[]
-  pipelineNames: Record<string, string>
   selectedPipelineId: string | null
   onSelectPipelineId: (id: string | null) => void
   editPipelineId: string | null
@@ -38,9 +41,10 @@ interface PipelineSelectProps {
 }
 
 export function PipelineSelect({
+  canEdit,
+  canDelete,
   pipelines,
   orgUnits,
-  pipelineNames,
   selectedPipelineId,
   onSelectPipelineId,
   editPipelineId,
@@ -56,6 +60,10 @@ export function PipelineSelect({
   renamingPipelineId,
 }: PipelineSelectProps) {
   const selectedPipeline = pipelines.find((p) => p.id === selectedPipelineId)
+  // Filial yoki jamoaga biriktirilgan voronkaning joriy bo'g'ini ham tanlovda ko'rinadi
+  const currentOrgUnit = selectedPipeline?.orgUnit
+  const orgUnitOptions =
+    currentOrgUnit && !orgUnits.some((unit) => unit.id === currentOrgUnit.id) ? [currentOrgUnit, ...orgUnits] : orgUnits
 
   return (
     <div className="bg-neutral-50 dark:bg-neutral-900">
@@ -65,19 +73,20 @@ export function PipelineSelect({
           {pipelines.length === 0 ? (
             <span className="text-sm text-neutral-500 dark:text-neutral-400">Voronka yo'q</span>
           ) : selectedPipeline && editPipelineId === selectedPipeline.id ? (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Input
+                aria-label="Voronka nomi"
                 value={editPipelineName}
                 onChange={(e) => onEditPipelineNameChange(e.target.value)}
                 className="h-9 w-56"
                 autoFocus
               />
               <Select value={editPipelineOrgUnitId} onValueChange={onEditPipelineOrgUnitIdChange}>
-                <SelectTrigger className="h-9 w-48">
+                <SelectTrigger className="h-9 w-48" aria-label="Voronka bo'limi">
                   <SelectValue placeholder="Bo'lim" />
                 </SelectTrigger>
                 <SelectContent>
-                  {orgUnits.map((orgUnit) => (
+                  {orgUnitOptions.map((orgUnit) => (
                     <SelectItem key={orgUnit.id} value={orgUnit.id}>
                       {orgUnit.name}
                     </SelectItem>
@@ -87,6 +96,7 @@ export function PipelineSelect({
               <Button
                 size="sm"
                 className="h-9"
+                aria-label="Voronkani saqlash"
                 onClick={() => onSaveRename(selectedPipeline.id)}
                 disabled={renamingPipelineId !== null || !editPipelineName.trim()}
               >
@@ -97,7 +107,7 @@ export function PipelineSelect({
               </Button>
             </div>
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={selectedPipelineId ?? ''}
                 onValueChange={(v) => onSelectPipelineId(v || null)}
@@ -110,35 +120,44 @@ export function PipelineSelect({
                     const departmentName = p.orgUnit?.type === 'DEPARTMENT' ? p.orgUnit.name : p.department?.name ?? ''
                     return (
                       <SelectItem key={p.id} value={p.id}>
-                        {(pipelineNames[p.id] ?? p.name) + (departmentName ? ` · ${departmentName}` : '')} ({p.stages.length} bosqich)
+                        {p.name + (departmentName ? ` · ${departmentName}` : '')} ({p.stages.length} bosqich)
                       </SelectItem>
                     )
                   })}
                 </SelectContent>
               </Select>
               {selectedPipeline && (
+                <Badge variant="outline" title="Voronka turi">
+                  {PIPELINE_ENTITY_LABELS[selectedPipeline.entityType ?? 'deals']}
+                </Badge>
+              )}
+              {selectedPipeline && (canEdit || canDelete) && (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="outline" size="icon" className="h-9 w-9">
+                    <Button variant="outline" size="icon" className="h-9 w-9" aria-label="Voronka amallari">
                       <MoreVertical className="h-4 w-4" />
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => onOpenEditPipeline(selectedPipeline)}>
-                      Nomini o'zgartirish
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      className="text-destructive"
-                      onClick={() => onDeletePipeline(selectedPipeline.id)}
-                      disabled={deletingPipelineId === selectedPipeline.id}
-                    >
-                      {deletingPipelineId === selectedPipeline.id ? (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      ) : (
-                        <Trash className="h-4 w-4" />
-                      )}
-                      <span className="ml-2">O'chirish</span>
-                    </DropdownMenuItem>
+                    {canEdit ? (
+                      <DropdownMenuItem onClick={() => onOpenEditPipeline(selectedPipeline)}>
+                        Nomini o'zgartirish
+                      </DropdownMenuItem>
+                    ) : null}
+                    {canDelete ? (
+                      <DropdownMenuItem
+                        className="text-destructive"
+                        onClick={() => onDeletePipeline(selectedPipeline.id)}
+                        disabled={deletingPipelineId === selectedPipeline.id}
+                      >
+                        {deletingPipelineId === selectedPipeline.id ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <Trash className="h-4 w-4" />
+                        )}
+                        <span className="ml-2">O'chirish</span>
+                      </DropdownMenuItem>
+                    ) : null}
                   </DropdownMenuContent>
                 </DropdownMenu>
               )}

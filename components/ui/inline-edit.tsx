@@ -204,7 +204,7 @@ export function InlineEditField({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="h-8 w-8 shrink-0 rounded-md text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-800 hover:text-neutral-100 group-hover/field:opacity-100"
+                  className="h-8 w-8 shrink-0 rounded-md text-neutral-500 opacity-0 transition-opacity hover:bg-neutral-800 hover:text-neutral-100 group-hover/field:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                   onClick={() => {
                     setLocalValue(inputValue ?? '')
                     setLocalEditing(true)

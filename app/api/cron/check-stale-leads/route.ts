@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { prisma } from "@/lib/server/db"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { logger } from "@/lib/server/logger"
+import { createNotifications } from "@/lib/server/notifications"
 
 interface StaleStageRow {
   id: string
@@ -150,13 +151,7 @@ export async function GET(req: NextRequest) {
         const notifications = await collectStaleDealNotifications(workspaceId, now)
         evaluatedCount += notifications.length
 
-        if (notifications.length > 0) {
-          const result = await prisma.notification.createMany({
-            data: notifications,
-            skipDuplicates: true,
-          })
-          createdCount += result.count
-        }
+        createdCount += (await createNotifications(notifications)).length
       } catch (error) {
         failedWorkspaces.push(workspaceId)
         logger.error({ err: error, workspaceId }, "Check stale leads failed for workspace")

@@ -20,6 +20,7 @@ interface EditStageDialogProps {
   onStageTypeChange: (v: StageType) => void
   order: number
   onOrderChange: (v: number) => void
+  orderLocked: boolean
   onSave: () => void
   saving: boolean
 }
@@ -35,6 +36,7 @@ export function EditStageDialog({
   onStageTypeChange,
   order,
   onOrderChange,
+  orderLocked,
   onSave,
   saving,
 }: EditStageDialogProps) {
@@ -48,29 +50,30 @@ export function EditStageDialog({
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label>Voronka</Label>
-            <Input value={stage.pipelineName} disabled className="bg-neutral-200 dark:bg-neutral-800" />
+            <Label htmlFor="edit-stage-pipeline">Voronka</Label>
+            <Input id="edit-stage-pipeline" value={stage.pipelineName} disabled className="bg-neutral-200 dark:bg-neutral-800" />
           </div>
           <div className="space-y-2">
-            <Label>Bosqich nomi</Label>
-            <Input value={name} onChange={(e) => onNameChange(e.target.value)} />
+            <Label htmlFor="edit-stage-name">Bosqich nomi</Label>
+            <Input id="edit-stage-name" required value={name} onChange={(e) => onNameChange(e.target.value)} />
           </div>
           <div className="space-y-2">
-            <Label>Rang</Label>
+            <Label htmlFor="edit-stage-color">Rang</Label>
             <div className="flex items-center gap-2">
               <input
+                id="edit-stage-color"
                 type="color"
                 value={color}
                 onChange={(e) => onColorChange(e.target.value)}
                 className="h-10 w-14 rounded border border-border bg-neutral-50 dark:bg-neutral-950 cursor-pointer"
               />
-              <Input value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
+              <Input aria-label="Rang kodi" value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
             </div>
           </div>
           <div className="space-y-2">
-            <Label>Kategoriya</Label>
+            <Label htmlFor="edit-stage-type">Kategoriya</Label>
             <Select value={stageType} onValueChange={(v) => onStageTypeChange(v as StageType)}>
-              <SelectTrigger>
+              <SelectTrigger id="edit-stage-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -82,16 +85,18 @@ export function EditStageDialog({
               </SelectContent>
             </Select>
           </div>
-          <div className="space-y-2">
-            <Label>Tartib</Label>
-            <Input type="number" value={order} onChange={(e) => onOrderChange(Number(e.target.value) || 0)} />
-          </div>
+          {orderLocked ? null : (
+            <div className="space-y-2">
+              <Label htmlFor="edit-stage-order">Tartib</Label>
+              <Input id="edit-stage-order" type="number" min={1} value={order} onChange={(e) => onOrderChange(Number(e.target.value) || 0)} />
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Bekor
           </Button>
-          <Button onClick={onSave} disabled={saving}>
+          <Button onClick={onSave} disabled={saving || !name.trim()}>
             {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
             <span className="ml-2">Saqlash</span>
           </Button>

@@ -2,8 +2,10 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { jsonSuccess, badRequest, conflict, notFound, forbidden } from "@/lib/server/responses"
+import { emitStatusChanged } from "@/lib/server/status-events"
 import { VisaAppStatus } from "@/lib/shared/prisma-enums"
 
 type JsonPrimitive = string | number | boolean | null
@@ -30,8 +32,8 @@ const visaUpdateSchema = z.object({
 })
 
 const visaEventSchema = z.object({
-  type: z.string().min(1),
-  description: z.string().min(1),
+  type: z.string().trim().min(1),
+  description: z.string().trim().min(1),
   metadata: z.custom<Record<string, JsonValue> | undefined>((value) => {
     if (value === undefined) return true
     if (value === null || typeof value !== "object" || Array.isArray(value)) return false
@@ -70,7 +72,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   const visaApplication = await auth.db.visaApplication.findFirst({
     where: { applicationId },
@@ -96,7 +98,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   if (action === "add-event") {
     const parsed = visaEventSchema.safeParse(await req.json().catch(() => null))
@@ -107,7 +109,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const visaApp = await auth.db.visaApplication.findFirst({
       where: { applicationId },
     })
-    if (!visaApp) return notFound("Visa application not found")
+    if (!visaApp) return notFound("Viza jarayoni topilmadi")
 
     const event = await auth.db.visaEvent.create({
       data: {
@@ -117,6 +119,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         description: parsed.data.description,
         metadata: parsed.data.metadata ?? undefined,
       },
+    })
+
+    await createAuditLog({
+      action: AuditAction.UPDATE,
+      entityType: "application",
+      entityId: applicationId,
+      payload: { change: "visa_event_created", type: parsed.data.type, description: parsed.data.description },
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
     })
 
     return jsonSuccess({ event }, 201)
@@ -130,7 +142,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const existing = await auth.db.visaApplication.findFirst({
     where: { applicationId },
   })
-  if (existing) return badRequest("Visa application already exists")
+  if (existing) return badRequest("Viza jarayoni allaqachon boshlangan")
 
   const visaApplication = await auth.db.visaApplication.create({
     data: {
@@ -143,6 +155,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       notes: parsed.data.notes,
     },
     include: { events: true },
+  })
+
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "application",
+    entityId: applicationId,
+    payload: { change: "visa_created", ...parsed.data },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
   })
 
   return jsonSuccess({ visaApplication }, 201)
@@ -164,12 +186,12 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   const existing = await auth.db.visaApplication.findFirst({
     where: { applicationId },
   })
-  if (!existing) return notFound("Visa application not found")
+  if (!existing) return notFound("Viza jarayoni topilmadi")
 
   const updateData: Record<string, unknown> = {}
 
@@ -186,6 +208,14 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   if (parsed.data.visaValidTo !== undefined) {
     updateData.visaValidTo = parsed.data.visaValidTo ? new Date(parsed.data.visaValidTo) : null
   }
+  // Faqat bittasi o'zgartirilsa ham saqlangan ikkinchisi bilan solishtiriladi.
+  // Sana yuborilmasa eski xato sanalar holat yoki izohni saqlashga to'sqinlik qilmaydi
+  const validFrom = updateData.visaValidFrom === undefined ? existing.visaValidFrom : updateData.visaValidFrom
+  const validTo = updateData.visaValidTo === undefined ? existing.visaValidTo : updateData.visaValidTo
+  const datesSent = Boolean(updateData.visaValidFrom || updateData.visaValidTo)
+  if (datesSent && validFrom instanceof Date && validTo instanceof Date && validTo < validFrom) {
+    return badRequest("Viza tugash sanasi boshlanish sanasidan oldin bo'lishi mumkin emas")
+  }
   if (parsed.data.rejectionReason !== undefined) updateData.rejectionReason = parsed.data.rejectionReason
   if (parsed.data.notes !== undefined) updateData.notes = parsed.data.notes
 
@@ -198,11 +228,39 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     }
   }
 
-  const visaApplication = await auth.db.visaApplication.update({
-    where: { id: existing.id },
+  // Yuqoridagi tekshiruv o'qilgan sanalarga tayanadi: orada boshqa so'rov ularni o'zgartirgan bo'lsa, saqlanmaydi
+  const { count } = await auth.db.visaApplication.updateMany({
+    where: { id: existing.id, visaValidFrom: existing.visaValidFrom, visaValidTo: existing.visaValidTo },
     data: updateData,
+  })
+  if (count === 0) {
+    return conflict("Viza sanalarini hozirgina boshqa xodim o'zgartirdi. Yangi sanalarni ko'rib, qayta saqlang")
+  }
+  const visaApplication = await auth.db.visaApplication.findFirst({
+    where: { id: existing.id },
     include: { events: { orderBy: { createdAt: "desc" } } },
   })
+
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "application",
+    entityId: applicationId,
+    payload: { change: "visa_updated", previousStatus: existing.status, ...parsed.data },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
+  })
+
+  if (parsed.data.status) {
+    await emitStatusChanged({
+      workspaceId: auth.workspace.id,
+      entity: "visa_application",
+      entityId: existing.id,
+      fromStatus: existing.status,
+      toStatus: parsed.data.status,
+      actorUserId: auth.user.id,
+    })
+  }
 
   return jsonSuccess({ visaApplication })
 }, { requiredModule: "education" })

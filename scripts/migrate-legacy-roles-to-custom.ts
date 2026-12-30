@@ -1,6 +1,8 @@
 import { PrismaClient } from "@prisma/client"
 
-const prisma = new PrismaClient()
+import { createPgAdapter } from "../lib/server/db/adapter"
+
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 type RoleCountRow = {
   role: string

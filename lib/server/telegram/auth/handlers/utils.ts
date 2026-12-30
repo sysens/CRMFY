@@ -1,4 +1,4 @@
-import { objectEnumValues, type InputJsonValue } from "@prisma/client/runtime/library"
+import { JsonNull, type InputJsonValue } from "@prisma/client/runtime/client"
 import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
@@ -6,7 +6,7 @@ import { logger } from "@/lib/server/logger"
 
 export const REDIS_KEY_PREFIX = "tg_client:"
 export const REDIS_SESSION_ID_PREFIX = "tg_session_id:"
-const JSON_NULL = objectEnumValues.instances.JsonNull as unknown as InputJsonValue
+const JSON_NULL = JsonNull as unknown as InputJsonValue
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -32,12 +32,6 @@ export function withPendingAuthSessionId(
     ...record,
     authSessionId,
   }
-}
-
-export const extractWaitSeconds = (message?: string): number | null => {
-  if (!message) return null
-  const waitMatch = message.match(/wait of (\d+) seconds/i) || message.match(/FLOOD_WAIT_?(\d+)/i)
-  return waitMatch ? Number.parseInt(waitMatch[1], 10) : null
 }
 
 /** TTL sekundda; auth holati uchun odatda qisqa (masalan 300–600) beriladi */
@@ -78,6 +72,48 @@ export async function deleteRedisValue(key: string) {
   }
 }
 
+/**
+ * The profile when the login has already gone through, else null. A repeated request (second click,
+ * browser timeout, another tab) must report that login instead of resetting it.
+ */
+export async function findFinishedTelegramLogin(channelAccountId: string) {
+  const session = await prisma.telegramSession.findUnique({
+    where: { channelAccountId },
+    select: { status: true, connectedUserId: true, connectedUsername: true, connectedFirstName: true },
+  })
+  if (session?.status !== "connected") return null
+
+  return {
+    id: session.connectedUserId ?? undefined,
+    username: session.connectedUsername ?? undefined,
+    firstName: session.connectedFirstName ?? undefined,
+  }
+}
+
+const PENDING_LOGIN_STATUSES = ["pending_code", "pending_2fa"]
+/** The Redis keys above and the half-open client in telegram-service are dropped after the same 10 minutes. */
+const PENDING_LOGIN_TTL_MS = 10 * 60 * 1000
+
+export function isPendingTelegramLoginStale(updatedAt: Date | null | undefined): boolean {
+  return Boolean(updatedAt && Date.now() - updatedAt.getTime() > PENDING_LOGIN_TTL_MS)
+}
+
+/** Ends an unfinished login. The status is part of the condition, so a login that just went through stays connected. */
+export async function abandonPendingTelegramLogin(channelAccountId: string): Promise<void> {
+  const { count } = await prisma.channelAccount.updateMany({
+    where: { id: channelAccountId, status: { in: PENDING_LOGIN_STATUSES } },
+    data: { status: "disconnected" },
+  })
+  if (count === 0) return
+
+  await prisma.telegramSession.updateMany({
+    where: { channelAccountId, status: { in: PENDING_LOGIN_STATUSES } },
+    data: { status: "disconnected" },
+  })
+  await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
+  await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+}
+
 export async function resetTelegramAuthState(channelAccountId: string) {
   await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
   await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
@@ -112,5 +148,16 @@ export interface TelegramError {
   details?: {
     sessionString?: string
     need2FA?: boolean
+    code?: string
+    /** Seconds until the next attempt can work; the error text already says so in words. */
+    waitSeconds?: number
   }
+}
+
+/** Telegram dropped the session or telegram-service no longer holds it: only a new code helps. */
+export function isTelegramLoginLost(error: TelegramError | undefined): boolean {
+  return (
+    error?.details?.code === "AUTH_KEY_UNREGISTERED" ||
+    Boolean(error?.message?.includes("AUTH_KEY_UNREGISTERED") || error?.message?.includes("SESSION_EXPIRED"))
+  )
 }

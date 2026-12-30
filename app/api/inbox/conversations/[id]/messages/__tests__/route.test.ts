@@ -260,6 +260,31 @@ describe("POST /api/inbox/conversations/[id]/messages", () => {
   })
 
   it.each([
+    ["text over the limit", { text: "a".repeat(4097) }, "4096"],
+    [
+      "too many files",
+      {
+        attachments: Array.from({ length: 11 }, () => ({
+          url: "https://cdn.example.com/uploads/ws-1/x.jpg",
+          mediaType: "image/jpeg",
+        })),
+      },
+      "10 ta fayl",
+    ],
+  ])("explains why the message was rejected (%s)", async (_label, body, reason) => {
+    const request = new NextRequest("http://localhost:3000/api/inbox/conversations/conv-1/messages", {
+      method: "POST",
+      body: JSON.stringify(body),
+    })
+
+    const response = await POST(request, { params: Promise.resolve({ id: "conv-1" }) })
+
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toContain(reason)
+    expect(txMessageCreate).not.toHaveBeenCalled()
+  })
+
+  it.each([
     ["foreign host", "https://169.254.169.254/latest/meta-data"],
     ["internal host", "http://localhost:6379/uploads/ws-1/x.jpg"],
     ["other workspace prefix", "https://cdn.example.com/uploads/ws-2/secret.jpg"],

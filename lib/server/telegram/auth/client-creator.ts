@@ -28,6 +28,7 @@ interface TelegramServiceAuthResponse {
   error?: string
   code?: string
   retryable?: boolean
+  waitSeconds?: number
 }
 
 function getTelegramServiceUrl() {
@@ -67,7 +68,11 @@ export async function callTelegramAuthService(
   }
 
   if (!response.ok) {
-    throw new TelegramConnectionError(data.error || `Telegram service error (${response.status})`)
+    // The service sends a readable text; the code tells the caller whether the login can go on.
+    throw new TelegramAuthError(data.error || `Telegram service error (${response.status})`, {
+      code: data.code,
+      waitSeconds: data.waitSeconds,
+    })
   }
 
   return data

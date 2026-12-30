@@ -1,14 +1,19 @@
 "use client"
 
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
-import { Textarea } from "@/components/ui/textarea"
+import { DEAL_STATUS_LABELS } from "@/lib/constants"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
-import type { AutomationConfigRecord, AutomationConfigValue } from "./types"
-
-type SetConfig = (key: string, value: AutomationConfigValue) => void
+import {
+  BooleanSwitch,
+  MoneyField,
+  NumberField,
+  SelectField,
+  TextAreaField,
+  TextField,
+  readString,
+  type SetConfig,
+} from "./advancedAutomationFieldUtils"
+import { DealField, MemberField, MultiMemberField, PipelineStageFields, StageField } from "./automationPickers"
+import type { AutomationConfigRecord } from "./types"
 
 const RECURRING_ACTIONS = new Set<ActionType>(["create_repeat_lead", "copy_deal"])
 const WORKFLOW_ACTIONS = new Set<ActionType>([
@@ -32,46 +37,6 @@ export function isCrmRobotAction(actionType: ActionType | null | undefined): act
   )
 }
 
-function readString(config: AutomationConfigRecord, key: string): string {
-  const value = config[key]
-  return typeof value === "string" || typeof value === "number" ? String(value) : ""
-}
-
-function readBoolean(config: AutomationConfigRecord, key: string, fallback = false): boolean {
-  const value = config[key]
-  return typeof value === "boolean" ? value : fallback
-}
-
-function readStringArray(config: AutomationConfigRecord, key: string): string[] {
-  const value = config[key]
-  if (!Array.isArray(value)) return []
-  return value.filter((item): item is string => typeof item === "string")
-}
-
-function parseCommaSeparatedList(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
-}
-
-function BooleanSwitch({
-  checked,
-  label,
-  onChange,
-}: {
-  checked: boolean
-  label: string
-  onChange: (checked: boolean) => void
-}) {
-  return (
-    <div className="flex items-center gap-2 pt-2">
-      <Switch checked={checked} onCheckedChange={onChange} />
-      <span className="text-sm text-neutral-500 dark:text-neutral-400">{label}</span>
-    </div>
-  )
-}
-
 export function CrmRobotActionFields({
   actionType,
   config,
@@ -84,20 +49,10 @@ export function CrmRobotActionFields({
   if (actionType === "create_repeat_lead") {
     return (
       <>
-        <div className="space-y-2">
-          <Label>Lid nomi shabloni</Label>
-          <Input value={readString(config, "titleTemplate")} onChange={(event) => setActionConfig("titleTemplate", event.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label>Yangi lid holati</Label>
-          <Input value={readString(config, "status") || "NEW"} onChange={(event) => setActionConfig("status", event.target.value)} />
-        </div>
-        <BooleanSwitch checked={readBoolean(config, "copyContact", true)} label="Kontaktni bog‘lash" onChange={(value) => setActionConfig("copyContact", value)} />
-        <BooleanSwitch
-          checked={readBoolean(config, "skipIfCustomerException", true)}
-          label="Istisnodagi mijozlarni o‘tkazib yuborish"
-          onChange={(value) => setActionConfig("skipIfCustomerException", value)}
-        />
+        <TextField label="Lid nomi shabloni" field="titleTemplate" config={config} setConfig={setActionConfig} />
+        <TextField label="Yangi lid holati" field="status" config={config} setConfig={setActionConfig} placeholder="NEW" />
+        <BooleanSwitch label="Kontaktni bog‘lash" field="copyContact" fallback config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Istisnodagi mijozlarni o‘tkazib yuborish" field="skipIfCustomerException" fallback config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -105,79 +60,58 @@ export function CrmRobotActionFields({
   if (actionType === "copy_deal") {
     return (
       <>
-        <div className="space-y-2">
-          <Label>Yangi bitim nomi shabloni</Label>
-          <Input value={readString(config, "titleTemplate")} onChange={(event) => setActionConfig("titleTemplate", event.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label>Maqsad voronka ID</Label>
-          <Input value={readString(config, "targetPipelineId")} onChange={(event) => setActionConfig("targetPipelineId", event.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label>Maqsad bosqich ID</Label>
-          <Input value={readString(config, "targetStageId")} onChange={(event) => setActionConfig("targetStageId", event.target.value)} />
-        </div>
-        <div className="space-y-2">
-          <Label>Mas’ul xodim ID</Label>
-          <Input value={readString(config, "ownerId")} onChange={(event) => setActionConfig("ownerId", event.target.value)} />
-        </div>
-        <BooleanSwitch checked={readBoolean(config, "copyPaymentProducts", true)} label="Mahsulotlarni ham nusxalash" onChange={(value) => setActionConfig("copyPaymentProducts", value)} />
+        <TextField label="Yangi bitim nomi shabloni" field="titleTemplate" config={config} setConfig={setActionConfig} />
+        <PipelineStageFields
+          config={config}
+          noneLabel="Joriy voronka va bosqich"
+          pipelineField="targetPipelineId"
+          setConfig={setActionConfig}
+          stageField="targetStageId"
+        />
+        <MemberField label="Mas’ul xodim" noneLabel="Bitim mas’uli" field="ownerId" config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Mahsulotlarni ham nusxalash" field="copyPaymentProducts" fallback config={config} setConfig={setActionConfig} />
       </>
     )
   }
 
   if (actionType === "update_crm_item") {
     return (
-      <div className="space-y-2 md:col-span-2">
-        <Label>O‘zgartiriladigan maydonlar</Label>
-        <Textarea
-          value={readString(config, "fieldsText")}
-          onChange={(event) => setActionConfig("fieldsText", event.target.value)}
-          placeholder={"title=Yangi nom\npriority=high\nvalueCents=100000"}
-        />
-      </div>
+      <TextAreaField
+        label="O‘zgartiriladigan maydonlar"
+        field="fieldsText"
+        config={config}
+        setConfig={setActionConfig}
+        placeholder={"title=Yangi nom\npriority=high\nvalue=1000"}
+      />
     )
   }
 
   if (actionType === "change_observers") {
     return (
       <>
-        <div className="space-y-2 md:col-span-2">
-          <Label>Kuzatuvchi user ID’lari</Label>
-          <Input
-            value={readStringArray(config, "observerUserIds").join(", ")}
-            onChange={(event) => setActionConfig("observerUserIds", parseCommaSeparatedList(event.target.value))}
-          />
-        </div>
-        <div className="space-y-2">
-          <Label>Amal</Label>
-          <Select value={readString(config, "mode") || "replace"} onValueChange={(value) => setActionConfig("mode", value)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="replace">Almashtirish</SelectItem>
-              <SelectItem value="add">Qo‘shish</SelectItem>
-              <SelectItem value="remove">Olib tashlash</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <MultiMemberField label="Kuzatuvchilar" field="observerUserIds" config={config} setConfig={setActionConfig} />
+        <SelectField
+          label="Amal"
+          field="mode"
+          config={config}
+          setConfig={setActionConfig}
+          options={[["replace", "Almashtirish"], ["add", "Qo‘shish"], ["remove", "Olib tashlash"]]}
+        />
       </>
     )
   }
 
   if (actionType === "change_responsible_person") {
-    return <IdField label="Yangi mas’ul user ID" field="userId" config={config} setActionConfig={setActionConfig} />
+    return <MemberField label="Yangi mas’ul xodim" field="userId" config={config} setConfig={setActionConfig} />
   }
 
   if (actionType === "change_stage") {
-    return <IdField label="Maqsad bosqich ID" field="stageId" config={config} setActionConfig={setActionConfig} />
+    return <StageField label="Maqsad bosqich" field="stageId" config={config} setConfig={setActionConfig} />
   }
 
   if (actionType === "change_pipeline") {
     return (
-      <>
-        <IdField label="Maqsad voronka ID" field="pipelineId" config={config} setActionConfig={setActionConfig} />
-        <IdField label="Maqsad bosqich ID" field="stageId" config={config} setActionConfig={setActionConfig} />
-      </>
+      <PipelineStageFields config={config} pipelineField="pipelineId" setConfig={setActionConfig} stageField="stageId" />
     )
   }
 
@@ -188,26 +122,28 @@ export function CrmRobotActionFields({
   if (actionType === "update_contact" || actionType === "update_company") {
     return (
       <>
-        {actionType === "update_company" ? <IdField label="Tafsilot turi" field="detailsType" config={config} setActionConfig={setActionConfig} /> : null}
-        <div className="space-y-2 md:col-span-2">
-          <Label>{actionType === "update_contact" ? "Kontakt maydonlari" : "Kompaniya rekvizitlari"}</Label>
-          <Textarea value={readString(config, "valuesText")} onChange={(event) => setActionConfig("valuesText", event.target.value)} />
-        </div>
+        {actionType === "update_company" ? <TextField label="Tafsilot turi" field="detailsType" config={config} setConfig={setActionConfig} /> : null}
+        <TextAreaField
+          label={actionType === "update_contact" ? "Kontakt maydonlari" : "Kompaniya rekvizitlari"}
+          field="valuesText"
+          config={config}
+          setConfig={setActionConfig}
+        />
       </>
     )
   }
 
   if (actionType === "add_customer_to_exceptions") {
-    return <IdField label="Sabab" field="reason" config={config} setActionConfig={setActionConfig} />
+    return <TextField label="Sabab" field="reason" config={config} setConfig={setActionConfig} />
   }
 
   if (actionType === "add_product_item") {
     return (
       <>
-        <IdField label="Mahsulot nomi" field="name" config={config} setActionConfig={setActionConfig} />
-        <NumberField label="Narx, cent/tiyin" field="priceCents" config={config} setActionConfig={setActionConfig} />
-        <NumberField label="Miqdor" field="quantity" config={config} setActionConfig={setActionConfig} />
-        <NumberField label="Chegirma, %" field="discountPercent" config={config} setActionConfig={setActionConfig} />
+        <TextField label="Mahsulot nomi" field="name" config={config} setConfig={setActionConfig} />
+        <MoneyField label="Narx" field="priceCents" config={config} setConfig={setActionConfig} />
+        <NumberField label="Miqdor" field="quantity" min={0} config={config} setConfig={setActionConfig} />
+        <NumberField label="Chegirma, %" field="discountPercent" min={0} config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -215,56 +151,50 @@ export function CrmRobotActionFields({
   if (actionType === "copy_or_move_product_items") {
     return (
       <>
-        <IdField label="Manba bitim ID" field="sourceDealId" config={config} setActionConfig={setActionConfig} />
-        <IdField label="Maqsad bitim ID" field="targetDealId" config={config} setActionConfig={setActionConfig} />
-        <div className="space-y-2">
-          <Label>Amal</Label>
-          <Select value={readString(config, "mode") || "copy"} onValueChange={(value) => setActionConfig("mode", value)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="copy">Nusxalash</SelectItem>
-              <SelectItem value="move">Ko‘chirish</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
+        <DealField label="Manba bitim" field="sourceDealId" config={config} setConfig={setActionConfig} placeholder="Bo‘sh bo‘lsa — joriy bitim" />
+        <DealField label="Maqsad bitim" field="targetDealId" config={config} setConfig={setActionConfig} placeholder="Bo‘sh bo‘lsa — robot nusxalagan bitim" />
+        <SelectField label="Amal" field="mode" config={config} setConfig={setActionConfig} options={[["copy", "Nusxalash"], ["move", "Ko‘chirish"]]} />
       </>
     )
   }
 
   if (actionType === "delete_product_items") {
     return (
-      <div className="space-y-2">
-        <Label>Qaysi mahsulotlar</Label>
-        <Select value={readString(config, "scope") || "latest"} onValueChange={(value) => setActionConfig("scope", value)}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="latest">Oxirgi ro‘yxat</SelectItem>
-            <SelectItem value="all">Barchasi</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+      <SelectField label="Qaysi mahsulotlar" field="scope" config={config} setConfig={setActionConfig} options={[["latest", "Oxirgi ro‘yxat"], ["all", "Barchasi"]]} />
     )
   }
 
   return null
 }
 
-function IdField({ label, field, config, setActionConfig }: { label: string; field: string; config: AutomationConfigRecord; setActionConfig: SetConfig }) {
-  return (
-    <div className="space-y-2">
-      <Label>{label}</Label>
-      <Input value={readString(config, field)} onChange={(event) => setActionConfig(field, event.target.value)} />
-    </div>
-  )
-}
+/** Bitim tahrirlanganda o‘zgarishi kuzatiladigan maydonlar (deal-management.service.ts → trackedFieldChanges) */
+const WATCHED_FIELDS: Array<[string, string]> = [
+  ["status", "Holat"],
+  ["valueCents", "Summa"],
+  ["currency", "Valyuta"],
+  ["title", "Bitim nomi"],
+  ["leadSourceId", "Lid manbasi"],
+]
+const ANY_VALUE = "any"
 
-function NumberField({ label, field, config, setActionConfig }: { label: string; field: string; config: AutomationConfigRecord; setActionConfig: SetConfig }) {
-  return (
-    <div className="space-y-2">
-      <Label>{label}</Label>
-      <Input type="number" min={0} value={readString(config, field)} onChange={(event) => setActionConfig(field, Number(event.target.value || 0))} />
-    </div>
-  )
+function ChangedValueField({ label, field, config, setConfig }: { label: string; field: "from" | "to"; config: AutomationConfigRecord; setConfig: SetConfig }) {
+  if (config.field === "valueCents") {
+    return <MoneyField label={label} field={field} config={config} setConfig={setConfig} />
+  }
+  if (config.field === "status") {
+    return (
+      <SelectField
+        label={label}
+        field={field}
+        config={config}
+        setConfig={(key, value) => setConfig(key, value === ANY_VALUE ? "" : value)}
+        options={[[ANY_VALUE, "Istalgan"], ...Object.entries(DEAL_STATUS_LABELS)]}
+      />
+    )
+  }
+  // Manba ID si foydalanuvchiga ko‘rinmaydi: faqat avval saqlangan qiymat ko‘rsatiladi
+  if (config.field === "leadSourceId" && !readString(config, field)) return null
+  return <TextField label={label} field={field} config={config} setConfig={setConfig} />
 }
 
 export function CrmRobotTriggerFields({
@@ -277,11 +207,22 @@ export function CrmRobotTriggerFields({
   setTriggerConfig: SetConfig
 }) {
   if (triggerType === "item_field_changed") {
+    const field = readString(triggerConfig, "field")
     return (
       <>
-        <IdField label="Maydon nomi" field="field" config={triggerConfig} setActionConfig={setTriggerConfig} />
-        <IdField label="Oldingi qiymat" field="from" config={triggerConfig} setActionConfig={setTriggerConfig} />
-        <IdField label="Yangi qiymat" field="to" config={triggerConfig} setActionConfig={setTriggerConfig} />
+        <SelectField
+          label="Maydon"
+          field="field"
+          config={triggerConfig}
+          setConfig={(key, value) => {
+            setTriggerConfig(key, value)
+            setTriggerConfig("from", "")
+            setTriggerConfig("to", "")
+          }}
+          options={!field || WATCHED_FIELDS.some(([value]) => value === field) ? WATCHED_FIELDS : [...WATCHED_FIELDS, [field, field]]}
+        />
+        <ChangedValueField label="Oldingi qiymat" field="from" config={triggerConfig} setConfig={setTriggerConfig} />
+        <ChangedValueField label="Yangi qiymat" field="to" config={triggerConfig} setConfig={setTriggerConfig} />
       </>
     )
   }
@@ -289,8 +230,8 @@ export function CrmRobotTriggerFields({
   if (triggerType === "responsible_person_changed") {
     return (
       <>
-        <IdField label="Oldingi mas’ul user ID" field="fromUserId" config={triggerConfig} setActionConfig={setTriggerConfig} />
-        <IdField label="Yangi mas’ul user ID" field="toUserId" config={triggerConfig} setActionConfig={setTriggerConfig} />
+        <MemberField label="Oldingi mas’ul" noneLabel="Istalgan xodim" field="fromUserId" config={triggerConfig} setConfig={setTriggerConfig} />
+        <MemberField label="Yangi mas’ul" noneLabel="Istalgan xodim" field="toUserId" config={triggerConfig} setConfig={setTriggerConfig} />
       </>
     )
   }

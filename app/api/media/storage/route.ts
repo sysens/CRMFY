@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth } from "@/lib/server/api-handler"
-import { downloadFile, resolveStoredObjectKey } from "@/lib/server/storage"
+import { canReadStorageKey, downloadFile, resolveStoredObjectKey } from "@/lib/server/storage"
 
 export const runtime = "nodejs"
 
@@ -13,24 +13,6 @@ function getContentType(key: string): string {
   if (normalizedKey.endsWith(".gif")) return "image/gif"
   if (normalizedKey.endsWith(".pdf")) return "application/pdf"
   return "application/octet-stream"
-}
-
-function canReadStorageKey(key: string, workspaceId: string): boolean {
-  const normalizedKey = key.replace(/^\/+/, "")
-  // Defense-in-depth: ba'zi S3-mos storage'lar yo'lni normallashtiradi — `..`, backslash
-  // va boshqarish belgilari bo'lgan kalitlarni umuman qabul qilmaymiz.
-  if (
-    normalizedKey.split("/").some((segment) => segment === ".." || segment === ".") ||
-    normalizedKey.includes("\\") ||
-    /[\u0000-\u001f\u007f]/.test(normalizedKey)
-  ) {
-    return false
-  }
-  return (
-    normalizedKey.startsWith(`uploads/${workspaceId}/`) ||
-    normalizedKey.startsWith(`avatars/${workspaceId}/`) ||
-    normalizedKey.startsWith("uploads/public/")
-  )
 }
 
 export const GET = withAuth(async (req: NextRequest, auth) => {

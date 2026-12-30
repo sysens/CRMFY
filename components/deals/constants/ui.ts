@@ -156,6 +156,8 @@ export const ERROR_REORDER_DEALS = 'Bitimlar tartibini saqlashda xatolik'
 export const ERROR_LOAD_MORE_DEALS = 'Qo\'shimcha bitimlarni yuklashda xatolik'
 export const ERROR_DEAL_VERSION_CONFLICT =
   'Bitim boshqa foydalanuvchi tomonidan o\'zgartirilgan. Ma\'lumotlar yangilandi, qayta urinib ko\'ring.'
+/** API inglizcha qaytaradigan sabablar; qolganlari (masalan, mas'ul yoki maydon xatosi) o'zbekcha keladi */
+export { API_ERROR_TEXT as DEAL_ERROR_TEXT } from '@/lib/shared/api-error-text'
 export const LABEL_LOAD_MORE = 'Yana yuklash'
 
 // Backward-compatible aliases (legacy imports)

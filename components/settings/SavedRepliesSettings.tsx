@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
+import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface InboxTemplate {
@@ -28,7 +29,13 @@ type Draft = {
 
 const defaultDraft: Draft = { name: "", body: "", shortcut: "" }
 
-const SavedRepliesSettings = () => {
+interface SavedRepliesSettingsProps {
+  canCreate?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
+}
+
+const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = true }: SavedRepliesSettingsProps) => {
   const { confirmAsync } = useConfirmDialog()
   const [templates, setTemplates] = useState<InboxTemplate[]>([])
   const [loading, setLoading] = useState(true)
@@ -53,7 +60,7 @@ const SavedRepliesSettings = () => {
     try {
       const res = await fetch("/api/inbox-templates")
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load saved replies")
+      if (!res.ok) throw new Error(body.error || "Shablonlarni yuklab bo'lmadi")
       setTemplates(body.templates || [])
       const next: Record<string, Draft> = {};
       (body.templates || []).forEach((t: InboxTemplate) => {
@@ -61,7 +68,7 @@ const SavedRepliesSettings = () => {
       })
       setEdits(next)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load saved replies")
+      setError(resolveErrorToastMessage(err, "Shablonlarni yuklab bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring."))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -169,6 +176,11 @@ const SavedRepliesSettings = () => {
             {error}
           </div>
         )}
+        {!canCreate && !canEdit && !canDelete ? (
+          <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
+            Shablonlarni ko'rish mumkin, lekin o'zgartirish uchun `inbox:edit` huquqi kerak.
+          </div>
+        ) : null}
         <div className="grid gap-6 lg:grid-cols-2">
           <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
@@ -184,20 +196,22 @@ const SavedRepliesSettings = () => {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-1">
-                <Label>Nomi</Label>
-                <Input value={draft.name} onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} />
+                <Label htmlFor="saved-reply-name">Nomi</Label>
+                <Input id="saved-reply-name" value={draft.name} onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} />
               </div>
               <div className="space-y-1">
-                <Label>Qisqartma (ixtiyoriy)</Label>
+                <Label htmlFor="saved-reply-shortcut">Qisqartma (ixtiyoriy)</Label>
                 <Input
+                  id="saved-reply-shortcut"
                   value={draft.shortcut}
                   onChange={(e) => setDraft((p) => ({ ...p, shortcut: e.target.value }))}
                   placeholder="/salom"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Matn</Label>
+                <Label htmlFor="saved-reply-body">Matn</Label>
                 <Textarea
+                  id="saved-reply-body"
                   rows={5}
                   value={draft.body}
                   onChange={(e) => setDraft((p) => ({ ...p, body: e.target.value }))}
@@ -205,7 +219,7 @@ const SavedRepliesSettings = () => {
                   className="min-h-32 resize-none"
                 />
               </div>
-              <Button onClick={() => void handleCreate()} disabled={creating} className="gap-2">
+              <Button onClick={() => void handleCreate()} disabled={!canCreate || creating} className="gap-2">
                 {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 Yaratish
               </Button>
@@ -284,13 +298,32 @@ const SavedRepliesSettings = () => {
                                   {savingId === tpl.id ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Save className="mr-1 h-4 w-4" />}
                                   Saqlash
                                 </Button>
-                                <Button variant="ghost" size="sm" onClick={() => setEditingId(null)}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingId(null)
+                                    setError(null)
+                                  }}
+                                >
                                   Bekor qilish
                                 </Button>
                               </>
                             ) : (
                               <>
-                                <Button variant="ghost" size="sm" onClick={() => setEditingId(tpl.id)}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={!canEdit}
+                                  onClick={() => {
+                                    // Oldin bekor qilingan qoralama emas, saqlangan matn ochiladi
+                                    setEdits((prev) => ({
+                                      ...prev,
+                                      [tpl.id]: { name: tpl.name, body: tpl.body, shortcut: tpl.shortcut || "" },
+                                    }))
+                                    setEditingId(tpl.id)
+                                  }}
+                                >
                                   Tahrirlash
                                 </Button>
                                 <Button
@@ -298,7 +331,7 @@ const SavedRepliesSettings = () => {
                                   size="sm"
                                   className="text-red-600 hover:text-red-700"
                                   onClick={() => void handleDelete(tpl.id)}
-                                  disabled={deletingId === tpl.id}
+                                  disabled={!canDelete || deletingId === tpl.id}
                                 >
                                   {deletingId === tpl.id ? (
                                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />

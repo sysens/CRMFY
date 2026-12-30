@@ -35,8 +35,8 @@ export function UniversityCard({
     <Card className={!uni.isActive ? 'opacity-60' : ''}>
       <CardHeader className="flex flex-row items-start justify-between pb-2">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-orange-500/10 rounded-lg">
-            <Building2 className="w-5 h-5 text-orange-500" />
+          <div className="p-2 bg-primary/10 rounded-lg">
+            <Building2 className="w-5 h-5 text-primary" />
           </div>
           <CardTitle className="text-lg">{uni.name}</CardTitle>
         </div>

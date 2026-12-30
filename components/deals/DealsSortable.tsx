@@ -12,23 +12,40 @@ interface SortableDealItemProps {
   isSelected: boolean
   onSelect?: (id: string, selected: boolean) => void
   showEducationBadges?: boolean
+  /** Bitimni tahrirlash huquqi yo'q: karta sudralmaydi, faqat ochiladi */
+  dragDisabled?: boolean
 }
 
-export function SortableDealItem({ deal, isSelected, onSelect, showEducationBadges }: SortableDealItemProps) {
+export function SortableDealItem({ deal, isSelected, onSelect, showEducationBadges, dragDisabled = false }: SortableDealItemProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: deal.id,
     data: { type: 'Deal', deal },
+    disabled: dragDisabled,
   })
 
   const style: React.CSSProperties = {
     transform: CSS.Translate.toString(transform),
     transition,
     opacity: isDragging ? 0.3 : 1,
-    touchAction: 'none',
+    // Barmoq bilan ustunni aylantirish ishlasin: sudrash bosib turgandan keyin boshlanadi (TouchSensor)
+    touchAction: 'manipulation',
   }
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+    <div
+      ref={setNodeRef}
+      style={style}
+      {...attributes}
+      {...listeners}
+      // Surib bo'lmaydigan karta ham bosilganda ochiladi
+      aria-disabled={undefined}
+      onKeyDown={(event) => {
+        // Karta ichidagi belgilash katagi va havola o'z klavishlarini o'zi boshqaradi
+        if (event.target !== event.currentTarget) return
+        if (event.key === 'Enter' && !isDragging) event.currentTarget.click()
+        else listeners?.onKeyDown?.(event)
+      }}
+    >
       <DealCard
         deal={deal}
         isSelected={isSelected}

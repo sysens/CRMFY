@@ -1,6 +1,6 @@
 /**
  * Marketing Spend CRUD API
- * GET – List spends with filtering; POST – Create new spend entry
+ * GET – List spends with filtering; POST – Create new spend entry; DELETE ?id= – Remove an entry
  */
 import { NextRequest } from "next/server"
 import { z } from "zod"
@@ -8,7 +8,7 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
-import { forbidden, jsonSuccess, badRequest } from "@/lib/server/responses"
+import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
 import { isSameCurrency } from "@/lib/server/services/analytics/deal-outcome"
 import { getWorkspaceDefaultCurrency } from "@/lib/server/services/analytics/workspace-time-zone"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
@@ -22,10 +22,11 @@ const createSchema = z
   .object({
     utmSource: z.string().trim().min(1, "Manba (utmSource) majburiy").max(255),
     amountCents: z
-      .number({ invalid_type_error: "Summa son bo'lishi kerak" })
-      .int("Summa butun son (tiyin/sentlarda) bo'lishi kerak")
+      .number({ error: "Summa son bo'lishi kerak" })
       .min(0, "Summa manfiy bo'lishi mumkin emas")
-      .max(MAX_AMOUNT_CENTS, "Summa juda katta"),
+      .max(MAX_AMOUNT_CENTS, "Summa juda katta")
+      // zod 4 da .int() ham 2^53 dan katta sonni rad etadi: "juda katta" xabari undan oldin chiqishi kerak
+      .int("Summa butun son (tiyin/sentlarda) bo'lishi kerak"),
     currency: z
       .string()
       .trim()
@@ -85,7 +86,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) return forbidden("Ruxsat yo'q")
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
-  if (!parsed.success) return badRequest("Ma'lumotlar noto'g'ri", parsed.error.flatten())
+  if (!parsed.success) {
+    const issues = parsed.error.flatten()
+    return badRequest(Object.values(issues.fieldErrors)[0]?.[0] ?? "Ma'lumotlar noto'g'ri", issues)
+  }
 
   const workspaceId = auth.workspace.id
   const currency = parsed.data.currency
@@ -107,4 +111,17 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   await bumpDashboardCacheVersion(workspaceId)
 
   return jsonSuccess({ spend })
+})
+
+export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  if (!(await hasPermissionForAuth(auth, "workspace:manage"))) return forbidden("Ruxsat yo'q")
+  const id = new URL(req.url).searchParams.get("id")
+  if (!id) return badRequest("Xarajat ID ko'rsatilmagan")
+
+  const { count } = await prisma.marketingSpend.deleteMany({ where: { id, workspaceId: auth.workspace.id } })
+  if (count === 0) return notFound("Xarajat topilmadi")
+
+  await bumpDashboardCacheVersion(auth.workspace.id)
+
+  return jsonSuccess({ success: true })
 })

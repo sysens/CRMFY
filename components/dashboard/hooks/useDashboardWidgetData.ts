@@ -19,10 +19,11 @@ async function widgetFetcher<T>(url: string): Promise<T> {
   return (await response.json()) as T
 }
 
+// Xatodan keyingi qayta urinish o'chirilmaydi: SWR xato holatida `refreshInterval`ni to'xtatib qo'yadi
 const WIDGET_SWR_OPTIONS = {
+  refreshInterval: 60_000,
   revalidateOnFocus: false,
   keepPreviousData: true,
-  shouldRetryOnError: false,
   dedupingInterval: 10_000,
 } as const
 

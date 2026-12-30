@@ -13,6 +13,7 @@ import {
   type CustomFieldValueInput,
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
+import { invalidateEntityCache } from "@/lib/server/db/cache"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import {
   resolveEducationPreference,
@@ -24,22 +25,29 @@ import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { ensureStageScope } from "@/lib/server/pipeline-scope"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { sanitizeEmail, sanitizePlainText } from "@/lib/server/sanitize"
-import { isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
+import { isConversionLeadStage, isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
+import { getWorkspaceDefaultCurrency } from "@/lib/server/services/analytics/workspace-time-zone"
 import * as repository from "@/lib/server/services/lead.repository"
-import { leadService } from "@/lib/server/services/lead.service"
+import { leadService, type LeadBoardPosition } from "@/lib/server/services/lead.service"
 import { canAccessLead } from "@/lib/server/services/lead-access"
+import { assignLeadLinksToOwner } from "@/lib/server/services/lead-distribution.repository"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import { findStageByWorkspace } from "@/lib/server/services/deal/deal.repository"
-import { isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { BOARD_TOP_ORDER, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
-import { assertMemberCanOwnEntity } from "@/lib/server/services/deal/owner-eligibility"
+import { assertMemberCanOwnEntity, canMemberOwnEntity } from "@/lib/server/services/deal/owner-eligibility"
 import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
-import { normalizePhoneNumber } from "@/lib/shared/phone"
+import { isValidPhoneInput, normalizePhoneNumber } from "@/lib/shared/phone"
 
 export const LEAD_ALREADY_CONVERTED_ERROR = "Lid allaqachon bitimga aylantirilgan"
 export const LEAD_CONVERSION_REQUIRED_ERROR =
   "Lidni bitimga o'tkazish uchun \"Bitimga o'tkazish\" (konvertatsiya) amalidan foydalaning"
-export const LEAD_REORDER_FORBIDDEN_ERROR = "Forbidden: No access to one or more leads"
+export const LEAD_HAS_DEAL_ERROR =
+  "Bu lidning bitimi bor. Ishni bitimda davom ettiring yoki avval bitimni o'chiring"
+export const LEAD_INVALID_PHONE_ERROR = "Noto'g'ri telefon formati"
+export const LEAD_USERNAME_SOURCE_ERROR =
+  "Username faqat messenjer manbasi bilan saqlanadi. Manba sifatida Telegram, WhatsApp, Instagram, Facebook yoki TikTok'ni tanlang"
+export const LEAD_REORDER_FORBIDDEN_ERROR = "Forbidden: No access to this lead"
 
 const CONVERTED_STATUS = "CONVERTED"
 
@@ -70,6 +78,8 @@ export interface LeadManualUpdateInput {
   phone?: string
   email?: string | null
   boardOrder?: number
+  /** Status o'zgarganda: yangi ustundagi yuqori qo'shni (null yoki berilmasa — ustun boshi) */
+  afterLeadId?: string | null
   serviceTypeId?: string | null
   universityId?: string | null
   facultyId?: string | null
@@ -86,6 +96,8 @@ interface LeadStageValidationOptions {
 interface ExistingLeadDetails {
   id: string
   status: string
+  phone: string | null
+  contactId: string | null
   ownerId: string | null
   orgUnitId: string | null
   serviceTypeId: string | null
@@ -121,6 +133,15 @@ function cleanOptionalText(value: string | null | undefined): string | null {
   if (!value) return null
   const cleaned = sanitizePlainText(value, 255)
   return cleaned || null
+}
+
+/** Bo'sh qiymat telefonni tozalaydi; o'qib bo'lmaydigani jimgina yo'qolmasligi uchun rad etiladi */
+function parsePhoneInput(value: string | null | undefined, defaultCountry: string | null): string | null {
+  if (!value?.trim()) return null
+  if (!isValidPhoneInput(value, { defaultCountry })) {
+    throw new Error(LEAD_INVALID_PHONE_ERROR)
+  }
+  return normalizePhoneNumber(value, { defaultCountry })
 }
 
 async function ensureWorkspaceMemberExists(workspaceId: string, userId: string): Promise<void> {
@@ -220,7 +241,7 @@ export class LeadManagementService {
     const sanitizedTitle = cleanOptionalText(input.title)
     const sanitizedUsername = input.username?.trim() || null
     const phoneCountry = await getWorkspacePhoneCountry(workspaceId)
-    const sanitizedPhone = normalizePhoneNumber(input.phone, { defaultCountry: phoneCountry })
+    const sanitizedPhone = parsePhoneInput(input.phone, phoneCountry)
     const sanitizedEmail = input.email ? sanitizeEmail(input.email) : null
     const fullName = [sanitizedFirstName, sanitizedLastName].filter(Boolean).join(" ").trim() || sanitizedLegacyName
     const normalizedStatus =
@@ -228,7 +249,7 @@ export class LeadManagementService {
         ? normalizeLeadStageId(input.status) ?? input.status.trim()
         : undefined
 
-    if (normalizedStatus && isConvertedStatus(normalizedStatus)) {
+    if (await isConversionLeadStage(workspaceId, normalizedStatus)) {
       throw new Error(LEAD_CONVERSION_REQUIRED_ERROR)
     }
     if (normalizedStatus && !(await isValidLeadStage(workspaceId, normalizedStatus, { pipelineId: options.stagePipelineId }))) {
@@ -249,6 +270,8 @@ export class LeadManagementService {
       await ensureWorkspaceMemberExists(workspaceId, finalOwnerId)
     }
     const orgUnitId = await resolveWorkspaceMemberOrgUnitId(workspaceId, finalOwnerId)
+    // Mas'uli tanlangan lid "Saralanmaganlar"da qolsa, xodim uni ko'rmaydi va round-robin ham olmaydi
+    const createStatus = normalizedStatus === "UNASSIGNED" && requestedOwnerId ? "NEW" : normalizedStatus
 
     const scopedLeadSource = await resolveLeadSource(workspaceId, input.leadSourceId)
 
@@ -271,6 +294,9 @@ export class LeadManagementService {
     })
 
     const identityProvider = resolveProviderFromLeadSourceSlug(scopedLeadSource?.slug)
+    if (sanitizedUsername && !identityProvider) {
+      throw new Error(LEAD_USERNAME_SOURCE_ERROR)
+    }
     const identities =
       identityProvider && sanitizedUsername
         ? [
@@ -352,7 +378,7 @@ export class LeadManagementService {
         leadSourceId: scopedLeadSource?.id,
         ownerId: finalOwnerId,
         orgUnitId,
-        status: normalizedStatus,
+        status: createStatus,
       }, tx, { skipLogging: true })
 
       if (customFields.length > 0) {
@@ -370,6 +396,7 @@ export class LeadManagementService {
     })
 
     await bumpDashboardCacheSafe(workspaceId)
+    if (createdLead.contactId) await invalidateEntityCache("contacts", workspaceId)
 
     // Avtomatlashtirish (round-robin, robotlar) va realtime uchun — inbox bridge bilan bir xil
     await emitEvent({
@@ -403,6 +430,18 @@ export class LeadManagementService {
     return createdLead
   }
 
+  async deleteLead(workspaceId: string, lead: { id: string; status: string; ownerId: string | null }) {
+    await leadService.delete(lead.id, workspaceId)
+    // Boshqalarning doskasi kartani qayta so'raydi, topmaydi va olib tashlaydi
+    await broadcastLeadUpdated(workspaceId, {
+      leadId: lead.id,
+      status: lead.status,
+      ownerId: lead.ownerId,
+      previousStatus: lead.status,
+      previousOwnerId: lead.ownerId,
+    })
+  }
+
   async updateLead(
     auth: AuthenticatedContext,
     id: string,
@@ -428,19 +467,23 @@ export class LeadManagementService {
       input.firstName !== undefined || input.lastName !== undefined
         ? ([sanitizedFirstName, sanitizedLastName].filter(Boolean).join(" ").trim() || null)
         : undefined
+    // O'zgarmagan telefon tekshirilmaydi: eski noto'g'ri raqam qolgan maydonlarni tahrirlashga xalaqit bermasin
     const sanitizedPhone =
-      input.phone !== undefined
-        ? normalizePhoneNumber(input.phone, { defaultCountry: await getWorkspacePhoneCountry(workspaceId) })
+      input.phone !== undefined && input.phone !== (existingLead.phone ?? "")
+        ? parsePhoneInput(input.phone, await getWorkspacePhoneCountry(workspaceId))
         : undefined
     const sanitizedEmail = input.email !== undefined && input.email !== null ? sanitizeEmail(input.email) : input.email
+    const currentStatus = normalizeLeadStageId(existingLead.status) ?? existingLead.status
     const normalizedStatus = input.status !== undefined ? normalizeLeadStageId(input.status) ?? input.status.trim() : undefined
-    const statusChanging =
-      normalizedStatus !== undefined &&
-      normalizedStatus !== (normalizeLeadStageId(existingLead.status) ?? existingLead.status)
+    const statusChanging = normalizedStatus !== undefined && normalizedStatus !== currentStatus
 
-    if (statusChanging && isConvertedStatus(normalizedStatus)) {
+    if (statusChanging && (await isConversionLeadStage(workspaceId, normalizedStatus))) {
       // Statusni qo'lda CONVERTED qilish bitim yaratmasdi — faqat konvertatsiya orqali
       throw new Error(LEAD_CONVERSION_REQUIRED_ERROR)
+    }
+    // Qaytarilgan lid yana konvertatsiya qilinib, ikkinchi bitim ochilardi
+    if (statusChanging && isConvertedStatus(currentStatus) && (await repository.leadHasLiveDeal(workspaceId, id))) {
+      throw new Error(LEAD_HAS_DEAL_ERROR)
     }
     if (normalizedStatus && !(await isValidLeadStage(workspaceId, normalizedStatus, { pipelineId: options.stagePipelineId }))) {
       throw new Error("Lead bosqichi topilmadi")
@@ -465,6 +508,7 @@ export class LeadManagementService {
           universityId: input.universityId,
           facultyId: input.facultyId,
           programId: input.programId,
+          current: existingLead,
         })
       : null
 
@@ -478,18 +522,17 @@ export class LeadManagementService {
       })
     }
 
-    const isBoardOrderOnly =
-      input.boardOrder !== undefined &&
-      Object.entries(input).every(([key, value]) => key === "boardOrder" || value === undefined)
+    const isBoardOrderOnly = Object.entries(input).every(
+      ([key, value]) => key === "boardOrder" || key === "afterLeadId" || value === undefined
+    )
 
     // Egasi: aniq ko'rsatilgan bo'lsa (ruxsat bilan) yoki egasiz lidni haqiqiy tahrir qilgan xodim.
-    // Tartiblash (boardOrder) hech qachon egalikni o'zgartirmaydi.
+    // Tartiblash (boardOrder) hech qachon egalikni o'zgartirmaydi. Hamma lidni ko'radigan rahbar tahriri ham lidni
+    // o'ziga o'tkazmaydi: u lid taqsimotdan jimgina chiqib ketardi.
     let nextOwnerId: string | undefined
-    if (canEditAll && input.ownerId) {
+    if (canEditAll) {
       nextOwnerId = input.ownerId
-    } else if (!canEditAll && input.ownerId === auth.user.id) {
-      nextOwnerId = auth.user.id
-    } else if (existingLead.ownerId == null && !isBoardOrderOnly) {
+    } else if (input.ownerId === auth.user.id || (existingLead.ownerId == null && !isBoardOrderOnly)) {
       nextOwnerId = auth.user.id
     }
     const ownerChanged = nextOwnerId !== undefined && nextOwnerId !== existingLead.ownerId
@@ -504,9 +547,13 @@ export class LeadManagementService {
     const orgUnitId = ownerChanged && nextOwnerId
       ? await resolveWorkspaceMemberOrgUnitId(workspaceId, nextOwnerId)
       : undefined
+    // Mas'uli belgilangan lid "Saralanmaganlar"da qolsa, xodim uni ko'rmaydi (yaratish va taqsimot bilan bir xil qoida)
+    const nextStatus =
+      ownerChanged && (normalizedStatus ?? currentStatus) === "UNASSIGNED" ? "NEW" : normalizedStatus
+    const statusChanged = nextStatus !== undefined && nextStatus !== currentStatus
 
     const updateInput = {
-      status: normalizedStatus,
+      status: nextStatus,
       title: sanitizedTitle,
       firstName: sanitizedFirstName,
       lastName: sanitizedLastName,
@@ -523,7 +570,7 @@ export class LeadManagementService {
       programId: educationPreference ? educationPreference.programId : undefined,
     }
 
-    const lead = await leadService.update(id, workspaceId, updateInput)
+    // Lidning o'zidan oldin: maydon qiymati rad etilsa, xato ko'rsatilib turib lid yarim saqlanib qolmaydi
     if (input.customFields) {
       await upsertCustomFieldValues({
         workspaceId,
@@ -533,12 +580,24 @@ export class LeadManagementService {
         serviceTypeKey: serviceType.key,
       })
     }
+    const lead = await leadService.update(id, workspaceId, updateInput, {
+      afterLeadId: input.afterLeadId ?? null,
+      pipelineId: options.stagePipelineId,
+    })
+    if (ownerChanged && input.ownerId) {
+      await assignLeadLinksToOwner({
+        workspaceId,
+        leadId: id,
+        contactId: existingLead.contactId,
+        userId: input.ownerId,
+      })
+    }
 
-    if (statusChanging || ownerChanged) {
+    if (statusChanged || ownerChanged) {
       await bumpDashboardCacheSafe(workspaceId)
     }
 
-    if (statusChanging && normalizedStatus) {
+    if (statusChanged) {
       await emitLeadStatusChanged({
         workspaceId,
         leadId: id,
@@ -567,7 +626,7 @@ export class LeadManagementService {
     ownerId: string | null = null
   ) {
     const workspaceId = auth.workspace.id
-    const scopedStage = await ensureStageScope(auth, workspaceId, stageId)
+    const scopedStage = await ensureStageScope(auth, workspaceId, stageId, "deals")
     if (scopedStage.failure) {
       throw new Error(scopedStage.failure.error)
     }
@@ -587,6 +646,10 @@ export class LeadManagementService {
     if (isConvertedStatus(lead.status)) {
       throw new Error(LEAD_ALREADY_CONVERTED_ERROR)
     }
+    // Statusni robot qaytargan yoki forma lidni bitimi bilan yaratgan bo'lishi mumkin — ikkinchi bitim ochilmaydi
+    if (await repository.leadHasLiveDeal(workspaceId, id)) {
+      throw new Error(LEAD_HAS_DEAL_ERROR)
+    }
 
     const requestedOwnerId = ownerId?.trim() || null
     if (requestedOwnerId && requestedOwnerId !== auth.user.id) {
@@ -594,13 +657,23 @@ export class LeadManagementService {
       await assertMemberCanOwnEntity(workspaceId, requestedOwnerId, "deals")
     }
 
-    const availableOwnerId = requestedOwnerId || lead.ownerId || auth.user.id
-    const ownerMembership = await repository.findWorkspaceMember(workspaceId, availableOwnerId)
-    const finalOwnerId = ownerMembership ? availableOwnerId : auth.user.id
+    let finalOwnerId = requestedOwnerId ?? auth.user.id
+    // Lid operatorining bitimlarga ruxsati bo'lmasa, bitim unga berilmaydi: u bitimni ocha ham olmasdi
+    if (
+      !requestedOwnerId &&
+      lead.ownerId &&
+      lead.ownerId !== auth.user.id &&
+      (await canMemberOwnEntity(workspaceId, lead.ownerId, "deals"))
+    ) {
+      finalOwnerId = lead.ownerId
+    }
+    // Sotuvchi tanlanmagan bo'lsa lid operatorida qoladi: "mijozing keldi" robotlari uni shu yerdan topadi
+    const leadOwnerId = requestedOwnerId ?? lead.ownerId ?? finalOwnerId
     const fallbackOrgUnitId = await resolveWorkspaceMemberOrgUnitId(workspaceId, finalOwnerId)
     const targetOrgUnitId = scopedStage.value.pipeline.orgUnitId ?? lead.orgUnitId ?? fallbackOrgUnitId
     const dealStatus = getEffectiveDealStatus(stage.stageType, stage.name)
     const phoneCountry = await getWorkspacePhoneCountry(workspaceId)
+    const currency = await getWorkspaceDefaultCurrency(workspaceId)
     const now = new Date()
 
     const deal = await repository.runLeadTransaction(async (tx: TransactionClient) => {
@@ -640,7 +713,6 @@ export class LeadManagementService {
         }
       }
 
-      const boardOrder = (await repository.findMaxDealBoardOrderForStage(workspaceId, stage.id, tx)) + 1
       const createdDeal = await repository.createDealFromLeadConversion(
         {
           workspaceId,
@@ -650,13 +722,18 @@ export class LeadManagementService {
           contactId,
           leadId: lead.id,
           ownerId: finalOwnerId,
-          title: lead.title || `Deal from ${lead.name || "Lead"}`,
+          title: lead.title || `Bitim: ${lead.name || "Nomsiz lid"}`,
+          currency,
           leadSourceId: lead.leadSourceId,
+          serviceTypeId: lead.serviceTypeId,
+          universityId: lead.universityId,
+          facultyId: lead.facultyId,
+          programId: lead.programId,
           utmSource: lead.utmSource,
           utmMedium: lead.utmMedium,
           utmCampaign: lead.utmCampaign,
           status: dealStatus,
-          boardOrder,
+          boardOrder: BOARD_TOP_ORDER,
           closedAt: isClosingStatus(dealStatus) ? now : null,
         },
         tx
@@ -665,13 +742,14 @@ export class LeadManagementService {
       await repository.relinkLeadTasksToDeal(workspaceId, lead.id, createdDeal.id, contactId, tx)
       await repository.relinkLeadNotesToDeal(workspaceId, lead.id, createdDeal.id, contactId, tx)
       await repository.relinkLeadConversationsToDeal(workspaceId, lead.id, createdDeal.id, contactId, tx)
-      await repository.markLeadConverted(workspaceId, lead.id, contactId, finalOwnerId, targetOrgUnitId, tx)
+      await repository.markLeadConverted(workspaceId, lead.id, contactId, leadOwnerId, targetOrgUnitId, tx)
 
       return createdDeal
     })
 
     // invalidateDealCaches → invalidateDealCache dashboard kesh versiyasini ham oshiradi
     await invalidateDealCaches(workspaceId, [deal.id], [deal.pipelineId])
+    if (!lead.contactId) await invalidateEntityCache("contacts", workspaceId)
 
     await recordTimelineEvent({
       workspaceId,
@@ -709,7 +787,7 @@ export class LeadManagementService {
     await broadcastLeadUpdated(workspaceId, {
       leadId: lead.id,
       status: CONVERTED_STATUS,
-      ownerId: finalOwnerId,
+      ownerId: leadOwnerId,
       previousStatus: lead.status,
       previousOwnerId: lead.ownerId,
     })
@@ -718,28 +796,20 @@ export class LeadManagementService {
   }
 
   /**
-   * Ustun ichidagi tartib: faqat boardOrder (egasi/orgUnit hech qachon o'zgarmaydi).
+   * Ustun ichidagi joy: faqat boardOrder (egasi/orgUnit hech qachon o'zgarmaydi). Huquq faqat ko'chirilayotgan
+   * lidga tekshiriladi — boshqalarning kartalari o'zaro tartibini saqlaydi.
    */
-  async reorderLeads(auth: AuthenticatedContext, status: string, orderedIds: string[]) {
+  async moveLeadWithinColumn(auth: AuthenticatedContext, leadId: string, position: LeadBoardPosition) {
     const workspaceId = auth.workspace.id
-    const rows = await repository.findLeadAccessRows(workspaceId, orderedIds)
-    if (rows.length !== orderedIds.length) {
+    const lead = await repository.findLeadStatusRecord(leadId, workspaceId)
+    if (!lead) {
       throw new Error("Lead not found")
     }
-
-    for (const row of rows) {
-      if (!(await canAccessLead(auth, row, "leads:edit_all"))) {
-        throw new Error(LEAD_REORDER_FORBIDDEN_ERROR)
-      }
+    if (!(await canAccessLead(auth, lead, "leads:edit_all"))) {
+      throw new Error(LEAD_REORDER_FORBIDDEN_ERROR)
     }
 
-    const normalizedStatus = normalizeLeadStageId(status) ?? status
-    const count = await repository.reorderLeadsInColumn({
-      workspaceId,
-      statusKeys: [normalizedStatus],
-      orderedIds,
-    })
-    return { count }
+    await leadService.moveWithinColumn(leadId, workspaceId, lead.status, position)
   }
 
   async getTimeline(workspaceId: string, leadId: string, limit = 100) {

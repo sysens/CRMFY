@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
+import { checkWhatsAppServiceHealth, isWhatsAppServiceConfigured } from "@/lib/server/whatsapp-service"
+import { getWhatsAppPhoneFromJid } from "@/lib/server/whatsapp/jid"
 import { Role } from "@/lib/shared/workspace-role"
 
 export async function GET(req: NextRequest) {
@@ -30,12 +32,17 @@ export async function GET(req: NextRequest) {
 
   const rawStatus = session?.status || account.status
   const hasQrCode = Boolean(session?.qrCode)
-  const status =
+  let status =
     rawStatus === "pairing_code_ready"
       ? "disconnected"
       : hasQrCode && rawStatus !== "connected"
         ? "qr_ready"
         : rawStatus
+
+  // Xizmat to'xtasa bazada "connected" qoladi, lekin xabarlar ketmaydi va kelmaydi.
+  if (status === "connected" && isWhatsAppServiceConfigured() && !(await checkWhatsAppServiceHealth())) {
+    status = "service_unavailable"
+  }
 
   const connected = status === "connected"
 
@@ -43,7 +50,7 @@ export async function GET(req: NextRequest) {
     account: {
       id: account.id,
       name: account.name,
-      phoneNumber: session?.phoneNumber || session?.connectedJid?.split("@")[0] || undefined,
+      phoneNumber: session?.phoneNumber || getWhatsAppPhoneFromJid(session?.connectedJid) || undefined,
       connectedJid: session?.connectedJid || undefined,
       connectedName: session?.connectedName || undefined,
       status,

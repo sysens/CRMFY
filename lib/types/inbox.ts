@@ -28,6 +28,7 @@ export interface ConversationDeal {
 export interface ConversationLastMessage {
   id: string;
   text: string;
+  mediaType?: string | null;
   direction: 'in' | 'out';
   createdAt: string;
 }
@@ -43,7 +44,9 @@ export interface Conversation {
   unreadCount: number;
   lastMessageAt: string | null;
   archivedAt?: string | null;
+  blockedAt?: string | null;
   contact: ConversationContact | null;
+  lead?: { id: string; title: string | null } | null;
   deal: ConversationDeal | null;
   channel: ConversationChannel | null;
   lastMessage: ConversationLastMessage | null;

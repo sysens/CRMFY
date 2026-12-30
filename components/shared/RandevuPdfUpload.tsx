@@ -38,7 +38,6 @@ export function RandevuPdfUpload({
   onDataExtracted,
   onSuccess,
 }: RandevuPdfUploadProps) {
-  const [file, setFile] = useState<File | null>(null)
   const [uploading, setUploading] = useState(false)
   const [result, setResult] = useState<RandevuCheckResult | null>(null)
   const [error, setError] = useState('')
@@ -61,14 +60,14 @@ export function RandevuPdfUpload({
     maxFiles: 1,
     maxSize: MAX_PDF_SIZE,
     multiple: false,
-    onFilesAdded: (addedFiles) => {
-      const uploadedFile = getUploadedFile(addedFiles[0])
-      if (!uploadedFile) return
-      setFile(uploadedFile)
+    onFilesAdded: () => {
       setResult(null)
       setError('')
     },
+    onError: () => setError(''),
   })
+  // Ro'yxatda ko'rinib turgan fayl yuboriladi: noto'g'ri fayl tanlansa eskisi ham qolmaydi
+  const file = getUploadedFile(files[0])
 
   const handleUpload = async () => {
     if (!file) return
@@ -113,14 +112,12 @@ export function RandevuPdfUpload({
 
   const handleReset = () => {
     clearFiles()
-    setFile(null)
     setResult(null)
     setError('')
   }
 
   const handleRemoveFile = (id: string) => {
     removeFile(id)
-    setFile(null)
     setResult(null)
     setError('')
   }
@@ -152,7 +149,7 @@ export function RandevuPdfUpload({
             className={cn(
               'flex min-h-20 items-center gap-3 rounded-lg border border-dashed p-4 transition-colors',
               isDragging
-                ? 'border-orange-500 bg-orange-500/5'
+                ? 'border-primary bg-primary/5'
                 : 'border-muted-foreground/25 bg-neutral-50/70 dark:bg-neutral-950/70 hover:border-neutral-500/50',
               uploading && 'pointer-events-none opacity-70'
             )}
@@ -197,7 +194,7 @@ export function RandevuPdfUpload({
                       variant="outline"
                       size="icon"
                       disabled={uploading}
-                      className="absolute -right-2 -top-2 size-5 rounded-full opacity-0 shadow-md transition-opacity group-hover/item:opacity-100"
+                      className="absolute -right-2 -top-2 size-5 rounded-full opacity-0 shadow-md transition-opacity group-hover/item:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                       aria-label={`${fileItem.file.name} faylini olib tashlash`}
                     >
                       <X className="size-3" />
@@ -226,12 +223,12 @@ export function RandevuPdfUpload({
               {uploading ? (
                 <>
                   <Loader2 size={iconSize} className="mr-1 animate-spin" />
-                  Tekshirilmoqda...
+                  O'qilmoqda...
                 </>
               ) : (
                 <>
                   <Upload size={iconSize} className="mr-1" />
-                  Tekshirish
+                  PDF'ni o'qish
                 </>
               )}
             </Button>

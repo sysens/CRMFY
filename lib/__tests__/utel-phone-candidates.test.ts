@@ -19,6 +19,10 @@ describe("Utel phone matching", () => {
     expect(candidates).toEqual(expect.arrayContaining(["998901112233", "+998901112233", "901112233"]))
   })
 
+  it("matches foreign numbers saved with a plus", () => {
+    expect(phoneSearchCandidates("79161234567")).toEqual(expect.arrayContaining(["79161234567", "+79161234567"]))
+  })
+
   it("canonicalizes 9-digit customer numbers to 998XXXXXXXXX", () => {
     expect(canonicalUtelCustomerNumber("901112233")).toBe("998901112233")
     expect(canonicalUtelCustomerNumber("998901112233")).toBe("998901112233")

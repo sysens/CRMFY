@@ -93,10 +93,7 @@ export default function UniversityStudentsPage() {
         setApplications([])
         setTotalApplications(0)
         setTotalPages(1)
-        setApplicationsError(
-          applicationsBody.error ||
-            "Talabalar ro'yxatini ko'rish uchun universities:view va applications:view huquqlari kerak"
-        )
+        setApplicationsError("Talabalar ro'yxatini ko'rish uchun arizalarni ko'rish huquqi kerak")
         return
       }
 
@@ -209,7 +206,7 @@ export default function UniversityStudentsPage() {
           </div>
           <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
             <div className="text-sm text-neutral-500 dark:text-neutral-400">Arizalar soni</div>
-            <div className="mt-2 text-3xl font-semibold">{totalApplications}</div>
+            <div className="mt-2 text-3xl font-semibold">{applicationsError ? '-' : totalApplications}</div>
           </div>
           <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
             <div className="text-sm text-neutral-500 dark:text-neutral-400">Shahar</div>

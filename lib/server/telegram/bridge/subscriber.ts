@@ -12,6 +12,7 @@ import { handleIncomingTelegramMessage } from '../messaging/receiver'
 import { handleSessionTerminated } from '../session/terminator'
 import { handleReadReceipt } from '../messaging/read-receipt'
 import { handleInboxRead, handleInboxUnreadSnapshot } from '../messaging/inbox-read'
+import { createQueue } from '../../queue'
 import { broadcastRealtime } from '../../realtime'
 import { saveTelegramUserStatus } from '../contact-status'
 import type {
@@ -23,6 +24,17 @@ import type {
   InboxUnreadSnapshotUpdate,
 } from '../types'
 
+/** Incoming messages that could not be saved; workers/worker.ts saves them again. */
+export const TELEGRAM_INCOMING_RETRY_QUEUE = 'telegram-incoming-retry'
+const incomingRetryQueue = createQueue<Record<string, unknown>>(TELEGRAM_INCOMING_RETRY_QUEUE)
+const INCOMING_RETRY_DELAY_MS = 5_000
+/** With the queue's backoff about 20 minutes, enough for a database restart. */
+const INCOMING_RETRY_MAX_ATTEMPTS = 10
+
+/** The worker is killed 10 seconds after its jobs had their time to finish. */
+const STOP_WAIT_MS = 5_000
+
+const runningHandlers = new Set<Promise<void>>()
 let messageSubscriber: Redis | null = null
 
 /**
@@ -133,7 +145,19 @@ export async function startMessageSubscriber(): Promise<boolean> {
             ...(rawData as unknown as IncomingTelegramMessage),
             realtimeSourceTs: receivedAt,
           }
-          await handleIncomingTelegramMessage(data)
+          try {
+            await handleIncomingTelegramMessage(data)
+          } catch (error) {
+            // Redis pub/sub never delivers a message twice, so without the queue it would be lost.
+            logger.error(
+              { err: error, channelAccountId: data.channelAccountId, messageId: data.messageId },
+              'Failed to save telegram message, queued for retry'
+            )
+            await incomingRetryQueue.add('save-telegram-message', { ...data }, {
+              delay: INCOMING_RETRY_DELAY_MS,
+              maxAttempts: INCOMING_RETRY_MAX_ATTEMPTS,
+            })
+          }
           return
         }
       } catch (error) {
@@ -143,7 +167,10 @@ export async function startMessageSubscriber(): Promise<boolean> {
 
     // Remove any existing handlers before adding new one
     connection.removeAllListeners('message')
-    connection.on('message', messageHandler)
+    connection.on('message', (channel: string, message: string) => {
+      const running: Promise<void> = messageHandler(channel, message).finally(() => runningHandlers.delete(running))
+      runningHandlers.add(running)
+    })
 
     logger.info('Telegram message subscriber started')
     return true
@@ -165,6 +192,11 @@ export async function stopMessageSubscriber(): Promise<void> {
   if (messageSubscriber) {
     await messageSubscriber.quit()
     messageSubscriber = null
+    // A message that is being saved now exists nowhere else.
+    await Promise.race([
+      Promise.allSettled(runningHandlers),
+      new Promise((resolve) => setTimeout(resolve, STOP_WAIT_MS)),
+    ])
     logger.info('Telegram message subscriber stopped')
   }
 }

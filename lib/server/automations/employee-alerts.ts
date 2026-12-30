@@ -2,7 +2,7 @@ import { decryptSecret } from "@/lib/server/crypto"
 import { normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
-import { broadcastToUsers } from "@/lib/server/pusher"
+import { createNotifications } from "@/lib/server/notifications"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { Provider } from "@/lib/shared/prisma-enums"
@@ -40,7 +40,6 @@ export type InternalChatResult = EmployeeAlertResult & {
 }
 
 export type HttpsmsCredentials = {
-  encrypted?: boolean
   phoneNumber?: string
 }
 
@@ -302,10 +301,8 @@ async function createEmployeeNotifications(input: {
   link: string
   dedupePrefix: string
 }) {
-  if (input.recipients.length === 0) return
-
-  await prisma.notification.createMany({
-    data: input.recipients.map((recipient) => ({
+  await createNotifications(
+    input.recipients.map((recipient) => ({
       workspaceId: input.workspaceId,
       userId: recipient.userId,
       title: input.title,
@@ -313,21 +310,8 @@ async function createEmployeeNotifications(input: {
       type: AUTOMATION_NOTIFICATION_TYPE,
       link: input.link,
       dedupeKey: `${input.dedupePrefix}:${recipient.userId}`,
-    })),
-    skipDuplicates: true,
-  })
-
-  // Faqat qabul qiluvchilarning shaxsiy kanallariga (butun workspace'ga emas) — S27.
-  await broadcastToUsers(
-    input.recipients.map((recipient) => recipient.userId),
-    "notification",
-    {
-      title: input.title,
-      message: input.body,
-      type: "info",
-      link: input.link,
-    }
-  ).catch(() => undefined)
+    }))
+  )
 }
 
 export async function createAutomationFeedPost(input: {
@@ -664,6 +648,7 @@ export async function sendEmployeeEmail(input: {
   config: SendEmployeeEmailActionConfig
   subject: string
   body: string
+  html: string
 }): Promise<EmployeeAlertResult> {
   const recipients = await resolveAutomationRecipients(input.workspaceId, input.deal, input.config)
   ensureRecipients(recipients)
@@ -679,7 +664,7 @@ export async function sendEmployeeEmail(input: {
       to: recipient.email,
       subject: input.subject,
       text: input.body,
-      html: input.body,
+      html: input.html,
     })
     if (!result.success) {
       failures.push(`${recipient.email}: ${result.error}`)
@@ -753,7 +738,6 @@ export async function sendEmployeeSms(input: {
         from,
         to: recipient.phone,
         content: input.body,
-        encrypted: Boolean(account.credentials?.encrypted),
         requestId: `automation-employee-sms-${input.deal.id}-${recipient.userId}-${Date.now()}`,
       })
     } catch (error) {

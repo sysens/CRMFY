@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
+import { PrismaClientKnownRequestError } from '@prisma/client/runtime/client'
 import type { Contact, Role } from '@prisma/client'
 
 interface MockAuthContext {
@@ -123,6 +124,10 @@ vi.mock('@/lib/server/lead-sources', () => ({
   ensureLeadSource: vi.fn(() => Promise.resolve({ id: 'source-1', slug: 'manual', name: 'Manual' })),
   getLeadSourceByIdOrSlug: vi.fn(() => Promise.resolve(null)),
   slugifyLeadSource: vi.fn((value: string) => value.toLowerCase().trim()),
+}))
+
+vi.mock('@/lib/server/workspace-settings', () => ({
+  isWorkspaceModuleEnabled: vi.fn(() => Promise.resolve(false)),
 }))
 
 vi.mock('@/lib/server/events', () => ({
@@ -422,6 +427,103 @@ describe('Contacts API', () => {
         data: { email: 'new@test.com' },
       })
     })
+
+    async function postContact(body: unknown, existingContact: Record<string, unknown> | null = null) {
+      const { getAuth } = await import('@/lib/server/auth')
+      const contactsModule = await import('@/lib/server/contacts')
+      vi.mocked(getAuth).mockResolvedValue(adminAuth as never)
+      vi.mocked(contactsModule.upsertIdentitiesForContact).mockResolvedValue(undefined as never)
+      vi.mocked(contactsModule.findContactByIdentifiers).mockResolvedValue(existingContact as never)
+
+      const { POST } = await import('@/app/api/contacts/route')
+      return POST(
+        new NextRequest('http://localhost:3000/api/contacts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      )
+    }
+
+    it('hides the id of a matched contact the user may not even view', async () => {
+      const permissions = await import('@/lib/server/permissions')
+      vi.mocked(permissions.canAccessEntity).mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+
+      const response = await postContact(
+        { name: 'Someone', phone: '+998901234567' },
+        { id: 'existing-1', ownerId: 'other-user', name: 'Existing' }
+      )
+
+      expect(response.status).toBe(409)
+      const data = await response.json()
+      expect(data.code).toBe('CONTACT_EXISTS')
+      expect(data).not.toHaveProperty('existingId')
+      expect(data.error).toContain('boshqa xodimga biriktirilgan')
+
+      vi.mocked(permissions.canAccessEntity).mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+      const ownerless = await postContact(
+        { name: 'Someone', phone: '+998901234567' },
+        { id: 'existing-1', ownerId: null, name: 'Existing' }
+      )
+      expect((await ownerless.json()).error).toContain("mas'ul xodim biriktirilmagan")
+    })
+
+    it('rejects an empty contact and a phone that is not a number', async () => {
+      const blank = await postContact({ name: '  ', email: '' })
+      expect(blank.status).toBe(400)
+
+      const badPhone = await postContact({ name: 'Ali', phone: 'abc12' })
+      expect(badPhone.status).toBe(400)
+      expect((await badPhone.json()).error).toBe("Noto'g'ri telefon formati")
+      expect(prismaMock.contact.create).not.toHaveBeenCalled()
+    })
+
+    it('keeps randevu numbers only when the residence module is on and never overwrites them', async () => {
+      const { isWorkspaceModuleEnabled } = await import('@/lib/server/workspace-settings')
+      const body = { name: 'Ali', randevuRegistrationNumber: '2026-11-0000001', randevuDocumentNumber: 'AB1234567' }
+      prismaMock.contact.create.mockResolvedValue({ id: 'new-1' })
+      prismaMock.contact.findUnique.mockResolvedValue({ id: 'new-1' })
+
+      await postContact(body)
+      expect(prismaMock.contact.create.mock.calls[0]![0].data).not.toHaveProperty('randevuDocumentNumber')
+
+      vi.mocked(isWorkspaceModuleEnabled).mockResolvedValueOnce(true)
+      await postContact(body)
+      expect(isWorkspaceModuleEnabled).toHaveBeenLastCalledWith('ws-1', 'tr_residence')
+      expect(prismaMock.contact.create.mock.calls[1]![0].data).toMatchObject({
+        randevuRegistrationNumber: '2026-11-0000001',
+        randevuDocumentNumber: 'AB1234567',
+      })
+
+      vi.mocked(isWorkspaceModuleEnabled).mockResolvedValueOnce(true)
+      await postContact(body, { id: 'old-1', ownerId: 'user-1', name: 'Ali', serviceTypeId: 'service-1', randevuDocumentNumber: 'ESKI' })
+      expect(prismaMock.contact.update).toHaveBeenCalledWith({
+        where: { id: 'old-1', workspaceId: 'ws-1' },
+        data: { randevuRegistrationNumber: '2026-11-0000001' },
+      })
+    })
+
+    it('does not overwrite custom fields the matched contact already has', async () => {
+      const { upsertCustomFieldValues } = await import('@/lib/server/custom-fields')
+      prismaMock.customFieldValue.findMany.mockResolvedValue([{ fieldId: 'filled' }])
+      prismaMock.contact.findFirst.mockResolvedValue({ id: 'existing-3', name: 'Existing' })
+
+      const response = await postContact(
+        {
+          phone: '+998901234567',
+          customFields: [
+            { fieldId: 'filled', value: 'new' },
+            { fieldId: 'empty', value: 'new' },
+          ],
+        },
+        { id: 'existing-3', ownerId: 'user-1', name: 'Existing', phone: '+998901234567' }
+      )
+
+      expect(response.status).toBe(200)
+      expect(upsertCustomFieldValues).toHaveBeenCalledWith(
+        expect.objectContaining({ entityId: 'existing-3', values: [{ fieldId: 'empty', value: 'new' }] })
+      )
+    })
   })
 
   describe('GET /api/contacts/[id]', () => {
@@ -459,6 +561,182 @@ describe('Contacts API', () => {
       const response = await GET(req, { params: Promise.resolve({ id: 'contact-2' }) })
 
       expect(response.status).toBe(403)
+    })
+  })
+
+  describe('PATCH /api/contacts/[id]', () => {
+    const existing = {
+      id: 'contact-1',
+      workspaceId: 'ws-1',
+      name: 'Ali Valiyev',
+      email: 'old@test.com',
+      phone: '+998901234567',
+      ownerId: 'user-1',
+      leadSourceId: null,
+      serviceTypeId: null,
+      deletedAt: null,
+    }
+
+    async function patchContact(body: unknown, contact: Record<string, unknown> = existing) {
+      const { getAuth } = await import('@/lib/server/auth')
+      const { canAccessEntity, hasPermissionForAuth } = await import('@/lib/server/permissions')
+      vi.mocked(getAuth).mockResolvedValue({
+        user: { id: 'user-1', email: 'test@test.com', name: 'Test' },
+        workspace: { id: 'ws-1', name: 'Workspace' },
+        membership: { role: 'admin', workspaceId: 'ws-1', userId: 'user-1' },
+        session: { id: 'sess-1', userId: 'user-1', workspaceId: 'ws-1' },
+      } as never)
+      vi.mocked(canAccessEntity).mockResolvedValue(true)
+      vi.mocked(hasPermissionForAuth).mockResolvedValue(true)
+      prismaMock.contact.findFirst.mockResolvedValue(contact)
+      prismaMock.customFieldValue.findMany.mockResolvedValue([])
+
+      const { PATCH } = await import('@/app/api/contacts/[id]/route')
+      return PATCH(
+        new NextRequest('http://localhost:3000/api/contacts/contact-1', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+        { params: Promise.resolve({ id: 'contact-1' }) }
+      )
+    }
+
+    it('saves a contact without a lead source and clears email and phone sent as null', async () => {
+      const response = await patchContact({ name: 'Ali', email: null, phone: null, ownerId: 'user-1', leadSourceId: null })
+
+      expect(response.status).toBe(200)
+      expect(prismaMock.contact.update).toHaveBeenCalledWith({
+        where: { id: 'contact-1', workspaceId: 'ws-1' },
+        data: { name: 'Ali', email: null, phone: null, leadSourceId: null },
+      })
+    })
+
+    it('never selects the full owner row for the response', async () => {
+      await patchContact({ name: 'Ali' })
+
+      expect(prismaMock.contact.findFirst).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          include: expect.objectContaining({
+            owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
+          }),
+        })
+      )
+    })
+
+    it('rejects a phone without digits instead of erasing the stored one', async () => {
+      const { normalizePhone } = await import('@/lib/server/contacts')
+      vi.mocked(normalizePhone).mockReturnValueOnce(null)
+
+      const response = await patchContact({ phone: 'abc' })
+
+      expect(response.status).toBe(400)
+      expect(prismaMock.contact.update).not.toHaveBeenCalled()
+    })
+
+    it('keeps an unchanged owner who left the workspace but rejects assigning such a user', async () => {
+      prismaMock.workspaceMember.findUnique.mockResolvedValue(null)
+
+      const unchanged = await patchContact({ name: 'Ali', ownerId: 'left-user' }, { ...existing, ownerId: 'left-user' })
+      expect(unchanged.status).toBe(200)
+
+      const assigned = await patchContact({ name: 'Ali', ownerId: 'left-user' })
+      expect(assigned.status).toBe(400)
+    })
+
+    it('keeps an unchanged lead source that was deleted', async () => {
+      const { getLeadSourceByIdOrSlug } = await import('@/lib/server/lead-sources')
+      vi.mocked(getLeadSourceByIdOrSlug).mockResolvedValue(null)
+
+      const response = await patchContact({ name: 'Ali', leadSourceId: 'src-1' }, { ...existing, leadSourceId: 'src-1' })
+
+      expect(response.status).toBe(200)
+      expect(prismaMock.contact.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { name: 'Ali', leadSourceId: 'src-1' } })
+      )
+    })
+
+    it('rejects a phone with letters but ignores an unchanged bad one', async () => {
+      const changed = await patchContact({ phone: '90abc' })
+      expect(changed.status).toBe(400)
+      expect(prismaMock.contact.update).not.toHaveBeenCalled()
+
+      const unchanged = await patchContact({ name: 'Ali', phone: '12' }, { ...existing, phone: '12' })
+      expect(unchanged.status).toBe(200)
+      expect(prismaMock.contact.update).toHaveBeenCalledWith(expect.objectContaining({ data: { name: 'Ali' } }))
+    })
+
+    it('does not let an employee without edit_all drop the owner', async () => {
+      await patchContact({ name: 'Ali' })
+      prismaMock.contact.update.mockClear()
+      const { hasPermissionForAuth } = await import('@/lib/server/permissions')
+      vi.mocked(hasPermissionForAuth).mockResolvedValue(false)
+
+      const { PATCH } = await import('@/app/api/contacts/[id]/route')
+      const response = await PATCH(
+        new NextRequest('http://localhost:3000/api/contacts/contact-1', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ownerId: null }),
+        }),
+        { params: Promise.resolve({ id: 'contact-1' }) }
+      )
+
+      expect(response.status).toBe(403)
+      expect(prismaMock.contact.update).not.toHaveBeenCalled()
+    })
+
+    it('saves columns, audit and custom fields in one transaction and logs the changed fields', async () => {
+      const { upsertCustomFieldValues } = await import('@/lib/server/custom-fields')
+      const { createAuditLog } = await import('@/lib/server/audit-logger')
+      const { recordTimelineEvent } = await import('@/lib/server/events')
+
+      const response = await patchContact({
+        name: 'Vali',
+        email: 'old@test.com',
+        customFields: [{ fieldId: 'f1', value: 'x' }],
+      })
+
+      expect(response.status).toBe(200)
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+      expect(upsertCustomFieldValues).toHaveBeenCalledWith(expect.objectContaining({ db: prismaMock }))
+      expect(createAuditLog).toHaveBeenCalledWith(expect.anything(), { db: prismaMock, strict: true })
+      expect(recordTimelineEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'contact.updated', entityId: 'contact-1', payload: { fields: ['name'] } })
+      )
+    })
+
+    it('records nothing on the timeline when nothing changed', async () => {
+      const { recordTimelineEvent } = await import('@/lib/server/events')
+      await patchContact({ name: 'Ali Valiyev', email: 'old@test.com' })
+      expect(recordTimelineEvent).not.toHaveBeenCalled()
+    })
+
+    it('mentions custom fields on the timeline only when a resent value really changed', async () => {
+      const { recordTimelineEvent } = await import('@/lib/server/events')
+      const { upsertCustomFieldValues } = await import('@/lib/server/custom-fields')
+      const resend = { name: 'Ali Valiyev', customFields: [{ fieldId: 'f1', value: 'x' }] }
+
+      await patchContact(resend)
+      expect(recordTimelineEvent).not.toHaveBeenCalled()
+
+      vi.mocked(upsertCustomFieldValues).mockImplementationOnce(async () => {
+        prismaMock.customFieldValue.findMany.mockResolvedValue([{ fieldId: 'f1', valueString: 'x' }])
+      })
+      await patchContact(resend)
+      expect(recordTimelineEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: { fields: ['customFields'] } })
+      )
+    })
+
+    it('returns 409 when the database reports a duplicate phone or email', async () => {
+      prismaMock.contact.update.mockRejectedValueOnce(
+        new PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' })
+      )
+
+      const response = await patchContact({ phone: '+998907654321' })
+
+      expect(response.status).toBe(409)
     })
   })
 })

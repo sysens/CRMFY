@@ -1,4 +1,4 @@
-import type { JsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue } from "@prisma/client/runtime/client"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"

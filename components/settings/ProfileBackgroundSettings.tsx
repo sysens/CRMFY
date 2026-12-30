@@ -40,7 +40,7 @@ export function ProfileBackgroundSettings({
 
       <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Label htmlFor="dashboard-background-upload">Dashboard background rasmi</Label>
+          <Label htmlFor="dashboard-background-upload">Ish maydoni foni</Label>
           {backgroundImageUrl ? (
             <Button type="button" variant="outline" size="sm" onClick={onRemove} disabled={uploading}>
               <Trash2 className="h-4 w-4" />
@@ -60,7 +60,7 @@ export function ProfileBackgroundSettings({
           {uploading ? <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" /> : null}
         </div>
         <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
-          JPG yoki PNG yuklang. Saqlangandan keyin login&apos;dan keyingi sahifalarda ShapeGrid o&apos;rniga shu rasm chiqadi.
+          JPG yoki PNG yuklang. Saqlangandan keyin tizim sahifalarining foni shu rasm bo&apos;ladi.
         </p>
       </div>
     </div>

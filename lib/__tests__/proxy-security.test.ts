@@ -71,6 +71,43 @@ describe('proxy API rate limiting identity', () => {
 
     expect(res.status).toBe(429)
     expect(res.headers.get('Retry-After')).toBe('30')
+    expect((await res.json()).error).toBe("Juda ko'p so'rov yuborildi. 30 soniyadan keyin qayta urinib ko'ring.")
+  })
+
+  it('counts images and realtime auth apart from the shared bucket', async () => {
+    await proxy(buildRequest('/api/media/storage?key=a', VALID_SID))
+    await proxy(buildRequest('/api/pusher/auth', VALID_SID))
+
+    const keys = checkApiRateLimit.mock.calls.map((call) => call[0])
+    expect(keys).toContain(`api:media:sid:${VALID_SID}`)
+    expect(keys).toContain(`api:pusher:sid:${VALID_SID}`)
+  })
+})
+
+describe('proxy login redirect', () => {
+  it('keeps the address the logged-out user opened', async () => {
+    const res = await proxy(buildRequest('/deals?id=deal-1&view=list'))
+
+    const location = new URL(res.headers.get('location') ?? '')
+    expect(location.pathname).toBe('/login')
+    expect(location.searchParams.get('returnUrl')).toBe('/deals?id=deal-1&view=list')
+  })
+})
+
+describe('proxy content security policy', () => {
+  it('lets public web forms load the Turnstile widget without allowing CRMFY to be framed', async () => {
+    const res = await proxy(buildRequest('/webforms/abc'))
+    const directives = new Map(
+      (res.headers.get('Content-Security-Policy') ?? '').split('; ').map((directive) => {
+        const [name, ...sources] = directive.split(' ')
+        return [name, sources] as const
+      })
+    )
+
+    for (const name of ['script-src', 'frame-src', 'child-src']) {
+      expect(directives.get(name)).toContain('https://challenges.cloudflare.com')
+    }
+    expect(directives.get('frame-ancestors')).toEqual(["'none'"])
   })
 })
 

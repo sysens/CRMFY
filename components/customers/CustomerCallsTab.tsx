@@ -2,16 +2,16 @@
 
 import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed } from "lucide-react"
 
-import type { CustomerProfile } from "@/lib/types/customer-profile"
+import { formatUzDate } from "@/lib/shared/uz-date"
+import {
+  CUSTOMER_PROFILE_CALL_LIMIT,
+  type CustomerProfile,
+  type CustomerProfileCall,
+} from "@/lib/types/customer-profile"
 import { cn } from "@/lib/utils"
 
 function formatDate(value: string): string {
-  return new Date(value).toLocaleString("uz-UZ", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  })
+  return formatUzDate(value, { time: true })
 }
 
 function formatDuration(seconds: number): string {
@@ -21,12 +21,21 @@ function formatDuration(seconds: number): string {
   return minutes > 0 ? `${minutes} min ${rest} s` : `${rest} s`
 }
 
-function statusLabel(status: string): string {
+function statusLabel(status: string, isOutgoing: boolean): string {
   if (status === "answered") return "Javob berilgan"
-  if (status === "missed") return "O'tkazib yuborilgan"
+  if (status === "missed") return isOutgoing ? "Javob berilmagan" : "O'tkazib yuborilgan"
   if (status === "ended") return "Yakunlangan"
   if (status === "ringing") return "Jiringlamoqda"
+  if (status === "busy") return "Band"
+  if (status === "failed") return "Ulanmadi"
+  if (status === "unknown") return "Natijasi noma'lum"
   return status
+}
+
+/** Umumiy davomiylikka jiringlash vaqti ham kiradi, shuning uchun u faqat javob berilgan qo'ng'iroqda olinadi. */
+function talkSeconds(call: CustomerProfileCall): number {
+  const answered = call.status === "answered" || call.status === "ended"
+  return call.conversationSeconds || (answered ? call.durationSeconds : 0)
 }
 
 export function CustomerCallsTab({ profile }: { profile: CustomerProfile }) {
@@ -40,6 +49,11 @@ export function CustomerCallsTab({ profile }: { profile: CustomerProfile }) {
 
   return (
     <div className="space-y-3">
+      {profile.calls.length >= CUSTOMER_PROFILE_CALL_LIMIT ? (
+        <p className="text-xs text-neutral-500 dark:text-neutral-400">
+          Oxirgi {CUSTOMER_PROFILE_CALL_LIMIT} ta qo'ng'iroq ko'rsatilgan.
+        </p>
+      ) : null}
       {profile.calls.map((call) => {
         const isOutgoing = call.direction === "outgoing"
         const isMissed = call.status === "missed" || call.status === "failed"
@@ -70,7 +84,7 @@ export function CustomerCallsTab({ profile }: { profile: CustomerProfile }) {
                       {isOutgoing ? "Chiquvchi qo'ng'iroq" : "Kiruvchi qo'ng'iroq"}
                     </h3>
                     <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
-                      {statusLabel(call.status)}
+                      {statusLabel(call.status, isOutgoing)}
                     </span>
                   </div>
                   <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
@@ -78,7 +92,7 @@ export function CustomerCallsTab({ profile }: { profile: CustomerProfile }) {
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2 text-xs text-neutral-500 dark:text-neutral-400">
                     <span>{formatDate(call.startedAt)}</span>
-                    <span>{formatDuration(call.conversationSeconds || call.durationSeconds)}</span>
+                    <span>{formatDuration(talkSeconds(call))}</span>
                     {call.extension ? <span>Ext: {call.extension}</span> : null}
                     {call.owner?.name || call.owner?.email ? <span>{call.owner.name ?? call.owner.email}</span> : null}
                   </div>
@@ -93,7 +107,7 @@ export function CustomerCallsTab({ profile }: { profile: CustomerProfile }) {
               <audio controls preload="none" src={playableUrl} className="mt-4 w-full" />
             ) : call.recordingUtelUrl ? (
               <p className="mt-4 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                Yozuv UTEL'da bor, CRMFY storage'ga yuklash navbatda.
+                Yozuv UTEL'da bor, lekin hali CRMFY'ga yuklanmagan.
               </p>
             ) : null}
           </article>

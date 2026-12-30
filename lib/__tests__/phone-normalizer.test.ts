@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
+import { isValidPhoneInput, normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 
 describe("normalizePhoneNumber", () => {
   it("keeps explicit international numbers", () => {
@@ -41,6 +41,20 @@ describe("normalizePhoneNumber", () => {
     expect(normalizePhoneNumber("")).toBeNull()
     expect(normalizePhoneNumber("  -- ")).toBeNull()
     expect(normalizePhoneNumber(null)).toBeNull()
+  })
+})
+
+describe("isValidPhoneInput", () => {
+  it("accepts the ways a real number is written", () => {
+    expect(isValidPhoneInput("+998 (90) 123-45-67", {})).toBe(true)
+    expect(isValidPhoneInput("90 123 45 67", { defaultCountry: "UZ" })).toBe(true)
+    expect(isValidPhoneInput("0532 123 45 67", { defaultCountry: "TR" })).toBe(true)
+  })
+
+  it("rejects text, short and too long numbers", () => {
+    expect(isValidPhoneInput("abc123", {})).toBe(false)
+    expect(isValidPhoneInput("123", {})).toBe(false)
+    expect(isValidPhoneInput("+99890123456789012", {})).toBe(false)
   })
 })
 

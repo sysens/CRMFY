@@ -97,12 +97,12 @@ export async function POST(req: NextRequest) {
   try {
     const csrf = await validateCsrfToken(req)
     if (!csrf.valid) {
-      return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+      return NextResponse.json({ error: "CSRF token noto'g'ri. Sahifani yangilab, qayta urinib ko'ring." }, { status: 403 })
     }
 
     const parsed = requestSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+      return NextResponse.json({ error: "Email noto'g'ri kiritildi", issues: parsed.error.flatten() }, { status: 400 })
     }
 
     const email = normalizeEmail(parsed.data.email)
@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
 
     if (!ipLimiter.allowed) {
       return NextResponse.json(
-        { error: `Too many requests. Please try again in ${ipLimiter.retryAfter || 60} seconds.` },
+        { error: `Juda ko'p urinish. ${ipLimiter.retryAfter || 60} soniyadan keyin qayta urinib ko'ring.` },
         { status: 429, headers }
       )
     }

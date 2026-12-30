@@ -13,6 +13,10 @@ export interface ContactRecord {
   email: string | null
   phone: string | null
   avatarUrl?: string | null
+  randevuRegistrationNumber?: string | null
+  randevuDocumentNumber?: string | null
+  randevuPhone?: string | null
+  randevuEmail?: string | null
   archivedAt?: Date | null
   deletedAt: Date | null
   createdAt: Date

@@ -11,7 +11,11 @@ import {
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 import { consumeZernioConnectToken } from "@/lib/server/zernio-connect-token"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
-import { finalizeZernioConnection } from "../../_lib/zernio-account"
+import {
+  finalizeZernioConnection,
+  findZernioConnectedAccount,
+  zernioConnectErrorMessage,
+} from "../../_lib/zernio-account"
 
 const PLATFORM_MAP: Record<string, Provider> = {
   instagram: Provider.instagram,
@@ -28,12 +32,12 @@ export async function GET(req: NextRequest) {
   const appUrl = getAppUrlBase(
     process.env.NODE_ENV === "development" ? "http://localhost:3000" : ""
   )
-  const settingsUrl = `${appUrl || ""}/settings`
+  const settingsUrl = `${appUrl || ""}/settings?tab=integrations`
 
   const platform = req.nextUrl.searchParams.get("platform") as ZernioPlatform | null
   if (!platform || !PLATFORM_MAP[platform]) {
     return NextResponse.redirect(
-      `${settingsUrl}?zernio=error&message=${encodeURIComponent("Platform noto'g'ri")}`
+      `${settingsUrl}&zernio=error&message=${encodeURIComponent("Platform noto'g'ri")}`
     )
   }
 
@@ -43,12 +47,23 @@ export async function GET(req: NextRequest) {
   )
   if (!connectToken || connectToken.platform !== platform) {
     return NextResponse.redirect(
-      `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent("Ulash sessiyasi eskirgan yoki noto'g'ri")}`
+      `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent("Ulash sessiyasi eskirgan yoki noto'g'ri")}`
     )
   }
 
   const workspaceId = connectToken.workspaceId
   const userId = connectToken.userId
+
+  const connectError = req.nextUrl.searchParams.get("error")
+  if (connectError) {
+    logger.warn(
+      { workspaceId, platform, error: connectError, reason: req.nextUrl.searchParams.get("error_reason") },
+      "[zernio] account connection was not completed"
+    )
+    return NextResponse.redirect(
+      `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent(zernioConnectErrorMessage(connectError))}`
+    )
+  }
 
   try {
     const channelAccount = await prisma.channelAccount.findFirst({
@@ -61,7 +76,7 @@ export async function GET(req: NextRequest) {
 
     if (!channelAccount || !channelAccount.accessTokenEncrypted) {
       return NextResponse.redirect(
-        `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent("Kanal topilmadi")}`
+        `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent("Kanal topilmadi")}`
       )
     }
 
@@ -69,16 +84,14 @@ export async function GET(req: NextRequest) {
 
     // Zernio dan ulangan akkauntlarni tekshirish
     const { accounts } = await listAccounts(apiKey, platform)
-    const accountIdFromCallback = req.nextUrl.searchParams.get("accountId")?.trim()
-    const usernameFromCallback = req.nextUrl.searchParams.get("username")?.trim()
-    const connectedAccount =
-      accounts.find((account) => accountIdFromCallback && (account._id === accountIdFromCallback || account.accountId === accountIdFromCallback)) ??
-      accounts.find((account) => usernameFromCallback && account.username === usernameFromCallback) ??
-      accounts[0]
+    const connectedAccount = findZernioConnectedAccount(accounts, {
+      accountId: req.nextUrl.searchParams.get("accountId"),
+      username: req.nextUrl.searchParams.get("username"),
+    })
 
     if (!connectedAccount) {
       return NextResponse.redirect(
-        `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent(`${platform} akkaunt Zernio da topilmadi`)}`
+        `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent(`${platform} akkaunt Zernio da topilmadi`)}`
       )
     }
 
@@ -92,7 +105,7 @@ export async function GET(req: NextRequest) {
     })
     if (!finalized.ok) {
       return NextResponse.redirect(
-        `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent(finalized.error)}`
+        `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent(finalized.error)}`
       )
     }
     const connectedChannelAccount = finalized.account
@@ -144,14 +157,14 @@ export async function GET(req: NextRequest) {
     })
 
     return NextResponse.redirect(
-      `${settingsUrl}?zernio=success&platform=${platform}`
+      `${settingsUrl}&zernio=success&platform=${platform}`
     )
   } catch (error) {
     logger.error({ err: error }, `Zernio ${platform} callback error`)
     const message =
       error instanceof Error ? error.message : "Callback xatoligi"
     return NextResponse.redirect(
-      `${settingsUrl}?zernio=error&platform=${platform}&message=${encodeURIComponent(message)}`
+      `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent(message)}`
     )
   }
 }

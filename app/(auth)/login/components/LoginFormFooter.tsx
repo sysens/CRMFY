@@ -44,7 +44,7 @@ export function LoginFormFooter({
       </div>
       <Link 
         href={FORGOT_PASSWORD_URL}
-        className="text-sm text-orange-500 hover:underline font-semibold transition-colors"
+        className="text-sm text-primary hover:underline font-semibold transition-colors"
         tabIndex={loading ? -1 : 0}
       >
         Parolni unutdingizmi?

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server"
-import type { ChannelAccount, Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
@@ -11,6 +10,8 @@ import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import {
   listAccounts,
   deleteAccount,
+  ZernioApiError,
+  type ZernioAccount,
   type ZernioPlatform,
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
@@ -48,7 +49,7 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    const fetchedAccount = await prisma.channelAccount.findFirst({
+    const account = await prisma.channelAccount.findFirst({
       where: {
         workspaceId: auth.workspace.id,
         provider: PLATFORM_MAP[platform],
@@ -58,26 +59,24 @@ export async function GET(req: NextRequest) {
       orderBy: { createdAt: "desc" },
     })
 
-    if (!fetchedAccount) {
+    if (!account) {
       return NextResponse.json({ account: null, hasApiKey: false })
     }
 
-    /** Const snapshot so `.find()` callbacks do not see a possibly-reassigned `let`. */
-    const matchSourceAccount = fetchedAccount
-    let account: ChannelAccount = fetchedAccount
+    const credentials = readZernioCredentials(account.credentials)
+    let hasApiKey = credentials.zernioApiKey
+    // Uzilish faqat javobda ko'rsatiladi: qator va tashqi ID o'zgarmaydi, qayta ulansa suhbatlar tarixi davom etadi.
+    let status = account.status
 
-    let credentials = readZernioCredentials(account.credentials)
-    const hasApiKey = credentials.zernioApiKey
-
-    let zernioAccount = null
+    let zernioAccount: ZernioAccount | null = null
     if (account.status === "connected" && hasApiKey) {
       try {
-        const apiKey = decryptSecret(matchSourceAccount.accessTokenEncrypted)
+        const apiKey = decryptSecret(account.accessTokenEncrypted)
         const { accounts } = await listAccounts(apiKey, platform)
         const matchByStored =
           typeof credentials.zernioAccountId === "string" ||
           typeof credentials.zernioSocialAccountId === "string" ||
-          Boolean(matchSourceAccount.externalId?.trim())
+          Boolean(account.externalId?.trim())
 
         zernioAccount =
           accounts.find(
@@ -88,42 +87,25 @@ export async function GET(req: NextRequest) {
                   item.accountId === credentials.zernioSocialAccountId
               ) ||
               Boolean(
-                matchSourceAccount.externalId?.trim() &&
-                  (item.accountId === matchSourceAccount.externalId ||
-                    item._id === matchSourceAccount.externalId)
+                account.externalId?.trim() &&
+                  (item.accountId === account.externalId || item._id === account.externalId)
               )
           ) ?? null
 
-        if (accounts.length > 0 && matchByStored && !zernioAccount) {
-          const prevCreds = matchSourceAccount.credentials
-          const merged: Prisma.JsonObject =
-            typeof prevCreds === "object" && prevCreds !== null && !Array.isArray(prevCreds)
-              ? { ...(prevCreds as Prisma.JsonObject) }
-              : {}
-
-          merged.zernioAccountId = null
-          merged.zernioSocialAccountId = null
-          merged.zernioUsername = null
-          merged.zernioDisplayName = null
-
-          await prisma.channelAccount.update({
-            where: { id: matchSourceAccount.id },
-            data: {
-              status: "api_key_saved",
-              externalId: null,
-              name: `${platform.charAt(0).toUpperCase() + platform.slice(1)} (Zernio)`,
-              credentials: merged,
-            },
-          })
-
-          account =
-            (await prisma.channelAccount.findUnique({
-              where: { id: matchSourceAccount.id },
-            })) ?? matchSourceAccount
-          credentials = readZernioCredentials(account.credentials)
-          zernioAccount = null
+        if (
+          matchByStored &&
+          (!zernioAccount || zernioAccount.isActive === false || zernioAccount.needsReconnection)
+        ) {
+          status = "error"
         }
-      } catch {
+      } catch (error) {
+        if (error instanceof ZernioApiError && error.status === 401) {
+          // API kalit bekor qilingan: kartochka yangi kalit so'rashi kerak.
+          status = "error"
+          hasApiKey = false
+        } else {
+          logger.warn({ err: error, channelAccountId: account.id }, "[zernio] live status check failed")
+        }
       }
     }
 
@@ -131,7 +113,7 @@ export async function GET(req: NextRequest) {
       account: {
         id: account.id,
         name: account.name,
-        status: account.status,
+        status,
         externalId: account.externalId,
         username: credentials.zernioUsername,
         displayName: credentials.zernioDisplayName,

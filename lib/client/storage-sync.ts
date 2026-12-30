@@ -98,6 +98,24 @@ export function broadcastLogin() {
   storageSync.broadcast(LOGIN_SESSION_KEY, Date.now().toString())
 }
 
+// Sessiya barcha tablar uchun umumiy: ish maydoni almashsa, boshqa tablar eski ma'lumot bilan
+// yangi ish maydoniga yozib qo'ymasligi uchun qayta yuklanadi.
+const WORKSPACE_SWITCH_KEY = 'auth:workspace:switched'
+
+export function broadcastWorkspaceSwitch() {
+  try {
+    localStorage.setItem(WORKSPACE_SWITCH_KEY, Date.now().toString())
+  } catch {
+    // Xotira to'lgan bo'lsa ham joriy tab almashishi kerak
+  }
+}
+
+export function subscribeToWorkspaceSwitch(callback: () => void) {
+  return storageSync.subscribe(WORKSPACE_SWITCH_KEY, () => {
+    callback()
+  })
+}
+
 export function subscribeToLoginEvents(callback: () => void) {
   return storageSync.subscribe(LOGIN_SESSION_KEY, () => {
     callback()

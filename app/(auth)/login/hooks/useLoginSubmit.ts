@@ -21,7 +21,7 @@ import {
 } from '../constants'
 
 const loginSchema = z.object({
-  email: z.string().email("Email noto'g'ri kiritildi"),
+  email: z.string().email({ error: (issue) => (issue.input ? "Email noto'g'ri kiritildi" : "Email kiritilishi shart") }),
   password: z.string().min(1, "Parol kiritilishi shart"),
   rememberMe: z.boolean().optional(),
 })
@@ -44,23 +44,13 @@ interface UseLoginSubmitReturn {
   error: string | null
   fieldErrors: LoginFormErrors
   handleSubmit: (e: React.FormEvent, formData: LoginFormData) => Promise<void>
-  dismissError: () => void
+  dismissError: (editedField?: keyof LoginFormErrors) => void
   copyErrorToClipboard: () => Promise<void>
 }
 
 interface LoginApiErrorResponse {
   error?: string
   retryAfter?: number
-}
-
-function shouldCountFailedAttempt(status: number, errorMessage: string): boolean {
-  const normalized = errorMessage.toLowerCase()
-  return (
-    status === 401 ||
-    normalized.includes("invalid credentials") ||
-    normalized.includes("email yoki parol") ||
-    normalized.includes("noto'g'ri")
-  )
 }
 
 export function useLoginSubmit({
@@ -84,8 +74,10 @@ export function useLoginSubmit({
   const abortControllerRef = useRef<AbortController | undefined>(undefined)
   const errorDismissTimer = useRef<NodeJS.Timeout | undefined>(undefined)
 
-  const dismissError = useCallback(() => {
+  // Maydon tahrirlanganda faqat uning xatosi yo'qoladi, ikkinchi maydonniki qoladi
+  const dismissError = useCallback((editedField?: keyof LoginFormErrors) => {
     setError(null)
+    setFieldErrors((current) => (editedField ? { ...current, [editedField]: undefined } : {}))
     if (errorDismissTimer.current) {
       clearTimeout(errorDismissTimer.current)
     }
@@ -243,19 +235,13 @@ export function useLoginSubmit({
         const payload = (await response.json().catch(() => ({}))) as LoginApiErrorResponse
         const errorMessage = payload.error || "Tizimga kirishda xatolik yuz berdi."
 
-        if (shouldCountFailedAttempt(response.status, errorMessage)) {
+        // Xato turi matndan emas, HTTP statusdan aniqlanadi: matn tarjimasi o'zgarsa mantiq buzilmasin
+        if (response.status === 401) {
           onAddAttempt()
         }
-        
-        // Network error differentiation
-        if (errorMessage.includes('Database') || errorMessage.includes('connection')) {
-          setError('Server bilan aloqa yo\'q. Keyinroq urinib ko\'ring.')
-        } else if (errorMessage.includes('timeout')) {
-          setError('So\'rov vaqti tugadi. Internetingizni tekshiring.')
-        } else {
-          setError(errorMessage)
-        }
-        
+
+        setError(errorMessage)
+
         // Handle rate limiting
         const retryAfterHeader = response.headers.get('Retry-After')
         const retryAfterFromHeader = retryAfterHeader ? Number(retryAfterHeader) : NaN
@@ -263,7 +249,7 @@ export function useLoginSubmit({
           onSetRetryAfter(payload.retryAfter)
         } else if (Number.isFinite(retryAfterFromHeader) && retryAfterFromHeader > 0) {
           onSetRetryAfter(retryAfterFromHeader)
-        } else if (response.status === 429 || errorMessage.toLowerCase().includes('many')) {
+        } else if (response.status === 429) {
           onSetRetryAfter(DEFAULT_RETRY_AFTER_SECONDS)
         }
         
@@ -327,7 +313,7 @@ export function useLoginSubmit({
             setError("So'rov vaqti tugadi. Iltimos, qaytadan urinib ko'ring.")
           }
           return
-        } else if (error.message.includes('fetch')) {
+        } else if (error instanceof TypeError) {
           setError("Tarmoq xatosi. Internetingizni tekshiring.")
         } else {
           setError("Tizimga kirishda xatolik yuz berdi. Iltimos, qaytadan urinib ko'ring.")

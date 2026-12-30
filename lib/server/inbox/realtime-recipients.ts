@@ -54,6 +54,27 @@ export function extractRealtimeConversationIds(payload: unknown): string[] {
   return Array.from(ids).slice(0, MAX_CONVERSATIONS_PER_EVENT)
 }
 
+/** Bloklangan mijozning yangi xabarimi? Aniqlab bo'lmasa oddiy xabar deb hisoblanadi. */
+export async function isBlockedConversationMessage(
+  workspaceId: string,
+  eventType: string,
+  payload: unknown
+): Promise<boolean> {
+  if (eventType !== "message.received") return false
+  const [conversationId] = extractRealtimeConversationIds(payload)
+  if (!conversationId) return false
+
+  try {
+    const blocked = await prisma.conversation.findFirst({
+      where: { id: conversationId, workspaceId, blockedAt: { not: null } },
+      select: { id: true },
+    })
+    return Boolean(blocked)
+  } catch {
+    return false
+  }
+}
+
 function rememberAudience(cacheKey: string, userIds: string[]) {
   if (audienceCache.size >= AUDIENCE_CACHE_MAX_ENTRIES) {
     const oldestKey = audienceCache.keys().next().value

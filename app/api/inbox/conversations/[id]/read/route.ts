@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { conversationErrorResponse, INVALID_CONVERSATION_INPUT } from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationService } from "@/lib/server/services/conversation.service"
 
@@ -21,7 +22,7 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
   const parsedBody = markReadSchema.safeParse(await req.json().catch(() => ({})))
   if (!parsedBody.success) {
     return NextResponse.json(
-      { error: "Invalid body", issues: parsedBody.error.flatten() },
+      { error: INVALID_CONVERSATION_INPUT, issues: parsedBody.error.flatten() },
       { status: 400 }
     )
   }
@@ -35,10 +36,6 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
       unreadCount: result.unreadCount,
     })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Failed to mark conversation as read"
-    return NextResponse.json(
-      { error: message },
-      { status: message === "Forbidden" ? 403 : message === "Conversation not found" ? 404 : 500 }
-    )
+    return conversationErrorResponse(error, 500)
   }
 })

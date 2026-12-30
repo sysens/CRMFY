@@ -35,7 +35,7 @@ export function RandevuPdfUploadResult({
       <div className="flex items-start gap-2 rounded-lg border border-green-500/20 bg-green-500/10 p-2">
         <CheckCircle2 size={iconSize} className="mt-0.5 shrink-0 text-green-500" />
         <p className={cn('font-semibold text-green-700 dark:text-green-400', isCompact ? 'text-[10px]' : textSize)}>
-          Muvaffaqiyatli!
+          Ma'lumotlar o'qildi
         </p>
       </div>
       <div className="rounded-lg border border-border bg-neutral-200 dark:bg-neutral-800 p-2">

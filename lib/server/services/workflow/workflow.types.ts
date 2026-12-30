@@ -167,6 +167,24 @@ export interface WorkflowFormRequestRecord {
   submittedByUserId: string | null
 }
 
+/** Javob kutayotgan approval yoki forma — hal qiluvchiga ko'rsatiladigan ko'rinishda. */
+export interface WorkflowPendingRequest {
+  kind: "approval" | "form"
+  id: string
+  workflowId: string
+  workflowName: string
+  entityType: string | null
+  entityId: string | null
+  entityTitle: string | null
+  title: string | null
+  description: string | null
+  targetUserId: string | null
+  targetOrgUnitId: string | null
+  targetUserName: string | null
+  requestedAt: Date
+  formSchema: JsonValue | null
+}
+
 export interface WorkflowExecutionFilters {
   workspaceId: string
   workflowId?: string
@@ -189,6 +207,9 @@ export interface WorkflowEntitySnapshot {
   branchId: string | null
   departmentId: string | null
   orgUnitId: string | null
+  /** Yozuvga bog'langan bitim (bitimning o'zi uchun — uning ID'si): mas'ul va vazifa shu bitimda saqlanadi */
+  dealId?: string | null
+  contactId?: string | null
   values: Record<string, JsonValue>
 }
 

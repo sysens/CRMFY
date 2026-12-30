@@ -28,8 +28,14 @@ async function fetchAccentConfig(url: string): Promise<ThemeAccentResponse> {
     credentials: "include",
   })
 
-  if (!response.ok) {
+  // Login/register sahifasi: 401 xato sifatida keshlansa, SWR kirgandan keyin menyu uchun qayta so'ramaydi
+  if (response.status === 401) {
     return {}
+  }
+
+  // "/api/me" keshi menyu bilan umumiy: bo'sh obyekt qaytarish undagi ma'lumotni o'chirib yuborardi
+  if (!response.ok) {
+    throw new Error(`/api/me ${response.status}`)
   }
 
   return (await response.json()) as ThemeAccentResponse
@@ -49,7 +55,6 @@ function applyAccentColor(color: string): void {
 export function ThemeAccentProvider({ children }: { children: ReactNode }) {
   const { data, mutate } = useSWR<ThemeAccentResponse>("/api/me", fetchAccentConfig, {
     revalidateOnFocus: false,
-    shouldRetryOnError: false,
   })
 
   const accentColor = normalizeAccentColor(data?.user?.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR)
@@ -60,7 +65,8 @@ export function ThemeAccentProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const handleProfileUpdated = () => {
-      void mutate(undefined, { revalidate: true })
+      // Argumentsiz: yangi javob kelguncha eski ma'lumot (menyu, rang, realtime) saqlanadi
+      void mutate()
     }
 
     window.addEventListener("crm:profile-updated", handleProfileUpdated)

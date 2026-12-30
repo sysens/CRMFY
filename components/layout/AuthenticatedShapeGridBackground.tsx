@@ -27,7 +27,7 @@ export function AuthenticatedShapeGridBackground() {
   useEffect(() => {
     const handleProfileUpdated = () => {
       // Serverdan qayta olish — PATCH bilan yangilangan data ni ko'rish uchun
-      void mutate(undefined, { revalidate: true })
+      void mutate()
     }
 
     window.addEventListener('crm:profile-updated', handleProfileUpdated)

@@ -147,9 +147,10 @@ export function useDashboardConfig() {
           method: 'POST',
           body: JSON.stringify({ layout: newConfig }),
         })
-        setConfig(newConfig)
         setConfigError(null)
         if (!options?.silent) {
+          // Jim saqlashda tartib ekranda allaqachon qo'llangan: kechikkan javob yangiroq tartibni bosib ketmasin
+          setConfig(newConfig)
           sileo.success({
             title: 'Dashboard ko\'rinishi saqlandi',
             position: 'top-center',

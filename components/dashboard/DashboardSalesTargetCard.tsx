@@ -1,5 +1,7 @@
 'use client'
 
+import Link from 'next/link'
+import useSWR from 'swr'
 import { motion } from 'framer-motion'
 import { CartesianGrid, Line, LineChart, XAxis } from 'recharts'
 import { Target } from 'lucide-react'
@@ -11,6 +13,13 @@ import type { TargetStats } from './types'
 
 const UZ_MONTH_SHORT_LABELS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn', 'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'] as const
 
+const TARGET_PERIOD_LABELS: Record<string, string> = {
+  monthly: 'Oylik',
+  quarterly: 'Choraklik',
+  yearly: 'Yillik',
+  custom: 'Boshqa davr',
+}
+
 const ROW_COLORS = ['#FF7A3F', '#2B7FFF', '#FF3F6C', '#9B5CFF', '#10B981', '#00B8DB']
 
 const chartConfig = {
@@ -18,7 +27,34 @@ const chartConfig = {
   target: { label: 'Reja', color: 'var(--muted-foreground)' },
 } satisfies ChartConfig
 
-export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: { stats: TargetStats | null; currency?: string }) {
+const fetchPermissions = async (url: string): Promise<{ permissions?: Record<string, Record<string, boolean>> }> => {
+  const res = await fetch(url, { credentials: 'include' })
+  if (!res.ok) throw new Error('Not ok')
+  return res.json()
+}
+
+/** Rejani workspace:manage (settings:edit) huquqi bor xodim o'rnatadi — havola faqat unga ko'rinadi. */
+function SetTargetLink() {
+  const { data } = useSWR('/api/me/permissions', fetchPermissions, { revalidateOnFocus: false, shouldRetryOnError: false })
+  if (!data?.permissions?.settings?.edit) return null
+
+  return (
+    <Link href="/settings?tab=workspace" className="inline-block text-xs font-semibold text-primary underline-offset-4 hover:underline">
+      Reja o&apos;rnatish
+    </Link>
+  )
+}
+
+export function DashboardSalesTargetCard({
+  stats,
+  currency: responseCurrency,
+  filtered = false,
+}: {
+  stats: TargetStats | null
+  currency?: string
+  /** Savdo filial/voronka bo'yicha cheklangan, reja esa yo'q */
+  filtered?: boolean
+}) {
   const currency = useDashboardCurrency(responseCurrency)
   const formatCurrency = (cents: number) => formatMoneyFromCents(cents, currency)
   const targetCents = stats?.targetCents ?? 0
@@ -33,6 +69,7 @@ export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: 
           <Target className="mx-auto h-8 w-8 text-neutral-500 dark:text-neutral-400 opacity-25" />
           <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi o&apos;rnatilmagan</p>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">Ushbu davr uchun reja topilmadi.</p>
+          <SetTargetLink />
         </div>
       </section>
     )
@@ -48,7 +85,7 @@ export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: 
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Savdo rejasi</p>
           <p className="mt-0.5 truncate text-[9px] font-bold uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
-            Reja / {stats.period}
+            {TARGET_PERIOD_LABELS[stats.period] ?? stats.period} / {formatChartTick(stats.startDate)} – {formatChartTick(stats.endDate)}
           </p>
         </div>
         <span className="rounded-full border border-border/70 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
@@ -59,7 +96,7 @@ export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: 
       <div className="grid grid-cols-[minmax(0,1fr)_50%] gap-3 border-b border-border/70 p-3">
         <div className="min-w-0">
           <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
-            Joriy davrdagi yopilgan savdo
+            Reja davridagi yopilgan savdo
           </p>
           <div className="mt-1.5 flex flex-wrap items-end gap-1.5">
             <p className="max-w-full truncate text-2xl font-black leading-none tracking-tight text-neutral-950 dark:text-neutral-50 sm:text-3xl">
@@ -105,14 +142,9 @@ export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: 
       </div>
 
       <div className="space-y-2 border-b border-border/70 px-3 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <p className="truncate text-xs font-semibold text-neutral-500 dark:text-neutral-400">
-            Maqsadga {formatCurrency(remainingCents)} qoldi.
-          </p>
-          <span className="shrink-0 rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
-            Ko'rish
-          </span>
-        </div>
+        <p className="truncate text-xs font-semibold text-neutral-500 dark:text-neutral-400">
+          {fulfillment >= 100 ? 'Maqsadga erishildi.' : `Maqsadga ${formatCurrency(remainingCents)} qoldi.`}
+        </p>
         <TargetProgressBar
           performers={stats.performers ?? []}
           targetCents={targetCents}
@@ -122,19 +154,19 @@ export function DashboardSalesTargetCard({ stats, currency: responseCurrency }: 
           <span>{Math.round(fulfillment)}% bajarildi</span>
           <span>Maqsad: {formatCurrency(targetCents)}</span>
         </div>
+        {filtered ? (
+          <p className="text-[10px] text-neutral-500 dark:text-neutral-400">
+            Reja barcha filial va voronkalar uchun, savdo esa faqat tanlangan filtr bo&apos;yicha.
+          </p>
+        ) : null}
       </div>
 
       <div className="px-3 py-3">
-        <div className="mb-2 flex items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-semibold text-neutral-950 dark:text-neutral-50">Xodimlar</p>
-            <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
-              Reja bajarilishi bo'yicha
-            </p>
-          </div>
-          <span className="rounded-full border border-border/70 px-2 py-0.5 text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
-            Ko'rish
-          </span>
+        <div className="mb-2">
+          <p className="text-xs font-semibold text-neutral-950 dark:text-neutral-50">Xodimlar</p>
+          <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
+            Reja bajarilishi bo'yicha
+          </p>
         </div>
         {stats.performers?.length ? (
           <div className="overflow-hidden rounded-xl border border-border/70">
@@ -256,8 +288,9 @@ function PerformerRow({
   )
 }
 
+/** `value` — workspace vaqtidagi kun (YYYY-MM-DD), brauzer mintaqasiga o'tkazilmaydi */
 function formatChartTick(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  return `${date.getDate()} ${UZ_MONTH_SHORT_LABELS[date.getMonth()] ?? ''}`.trim()
+  const [, month, day] = value.split('-').map(Number)
+  if (!month || !day) return value
+  return `${day} ${UZ_MONTH_SHORT_LABELS[month - 1] ?? ''}`.trim()
 }

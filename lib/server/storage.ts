@@ -38,6 +38,9 @@ function getS3Client() {
 
   _s3Client = new S3Client({
     region: "auto",
+    // R2: keep the checksum behaviour the SDK had before it started adding CRC32 to every request
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     credentials: {
       accessKeyId: R2_ACCESS_KEY_ID || "",
@@ -103,6 +106,25 @@ export function resolveStoredObjectKey(urlOrKey: string): string {
   } catch {
     return normalized
   }
+}
+
+/** Kalit joriy workspace'ga tegishlimi: server fayllarni o'z huquqi bilan o'qiydi, tekshiruvsiz begona fayl ochiladi */
+export function canReadStorageKey(key: string, workspaceId: string): boolean {
+  const normalizedKey = key.replace(/^\/+/, "")
+  // Defense-in-depth: ba'zi S3-mos storage'lar yo'lni normallashtiradi — `..`, backslash
+  // va boshqarish belgilari bo'lgan kalitlarni umuman qabul qilmaymiz.
+  if (
+    normalizedKey.split("/").some((segment) => segment === ".." || segment === ".") ||
+    normalizedKey.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(normalizedKey)
+  ) {
+    return false
+  }
+  return (
+    normalizedKey.startsWith(`uploads/${workspaceId}/`) ||
+    normalizedKey.startsWith(`avatars/${workspaceId}/`) ||
+    normalizedKey.startsWith("uploads/public/")
+  )
 }
 
 type StorageResponseBody = NonNullable<GetObjectCommandOutput["Body"]>

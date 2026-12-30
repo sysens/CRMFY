@@ -58,7 +58,7 @@ Threshold'lar buzilsa, K6 exit code 99 bilan chiqadi (CI integration uchun).
 
 100k RPS gacha chiqarish uchun:
 
-1. **PostgreSQL connection pool** — `DATABASE_URL` da `?connection_limit=100`
+1. **PostgreSQL connection pool** — env'da `DATABASE_CONNECTION_LIMIT=100`
    (yoki PgBouncer transaction mode).
 2. **Redis** — Bull queue uchun yetarli xotira (1GB+ recommended).
 3. **Next.js app** — bir nechta replica, `pm2` yoki Docker scale.

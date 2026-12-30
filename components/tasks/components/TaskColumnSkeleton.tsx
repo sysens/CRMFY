@@ -42,7 +42,7 @@ export function TaskColumnSkeleton() {
 export function TaskColumnsSkeletonLoader({ view }: { view: TaskView }) {
   const now = new Date()
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate()
-  const columnCount = view === 'day' ? 4 : view === 'week' ? 7 : daysInMonth
+  const columnCount = view === 'day' ? 5 : view === 'week' ? 7 : daysInMonth
 
   return (
     <div className="flex-1 overflow-x-auto bg-neutral-200/30 dark:bg-neutral-800/30">

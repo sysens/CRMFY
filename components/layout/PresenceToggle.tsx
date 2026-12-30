@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
 import { LogIn, Pause, Play, X } from 'lucide-react'
+import { toast } from 'sonner'
 import {
   Tooltip,
   TooltipContent,
@@ -28,6 +29,11 @@ const STATUS_CONFIG: Record<PresenceStatus, { label: string; color: string; dotC
   AWAY: { label: 'Band', color: 'text-amber-600 dark:text-amber-400', dotColor: 'bg-amber-500' },
   OFFLINE: { label: 'Ishda emas', color: 'text-neutral-500 dark:text-neutral-400', dotColor: 'bg-neutral-500/50' },
 }
+
+/** CRM ochiq qolib, xodim ketib qolgan bo'lsa, heartbeat to'xtaydi — aks holda u tun bo'yi liniyada turib, lid olaveradi */
+const IDLE_LIMIT_MS = 60 * 60 * 1000
+const ACTIVITY_EVENTS = ['pointermove', 'pointerdown', 'keydown'] as const
+const SAVE_FAILED_MESSAGE = "Holat saqlanmadi, qayta urinib ko'ring"
 
 function formatMinutes(minutes: number): string {
   const hours = Math.floor(minutes / 60)
@@ -75,10 +81,24 @@ export function PresenceToggle() {
   useEffect(() => {
     if (!pollingEnabled) return
 
-    fetchPresence()
-    // Poll every 60 seconds
-    const interval = setInterval(fetchPresence, 60000)
-    return () => clearInterval(interval)
+    let lastActivityAt = Date.now()
+    const isIdle = () => Date.now() - lastActivityAt > IDLE_LIMIT_MS
+    const markActive = () => {
+      const wasIdle = isIdle()
+      lastActivityAt = Date.now()
+      if (wasIdle) void fetchPresence()
+    }
+
+    void fetchPresence()
+    // Bu so'rov serverda "xodim shu yerda" belgisi ham (heartbeat)
+    const interval = setInterval(() => {
+      if (!isIdle()) void fetchPresence()
+    }, 60000)
+    ACTIVITY_EVENTS.forEach((event) => window.addEventListener(event, markActive, { passive: true }))
+    return () => {
+      clearInterval(interval)
+      ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, markActive))
+    }
   }, [fetchPresence, pollingEnabled])
 
   useEffect(() => {
@@ -105,9 +125,11 @@ export function PresenceToggle() {
         setPresence(data)
         setLastFetchedAt(Date.now())
         setPollingEnabled(true)
+        return
       }
+      toast.error(SAVE_FAILED_MESSAGE)
     } catch {
-      // Ignore
+      toast.error(SAVE_FAILED_MESSAGE)
     } finally {
       setLoading(false)
     }
@@ -130,7 +152,7 @@ export function PresenceToggle() {
         <TooltipTrigger asChild>
           <motion.button
             aria-label={primaryLabel}
-            className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 text-neutral-950 dark:text-neutral-50 shadow-sm backdrop-blur-xl transition hover:bg-neutral-200 dark:bg-neutral-800/80 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex size-10 items-center justify-center rounded-full border border-border/60 bg-neutral-50/75 dark:bg-neutral-900/60 text-neutral-950 dark:text-neutral-50 shadow-sm backdrop-blur-xl transition hover:bg-neutral-200 dark:hover:bg-neutral-800/80 disabled:cursor-not-allowed disabled:opacity-60"
             disabled={loading}
             initial={{ opacity: 0, scale: 0.88 }}
             animate={{ opacity: 1, scale: 1 }}
@@ -145,7 +167,8 @@ export function PresenceToggle() {
         <TooltipContent>
           <div className="space-y-1">
             <p>{config.label}</p>
-            <p>Bugun: {formatMinutes(presence?.totalMinutesToday ?? 0)}</p>
+            <p>Bugun: {formatMinutes(liveOnlineMinutes)}</p>
+            <p>Pauza: {formatMinutes(presence?.awayMinutesToday ?? 0)}</p>
           </div>
         </TooltipContent>
       </Tooltip>
@@ -184,7 +207,8 @@ export function PresenceToggle() {
           >
             <X className="h-4 w-4" />
           </button>
-          <div className="flex items-end gap-1 leading-none">
+          {/* Telefonda joy yo'q: raqamlar menyu tugmasini yopib qo'yardi */}
+          <div className="hidden items-end gap-1 leading-none sm:flex">
             <span className="mb-0.5 text-[11px] font-bold text-[#F5B400]">Timer</span>
             <span className="font-mono text-2xl font-semibold tabular-nums text-[#F5B400]">
               {formatTimer(timerMinutes)}

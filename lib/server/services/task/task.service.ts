@@ -11,7 +11,11 @@ import { logger } from "@/lib/server/logger"
 import { DateRangeStrategyFactory } from "./date-range-strategy"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { sendRealtimeNotification } from "@/lib/server/pusher"
+import {
+  NOTIFICATION_PUSH_SELECT,
+  pushStoredNotifications,
+  type NotificationPushRow,
+} from "@/lib/server/notifications"
 import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { addZonedDays, startOfZonedDay } from "@/lib/server/services/analytics/time-zone"
 import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
@@ -63,56 +67,6 @@ async function invalidateTaskDependentCaches(workspaceId: string) {
   await bumpDashboardCacheVersion(workspaceId)
 }
 
-type NotificationPushRow = {
-  id: string
-  workspaceId: string
-  userId: string
-  title: string
-  body: string
-  type: string
-  link: string | null
-  createdAt: Date
-}
-
-const NOTIFICATION_PUSH_SELECT = {
-  id: true,
-  workspaceId: true,
-  userId: true,
-  title: true,
-  body: true,
-  type: true,
-  link: true,
-  createdAt: true,
-} as const
-
-/**
- * DB'da saqlangan bildirishnomalarni foydalanuvchining shaxsiy kanaliga
- * `notification` hodisasi sifatida yuboradi (client faqat shu hodisani tinglaydi).
- */
-export async function pushStoredNotifications(rows: NotificationPushRow[]): Promise<void> {
-  await Promise.all(
-    rows.map(async (row) => {
-      try {
-        await sendRealtimeNotification(
-          row.workspaceId,
-          "notification",
-          {
-            id: row.id,
-            title: row.title,
-            body: row.body,
-            type: row.type,
-            link: row.link ?? undefined,
-            ts: row.createdAt.toISOString(),
-          },
-          { userId: row.userId }
-        )
-      } catch (error) {
-        logger.warn({ err: error, notificationId: row.id }, "[tasks] Failed to push realtime notification")
-      }
-    })
-  )
-}
-
 // --- Service Class ---
 
 export class TaskService {
@@ -129,7 +83,7 @@ export class TaskService {
       ...(leadId && { leadId }),
       ...(ownerId && { ownerId }),
       ...(isDone !== undefined && { isDone }),
-      ...(visibleToUserId && { AND: [buildTaskVisibilityWhere(visibleToUserId)] }),
+      AND: [repo.LIVE_PARENT_TASK_WHERE, ...(visibleToUserId ? [buildTaskVisibilityWhere(visibleToUserId)] : [])],
     }
 
     if (from || to) {
@@ -159,7 +113,7 @@ export class TaskService {
       workspaceId,
       isDone: false,
       deletedAt: null,
-      ...(visibleToUserId && { AND: [buildTaskVisibilityWhere(visibleToUserId)] }),
+      AND: [repo.LIVE_PARENT_TASK_WHERE, ...(visibleToUserId ? [buildTaskVisibilityWhere(visibleToUserId)] : [])],
     }
 
     const { buckets, totals } = await repo.findTaskBuckets(baseWhere, boundaries)
@@ -208,6 +162,13 @@ export class TaskService {
   ) {
     const { assigneeIds, ...data } = input
 
+    // Muddat surilsa, alohida berilmagan eslatma ham shu oraliqqa suriladi
+    if (data.dueAt && data.reminderAt === undefined && existing?.reminderAt) {
+      data.reminderAt = new Date(
+        existing.reminderAt.getTime() + data.dueAt.getTime() - existing.dueAt.getTime()
+      )
+    }
+
     const mutation: TaskUpdateMutationData = {
       ...data,
       assignees:
@@ -218,7 +179,7 @@ export class TaskService {
 
     // Eslatma vaqti o'zgarsa (yoki muddat o'zgarib, eslatma hali kelajakda bo'lsa)
     // eslatma qayta yuborilishi uchun reminderSent bayrog'ini tiklaymiz.
-    const reminderChanged = data.reminderAt !== undefined && !sameInstant(data.reminderAt, existing?.reminderAt)
+    const reminderChanged = input.reminderAt !== undefined && !sameInstant(input.reminderAt, existing?.reminderAt)
     const effectiveReminderAt = data.reminderAt !== undefined ? data.reminderAt : existing?.reminderAt ?? null
     const dueChanged = data.dueAt !== undefined && !sameInstant(data.dueAt, existing?.dueAt)
     if (
@@ -243,6 +204,7 @@ export class TaskService {
   }
 
   async complete(id: string, workspaceId: string, isDone: boolean) {
+    if (!isDone) await repo.silencePastReminders([id], workspaceId)
     await repo.updateTask(id, workspaceId, {
       isDone,
       doneAt: isDone ? new Date() : null,
@@ -339,6 +301,7 @@ export async function processTaskReminders(): Promise<number> {
       reminderSent: false,
       isDone: false,
       deletedAt: null,
+      ...repo.LIVE_PARENT_TASK_WHERE,
     },
     select: {
       id: true,

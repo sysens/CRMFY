@@ -5,6 +5,7 @@ import type {
   UniversityProgramGroup,
 } from './types'
 import { DEFAULT_PROGRAM_LANGUAGE } from './constants'
+import { parseMoneyInputToCents } from '@/lib/currency'
 
 function normalizeText(value: string | null | undefined): string {
   return (value ?? '').trim().replace(/\s+/g, ' ')
@@ -50,8 +51,9 @@ export function normalizeDegreeSelection(values: string[], fallback: string): st
   return uniqueValues.length > 0 ? uniqueValues : [fallback]
 }
 
-export function sanitizeNumericInput(value: string, maxLength: number): string {
-  return value.replace(/\D/g, '').slice(0, maxLength)
+/** Nuqta va vergul saqlanadi: tashlab yuborilsa "5000.50" 500050 ga aylanadi */
+export function sanitizeFeeInput(value: string, maxLength: number): string {
+  return value.replace(/[^\d.,]/g, '').slice(0, maxLength)
 }
 
 function normalizeProgramLanguageKey(value: string): string {
@@ -99,29 +101,27 @@ export function sanitizeDurationInput(value: string, maxLength: number): string 
   return (normalizedMatch?.[0] ?? '').slice(0, maxLength)
 }
 
-export function parseDurationYears(value: string): number {
-  const normalizedValue = value.trim().replace(',', '.')
-  const parsed = Number.parseFloat(normalizedValue)
-  if (!Number.isFinite(parsed)) {
-    return 4
+/** Bo'sh yoki 0.5-10 oralig'idan tashqari qiymat uchun null: forma xato ko'rsatadi, qiymatni o'zgartirmaydi */
+export function parseDurationYears(value: string): number | null {
+  const parsed = Number.parseFloat(value.trim().replace(',', '.'))
+  if (!Number.isFinite(parsed) || parsed < 0.5 || parsed > 10) {
+    return null
   }
 
-  const clampedValue = Math.min(10, Math.max(0.5, parsed))
-  return Number(clampedValue.toFixed(1))
+  return Number(parsed.toFixed(1))
 }
 
+/**
+ * Nuqta yoki verguldan keyin uch xona — minglik, oxirgi 1-2 xona — kasr. Bazada butun son saqlanadi, shuning uchun
+ * yaxlitlanadi. Bo'sh yoki tushunarsiz qiymat uchun null.
+ */
 export function parseTuitionFee(value: string): number | null {
-  const trimmedValue = value.trim()
-  if (!trimmedValue) {
+  if (!value.trim()) {
     return null
   }
 
-  const parsed = Number.parseInt(trimmedValue, 10)
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    return null
-  }
-
-  return parsed
+  const cents = parseMoneyInputToCents(value.replace(/[.,](?=\d{3}(?!\d))/g, ''))
+  return cents === null ? null : Math.round(cents / 100)
 }
 
 export function createEmptyProgramGroup(fallbackDegreeName: string): ProgramGroupDraft {
@@ -157,8 +157,8 @@ export function flattenProgramGroupsForCreate(
         durationYears: program.durationYears,
         tuitionFee: program.tuitionFee ?? null,
         currency: program.currency,
-        description: normalizeText(program.description) || null,
-        requirements: normalizeText(program.requirements) || null,
+        description: program.description?.trim() || null,
+        requirements: program.requirements?.trim() || null,
         isActive: program.isActive,
       }))
     )

@@ -1,7 +1,8 @@
 // Check Telegram accounts in database
 import { PrismaClient } from '@prisma/client'
+import { createPgAdapter } from '../lib/server/db/adapter'
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 interface TelegramCredentials {
   phone?: string

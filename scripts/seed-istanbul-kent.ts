@@ -1,6 +1,8 @@
 import { PrismaClient } from "@prisma/client"
 
-const prisma = new PrismaClient({ datasourceUrl: process.env.DIRECT_URL || process.env.DATABASE_URL })
+import { createPgAdapter } from "../lib/server/db/adapter"
+
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DIRECT_URL || process.env.DATABASE_URL) })
 
 // Seed qaysi admin workspace'iga yozilishini env orqali tanlang (repo'da hardcoded email yo'q).
 function requireAdminEmail(): string {

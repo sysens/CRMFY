@@ -1,11 +1,10 @@
-import { PrismaClientKnownRequestError, type JsonObject } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError, type JsonObject } from "@prisma/client/runtime/client"
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { broadcastRealtime } from "@/lib/server/realtime"
-import { telegramMediaQueue } from "@/lib/server/queue"
 import type { TelegramMessage } from "./types"
 import { getMediaInfo } from "./media"
 import { logger } from "@/lib/server/logger"
@@ -110,6 +109,13 @@ export async function findOrCreateContact(
       },
     })
 
+    await emitEvent({
+      name: "lead.created",
+      workspaceId,
+      entityType: TimelineEntityType.lead,
+      entityId: lead.id,
+      payload: { leadId: lead.id, source: "telegram", status: lead.status, contactId: contact.id, actorUserId: null },
+    })
     broadcastRealtime(workspaceId, {
       type: "lead.created",
       payload: { leadId: lead.id, name: contactName, source: "Telegram" },
@@ -181,7 +187,8 @@ export async function saveIncomingMessage(params: {
         externalMessageId,
         mediaGroupId: message.media_group_id,
         text,
-        mediaUrl: mediaInfo ? `pending:${mediaInfo.fileId}` : null,
+        // shortcut: bot files are shown as unavailable, download them with getFile once a bot token is stored
+        mediaUrl: null,
         mediaType: mediaInfo?.mediaType || null,
         status: MessageStatus.sent,
         createdAt: messageAt,
@@ -211,22 +218,6 @@ export async function saveIncomingMessage(params: {
       slaStatus: "ok",
     },
   })
-
-  if (mediaInfo) {
-    try {
-      await telegramMediaQueue.add("process-media", {
-        channelAccountId: accountId,
-        workspaceId,
-        conversationId: conversation.id,
-        messageId: savedMessage.id,
-        fileId: mediaInfo.fileId,
-        fileName: `${workspaceId}/telegram/${mediaInfo.fileName}`,
-        mediaType: mediaInfo.mediaType,
-      })
-    } catch (error) {
-      logger.error({ err: error }, "Failed to add media to queue")
-    }
-  }
 
   // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
   await ensureLeadForConversation({

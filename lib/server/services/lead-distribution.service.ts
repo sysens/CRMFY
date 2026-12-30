@@ -9,7 +9,7 @@
  * (round-robin) tartibini ta'minlaydi.
  */
 
-import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { emitEvent, emitLeadStatusChanged, recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
@@ -108,28 +108,36 @@ export async function requeueLeadForDistribution(params: {
  * online operator'lardan biriga round-robin tarzida biriktiradi.
  *
  * Idempotent: lid allaqachon biriktirilgan bo'lsa, hech narsa qilmaydi.
+ *
+ * `robot` — lid roboti o'z sozlamasi bilan chaqirganda: inbox rejimidan qat'i nazar,
+ * istalgan ustundagi egasiz lid biriktiriladi.
  */
 export async function distributeUnassignedLead(params: {
   workspaceId: string
   leadId: string
+  robot?: { roleName: string; orgUnitId?: string; requireOnline: boolean }
 }): Promise<DistributeLeadResult> {
+  const { robot } = params
   const workspace = await repository.findLeadDistributionWorkspace(params.workspaceId)
 
-  if (workspace?.inboxRoutingMode !== "centralized") {
+  if (!robot && workspace?.inboxRoutingMode !== "centralized") {
     return { status: "mode_off" }
   }
 
   const lead = await repository.findUnassignedLeadForDistribution(
     params.workspaceId,
-    params.leadId
+    params.leadId,
+    Boolean(robot)
   )
   if (!lead) {
     return { status: "lead_not_eligible" }
   }
 
   // Targeted rol bo'yicha xodimlarni navbat tartibida olamiz
-  const roleName = workspace.leadDistributionRoleName?.trim() || "Operator"
-  const members = await repository.listLeadDistributionMembers(params.workspaceId, roleName)
+  const roleName = robot?.roleName ?? (workspace?.leadDistributionRoleName?.trim() || "Operator")
+  const requireOnline = robot?.requireOnline ?? workspace?.leadDistributionRequireOnline ?? true
+  const via = robot ? "automation" : "centralized_inbox_routing"
+  const members = await repository.listLeadDistributionMembers(params.workspaceId, roleName, robot?.orgUnitId)
 
   if (members.length === 0) {
     await logSkip(params.workspaceId, params.leadId, "no_members", roleName)
@@ -138,7 +146,7 @@ export async function distributeUnassignedLead(params: {
 
   // Online filter
   let eligible = members
-  if (workspace.leadDistributionRequireOnline) {
+  if (requireOnline) {
     const onlineUserIds = await repository.listOnlineLeadDistributionUserIds(
       params.workspaceId,
       members.map((member) => member.userId)
@@ -158,8 +166,10 @@ export async function distributeUnassignedLead(params: {
     workspaceId: params.workspaceId,
     leadId: lead.id,
     roleName,
-    requireOnline: workspace.leadDistributionRequireOnline,
+    requireOnline,
     assignedAt,
+    orgUnitId: robot?.orgUnitId,
+    anyStatus: Boolean(robot),
   })
 
   if (!assignment) {
@@ -176,37 +186,20 @@ export async function distributeUnassignedLead(params: {
     payload: {
       assignedUserId: selectedMember.userId,
       roleName,
-      requireOnline: workspace.leadDistributionRequireOnline,
-      via: "centralized_inbox_routing",
+      requireOnline,
+      via,
     },
   })
 
-  // Frontend real-time uchun event
-  await emitEvent({
-    name: "lead.owner_changed",
+  await announceLeadOwner({
     workspaceId: params.workspaceId,
-    entityType: TimelineEntityType.lead,
-    entityId: lead.id,
-    payload: {
-      ownerId: selectedMember.userId,
-      previousOwnerId: null,
-      status: "NEW",
-      previousStatus: "UNASSIGNED",
-      via: "centralized_inbox_routing",
-    },
-  })
-
-  await broadcastRealtime(params.workspaceId, {
-    type: "lead.updated",
-    payload: {
-      leadId: lead.id,
-      ownerId: selectedMember.userId,
-      previousOwnerId: null,
-      status: "NEW",
-      previousStatus: "UNASSIGNED",
-      via: "centralized_inbox_routing",
-      sourceTs: assignedAt.getTime(),
-    },
+    leadId: lead.id,
+    ownerId: selectedMember.userId,
+    previousOwnerId: null,
+    previousStatus: assignment.lead.status,
+    status: assignment.status,
+    via,
+    assignedAt,
   })
 
   logger.info(
@@ -214,7 +207,63 @@ export async function distributeUnassignedLead(params: {
     "[lead-distribution] Lead distributed via round-robin"
   )
 
-  return { status: "assigned", assignedUserId: selectedMember.userId, newStatus: "NEW" }
+  return { status: "assigned", assignedUserId: selectedMember.userId, newStatus: assignment.status }
+}
+
+/** Lid robotining "mas'ul biriktirish" amali: aniq xodimga. Lid topilmasa null. */
+export async function assignLeadToUser(params: {
+  workspaceId: string
+  leadId: string
+  userId: string
+}): Promise<{ previousOwnerId: string | null } | null> {
+  const assignedAt = new Date()
+  const change = await repository.assignLeadToUser({ ...params, assignedAt })
+  if (!change) return null
+
+  await announceLeadOwner({
+    workspaceId: params.workspaceId,
+    leadId: params.leadId,
+    ownerId: params.userId,
+    ...change,
+    via: "automation",
+    assignedAt,
+  })
+  return { previousOwnerId: change.previousOwnerId }
+}
+
+async function announceLeadOwner(input: {
+  workspaceId: string
+  leadId: string
+  ownerId: string
+  previousOwnerId: string | null
+  status: string
+  previousStatus: string
+  via: string
+  assignedAt: Date
+}): Promise<void> {
+  const { workspaceId, leadId, assignedAt, ...change } = input
+
+  // Frontend real-time uchun event
+  await emitEvent({
+    name: "lead.owner_changed",
+    workspaceId,
+    entityType: TimelineEntityType.lead,
+    entityId: leadId,
+    payload: change,
+  })
+  // Ustun robotlari shu hodisadan ishga tushadi (owner_changed navbatga tushmaydi).
+  await emitLeadStatusChanged({
+    workspaceId,
+    leadId,
+    fromStatus: change.previousStatus,
+    toStatus: change.status,
+    actorUserId: null,
+  })
+
+  await broadcastRealtime(workspaceId, {
+    type: "lead.updated",
+    payload: { leadId, ...change, sourceTs: assignedAt.getTime() },
+  })
 }
 
 export async function drainUnassignedLeads(params: {

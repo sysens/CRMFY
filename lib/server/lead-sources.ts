@@ -1,18 +1,32 @@
 import { Prisma } from "@prisma/client"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 import { prisma } from "./db"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
+/** Kirill harflari ham saqlanadi, aks holda "Реклама 1" va "Сайт 1" bitta "1" slugiga tushib qoladi */
 export function slugifyLeadSource(input: string): string {
   return input
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
+    // \p{Lm} — oʻ/gʻ dagi tutuq belgisi: oddiy apostrof kabi ajratuvchi
+    .replace(/(?:[^\p{L}\p{N}]|\p{Lm})+/gu, "-")
     .replace(/^-+|-+$/g, "")
 }
 
+/** Slug bo'yicha manba: avval tirik qator, bo'lmasa eng so'nggi o'chirilgani */
+export function findLeadSourceIncludingDeleted(workspaceId: string, slug: string, db: DbClient = prisma) {
+  return db.leadSource.findFirst({
+    where: { workspaceId, slug },
+    orderBy: { deletedAt: { sort: "desc", nulls: "first" } },
+  })
+}
+
+/**
+ * Kanallar uchun manbani topadi yoki yaratadi. Admin sozlamada o'zgartirgan nom va
+ * faollik saqlanadi; o'chirilgan manba faqat tiklanadi (nofaol holicha).
+ */
 export async function ensureLeadSource(
   workspaceId: string,
   slug: string,
@@ -20,19 +34,13 @@ export async function ensureLeadSource(
   db: DbClient = prisma,
 ) {
   const normalizedSlug = slugifyLeadSource(slug)
-  const existing = await db.leadSource.findFirst({ where: { workspaceId, slug: normalizedSlug } })
+  const existing = await findLeadSourceIncludingDeleted(workspaceId, normalizedSlug, db)
   if (existing) {
-    if (existing.deletedAt || !existing.active || (name && existing.name !== name)) {
-      return db.leadSource.update({
-        where: { id: existing.id, workspaceId },
-        data: {
-          deletedAt: null,
-          active: true,
-          name: name ?? existing.name,
-        },
-      })
-    }
-    return existing
+    if (!existing.deletedAt) return existing
+    return db.leadSource.update({
+      where: { id: existing.id, workspaceId },
+      data: { deletedAt: null },
+    })
   }
 
   try {

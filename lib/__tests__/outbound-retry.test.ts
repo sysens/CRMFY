@@ -2,8 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   messageFindFirst: vi.fn(),
+  messageCount: vi.fn(),
+  queueAdd: vi.fn(),
+  queue: {} as { onAbandoned?: (data: Record<string, string>) => Promise<void> },
+  getWhatsAppClient: vi.fn(),
+  sendWhatsAppMessage: vi.fn(),
+  isWhatsAppServiceConfigured: vi.fn(() => false),
+  sendWhatsAppMessageViaService: vi.fn(),
   messageUpdate: vi.fn(),
   messageUpdateMany: vi.fn(),
+  messageDeleteMany: vi.fn(),
   conversationUpdateMany: vi.fn(),
   redisSet: vi.fn(),
   redisGet: vi.fn(),
@@ -19,8 +27,10 @@ vi.mock("@/lib/server/db", () => ({
   prisma: {
     message: {
       findFirst: mocks.messageFindFirst,
+      count: mocks.messageCount,
       update: mocks.messageUpdate,
       updateMany: mocks.messageUpdateMany,
+      deleteMany: mocks.messageDeleteMany,
     },
     conversation: {
       updateMany: mocks.conversationUpdateMany,
@@ -51,7 +61,19 @@ vi.mock("@/lib/server/realtime", () => ({
 }))
 
 vi.mock("@/lib/server/queue", () => ({
-  createQueue: () => ({ add: vi.fn() }),
+  createQueue: (_name: string, options: typeof mocks.queue) => {
+    Object.assign(mocks.queue, options)
+    return { add: mocks.queueAdd }
+  },
+  JobDeferredError: class JobDeferredError extends Error {
+    constructor(
+      reason: string,
+      readonly delayMs: number
+    ) {
+      super(reason)
+      this.name = "JobDeferredError"
+    }
+  },
 }))
 
 vi.mock("@/lib/server/telegram", () => ({
@@ -60,14 +82,14 @@ vi.mock("@/lib/server/telegram", () => ({
 
 vi.mock("@/lib/server/whatsapp-client", () => ({
   createWhatsAppClient: vi.fn(),
-  getConnectedClient: vi.fn(),
-  sendWhatsAppMessage: vi.fn(),
+  getConnectedClient: mocks.getWhatsAppClient,
+  sendWhatsAppMessage: mocks.sendWhatsAppMessage,
   waitForWhatsAppClientConnected: vi.fn(),
 }))
 
 vi.mock("@/lib/server/whatsapp-service", () => ({
-  isWhatsAppServiceConfigured: () => false,
-  sendWhatsAppMessageViaService: vi.fn(),
+  isWhatsAppServiceConfigured: mocks.isWhatsAppServiceConfigured,
+  sendWhatsAppMessageViaService: mocks.sendWhatsAppMessageViaService,
 }))
 
 vi.mock("@/lib/server/whatsapp-accounts", () => ({
@@ -121,7 +143,7 @@ function context(attempt: number, maxAttempts = 3) {
     maxAttempts,
     isFinalAttempt: attempt >= maxAttempts,
     isStepCompleted: () => false,
-    markStepCompleted: () => {},
+    markStepCompleted: async () => {},
   }
 }
 
@@ -132,6 +154,7 @@ describe("processOutboundMessage retries", () => {
     mocks.redisGet.mockResolvedValue(null)
     mocks.redisDel.mockResolvedValue(1)
     mocks.redisEval.mockResolvedValue(1)
+    mocks.messageCount.mockResolvedValue(0)
     mocks.messageUpdate.mockResolvedValue({})
     mocks.messageUpdateMany.mockResolvedValue({ count: 1 })
     mocks.conversationUpdateMany.mockResolvedValue({ count: 1 })
@@ -164,6 +187,179 @@ describe("processOutboundMessage retries", () => {
     })
   })
 
+  it.each([
+    ["the provider is unreachable", Object.assign(new Error("fetch failed"), { cause: { code: "ECONNREFUSED" } })],
+    ["the WhatsApp client is offline", Object.assign(new Error("WhatsApp service error"), { status: 503 })],
+    ["the provider rate limits", Object.assign(new Error("slow down"), { status: 429 })],
+  ])("keeps retrying after the third attempt while %s", async (_case, error) => {
+    mocks.messageFindFirst.mockResolvedValue(buildMessage())
+    mocks.sendTelegramMessage.mockRejectedValue(error)
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await expect(processOutboundMessage(job, context(7, 8))).rejects.toBe(error)
+
+    expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+  })
+
+  it("stops after three attempts when the message may have been delivered", async () => {
+    mocks.messageFindFirst.mockResolvedValue(buildMessage())
+    mocks.sendTelegramMessage.mockRejectedValue(new Error("timed out"))
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await expect(processOutboundMessage(job, context(2, 8))).rejects.toThrow("timed out")
+    expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+
+    await expect(processOutboundMessage(job, context(3, 8))).resolves.toBeUndefined()
+    expect(mocks.messageUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: "failed" } })
+    )
+  })
+
+  it("waits for an older pending message of the same chat", async () => {
+    mocks.messageFindFirst.mockResolvedValue(buildMessage())
+    mocks.messageCount.mockResolvedValue(1)
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await expect(processOutboundMessage(job, context(8, 8))).rejects.toMatchObject({
+      name: "JobDeferredError",
+      delayMs: 5_000,
+    })
+
+    expect(mocks.sendTelegramMessage).not.toHaveBeenCalled()
+    expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+    expect(mocks.messageCount).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        workspaceId: "ws-1",
+        conversationId: "conv-1",
+        direction: "out",
+        status: "pending",
+        createdAt: { gte: expect.any(Date) },
+        OR: [
+          { createdAt: { lt: new Date("2026-10-01T10:00:00.000Z") } },
+          { createdAt: new Date("2026-10-01T10:00:00.000Z"), id: { lt: "msg-1" } },
+        ],
+      }),
+    })
+  })
+
+  it("rechecks sooner when the message was written a moment ago", async () => {
+    mocks.messageFindFirst.mockResolvedValue({ ...buildMessage(), createdAt: new Date() })
+    mocks.messageCount.mockResolvedValue(1)
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await expect(processOutboundMessage(job, context(1))).rejects.toMatchObject({
+      name: "JobDeferredError",
+      delayMs: 1_000,
+    })
+  })
+
+  it("does not send again after the WhatsApp service stopped answering", async () => {
+    const message = buildMessage()
+    message.conversation.channelAccount.provider = "whatsapp"
+    mocks.messageFindFirst.mockResolvedValue(message)
+    mocks.isWhatsAppServiceConfigured.mockReturnValueOnce(true)
+    mocks.sendWhatsAppMessageViaService.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"))
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await processOutboundMessage(job, context(1))
+
+    expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+      where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
+      data: { status: "failed" },
+    })
+  })
+
+  it("sends the text of a direct Instagram attachment after the file", async () => {
+    const message = buildMessage()
+    Object.assign(message.conversation.channelAccount, { provider: "instagram", externalId: "ig-1", accessTokenEncrypted: "t" })
+    mocks.messageFindFirst.mockResolvedValue({ ...message, mediaUrl: "https://cdn.example.uz/p.jpg", mediaType: "image/jpeg" })
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ message_id: "ig-msg-1" }))
+    fetchMock.mockResolvedValueOnce(Response.json({ message_id: "ig-msg-1" }))
+    fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await processOutboundMessage(job, context(1))
+    vi.unstubAllGlobals()
+
+    expect(fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)).message)).toEqual([
+      expect.objectContaining({ attachment: expect.objectContaining({ type: "image" }) }),
+      { text: "salom" },
+    ])
+    expect(mocks.messageUpdate).toHaveBeenCalledWith({
+      where: { id: "msg-1" },
+      data: { status: "sent", externalMessageId: "ig-msg-1" },
+    })
+  })
+
+  it("marks a message failed when it cannot be queued", async () => {
+    mocks.queueAdd.mockRejectedValueOnce(new Error("redis down"))
+
+    const { enqueueOutboundMessage } = await import("@/lib/server/outbound")
+    await expect(enqueueOutboundMessage(job)).rejects.toThrow("redis down")
+
+    expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+      where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
+      data: { status: "failed" },
+    })
+  })
+
+  describe("when the worker died on the last attempt", () => {
+    it("marks the message failed", async () => {
+      mocks.messageFindFirst.mockResolvedValue(buildMessage())
+
+      await import("@/lib/server/outbound")
+      await mocks.queue.onAbandoned?.(job)
+
+      expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
+        where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
+        data: { status: "failed" },
+      })
+    })
+
+    it("records it as sent when the provider had already taken it", async () => {
+      mocks.messageFindFirst.mockResolvedValue(buildMessage())
+      mocks.redisGet.mockResolvedValue({ externalMessageId: "777" })
+
+      await import("@/lib/server/outbound")
+      await mocks.queue.onAbandoned?.(job)
+
+      expect(mocks.messageUpdate).toHaveBeenCalledWith({
+        where: { id: "msg-1" },
+        data: { status: "sent", externalMessageId: "777" },
+      })
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+    })
+
+    it("leaves a message that is no longer pending alone", async () => {
+      mocks.messageFindFirst.mockResolvedValue(buildMessage({ status: "sent" }))
+
+      await import("@/lib/server/outbound")
+      await mocks.queue.onAbandoned?.(job)
+
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+      expect(mocks.broadcastRealtime).not.toHaveBeenCalled()
+    })
+  })
+
+  it("sends a WhatsApp Web document under its own file name", async () => {
+    const message = buildMessage()
+    message.conversation.channelAccount.provider = "whatsapp"
+    const mediaUrl = "https://files.example.com/uploads/ws-1/a1b2/Shartnoma%201.pdf"
+    mocks.messageFindFirst.mockResolvedValue({ ...message, mediaUrl, mediaType: "application/pdf" })
+    mocks.getWhatsAppClient.mockResolvedValue({})
+    mocks.sendWhatsAppMessage.mockResolvedValue({ key: { id: "wa-1" } })
+
+    const { processOutboundMessage } = await import("@/lib/server/outbound")
+    await processOutboundMessage(job, context(1))
+
+    expect(mocks.sendWhatsAppMessage).toHaveBeenCalledWith("acc-1", "chat-1", "salom", {
+      url: mediaUrl,
+      mediaType: "application/pdf",
+      fileName: "Shartnoma 1.pdf",
+    })
+  })
+
   it("fails a disconnected account permanently without retrying", async () => {
     mocks.messageFindFirst.mockResolvedValue(buildMessage({ accountStatus: "disconnected" }))
 
@@ -183,6 +379,8 @@ describe("processOutboundMessage retries", () => {
     const { processOutboundMessage } = await import("@/lib/server/outbound")
     await processOutboundMessage(job, context(1))
 
+    // telegram-service recognises a repeated send by the CRM message id.
+    expect(mocks.sendTelegramMessage).toHaveBeenCalledWith("acc-1", "chat-1", "salom", "msg-1", undefined)
     expect(mocks.redisSet).toHaveBeenCalledWith(
       "outbound:sent:msg-1",
       JSON.stringify({ externalMessageId: "777" }),
@@ -203,8 +401,9 @@ describe("processOutboundMessage retries", () => {
     expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
   })
 
-  it("reconciles a P2002 on externalMessageId (echo row exists) as sent", async () => {
+  it("reconciles a P2002 on externalMessageId as sent and drops the duplicate echo row", async () => {
     mocks.messageFindFirst.mockResolvedValue(buildMessage())
+    mocks.messageDeleteMany.mockResolvedValue({ count: 1 })
     mocks.sendTelegramMessage.mockResolvedValue({ id: "local-1", externalMessageId: "777" })
     mocks.messageUpdate
       .mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }))
@@ -213,9 +412,12 @@ describe("processOutboundMessage retries", () => {
     const { processOutboundMessage } = await import("@/lib/server/outbound")
     await processOutboundMessage(job, context(1))
 
+    expect(mocks.messageDeleteMany).toHaveBeenCalledWith({
+      where: { workspaceId: "ws-1", conversationId: "conv-1", externalMessageId: "777", direction: "out" },
+    })
     expect(mocks.messageUpdate).toHaveBeenLastCalledWith({
       where: { id: "msg-1" },
-      data: { status: "sent" },
+      data: { status: "sent", externalMessageId: "777" },
     })
     expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
   })

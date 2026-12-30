@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 const workspaceFindUnique = vi.fn()
 const conversationUpsert = vi.fn()
@@ -23,7 +23,6 @@ vi.mock("@/lib/server/lead-sources", () => ({ ensureLeadSource: vi.fn() }))
 vi.mock("@/lib/server/services/inbox-lead-bridge", () => ({ ensureLeadForConversation }))
 vi.mock("@/lib/server/events", () => ({ emitEvent, recordTimelineEvent }))
 vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime }))
-vi.mock("@/lib/server/queue", () => ({ telegramMediaQueue: { add: vi.fn() } }))
 
 const baseParams = {
   workspaceId: "ws-1",
@@ -85,6 +84,17 @@ describe("telegram webhook saveIncomingMessage unread counter", () => {
     expect(conversationUpdate).not.toHaveBeenCalled()
     expect(emitEvent).not.toHaveBeenCalled()
     expect(broadcastRealtime).not.toHaveBeenCalled()
+  })
+
+  it("stores bot media as unavailable instead of a download that never finishes", async () => {
+    const { saveIncomingMessage } = await import("@/lib/server/services/telegram/messaging")
+
+    await saveIncomingMessage({
+      ...baseParams,
+      message: { ...baseParams.message, photo: [{ file_id: "bot-file", width: 1, height: 1 }] },
+    } as never)
+
+    expect(messageCreate.mock.calls[0]?.[0].data).toMatchObject({ mediaUrl: null, mediaType: "image/jpeg" })
   })
 
   it("does not increment unread when the insert fails", async () => {

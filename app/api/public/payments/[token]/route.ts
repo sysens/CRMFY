@@ -81,11 +81,14 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 
   const expired = paymentLink.expiresAt ? paymentLink.expiresAt.getTime() < Date.now() : false
-  const disabled = paymentLink.status === "paid" || expired
+  const cancelled = paymentLink.status === "cancelled"
+  const disabled = paymentLink.status === "paid" || expired || cancelled
   const title = escapeHtml(paymentLink.title)
   const description = paymentLink.description ? `<p>${escapeHtml(paymentLink.description)}</p>` : ""
-  const status = expired ? "Muddati tugagan" : paymentLink.status === "paid" ? "To‘langan" : "To‘lov kutilmoqda"
-  const buttonText = paymentLink.status === "paid" ? "To‘langan" : expired ? "Havola yopilgan" : "Test to‘lovni yakunlash"
+  const status = cancelled
+    ? "Bekor qilingan"
+    : expired ? "Muddati tugagan" : paymentLink.status === "paid" ? "To‘langan" : "To‘lov kutilmoqda"
+  const buttonText = paymentLink.status === "paid" ? "To‘langan" : disabled ? "Havola yopilgan" : "Test to‘lovni yakunlash"
   const actionHtml = isPublicPaymentTestModeEnabled()
     ? `<form method="post">
             <button type="submit"${disabled ? " disabled" : ""}>${escapeHtml(buttonText)}</button>
@@ -172,6 +175,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   if (!paymentLink.dealId) return NextResponse.json({ error: "Payment link is not linked to a deal" }, { status: 409 })
   if (paymentLink.expiresAt && paymentLink.expiresAt.getTime() < Date.now()) {
     return NextResponse.json({ error: "Payment link expired" }, { status: 410 })
+  }
+  if (paymentLink.status === "cancelled") {
+    return NextResponse.json({ error: "Payment link cancelled" }, { status: 410 })
   }
   if (paymentLink.status === "paid") return NextResponse.json({ ok: true, status: "paid" })
 

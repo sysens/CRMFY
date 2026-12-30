@@ -13,7 +13,6 @@ interface AddStageDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   pipelines: Pipeline[]
-  pipelineNames: Record<string, string>
   selectedPipelineId: string | null
   onSelectedPipelineIdChange: (id: string | null) => void
   name: string
@@ -30,7 +29,6 @@ export function AddStageDialog({
   open,
   onOpenChange,
   pipelines,
-  pipelineNames,
   selectedPipelineId,
   onSelectedPipelineIdChange,
   name,
@@ -50,15 +48,15 @@ export function AddStageDialog({
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label>Voronka</Label>
+            <Label htmlFor="new-stage-pipeline">Voronka</Label>
             <Select value={selectedPipelineId ?? ''} onValueChange={(v) => onSelectedPipelineIdChange(v || null)}>
-              <SelectTrigger>
+              <SelectTrigger id="new-stage-pipeline">
                 <SelectValue placeholder="Voronkani tanlang" />
               </SelectTrigger>
               <SelectContent>
                 {pipelines.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {(pipelineNames[p.id] ?? p.name) +
+                    {p.name +
                       (p.orgUnit?.name
                         ? ` · ${p.orgUnit.name}`
                         : p.department?.name
@@ -70,25 +68,26 @@ export function AddStageDialog({
             </Select>
           </div>
           <div className="space-y-2">
-            <Label>Bosqich nomi</Label>
-            <Input value={name} onChange={(e) => onNameChange(e.target.value)} placeholder="Bosqich nomi" />
+            <Label htmlFor="new-stage-name">Bosqich nomi</Label>
+            <Input id="new-stage-name" value={name} onChange={(e) => onNameChange(e.target.value)} placeholder="Bosqich nomi" />
           </div>
           <div className="space-y-2">
-            <Label>Rang</Label>
+            <Label htmlFor="new-stage-color">Rang</Label>
             <div className="flex items-center gap-2">
               <input
+                id="new-stage-color"
                 type="color"
                 value={color}
                 onChange={(e) => onColorChange(e.target.value)}
                 className="h-10 w-14 rounded border border-border bg-neutral-50 dark:bg-neutral-950 cursor-pointer"
               />
-              <Input value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
+              <Input aria-label="Rang kodi" value={color} onChange={(e) => onColorChange(e.target.value)} className="font-mono w-24" />
             </div>
           </div>
           <div className="space-y-2">
-            <Label>Kategoriya</Label>
+            <Label htmlFor="new-stage-type">Kategoriya</Label>
             <Select value={stageType} onValueChange={(v) => onStageTypeChange(v as StageType)}>
-              <SelectTrigger>
+              <SelectTrigger id="new-stage-type">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

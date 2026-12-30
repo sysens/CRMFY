@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2, Save, User as UserIcon, Building2 } from 'lucide-react'
+import { Loader2, RefreshCw, Save, User as UserIcon, Building2 } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@/lib/client/api'
@@ -27,15 +27,18 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const [workspaceName, setWorkspaceName] = useState('')
   const [userName, setUserName] = useState('')
   const [userEmail, setUserEmail] = useState('')
+  const [savedEmail, setSavedEmail] = useState('')
   const [password, setPassword] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
+  const [telegramChatId, setTelegramChatId] = useState('')
   const [backgroundImageUrl, setBackgroundImageUrl] = useState('')
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR)
   const [uploading, setUploading] = useState(false)
   const [backgroundUploading, setBackgroundUploading] = useState(false)
   
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   const [, setError] = useState<string | null>(null)
 
@@ -46,20 +49,17 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       : (userRole && normalizedUserRole !== 'custom'
           ? userRole
           : 'Rol biriktirilmagan')
+  const currentPasswordRequired =
+    Boolean(password) || userEmail.trim().toLowerCase() !== savedEmail.toLowerCase()
 
   useEffect(() => {
     void loadData()
   }, [])
 
-  const persistDashboardBackground = async (nextUrl: string | null) => {
-    await api.request("/api/me", {
-      method: "PATCH",
-      body: JSON.stringify({
-        dashboardConfig: {
-          backgroundImageUrl: nextUrl?.trim() ? nextUrl.trim() : null,
-        },
-      }),
-    })
+  const saveProfileImage = async (
+    patch: { avatarUrl: string } | { dashboardConfig: { backgroundImageUrl: string | null } }
+  ) => {
+    await api.request("/api/me", { method: "PATCH", body: JSON.stringify(patch) })
     window.dispatchEvent(new CustomEvent("crm:profile-updated"))
   }
 
@@ -79,11 +79,14 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       setWorkspaceName(workspaceData.workspace.name)
       setUserName(meData.user.name || '')
       setUserEmail(meData.user.email || '')
+      setSavedEmail(meData.user.email || '')
       setAvatarUrl(meData.user.avatarUrl || '')
+      setTelegramChatId(meData.user.telegramChatId || '')
       setBackgroundImageUrl(meData.user.dashboardConfig?.backgroundImageUrl || '')
       setAccentColor(normalizeAccentColor(meData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+      setLoadFailed(false)
+    } catch {
+      setLoadFailed(true)
     } finally {
       setLoading(false)
     }
@@ -103,23 +106,23 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
 
     try {
       const { url } = await api.upload.file(file)
+      await saveProfileImage({ dashboardConfig: { backgroundImageUrl: url } })
       setBackgroundImageUrl(url)
-      await persistDashboardBackground(url)
       toast.success("Fon rasmi saqlandi va dashboard uchun qo‘llandi")
-      e.target.value = ''
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
       setError(msg)
       toast.error(msg)
     } finally {
+      e.target.value = ''
       setBackgroundUploading(false)
     }
   }
 
   const handleRemoveBackground = async () => {
-    setBackgroundImageUrl("")
     try {
-      await persistDashboardBackground(null)
+      await saveProfileImage({ dashboardConfig: { backgroundImageUrl: null } })
+      setBackgroundImageUrl("")
       toast.success("Fon rasmi olib tashlandi")
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Xatolik yuz berdi"
@@ -141,34 +144,43 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
 
     try {
       const { url } = await api.upload.file(file)
+      await saveProfileImage({ avatarUrl: url })
       setAvatarUrl(url)
+      toast.success('Profil rasmi saqlandi')
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Xatolik yuz berdi'
       setError(msg)
       toast.error(msg)
     } finally {
+      e.target.value = ''
       setUploading(false)
     }
   }
 
   const handleSaveProfile = async () => {
-    if (password && !currentPassword) {
-      toast.error("Parolni o'zgartirish uchun joriy parolni kiriting")
+    if (currentPasswordRequired && !currentPassword) {
+      toast.error("Parol yoki emailni o'zgartirish uchun joriy parolni kiriting")
+      return
+    }
+    if (!userName.trim()) {
+      toast.error('Ismingizni kiriting')
+      return
+    }
+    if (canEditSettings && !workspaceName.trim()) {
+      toast.error('Ish maydoni nomini kiriting')
       return
     }
     setSaving(true)
     setError(null)
     try {
+      // Rasmlar yuklanganda alohida saqlanadi: bu yerda yuborilsa, yangi rasm ustiga eskisi yozilishi mumkin
       const profilePayload = {
         name: userName.trim(),
         email: userEmail.trim(),
         password: password || undefined,
-        currentPassword: password ? currentPassword : undefined,
-        avatarUrl: avatarUrl.trim() || null,
-        dashboardConfig: {
-          accentColor,
-          backgroundImageUrl: backgroundImageUrl.trim() || null,
-        },
+        currentPassword: currentPasswordRequired ? currentPassword : undefined,
+        telegramChatId: telegramChatId.trim() || null,
+        dashboardConfig: { accentColor },
       }
 
       const profileData = await api.request<{
@@ -176,19 +188,18 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           id: string
           email: string
           name: string | null
-          avatarUrl: string | null
           dashboardConfig?: {
             accentColor?: string | null
-            backgroundImageUrl?: string | null
           }
         }
         emailVerificationSent?: boolean
+        emailVerificationFailed?: boolean
       }>('/api/me', {
         method: 'PATCH',
         body: JSON.stringify(profilePayload),
       })
 
-      if (canEditSettings && workspaceName.trim()) {
+      if (canEditSettings) {
         await api.request('/api/settings/workspace', {
           method: 'PATCH',
           body: JSON.stringify({ name: workspaceName.trim() }),
@@ -197,6 +208,8 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
 
       if (profileData?.emailVerificationSent) {
         toast.info('Yangi email manzilingizga tasdiqlash havolasi yuborildi. Iltimos, pochtangizni tekshiring.')
+      } else if (profileData?.emailVerificationFailed) {
+        toast.error("Tasdiqlash xati yuborilmadi, email manzilingiz o'zgarmadi. Qolgan o'zgarishlar saqlandi. Birozdan keyin qayta urinib ko'ring yoki administratorga murojaat qiling.")
       } else {
         toast.success('O\'zgarishlar muvaffaqiyatli saqlandi')
       }
@@ -206,8 +219,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       if (profileData?.user) {
         setUserName(profileData.user.name ?? '')
         setUserEmail(profileData.user.email ?? '')
-        setAvatarUrl(profileData.user.avatarUrl ?? '')
-        setBackgroundImageUrl(profileData.user.dashboardConfig?.backgroundImageUrl ?? '')
+        setSavedEmail(profileData.user.email ?? '')
         setAccentColor(normalizeAccentColor(profileData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
       }
       window.dispatchEvent(new CustomEvent('crm:profile-updated'))
@@ -245,6 +257,31 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
     )
   }
 
+  // Bo'sh forma ko'rsatilmaydi: uni saqlash haqiqiy ma'lumotlar ustiga yozishga urinardi
+  if (loadFailed) {
+    return (
+      <Card className="border-destructive/20 bg-destructive/5">
+        <CardHeader>
+          <CardTitle className="text-base">Profilni yuklab bo&apos;lmadi</CardTitle>
+          <CardDescription>Internet aloqasini tekshirib, qayta urinib ko&apos;ring.</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setLoading(true)
+              void loadData()
+            }}
+          >
+            <RefreshCw className="h-4 w-4" />
+            Qayta urinish
+          </Button>
+        </CardContent>
+      </Card>
+    )
+  }
+
   return (
     <div className="space-y-6">
       {/* Profile Settings - Visible to everyone */}
@@ -276,11 +313,14 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
           <ProfileAccountFields
             currentPassword={currentPassword}
             setCurrentPassword={setCurrentPassword}
+            currentPasswordRequired={currentPasswordRequired}
             password={password}
             roleLabel={roleLabel}
             setPassword={setPassword}
             setUserEmail={setUserEmail}
             setUserName={setUserName}
+            setTelegramChatId={setTelegramChatId}
+            telegramChatId={telegramChatId}
             userEmail={userEmail}
             userName={userName}
           />

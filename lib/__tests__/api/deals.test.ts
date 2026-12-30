@@ -144,13 +144,6 @@ vi.mock('@/lib/server/permissions', () => ({
   hasResourceActionForAuth: vi.fn(() => Promise.resolve(true)),
 }))
 
-vi.mock('@/lib/server/responses', () => ({
-  forbidden: vi.fn(() => new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 })),
-  badRequest: vi.fn((msg: string) => new Response(JSON.stringify({ error: msg }), { status: 400 })),
-  jsonSuccess: vi.fn((data: unknown) => new Response(JSON.stringify(data), { status: 200 })),
-  handleApiError: vi.fn((error: unknown) => new Response(JSON.stringify({ error: String(error) }), { status: 500 })),
-}))
-
 vi.mock('@/lib/server/services/deal/deal.service', () => ({
   dealService: {
     findMany: vi.fn(),
@@ -351,6 +344,7 @@ describe('Deals API', () => {
             totalDeals: 0,
             totalValue: 0,
             totalsByCurrency: {},
+            overdueDeals: 0,
             hasMore: false,
             nextCursor: null,
           },
@@ -406,6 +400,7 @@ describe('Deals API', () => {
             totalDeals: 2,
             totalValue: 3000,
             totalsByCurrency: { USD: 3000 },
+            overdueDeals: 0,
             hasMore: false,
             nextCursor: null,
           },

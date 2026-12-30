@@ -3,11 +3,14 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { buildContactSearchWhere } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { queryBooleanSchema } from "@/lib/validations/schemas"
 
 const SearchSchema = z.object({
   q: z.string().max(200).optional(),
+  hasPhone: queryBooleanSchema.default(false),
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
 })
@@ -64,7 +67,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: validation.error.format() }, { status: 400 })
   }
 
-  const { q, page, limit } = validation.data
+  const { q, hasPhone, page, limit } = validation.data
   const skip = (page - 1) * limit
 
   const workspaceId = auth.workspace.id
@@ -75,6 +78,20 @@ export async function GET(req: NextRequest) {
     deletedAt: null,
     archivedAt: null,
     ...(canViewAllContacts ? {} : { ownerId: auth.user.id }),
+    // AND ichida: qidiruv sharti (buildContactSearchWhere) ham OR ishlatadi
+    ...(hasPhone
+      ? {
+          AND: [
+            {
+              OR: [
+                // SQL `phone <> ''` NULL qatorlarni ham chiqarib tashlaydi
+                { phone: { not: "" } },
+                { identities: { some: { phone: { not: "" } } } },
+              ],
+            },
+          ],
+        }
+      : {}),
   }
 
   if (!q || !q.trim()) {
@@ -91,28 +108,9 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ contacts, total, page, limit })
   }
 
-  const searchTerm = q.trim()
-  const whereWithSearch = {
-    ...baseWhere,
-    OR: [
-      { name: { contains: searchTerm, mode: "insensitive" as const } },
-      { phone: { contains: searchTerm, mode: "insensitive" as const } },
-      { email: { contains: searchTerm, mode: "insensitive" as const } },
-      {
-        identities: {
-          some: {
-            OR: [
-              { externalId: { contains: searchTerm, mode: "insensitive" as const } },
-              { username: { contains: searchTerm, mode: "insensitive" as const } },
-              { phone: { contains: searchTerm, mode: "insensitive" as const } },
-            ],
-          },
-        },
-      },
-    ],
-  }
+  const whereWithSearch = { ...baseWhere, ...buildContactSearchWhere(q) }
 
-  const [, contacts] = await Promise.all([
+  const [total, contacts] = await Promise.all([
     prisma.contact.count({ where: whereWithSearch }),
     prisma.contact.findMany({
       where: whereWithSearch,
@@ -147,5 +145,8 @@ export async function GET(req: NextRequest) {
       ...contact,
       customFields: cfByContact.get(contact.id) || [],
     })),
+    total,
+    page,
+    limit,
   })
 }

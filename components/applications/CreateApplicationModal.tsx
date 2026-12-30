@@ -5,6 +5,7 @@ import { Loader2, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { ContactPicker } from '@/components/ui/ContactPicker'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -27,13 +28,8 @@ interface ApplicationStatusOption {
 interface ContactOption {
   id: string
   name: string | null
-  email: string | null
-  phone: string | null
-}
-
-interface ContactsResponse {
-  contacts?: ContactOption[]
-  error?: string
+  email?: string | null
+  phone?: string | null
 }
 
 interface ApiErrorResponse {
@@ -45,26 +41,6 @@ interface CreateApplicationModalProps {
   onClose: () => void
   onCreated: () => Promise<void> | void
   statusOptions: ApplicationStatusOption[]
-}
-
-async function fetchContactOptions(): Promise<ContactOption[]> {
-  const response = await fetch('/api/contacts?limit=100', {
-    credentials: 'include',
-    cache: 'no-store',
-  })
-  const body = (await response.json().catch((): ContactsResponse => ({}))) as ContactsResponse
-
-  if (!response.ok) {
-    throw new Error(body.error || "Mijozlar ro'yxatini yuklab bo'lmadi")
-  }
-
-  return Array.isArray(body.contacts) ? body.contacts : []
-}
-
-function formatContactLabel(contact: ContactOption): string {
-  const name = contact.name?.trim() || contact.phone || contact.email || 'Nomsiz mijoz'
-  const subtitle = [contact.phone, contact.email].filter(Boolean).join(' / ')
-  return subtitle ? `${name} - ${subtitle}` : name
 }
 
 function formatProgramLabel(program: ProgramOption): string {
@@ -79,10 +55,9 @@ export function CreateApplicationModal({
 }: CreateApplicationModalProps) {
   const statusPreset = Boolean(initialStatus)
   const fallbackStatus = statusOptions[0]?.status ?? ApplicationStatus.PREPARING
-  const [contacts, setContacts] = useState<ContactOption[]>([])
+  const [contact, setContact] = useState<ContactOption | null>(null)
   const [universities, setUniversities] = useState<UniversityOption[]>([])
   const [universityDetails, setUniversityDetails] = useState<UniversityDetails | null>(null)
-  const [contactId, setContactId] = useState('')
   const [universityId, setUniversityId] = useState('')
   const [programId, setProgramId] = useState('')
   const [status, setStatus] = useState<ApplicationStatusValue>(initialStatus ?? fallbackStatus)
@@ -99,14 +74,9 @@ export function CreateApplicationModal({
   const loadOptions = useCallback(async () => {
     setIsLoadingOptions(true)
     try {
-      const [nextContacts, nextUniversities] = await Promise.all([
-        fetchContactOptions(),
-        fetchUniversitiesForPreference(),
-      ])
-      setContacts(nextContacts)
-      setUniversities(nextUniversities)
-    } catch {
-      toast.error("Ariza yaratish ma'lumotlarini yuklab bo'lmadi")
+      setUniversities(await fetchUniversitiesForPreference())
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Ariza yaratish ma'lumotlarini yuklab bo'lmadi")
     } finally {
       setIsLoadingOptions(false)
     }
@@ -131,11 +101,11 @@ export function CreateApplicationModal({
         if (!isActive) return
         setUniversityDetails(details)
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!isActive) return
         setUniversityDetails(null)
         setProgramId('')
-        toast.error("Universitet dasturlarini yuklab bo'lmadi")
+        toast.error(error instanceof Error ? error.message : "Universitet dasturlarini yuklab bo'lmadi")
       })
 
     return () => {
@@ -153,7 +123,7 @@ export function CreateApplicationModal({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
-    if (!contactId || !universityId || !programId) {
+    if (!contact || !universityId || !programId) {
       toast.error("Mijoz, universitet va dastur tanlanishi kerak")
       return
     }
@@ -164,7 +134,7 @@ export function CreateApplicationModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contactId,
+          contactId: contact.id,
           universityId,
           programId,
           status,
@@ -179,8 +149,8 @@ export function CreateApplicationModal({
       toast.success('Yangi ariza yaratildi')
       await onCreated()
       onClose()
-    } catch {
-      toast.error("Ariza yaratib bo'lmadi")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Ariza yaratib bo'lmadi")
     } finally {
       setIsSaving(false)
     }
@@ -203,25 +173,19 @@ export function CreateApplicationModal({
         <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="space-y-2">
             <label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Mijoz</label>
-            <Select value={contactId || undefined} onValueChange={setContactId} disabled={isLoadingOptions}>
-              <SelectTrigger className="h-10">
-                <SelectValue placeholder="Mijozni tanlang" />
-              </SelectTrigger>
-              <SelectContent>
-                {contacts.map((contact) => (
-                  <SelectItem key={contact.id} value={contact.id}>
-                    {formatContactLabel(contact)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <ContactPicker
+              value={contact}
+              onChange={setContact}
+              placeholder="Ism, telefon yoki email bo'yicha qidiring"
+              searchUrl="/api/applications/contacts"
+            />
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet</label>
+              <label htmlFor="application-university" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet</label>
               <Select value={universityId || undefined} onValueChange={setUniversityId} disabled={isLoadingOptions}>
-                <SelectTrigger className="h-10">
+                <SelectTrigger id="application-university" className="h-10">
                   <SelectValue placeholder="Universitetni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -234,9 +198,9 @@ export function CreateApplicationModal({
               </Select>
             </div>
             <div className="space-y-2">
-              <label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur</label>
+              <label htmlFor="application-program" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur</label>
               <Select value={programId || undefined} onValueChange={setProgramId} disabled={!universityId || programs.length === 0}>
-                <SelectTrigger className="h-10">
+                <SelectTrigger id="application-program" className="h-10">
                   <SelectValue placeholder="Dasturni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -252,9 +216,9 @@ export function CreateApplicationModal({
 
           {!statusPreset ? (
             <div className="space-y-2">
-              <label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich</label>
+              <label htmlFor="application-status" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich</label>
               <Select value={status} onValueChange={(value) => setStatus(value as ApplicationStatusValue)}>
-                <SelectTrigger className="h-10">
+                <SelectTrigger id="application-status" className="h-10">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -269,8 +233,9 @@ export function CreateApplicationModal({
           ) : null}
 
           <div className="space-y-2">
-            <label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Izoh</label>
+            <label htmlFor="application-notes" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Izoh</label>
             <Textarea
+              id="application-notes"
               value={notes}
               onChange={(event) => setNotes(event.target.value)}
               placeholder="Ariza bo'yicha izoh"

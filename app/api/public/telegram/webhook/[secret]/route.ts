@@ -168,8 +168,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   }
 
   const contactName =
-    message.chat.username ||
     [message.chat.first_name, message.chat.last_name].filter(Boolean).join(" ") ||
+    message.chat.username ||
     `Telegram ${chatId}`
 
   try {

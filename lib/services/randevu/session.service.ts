@@ -8,7 +8,7 @@ import { injectable } from 'tsyringe';
 import { request } from 'undici';
 import { parse } from 'node-html-parser';
 import { logger } from '@/lib/server/logger';
-import { RANDEVU_CONFIG, RANDEVU_ENDPOINTS } from './constants';
+import { RANDEVU_ENDPOINTS, RANDEVU_MESSAGES } from './constants';
 import type { RandevuCheckData } from './randevu.service';
 
 export interface SessionData {
@@ -16,7 +16,6 @@ export interface SessionData {
   csrfToken: string;
   captchaDeText: string;
   captchaSrc: string;
-  createdAt: number; // Session yaratilgan vaqt
 }
 
 interface CookieStore {
@@ -53,6 +52,9 @@ export class SessionService {
       headers: {
         'User-Agent': this.USER_AGENT
       }
+    }).catch((error: unknown) => {
+      logger.error({ err: error }, 'e-ikamet login page request failed');
+      throw new Error(RANDEVU_MESSAGES.SITE_UNAVAILABLE);
     });
 
     const html = await response.body.text();
@@ -63,33 +65,23 @@ export class SessionService {
     const captchaSrc = root.querySelector('#CaptchaImage')?.getAttribute('src') || '';
     const captchaDeText = root.querySelector('#CaptchaDeText')?.getAttribute('value') || '';
 
+    // Xato sahifasida captcha bo'lmaydi — buni "captcha yechilmadi" deb ko'rsatib bo'lmaydi
+    if (response.statusCode !== 200 || !captchaSrc) {
+      logger.error({ statusCode: response.statusCode, hasCaptcha: Boolean(captchaSrc) }, 'e-ikamet login page unavailable');
+      throw new Error(RANDEVU_MESSAGES.SITE_UNAVAILABLE);
+    }
+
     const sessionData: SessionData = {
       cookies,
       csrfToken,
       captchaDeText,
-      captchaSrc,
-      createdAt: Date.now() // Session yaratilgan vaqt
+      captchaSrc
     };
 
     const time = performance.now() - startTime;
     logger.info({ time }, 'Session created');
 
     return sessionData;
-  }
-
-  /**
-   * Session validligini tekshirish
-   */
-  isSessionValid(session: SessionData): boolean {
-    const now = Date.now();
-    const sessionAge = now - session.createdAt;
-    const isValid = sessionAge < RANDEVU_CONFIG.SESSION_TIMEOUT_MS;
-    
-    if (!isValid) {
-      logger.warn({ sessionAge, timeout: RANDEVU_CONFIG.SESSION_TIMEOUT_MS }, 'Session expired');
-    }
-    
-    return isValid;
   }
 
   /**

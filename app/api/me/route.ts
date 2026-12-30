@@ -11,6 +11,7 @@ import {
   verifyPassword,
   getDummyPasswordHash,
   invalidateOtherUserSessions,
+  deleteDbAuthFallbackCache,
 } from "@/lib/server/auth"
 import { updateSessionUser } from "@/lib/server/auth/redis-session"
 import { validateCsrfToken } from "@/lib/server/csrf"
@@ -50,67 +51,77 @@ const userDashboardConfigPatchSchema = z.object({
 })
 
 const updateMeSchema = z.object({
-  name: z.string().max(100).optional(),
-  email: z.string().email().max(254).optional(),
+  name: z.string().trim().min(1, "Ismingizni kiriting").max(100, "Ism 100 ta belgidan oshmasin").optional(),
+  email: z.string().trim().email("Noto'g'ri email formati").max(254, "Email juda uzun").optional(),
   password: z.string().min(1).max(128).optional(),
   currentPassword: z.string().min(1).max(128).optional(),
   avatarUrl: z.string().url().max(500).optional().nullable(),
-  kanbanSettings: z.record(z.unknown()).optional(),
+  telegramChatId: z.string().trim().regex(/^\d{5,20}$/, "Telegram chat ID faqat raqamlardan iborat bo'lishi kerak").nullable().optional(),
+  kanbanSettings: z.record(z.string(), z.unknown()).optional(),
   dashboardConfig: userDashboardConfigPatchSchema.optional(),
 })
 
 export async function GET(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth) {
-    const res = NextResponse.json({ error: "Unauthorized" }, { status: 401 })
-    clearSessionCookie(res, req)
-    return res
+  try {
+    const auth = await getAuth(req)
+    if (!auth) {
+      const res = unauthorized()
+      clearSessionCookie(res, req)
+      return res
+    }
+
+    const workspaceId = auth.workspace?.id ?? null
+    const [user, workspaceSettings] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: auth.user.id },
+        select: { dashboardConfig: true, telegramChatId: true },
+      }),
+      workspaceId
+        ? getWorkspaceSettings(workspaceId).catch((error) => {
+            logger.warn({ err: error, workspaceId }, "[me] workspace settings unavailable")
+            return null
+          })
+        : Promise.resolve(null),
+    ])
+    const sanitized = sanitizeAuth(auth)
+
+    return jsonSuccess({
+      ...sanitized,
+      workspaceSettings,
+      user: {
+        ...sanitized.user,
+        telegramChatId: user?.telegramChatId ?? null,
+        dashboardConfig: readUserDashboardConfig(user?.dashboardConfig),
+      },
+    })
+  } catch (error) {
+    // Baza uzilishi sessiya tugaganini bildirmaydi: cookie o'chirilmaydi
+    return handleApiError(error, "me.get")
   }
-
-  const workspaceId = auth.workspace?.id ?? null
-  const [user, workspaceSettings] = await Promise.all([
-    prisma.user.findUnique({
-      where: { id: auth.user.id },
-      select: { dashboardConfig: true },
-    }),
-    workspaceId
-      ? getWorkspaceSettings(workspaceId).catch((error) => {
-          logger.warn({ err: error, workspaceId }, "[me] workspace settings unavailable")
-          return null
-        })
-      : Promise.resolve(null),
-  ])
-  const sanitized = sanitizeAuth(auth)
-
-  return jsonSuccess({
-    ...sanitized,
-    workspaceSettings,
-    user: {
-      ...sanitized.user,
-      dashboardConfig: readUserDashboardConfig(user?.dashboardConfig),
-    },
-  })
 }
 
 export async function PATCH(req: NextRequest) {
-  const auth = await getAuth(req)
-  if (!auth) {
-    return unauthorized()
-  }
-  const csrf = await validateCsrfToken(req)
-  if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
-  }
-
   try {
+    const auth = await getAuth(req)
+    if (!auth) {
+      return unauthorized()
+    }
+    const csrf = await validateCsrfToken(req)
+    if (!csrf.valid) {
+      return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+    }
+
     const rawBody = await req.json().catch(() => null)
     const parsed = updateMeSchema.safeParse(rawBody)
 
     if (!parsed.success) {
-      return badRequest("Invalid body")
+      const issue = parsed.error.issues.find(
+        ({ path }) => path[0] === "name" || path[0] === "email" || path[0] === "telegramChatId"
+      )
+      return badRequest(issue?.message ?? "Yuborilgan ma'lumotlar noto'g'ri")
     }
 
-    const { name, email, password, currentPassword, avatarUrl, kanbanSettings } = parsed.data
+    const { name, email, password, currentPassword, avatarUrl, telegramChatId, kanbanSettings } = parsed.data
     const dashboardConfig = parsed.data.dashboardConfig
       ? {
           ...parsed.data.dashboardConfig,
@@ -134,10 +145,14 @@ export async function PATCH(req: NextRequest) {
     const data: Record<string, string | object | null | undefined> = {}
     if (name !== undefined) data.name = name
     if (avatarUrl !== undefined) data.avatarUrl = avatarUrl
+    if (telegramChatId !== undefined) data.telegramChatId = telegramChatId
     if (kanbanSettings !== undefined) data.kanbanSettings = kanbanSettings
-    if (password) {
-      // Parolni o'zgartirish uchun joriy parol majburiy (o'g'irlangan sessiya bilan
-      // hisobni egallab olishning oldini oladi) va umumiy parol siyosati qo'llanadi.
+
+    const normalizedEmail = email?.toLowerCase()
+    const emailChanged = normalizedEmail !== undefined && normalizedEmail !== auth.user.email.toLowerCase()
+    if (password || emailChanged) {
+      // Parol yoki kirish emailini o'zgartirish uchun joriy parol majburiy: o'g'irlangan sessiya bilan
+      // hisobni egallab olishning oldini oladi (yangi email orqali parolni ham tiklash mumkin).
       if (!currentPassword) {
         return badRequest("Joriy parolni kiriting")
       }
@@ -155,9 +170,11 @@ export async function PATCH(req: NextRequest) {
         )
       }
 
-      const passwordValidation = validatePassword(password)
-      if (!passwordValidation.valid) {
-        return badRequest(passwordValidation.error ?? "Parol xavfsizlik talablariga javob bermaydi")
+      if (password) {
+        const passwordValidation = validatePassword(password)
+        if (!passwordValidation.valid) {
+          return badRequest(passwordValidation.error ?? "Parol xavfsizlik talablariga javob bermaydi")
+        }
       }
 
       const currentUser = await prisma.user.findUnique({
@@ -172,20 +189,19 @@ export async function PATCH(req: NextRequest) {
         return badRequest("Joriy parol noto'g'ri")
       }
 
-      data.passwordHash = await hashPassword(password)
+      if (password) data.passwordHash = await hashPassword(password)
     }
 
     let emailVerificationSent = false
-    if (email !== undefined && email !== auth.user.email) {
-      const normalizedEmail = email.toLowerCase()
-
+    let emailVerificationFailed = false
+    if (emailChanged) {
       if (!isAllowedEmailDomain(normalizedEmail)) {
         return badRequest(EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE)
       }
 
       const existing = await prisma.user.findUnique({ where: { email: normalizedEmail } })
       if (existing) {
-        return badRequest("Email already in use")
+        return badRequest("Bu email allaqachon band")
       }
 
       const { token, tokenHash, expiresAt } = createResetToken(60)
@@ -202,7 +218,7 @@ export async function PATCH(req: NextRequest) {
       const appUrl = resolveAppUrl(req)
       const verifyLink = `${appUrl}/api/auth/verify-email?token=${token}`
 
-      await sendEmail({
+      const emailResult = await sendEmail({
         to: normalizedEmail,
         subject: "Email manzilingizni tasdiqlang",
         html: `
@@ -224,7 +240,11 @@ export async function PATCH(req: NextRequest) {
         `
       })
 
-      emailVerificationSent = true
+      emailVerificationSent = emailResult.success
+      emailVerificationFailed = !emailResult.success
+      if (!emailResult.success) {
+        logger.error({ err: emailResult.error, userId: auth.user.id }, "[me] email change verification was not sent")
+      }
     }
 
     const updatedUser = await prisma.$transaction(async (tx: TransactionClient) => {
@@ -265,6 +285,7 @@ export async function PATCH(req: NextRequest) {
       })
     }
 
+    deleteDbAuthFallbackCache(auth.session.id)
     await updateSessionUser(auth.session.id, {
       id: updatedUser.id,
       email: updatedUser.email,
@@ -283,7 +304,8 @@ export async function PATCH(req: NextRequest) {
         isAdmin: updatedUser.isAdmin,
         dashboardConfig: readUserDashboardConfig(updatedUser.dashboardConfig),
       },
-      emailVerificationSent
+      emailVerificationSent,
+      emailVerificationFailed,
     })
   } catch (error) {
     return handleApiError(error, "me.update")

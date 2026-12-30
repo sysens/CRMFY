@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { createNotifications } from "@/lib/server/notifications"
 import { listLeadSlaEnabledWorkspaceIds } from "@/lib/server/workspace-automation-settings"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -10,6 +12,7 @@ export interface LeadSlaLead {
   id: string
   ownerId: string | null
   title: string | null
+  status: string
 }
 
 /** Bitta ishga tushishda bitta qoida bo'yicha qayta ishlanadigan lidlar chegarasi. */
@@ -24,24 +27,27 @@ export async function listLeadSlaWorkspaces(): Promise<LeadSlaWorkspace[]> {
   return workspaceIds.map((id) => ({ id }))
 }
 
-export function listLeadsPastSlaThreshold(input: {
+/** Shu bosqichlarga `threshold`dan oldin tushgan lidlar. */
+export function listLeadsPastThreshold(input: {
   workspaceId: string
-  status: string
+  statuses: string[]
   threshold: Date
 }): Promise<LeadSlaLead[]> {
   return prisma.lead.findMany({
     where: {
       workspaceId: input.workspaceId,
       deletedAt: null,
-      status: input.status,
-      updatedAt: { lte: input.threshold },
+      status: { in: input.statuses },
+      statusChangedAt: { lte: input.threshold },
     },
     select: {
       id: true,
       ownerId: true,
       title: true,
+      status: true,
     },
-    orderBy: { updatedAt: "asc" },
+    // Yangi buzilishlar birinchi: allaqachon ogohlantirilgan eskilari chegarani to'ldirib qo'ymasin
+    orderBy: { statusChangedAt: "desc" },
     take: LEAD_SLA_BATCH_LIMIT,
   })
 }
@@ -69,6 +75,7 @@ export async function listWorkspaceAdminUserIds(workspaceId: string): Promise<st
   const admins = await prisma.workspaceMember.findMany({
     where: { workspaceId, role: "admin" },
     select: { userId: true },
+    orderBy: { createdAt: "asc" },
   })
 
   return admins.map((admin) => admin.userId)
@@ -82,8 +89,8 @@ export function createLeadSlaNotifications(input: {
   body: string
   now: Date
 }) {
-  return prisma.notification.createMany({
-    data: input.userIds.map((userId) => ({
+  return createNotifications(
+    input.userIds.map((userId) => ({
       workspaceId: input.workspaceId,
       userId,
       title: input.title,
@@ -91,9 +98,8 @@ export function createLeadSlaNotifications(input: {
       type: "AUTOMATION",
       link: `/leads?id=${input.leadId}`,
       dedupeKey: `lead_sla:${input.leadId}:${userId}:${Math.floor(input.now.getTime() / (24 * 3600 * 1000))}`,
-    })),
-    skipDuplicates: true,
-  })
+    }))
+  )
 }
 
 export function createLeadSlaBreachTimelineEvent(input: {
@@ -119,24 +125,7 @@ export function createLeadSlaBreachTimelineEvent(input: {
   })
 }
 
-export function listLeadsPastAutoMoveThreshold(input: {
-  workspaceId: string
-  fromStatus: string
-  threshold: Date
-}): Promise<LeadSlaLead[]> {
-  return prisma.lead.findMany({
-    where: {
-      workspaceId: input.workspaceId,
-      deletedAt: null,
-      status: input.fromStatus,
-      updatedAt: { lte: input.threshold },
-    },
-    select: { id: true, ownerId: true, title: true },
-    orderBy: { updatedAt: "asc" },
-    take: LEAD_SLA_BATCH_LIMIT,
-  })
-}
-
+/** Ro'yxat olingandan keyin lid boshqa bosqichga o'tgan bo'lsa yopilmaydi (false) */
 export async function autoCloseLead(input: {
   workspaceId: string
   leadId: string
@@ -145,13 +134,15 @@ export async function autoCloseLead(input: {
   toStatus: string
   thresholdHours: number
   reason: string
-}): Promise<void> {
-  await prisma.$transaction([
-    prisma.lead.update({
-      where: { id: input.leadId, workspaceId: input.workspaceId },
+}): Promise<boolean> {
+  return prisma.$transaction(async (tx: TransactionClient) => {
+    const closed = await tx.lead.updateMany({
+      where: { id: input.leadId, workspaceId: input.workspaceId, deletedAt: null, status: input.fromStatus },
       data: { status: input.toStatus, statusChangedAt: input.now, updatedAt: input.now },
-    }),
-    prisma.timelineEvent.create({
+    })
+    if (closed.count === 0) return false
+
+    await tx.timelineEvent.create({
       data: {
         workspaceId: input.workspaceId,
         entityType: TimelineEntityType.lead,
@@ -165,8 +156,9 @@ export async function autoCloseLead(input: {
           via: "lead_sla_monitor",
         },
       },
-    }),
-  ])
+    })
+    return true
+  })
 }
 
 export function createLeadAutoClosedNotification(input: {
@@ -176,8 +168,8 @@ export function createLeadAutoClosedNotification(input: {
   leadTitle: string | null
   reason: string
 }) {
-  return prisma.notification.create({
-    data: {
+  return createNotifications([
+    {
       workspaceId: input.workspaceId,
       userId: input.userId,
       title: "Lid avtomatik yopildi",
@@ -186,5 +178,5 @@ export function createLeadAutoClosedNotification(input: {
       link: `/leads?id=${input.leadId}`,
       dedupeKey: `lead_auto_close:${input.leadId}`,
     },
-  })
+  ])
 }

@@ -341,11 +341,18 @@ async function handleMTProtoMedia(
     )
   }
 
+  // The original file name is not stored, but the type is enough for the browser to play or open the file.
+  const message = await prisma.message.findFirst({
+    where: { workspaceId, mediaUrl: url },
+    select: { mediaType: true },
+  })
+
   await pub.publish(telegramChannels.downloadMedia, JSON.stringify({
     channelAccountId,
     fileId,
     requestId,
     workspaceId,
+    mediaType: message?.mediaType ?? undefined,
   }))
 
   // ✅ Event-driven waiting (no polling) – media download + R2 upload can be slow on Telegram DCs.

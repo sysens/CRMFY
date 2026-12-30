@@ -16,11 +16,25 @@ export type JobContext = {
   /** True when a thrown error will NOT be retried (job goes to failed/DLQ). */
   isFinalAttempt: boolean
   /**
-   * Multi-consumer jobs can mark finished steps; the marks are persisted when the job is
-   * re-scheduled for retry so already-completed steps are skipped on the next attempt.
+   * Multi-consumer jobs can mark finished steps; the marks are persisted at once, so a retry
+   * (or a recovery after the worker was killed) skips the already-completed steps.
    */
   isStepCompleted: (step: string) => boolean
-  markStepCompleted: (step: string) => void
+  markStepCompleted: (step: string) => Promise<void>
+}
+
+/**
+ * Thrown by a processor when the job cannot run yet: it is re-queued after `delayMs`
+ * without using up an attempt.
+ */
+export class JobDeferredError extends Error {
+  readonly delayMs: number
+
+  constructor(reason: string, delayMs: number) {
+    super(reason)
+    this.name = "JobDeferredError"
+    this.delayMs = delayMs
+  }
 }
 
 type JobProcessor<T> = (data: T, context: JobContext) => Promise<void>
@@ -256,6 +270,9 @@ export async function promoteDueDelayedJobs(
   return count
 }
 
+/** By queue name: settles the data of a job whose worker died on the last attempt, as nothing runs it again. */
+const abandonedJobHandlers = new Map<string, (data: JobData) => Promise<void>>()
+
 export async function requeueTimedOutProcessingJobs<T extends JobData>(
   queueName: string,
   timeoutMs: number = DEFAULT_PROCESSING_TIMEOUT_MS,
@@ -303,6 +320,9 @@ export async function requeueTimedOutProcessingJobs<T extends JobData>(
           { queue: queueName, jobId: processingJob.id, attempts: processingJob.attempts },
           "Abandoned processing job exhausted its attempts, moved to failed"
         )
+        await abandonedJobHandlers.get(queueName)?.(failedJob.data).catch((err: unknown) => {
+          logger.error({ err, queue: queueName, jobId: processingJob.id }, "Abandoned job handler failed")
+        })
       }
       continue
     }
@@ -379,11 +399,13 @@ async function handleJobFailure<T extends JobData>(params: {
   const { queueName, processingJob, processingJobString, leaseKey, completedSteps, err } = params
   const keys = queueKeys(queueName)
   const errorMessage = err instanceof Error ? err.message : String(err)
+  const deferred = err instanceof JobDeferredError
 
-  if (processingJob.attempts < processingJob.maxAttempts) {
-    const delayMs = computeRetryDelayMs(processingJob.attempts)
+  if (deferred || processingJob.attempts < processingJob.maxAttempts) {
+    const delayMs = deferred ? err.delayMs : computeRetryDelayMs(processingJob.attempts)
     const pendingJob: QueueJob<T> = {
       ...toPendingJob(processingJob, errorMessage),
+      attempts: deferred ? processingJob.attempts - 1 : processingJob.attempts,
       completedSteps: completedSteps.size > 0 ? Array.from(completedSteps) : undefined,
     }
     const moved = await redis.eval(
@@ -397,6 +419,10 @@ async function handleJobFailure<T extends JobData>(params: {
         "Failed job was already recovered by another process; retry not scheduled twice"
       )
       return "skipped"
+    }
+    if (deferred) {
+      logger.debug({ jobId: processingJob.id, queue: queueName, delayMs, reason: errorMessage }, "Job deferred")
+      return "retried"
     }
     logger.warn({
       err,
@@ -451,8 +477,8 @@ async function claimAndProcessJob<T extends JobData>(
     return "skipped"
   }
 
-  const processingJob = toProcessingJob(job)
-  const processingJobString = JSON.stringify(processingJob)
+  let processingJob = toProcessingJob(job)
+  let processingJobString = JSON.stringify(processingJob)
   const leaseKey = leaseKeyFor(queueName, processingJob.id)
 
   const marked = await redis.eval(
@@ -472,8 +498,24 @@ async function claimAndProcessJob<T extends JobData>(
     maxAttempts: processingJob.maxAttempts,
     isFinalAttempt: processingJob.attempts >= processingJob.maxAttempts,
     isStepCompleted: (step) => completedSteps.has(step),
-    markStepCompleted: (step) => {
+    markStepCompleted: async (step) => {
       completedSteps.add(step)
+      const nextJob: QueueJob<T> = { ...processingJob, completedSteps: Array.from(completedSteps) }
+      const nextJobString = JSON.stringify(nextJob)
+      try {
+        const swapped = await redis.eval(
+          MARK_PROCESSING_SCRIPT,
+          [keys.processingKey, leaseKey],
+          [processingJobString, nextJobString, String(leaseTtlMs)]
+        )
+        if (Number(swapped) === 1) {
+          processingJob = nextJob
+          processingJobString = nextJobString
+        }
+      } catch (err) {
+        // The step itself succeeded; it is still remembered in memory for a normal retry.
+        logger.warn({ err, queue: queueName, jobId: nextJob.id, step }, "Failed to persist completed job step")
+      }
     },
   }
 
@@ -518,8 +560,14 @@ async function maybeRecoverTimedOutJobs<T extends JobData>(queueName: string, ti
   await requeueTimedOutProcessingJobs<T>(queueName, resolveProcessingTimeout(timeoutMs))
 }
 
-export function createQueue<T extends JobData>(name: string) {
+export function createQueue<T extends JobData>(
+  name: string,
+  options?: { onAbandoned?: (data: T) => Promise<void> }
+) {
   const { queueKey, processingKey, failedKey, delayedKey, completedCountKey } = queueKeys(name)
+  if (options?.onAbandoned) {
+    abandonedJobHandlers.set(name, options.onAbandoned as (data: JobData) => Promise<void>)
+  }
 
   return {
     name,
@@ -653,6 +701,16 @@ export function createWorker<T extends JobData>(
   const processNextOptions: ProcessNextOptions = { processingTimeoutMs }
   let isRunning = false
   let pollTimer: NodeJS.Timeout | null = null
+  let inFlight: Promise<unknown> | null = null
+
+  const trackInFlight = async <R>(run: Promise<R>): Promise<R> => {
+    inFlight = run
+    try {
+      return await run
+    } finally {
+      inFlight = null
+    }
+  }
 
   // "Blocking" worker loop (claim -> process, adaptive sleep when idle)
   const EMPTY_QUEUE_DELAY_MS = 2000
@@ -677,7 +735,7 @@ export function createWorker<T extends JobData>(
 
         if (!isRunning) break
 
-        const outcome = await claimAndProcessJob<T>(name, processor, processingTimeoutMs)
+        const outcome = await trackInFlight(claimAndProcessJob<T>(name, processor, processingTimeoutMs))
         consecutiveErrors = 0
 
         if (outcome === "empty") {
@@ -713,7 +771,7 @@ export function createWorker<T extends JobData>(
     try {
       let processed = 0
       while (processed < batchSize && isRunning) {
-        const didProcess = await queue.processNext(processor, processNextOptions)
+        const didProcess = await trackInFlight(queue.processNext(processor, processNextOptions))
         if (!didProcess) break
         processed++
       }
@@ -750,12 +808,14 @@ export function createWorker<T extends JobData>(
 
     isRunning: () => isRunning,
 
-    close: () => {
+    /** Stops claiming new jobs and resolves once the job that is running now has settled. */
+    close: async (): Promise<void> => {
       isRunning = false
       if (pollTimer) {
         clearTimeout(pollTimer)
         pollTimer = null
       }
+      await inFlight?.catch(() => undefined)
     },
   }
 }

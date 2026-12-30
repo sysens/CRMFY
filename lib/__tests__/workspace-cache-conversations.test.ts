@@ -78,7 +78,21 @@ describe("workspace conversation cache keys", () => {
     await getCachedConversations("ws-1", { includeArchived: true })
     const archivedKey = cacheKeyOfLastGet()
 
-    const keys = [adminKey, operatorKey, otherOperatorKey, secondPageKey, archivedKey]
+    await getCachedConversations("ws-1", { includeArchived: false, blockedOnly: true })
+    const blockedKey = cacheKeyOfLastGet()
+
+    await getCachedConversations("ws-1", { includeArchived: false, q: "ali" })
+    const searchKey = cacheKeyOfLastGet()
+
+    const keys = [
+      adminKey,
+      operatorKey,
+      otherOperatorKey,
+      secondPageKey,
+      archivedKey,
+      blockedKey,
+      searchKey,
+    ]
     expect(new Set(keys).size).toBe(keys.length)
     for (const key of keys) {
       expect(key).toMatch(/^cache:conversations:ws-1:list:[0-9a-f]{64}$/)
@@ -93,6 +107,28 @@ describe("workspace conversation cache keys", () => {
     expect(redisPing).not.toHaveBeenCalled()
     expect(redisSadd).toHaveBeenCalledWith("cache:keys:conversations:ws-1", expect.stringMatching(/^cache:conversations:ws-1:list:/))
     expect(redisExpire).toHaveBeenCalledWith("cache:keys:conversations:ws-1", expect.any(Number))
+  })
+
+  it("filters the page by blocked state and search text", async () => {
+    const { getCachedConversations } = await import("@/lib/server/cache/workspace-cache")
+
+    await getCachedConversations("ws-1", { includeArchived: false, blockedOnly: true, q: "@ali" })
+
+    const where = conversationFindMany.mock.calls[0]?.[0].where
+    expect(where.blockedAt).toEqual({ not: null })
+    expect(where).not.toHaveProperty("archivedAt")
+    expect(JSON.stringify(where.AND)).toContain('"username":{"contains":"ali","mode":"insensitive"}')
+  })
+
+  it.each([
+    [false, null],
+    [true, { not: null }],
+  ])("shows archived chats only in the archive (archive open: %s)", async (includeArchived, archivedAt) => {
+    const { getCachedConversations } = await import("@/lib/server/cache/workspace-cache")
+
+    await getCachedConversations("ws-1", { includeArchived })
+
+    expect(conversationFindMany.mock.calls[0]?.[0].where.archivedAt).toEqual(archivedAt)
   })
 
   it("excludes deleted messages from the last-message preview", async () => {

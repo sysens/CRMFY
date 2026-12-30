@@ -75,6 +75,18 @@ describe('public payment link', () => {
     expect(html).not.toContain('Test to‘lovni yakunlash')
   })
 
+  it('closes a link that was replaced by a newer one', async () => {
+    vi.stubEnv('PUBLIC_PAYMENT_TEST_MODE', 'true')
+    findFirst.mockResolvedValue({ ...LINK, status: 'cancelled' })
+
+    const page = await GET(new NextRequest('https://crmfy.test/api/public/payments/tok'), params)
+    expect(await page.text()).toContain('Bekor qilingan')
+
+    const res = await POST(new NextRequest('https://crmfy.test/api/public/payments/tok', { method: 'POST' }), params)
+    expect(res.status).toBe(410)
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
   it('allows the manual test flow only when PUBLIC_PAYMENT_TEST_MODE=true', async () => {
     vi.stubEnv('PUBLIC_PAYMENT_TEST_MODE', 'true')
 

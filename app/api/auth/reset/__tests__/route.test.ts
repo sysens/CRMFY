@@ -7,8 +7,9 @@ import { POST } from '../route'
 const txUserUpdate = vi.fn()
 const txTokenUpdate = vi.fn()
 const txTokenDeleteMany = vi.fn()
+const txOnboardingDeleteMany = vi.fn()
 
-type ResetTransactionClient = Pick<Prisma.TransactionClient, 'user' | 'passwordResetToken'>
+type ResetTransactionClient = Pick<Prisma.TransactionClient, 'user' | 'passwordResetToken' | 'onboardingToken'>
 
 const resetTransactionClient: ResetTransactionClient = {
   user: {
@@ -18,6 +19,9 @@ const resetTransactionClient: ResetTransactionClient = {
     update: txTokenUpdate,
     deleteMany: txTokenDeleteMany,
   } as Pick<Prisma.TransactionClient['passwordResetToken'], 'update' | 'deleteMany'> as Prisma.TransactionClient['passwordResetToken'],
+  onboardingToken: {
+    deleteMany: txOnboardingDeleteMany,
+  } as Pick<Prisma.TransactionClient['onboardingToken'], 'deleteMany'> as Prisma.TransactionClient['onboardingToken'],
 }
 
 vi.mock('@/lib/server/csrf', () => ({
@@ -28,6 +32,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
   getIP: vi.fn(() => '127.0.0.1'),
   checkRateLimit: vi.fn(),
   getRateLimitHeaders: vi.fn(() => ({ 'X-RateLimit-Limit': '10', 'X-RateLimit-Remaining': '9' })),
+  resetRateLimit: vi.fn(async () => undefined),
   resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
 
@@ -56,6 +61,7 @@ vi.mock('@/lib/server/db', () => ({
 describe('POST /api/auth/reset', () => {
   beforeEach(async () => {
     vi.clearAllMocks()
+    txUserUpdate.mockResolvedValue({ email: 'User@Example.com' })
 
     const { validateCsrfToken } = await import('@/lib/server/csrf')
     const { checkRateLimit, getIP, getRateLimitHeaders } = await import('@/lib/server/rate-limit')
@@ -158,7 +164,35 @@ describe('POST /api/auth/reset', () => {
     expect(txUserUpdate).toHaveBeenCalledOnce()
     expect(txTokenUpdate).toHaveBeenCalledOnce()
     expect(txTokenDeleteMany).toHaveBeenCalledOnce()
+    expect(txOnboardingDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1', usedAt: null } })
     expect(invalidateAllUserSessions).toHaveBeenCalledWith('user-1')
     expect(clearSessionCookie).toHaveBeenCalled()
+  })
+
+  it('unlocks the login limit of that account only', async () => {
+    const { prisma } = await import('@/lib/server/db')
+    const { resetRateLimit } = await import('@/lib/server/rate-limit')
+    const { getLoginAccountRateLimitId } = await import('@/lib/server/auth/login-rate-limit')
+
+    vi.mocked(prisma.passwordResetToken.findFirst).mockResolvedValue({
+      id: 'reset-1',
+      userId: 'user-1',
+      tokenHash: 'hashed-reset-token',
+      usedAt: null,
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      createdAt: new Date(),
+    })
+
+    const res = await POST(new NextRequest('http://localhost:3000/api/auth/reset', {
+      method: 'POST',
+      body: JSON.stringify({ token: 'a'.repeat(64), password: 'StrongPass!123' }),
+    }))
+
+    expect(res.status).toBe(200)
+    expect(resetRateLimit).toHaveBeenCalledTimes(1)
+    expect(resetRateLimit).toHaveBeenCalledWith(
+      getLoginAccountRateLimitId('user@example.com'),
+      'ratelimit:login:account'
+    )
   })
 })

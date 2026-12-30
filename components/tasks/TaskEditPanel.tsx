@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode, type SyntheticEvent } from "react"
 import { Loader2, Save } from "lucide-react"
 import { toast } from "sonner"
 
@@ -14,7 +14,14 @@ import { MultiMemberPicker } from "@/components/ui/MultiMemberPicker"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { logger } from "@/lib/utils/logger"
+import { useTaskPermissions } from "./hooks/useTaskPermissions"
 import type { Task, TaskUpdatePayload } from "./types"
+import { MIN_TASK_DATE } from "./utils/validation"
+
+const stopPropagation = (event: SyntheticEvent) => event.stopPropagation()
+
+/** Karta ichidagi tugma va maydonlarda bosish kartani sudrashni boshlamasin (MouseSensor va TouchSensor) */
+export const stopCardDrag = { onMouseDown: stopPropagation, onTouchStart: stopPropagation }
 
 interface TaskEditPanelProps {
   onCancel: () => void
@@ -95,6 +102,12 @@ function sameInstant(a: string | null | undefined, b: string | null | undefined)
   return left === right
 }
 
+/** Maydonlar daqiqagacha aniq: soniyasi bor vaqtga (masalan, robot yaratgan) tegilmasa — u o'zgarmagan */
+function isTimeChanged(date: string, time: string, original: string | null | undefined): boolean {
+  if (date === toLocalDateInput(original) && time === toLocalTimeInput(original)) return false
+  return !sameInstant(fromLocalInputs(date, time), original)
+}
+
 /**
  * Asl vazifa bilan solishtirib faqat o'zgargan maydonlarni qaytaradi.
  * Shu tufayli tahrirlash ijrochilar/eslatma kabi maydonlarni tasodifan o'chirmaydi.
@@ -130,31 +143,48 @@ export function buildTaskUpdateDiff(original: Task, form: TaskFormState): TaskUp
   }
 
   if (!form.dueDate) return { error: "Muddat sanasini kiriting" }
+  if (!form.dueTime) return { error: "Muddat vaqtini kiriting" }
   const nextDueAt = fromLocalInputs(form.dueDate, form.dueTime)
-  if (!nextDueAt) return { error: "Muddat noto'g'ri" }
-  if (!sameInstant(nextDueAt, original.dueAt)) payload.dueAt = nextDueAt
+  if (!nextDueAt || form.dueDate < MIN_TASK_DATE) return { error: "Muddat noto'g'ri" }
+  if (isTimeChanged(form.dueDate, form.dueTime, original.dueAt)) payload.dueAt = nextDueAt
 
+  if (form.reminderTime && !form.reminderDate) return { error: "Eslatma sanasini kiriting" }
+  if (form.reminderDate && !form.reminderTime) return { error: "Eslatma vaqtini kiriting" }
   const nextReminderAt = form.reminderDate ? fromLocalInputs(form.reminderDate, form.reminderTime) : null
-  if (form.reminderDate && !nextReminderAt) return { error: "Eslatma vaqti noto'g'ri" }
-  if (!sameInstant(nextReminderAt, original.reminderAt)) payload.reminderAt = nextReminderAt
+  if (form.reminderDate && (!nextReminderAt || form.reminderDate < MIN_TASK_DATE)) return { error: "Eslatma vaqti noto'g'ri" }
+  if (isTimeChanged(form.reminderDate, form.reminderTime, original.reminderAt)) {
+    if (nextReminderAt && new Date(nextReminderAt) >= new Date(nextDueAt)) {
+      return { error: "Eslatma vaqti vazifa muddatidan oldin bo'lishi kerak" }
+    }
+    payload.reminderAt = nextReminderAt
+  }
 
   return payload
 }
 
+/** Muddat o'zgardi, eslatmaga tegilmadi — server eslatmani ham shuncha suradi */
+function isReminderShifted(original: Task, form: TaskFormState): boolean {
+  return Boolean(
+    original.reminderAt &&
+      !isTimeChanged(form.reminderDate, form.reminderTime, original.reminderAt) &&
+      isTimeChanged(form.dueDate, form.dueTime, original.dueAt)
+  )
+}
+
 export function TaskEditPanel({ onCancel, onUpdate, task }: TaskEditPanelProps) {
+  const { canAssignOwner, canEditAssignees } = useTaskPermissions()
   const [saving, setSaving] = useState(false)
   const [loadingDetails, setLoadingDetails] = useState(true)
   // Ro'yxat elementida barcha maydonlar bo'lmasligi mumkin — to'liq vazifani yuklaymiz
   const [original, setOriginal] = useState<Task>(task)
   const [form, setForm] = useState<TaskFormState>(() => toFormState(task))
 
+  // Qidiruv yoki qayta yuklash shu vazifaning yangi obyektini beradi — faqat id o'zgarsa qayta yuklanadi
+  const taskId = task.id
   useEffect(() => {
     const controller = new AbortController()
-    setOriginal(task)
-    setForm(toFormState(task))
-    setLoadingDetails(true)
 
-    fetch(`/api/tasks/${task.id}`, { signal: controller.signal, credentials: "include" })
+    fetch(`/api/tasks/${taskId}`, { signal: controller.signal, credentials: "include" })
       .then(async (res) => {
         if (!res.ok) throw new Error(`Vazifani yuklashda xatolik (${res.status})`)
         const data = (await res.json()) as { task?: Task }
@@ -165,17 +195,22 @@ export function TaskEditPanel({ onCancel, onUpdate, task }: TaskEditPanelProps) 
       })
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return
-        logger.error("Vazifa tafsilotlarini yuklashda xatolik", error, { taskId: task.id })
+        logger.error("Vazifa tafsilotlarini yuklashda xatolik", error, { taskId })
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoadingDetails(false)
       })
 
     return () => controller.abort()
-  }, [task])
+  }, [taskId])
 
   const updateForm = <K extends keyof TaskFormState>(key: K, value: TaskFormState[K]) => {
     setForm((current) => ({ ...current, [key]: value }))
+  }
+
+  /** Yaratish formasi bilan bir xil: sana tanlansa vaqt 09:00 bo'ladi, sana o'chirilsa vaqt ham o'chadi */
+  const updateReminderDate = (reminderDate: string) => {
+    setForm((current) => ({ ...current, reminderDate, reminderTime: reminderDate ? current.reminderTime || "09:00" : "" }))
   }
 
   const handleSave = async () => {
@@ -201,52 +236,73 @@ export function TaskEditPanel({ onCancel, onUpdate, task }: TaskEditPanelProps) 
   }
 
   return (
-    <div className="space-y-3 rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-950/72 p-4 text-xs shadow-sm backdrop-blur-xl">
+    <div
+      // z-10: backdrop-blur alohida qatlam ochadi, usiz tanlash ro'yxatini keyingi karta yopib qo'yadi
+      className="relative z-10 space-y-3 rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-950/72 p-4 text-xs shadow-sm backdrop-blur-xl"
+      {...stopCardDrag}
+    >
       {loadingDetails ? (
         <div className="flex items-center gap-2 text-[11px] text-neutral-500 dark:text-neutral-400">
           <Loader2 size={12} className="animate-spin" />
           Vazifa ma'lumotlari yuklanmoqda...
         </div>
       ) : null}
-      <Field label="Nomi">
-        <Input value={form.title} onChange={(event) => updateForm("title", event.target.value)} placeholder="Vazifa nomi" />
-      </Field>
-      <Field label="Tavsif">
-        <Textarea value={form.description} onChange={(event) => updateForm("description", event.target.value)} placeholder="Tavsif..." className="min-h-20 resize-none" />
-      </Field>
-      <Field label="Turi">
-        <Select value={form.type} onValueChange={(value) => updateForm("type", value as Task["type"])}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="call">Qo'ng'iroq</SelectItem>
-            <SelectItem value="meet">Uchrashuv</SelectItem>
-            <SelectItem value="email">Email</SelectItem>
-            <SelectItem value="message">Xabar</SelectItem>
-          </SelectContent>
-        </Select>
-      </Field>
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Muddat sanasi">
-          <Input type="date" value={form.dueDate} onChange={(event) => updateForm("dueDate", event.target.value)} />
+      {/* Yuklanish tugaguncha yozilgan matn kelgan javob bilan almashib ketmasin */}
+      <fieldset disabled={loadingDetails} className="min-w-0 space-y-3">
+        <Field label="Nomi">
+          <Input value={form.title} onChange={(event) => updateForm("title", event.target.value)} placeholder="Vazifa nomi" />
         </Field>
-        <Field label="Muddat vaqti">
-          <Input type="time" value={form.dueTime} onChange={(event) => updateForm("dueTime", event.target.value)} />
+        <Field label="Tavsif">
+          <Textarea value={form.description} onChange={(event) => updateForm("description", event.target.value)} placeholder="Tavsif..." className="min-h-20 resize-none" />
         </Field>
-      </div>
-      <Field label="Kontakt"><ContactPicker value={form.contact} onChange={(value) => updateForm("contact", value)} /></Field>
-      <Field label="Bitim"><DealPicker value={form.deal} onChange={(value) => updateForm("deal", value)} /></Field>
-      <Field label="Mas'ul"><MemberPicker value={form.owner} onChange={(value) => updateForm("owner", value)} /></Field>
-      <Field label="Ijrochilar">
-        <MultiMemberPicker value={form.assignees} onChange={(value) => updateForm("assignees", value)} placeholder="Ijrochilarni tanlang" />
-      </Field>
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Eslatma sanasi">
-          <Input type="date" value={form.reminderDate} onChange={(event) => updateForm("reminderDate", event.target.value)} />
+        <Field label="Turi">
+          {/* Radix ro'yxati pointerdown'da ochiladi — fieldset uni to'xtatmaydi */}
+          <Select value={form.type} onValueChange={(value) => updateForm("type", value as Task["type"])} disabled={loadingDetails}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="call">Qo'ng'iroq</SelectItem>
+              <SelectItem value="meet">Uchrashuv</SelectItem>
+              <SelectItem value="email">Email</SelectItem>
+              <SelectItem value="message">Xabar</SelectItem>
+            </SelectContent>
+          </Select>
         </Field>
-        <Field label="Eslatma vaqti">
-          <Input type="time" value={form.reminderTime} onChange={(event) => updateForm("reminderTime", event.target.value)} />
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Muddat sanasi">
+            <Input type="date" value={form.dueDate} onChange={(event) => updateForm("dueDate", event.target.value)} />
+          </Field>
+          <Field label="Muddat vaqti">
+            <Input type="time" value={form.dueTime} onChange={(event) => updateForm("dueTime", event.target.value)} />
+          </Field>
+        </div>
+        <Field label="Kontakt"><ContactPicker value={form.contact} onChange={(value) => updateForm("contact", value)} /></Field>
+        <Field label="Bitim"><DealPicker value={form.deal} onChange={(value) => updateForm("deal", value)} /></Field>
+        <Field label="Mas'ul">
+          {canAssignOwner ? (
+            <MemberPicker value={form.owner} onChange={(value) => updateForm("owner", value)} purpose="mentions" />
+          ) : (
+            <Input value={form.owner?.name || "Nomsiz"} disabled aria-label="Mas'ul" />
+          )}
         </Field>
-      </div>
+        <Field label="Ijrochilar">
+          {canEditAssignees(original) ? (
+            <MultiMemberPicker value={form.assignees} onChange={(value) => updateForm("assignees", value)} purpose="mentions" />
+          ) : (
+            <Input value={form.assignees.map((assignee) => assignee.name || "Nomsiz").join(", ") || "Yo'q"} disabled aria-label="Ijrochilar" />
+          )}
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Eslatma sanasi">
+            <Input type="date" value={form.reminderDate} onChange={(event) => updateReminderDate(event.target.value)} />
+          </Field>
+          <Field label="Eslatma vaqti">
+            <Input type="time" value={form.reminderTime} onChange={(event) => updateForm("reminderTime", event.target.value)} />
+          </Field>
+        </div>
+        {isReminderShifted(original, form) ? (
+          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Eslatma ham muddat bilan birga suriladi.</p>
+        ) : null}
+      </fieldset>
       <div className="flex items-center gap-2">
         <Button size="sm" onClick={() => void handleSave()} disabled={saving || loadingDetails} className="gap-1">
           <Save size={14} />

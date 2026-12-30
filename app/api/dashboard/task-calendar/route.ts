@@ -44,7 +44,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const branchIdFilter = parsed.data.branchId
 
   const cacheKey = [
-    "dashboard:task-calendar:v1",
+    "dashboard:task-calendar:v2",
     workspaceId,
     cacheVersion,
     year,

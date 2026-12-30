@@ -41,6 +41,14 @@ describe("buildDealBoardWhere", () => {
     const where = buildDealBoardWhere({ workspaceId: "ws", showClosed: true })
     expect(where.AND).toBeUndefined()
   })
+
+  it("bo'shliq bilan yozilgan telefon raqamlari bo'yicha qidiriladi", async () => {
+    const { buildDealBoardWhere } = await import("@/lib/server/services/deal/deal.repository")
+    const where = buildDealBoardWhere({ workspaceId: "ws", showClosed: true, search: "+998 90 123 45 02" })
+    expect(where.AND).toEqual([
+      { OR: expect.arrayContaining([{ contact: { is: { phone: { contains: "998901234502" } } } }]) },
+    ])
+  })
 })
 
 describe("stage-status name heuristics", () => {
@@ -50,5 +58,13 @@ describe("stage-status name heuristics", () => {
     expect(inferStageTypeFromName("Muvaffaqiyatli")).toBe("won")
     // aniq stageType nomdan ustun
     expect(getEffectiveDealStatus("lost", "Muvaffaqiyatli")).toBe("lost")
+  })
+
+  it("xodim 'Faol' qilgan bosqich nomidagi so'z tufayli bitimni yopmaydi", async () => {
+    const { buildClosedStageWhere, getEffectiveDealStatus } = await import("@/lib/server/services/deal/stage-status")
+    for (const name of ["Muvaffaqiyatli suhbat", "Rad etilganlar bilan qayta aloqa", "Wonderland"]) {
+      expect(getEffectiveDealStatus("normal", name)).toBe("open")
+    }
+    expect(buildClosedStageWhere()).toEqual({ stageType: { in: ["won", "lost"] } })
   })
 })

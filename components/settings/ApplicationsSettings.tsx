@@ -193,8 +193,8 @@ function ApplicationsSettingsContent() {
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <div className="p-2 bg-orange-500/10 rounded-lg">
-                    <FileText className="w-5 h-5 text-orange-500" />
+                  <div className="p-2 bg-primary/10 rounded-lg">
+                    <FileText className="w-5 h-5 text-primary" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">

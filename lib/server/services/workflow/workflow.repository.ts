@@ -1,7 +1,19 @@
 import { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
+import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { isConversionLeadStage, isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
+import { createNotifications } from "@/lib/server/notifications"
+import { DealStatus } from "@/lib/server/services/deal/deal.enums"
+import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import { changeDealStatus } from "@/lib/server/services/deal/deal-transition"
+import { assignLeadToUser } from "@/lib/server/services/lead-distribution.service"
+import { listWorkspaceAdminUserIds } from "@/lib/server/services/lead-sla-monitor.repository"
+import { orgStructureService } from "@/lib/server/services/org-structure"
+import { taskService } from "@/lib/server/services/task/task.service"
+import { getApplicationStatusDates } from "@/lib/shared/application-workflow"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import { ApplicationStatus, VisaAppStatus, type TaskType } from "@/lib/shared/prisma-enums"
 import type {
   WorkflowApprovalRecord,
   WorkflowCreateInput,
@@ -12,6 +24,7 @@ import type {
   WorkflowExecutionStepRecord,
   WorkflowFormRequestRecord,
   WorkflowNodeInput,
+  WorkflowPendingRequest,
   WorkflowRecord,
   WorkflowTriggerInput,
   WorkflowUpdateInput,
@@ -141,7 +154,7 @@ function toTriggerJson(trigger: WorkflowTriggerInput): Prisma.InputJsonObject {
   }
 }
 
-function toJsonObject(value: JsonValue): JsonObject {
+function toJsonObject(value: JsonValue | undefined): JsonObject {
   return (value ?? {}) as JsonObject
 }
 
@@ -173,7 +186,8 @@ function mapWorkflow(row: WorkflowRow): WorkflowRecord {
     isActive: row.isActive,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    nodes: row.nodes.map(mapNode),
+    // createMany barcha qadamlarga bir xil createdAt beradi — tartib (va boshlang'ich qadam) pozitsiyadan olinadi.
+    nodes: row.nodes.map(mapNode).sort((a, b) => a.position.y - b.position.y),
     executionCount: row._count?.executions,
   }
 }
@@ -238,7 +252,8 @@ export async function findMatchingWorkflows(workspaceId: string, triggerType: st
       },
     },
     select: workflowSelect,
-    orderBy: { updatedAt: "desc" },
+    // Tahrirlash bajarilish tartibini o'zgartirmasligi kerak.
+    orderBy: { createdAt: "asc" },
   })) as WorkflowRow[]
 
   return rows.map(mapWorkflow)
@@ -363,6 +378,28 @@ export async function createExecution(params: {
   })) as WorkflowExecutionRow
 
   return mapExecution(row)
+}
+
+/** Navbat bitta eventni qayta yuborganda workflow ikkinchi marta ishga tushmasligi uchun: shu event yaratgan execution. */
+export async function findExecutionByEvent(params: {
+  workspaceId: string
+  workflowId: string
+  entityId: string
+  eventName: string
+  timestamp: number
+}): Promise<{ id: string; status: string } | null> {
+  return prisma.workflowExecution.findFirst({
+    where: {
+      workspaceId: params.workspaceId,
+      workflowId: params.workflowId,
+      entityId: params.entityId,
+      AND: [
+        { triggeredBy: { path: ["eventName"], equals: params.eventName } },
+        { triggeredBy: { path: ["timestamp"], equals: params.timestamp } },
+      ],
+    },
+    select: { id: true, status: true },
+  })
 }
 
 export async function updateExecution(executionId: string, data: {
@@ -545,6 +582,97 @@ export async function findFormRequestForWorkflow(
   return row ? mapFormRequest(row) : null
 }
 
+type PendingRequestRow = {
+  id: string
+  title: string | null
+  description: string | null
+  targetUserId: string | null
+  targetOrgUnitId: string | null
+  requestedAt: Date
+  targetUser: { name: string | null } | null
+  execution: { workflowId: string; entityType: string | null; entityId: string | null; workflow: { name: string } }
+  formSchema?: JsonValue
+}
+
+/** Bajarilishi to'xtab, javob kutayotgan so'rovlar. `userId` berilsa — faqat unga tegishli bo'lishi mumkin bo'lganlari. */
+export async function listPendingRequests(workspaceId: string, userId: string | null): Promise<WorkflowPendingRequest[]> {
+  const query = {
+    where: {
+      workspaceId,
+      status: "pending",
+      execution: { status: "waiting" },
+      ...(userId ? { OR: [{ targetUserId: userId }, { targetOrgUnitId: { not: null } }] } : {}),
+    },
+    select: {
+      id: true,
+      title: true,
+      description: true,
+      targetUserId: true,
+      targetOrgUnitId: true,
+      requestedAt: true,
+      targetUser: { select: { name: true } },
+      execution: { select: { workflowId: true, entityType: true, entityId: true, workflow: { select: { name: true } } } },
+    },
+    orderBy: { requestedAt: "asc" as const },
+    // shortcut: eng eski 100 tasi ko'rinadi, navbat bundan uzun bo'lsa sahifalash kerak
+    take: 100,
+  }
+  const [approvals, forms] = (await Promise.all([
+    prisma.workflowApproval.findMany(query),
+    prisma.workflowFormRequest.findMany({ ...query, select: { ...query.select, formSchema: true } }),
+  ])) as [PendingRequestRow[], PendingRequestRow[]]
+
+  const entityTitles = await findEntityTitles(workspaceId, [...approvals, ...forms].map((row) => row.execution))
+  const toPending = (kind: WorkflowPendingRequest["kind"]) => (row: PendingRequestRow): WorkflowPendingRequest => ({
+    kind,
+    id: row.id,
+    workflowId: row.execution.workflowId,
+    workflowName: row.execution.workflow.name,
+    entityType: row.execution.entityType,
+    entityId: row.execution.entityId,
+    entityTitle: entityTitles.get(row.execution.entityId ?? "") ?? null,
+    title: row.title,
+    description: row.description,
+    targetUserId: row.targetUserId,
+    targetOrgUnitId: row.targetOrgUnitId,
+    targetUserName: row.targetUser?.name ?? null,
+    requestedAt: row.requestedAt,
+    formSchema: row.formSchema ?? null,
+  })
+
+  return [...approvals.map(toPending("approval")), ...forms.map(toPending("form"))]
+}
+
+/** Qaror qabul qiluvchi qaysi yozuv haqida gap ketayotganini bilishi uchun nomlar (ID → nom). */
+async function findEntityTitles(
+  workspaceId: string,
+  refs: Array<{ entityType: string | null; entityId: string | null }>
+): Promise<Map<string, string | null>> {
+  const where = (entityType: string) => ({
+    workspaceId,
+    id: { in: refs.flatMap((ref) => (ref.entityType === entityType && ref.entityId ? [ref.entityId] : [])) },
+  })
+  const contactName = { contact: { select: { name: true } } }
+  const [deals, leads, applications, visas, deadlines] = await Promise.all([
+    prisma.deal.findMany({ where: where("deal"), select: { id: true, title: true } }),
+    prisma.lead.findMany({ where: where("lead"), select: { id: true, name: true, title: true } }),
+    prisma.application.findMany({ where: where("application"), select: { id: true, ...contactName } }),
+    prisma.visaApplication.findMany({
+      where: where("visa_application"),
+      select: { id: true, application: { select: contactName } },
+    }),
+    prisma.applicationDeadline.findMany({ where: where("deadline"), select: { id: true, title: true } }),
+  ])
+
+  return new Map<string, string | null>([
+    ...deals.map((row): [string, string | null] => [row.id, row.title]),
+    ...leads.map((row): [string, string | null] => [row.id, row.name ?? row.title]),
+    ...applications.map((row): [string, string | null] => [row.id, row.contact.name]),
+    ...visas.map((row): [string, string | null] => [row.id, row.application.contact.name]),
+    ...deadlines.map((row): [string, string | null] => [row.id, row.title]),
+  ])
+}
+
 /** Berilgan userId'lardan qaysilari workspace a'zosi ekanini qaytaradi. */
 export async function findWorkspaceMemberUserIds(workspaceId: string, userIds: string[]): Promise<Set<string>> {
   if (userIds.length === 0) {
@@ -661,7 +789,14 @@ export async function findExecutionWorkflow(workspaceId: string, executionId: st
   return findWorkflowById(workspaceId, execution.workflowId)
 }
 
-export async function findExecutionRecord(workspaceId: string, executionId: string): Promise<WorkflowExecutionRecord | null> {
+/**
+ * Davom ettirish uchun: `triggerPayload` — boshlang'ich event payload'i (`payload.*` shartlari va zanjir chuqurligi),
+ * `formSubmission` — shu paytgacha to'ldirilgan formalar javobi (`form.*` shartlari).
+ */
+export async function findExecutionRecord(
+  workspaceId: string,
+  executionId: string
+): Promise<(WorkflowExecutionRecord & { triggerPayload: JsonObject; formSubmission: JsonObject }) | null> {
   const row = (await prisma.workflowExecution.findFirst({
     where: { id: executionId, workspaceId },
     include: {
@@ -670,17 +805,61 @@ export async function findExecutionRecord(workspaceId: string, executionId: stri
           name: true,
         },
       },
+      formRequests: {
+        where: { status: "submitted" },
+        orderBy: { submittedAt: "asc" },
+        select: { submissionJson: true },
+      },
     },
-  })) as WorkflowExecutionRow | null
+  })) as
+    | (WorkflowExecutionRow & { triggeredBy: JsonValue | null; formRequests: Array<{ submissionJson: JsonValue | null }> })
+    | null
+  if (!row) return null
 
-  return row ? mapExecution(row) : null
+  const { payload } = toJsonObject(row.triggeredBy)
+  return {
+    ...mapExecution(row),
+    triggerPayload: toJsonObject(payload),
+    formSubmission: Object.assign({}, ...row.formRequests.map((form) => form.submissionJson)) as JsonObject,
+  }
+}
+
+/** Ariza, viza va muddat uchun mas'ul, bo'lim va mijoz arizaga bog'langan bitimdan olinadi. */
+const applicationContextSelect = {
+  dealId: true,
+  contactId: true,
+  contact: { select: { email: true } },
+  deal: {
+    select: { ownerId: true, branchId: true, orgUnitId: true, pipeline: { select: { departmentId: true } } },
+  },
+} as const
+
+function getApplicationContext(application: {
+  dealId: string | null
+  contactId: string
+  deal: {
+    ownerId: string | null
+    branchId: string | null
+    orgUnitId: string | null
+    pipeline: { departmentId: string | null }
+  } | null
+}): Omit<WorkflowEntitySnapshot, "type" | "id" | "workspaceId" | "values"> {
+  return {
+    ownerId: application.deal?.ownerId ?? null,
+    branchId: application.deal?.branchId ?? null,
+    departmentId: application.deal?.pipeline.departmentId ?? null,
+    orgUnitId: application.deal?.orgUnitId ?? null,
+    dealId: application.dealId,
+    contactId: application.contactId,
+  }
 }
 
 export async function resolveEntitySnapshot(entityType: string, workspaceId: string, entityId: string): Promise<WorkflowEntitySnapshot | null> {
   if (entityType === "deal") {
     const deal = await prisma.deal.findFirst({
-      where: { id: entityId, workspaceId },
+      where: { id: entityId, workspaceId, deletedAt: null },
       include: {
+        contact: { select: { email: true } },
         pipeline: {
           select: {
             departmentId: true,
@@ -696,7 +875,8 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       ownerId: deal.ownerId,
       branchId: deal.branchId,
       departmentId: deal.pipeline.departmentId ?? null,
-      orgUnitId: null,
+      orgUnitId: deal.orgUnitId,
+      dealId: deal.id,
       values: {
         id: deal.id,
         status: deal.status,
@@ -706,17 +886,23 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
         valueCents: deal.valueCents,
         currency: deal.currency,
         tags: deal.tags,
+        priority: deal.priority,
+        leadSource: deal.leadSource,
+        email: deal.contact?.email ?? null,
       },
     }
   }
 
   if (entityType === "lead") {
     const lead = await prisma.lead.findFirst({
-      where: { id: entityId, workspaceId },
+      where: { id: entityId, workspaceId, deletedAt: null },
       select: {
         id: true,
         workspaceId: true,
         ownerId: true,
+        orgUnitId: true,
+        leadSourceId: true,
+        leadSource: { select: { slug: true } },
         status: true,
         title: true,
         firstName: true,
@@ -734,7 +920,7 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       ownerId: lead.ownerId,
       branchId: null,
       departmentId: null,
-      orgUnitId: null,
+      orgUnitId: lead.orgUnitId,
       values: {
         id: lead.id,
         status: lead.status,
@@ -744,6 +930,8 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
         name: lead.name,
         phone: lead.phone,
         email: lead.email,
+        leadSource: lead.leadSource?.slug ?? null,
+        leadSourceId: lead.leadSourceId,
       },
     }
   }
@@ -756,17 +944,7 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
         workspaceId: true,
         status: true,
         visaStatus: true,
-        deal: {
-          select: {
-            ownerId: true,
-            branchId: true,
-            pipeline: {
-              select: {
-                departmentId: true,
-              },
-            },
-          },
-        },
+        ...applicationContextSelect,
       },
     })
     if (!application) return null
@@ -774,14 +952,12 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       type: "application",
       id: application.id,
       workspaceId: application.workspaceId,
-      ownerId: application.deal?.ownerId ?? null,
-      branchId: application.deal?.branchId ?? null,
-      departmentId: application.deal?.pipeline.departmentId ?? null,
-      orgUnitId: null,
+      ...getApplicationContext(application),
       values: {
         id: application.id,
         status: application.status,
         visaStatus: application.visaStatus,
+        email: application.contact.email,
       },
     }
   }
@@ -792,23 +968,9 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       select: {
         id: true,
         workspaceId: true,
+        applicationId: true,
         status: true,
-        application: {
-          select: {
-            status: true,
-            deal: {
-              select: {
-                ownerId: true,
-                branchId: true,
-                pipeline: {
-                  select: {
-                    departmentId: true,
-                  },
-                },
-              },
-            },
-          },
-        },
+        application: { select: { status: true, ...applicationContextSelect } },
       },
     })
     if (!visa) return null
@@ -816,14 +978,13 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       type: "visa_application",
       id: visa.id,
       workspaceId: visa.workspaceId,
-      ownerId: visa.application.deal?.ownerId ?? null,
-      branchId: visa.application.deal?.branchId ?? null,
-      departmentId: visa.application.deal?.pipeline.departmentId ?? null,
-      orgUnitId: null,
+      ...getApplicationContext(visa.application),
       values: {
         id: visa.id,
+        applicationId: visa.applicationId,
         status: visa.status,
         applicationStatus: visa.application.status,
+        email: visa.application.contact.email,
       },
     }
   }
@@ -834,24 +995,12 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       select: {
         id: true,
         workspaceId: true,
+        applicationId: true,
         title: true,
+        type: true,
         dueDate: true,
         isCompleted: true,
-        application: {
-          select: {
-            deal: {
-              select: {
-                ownerId: true,
-                branchId: true,
-                pipeline: {
-                  select: {
-                    departmentId: true,
-                  },
-                },
-              },
-            },
-          },
-        },
+        application: { select: applicationContextSelect },
       },
     })
     if (!deadline) return null
@@ -859,15 +1008,15 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
       type: "deadline",
       id: deadline.id,
       workspaceId: deadline.workspaceId,
-      ownerId: deadline.application.deal?.ownerId ?? null,
-      branchId: deadline.application.deal?.branchId ?? null,
-      departmentId: deadline.application.deal?.pipeline.departmentId ?? null,
-      orgUnitId: null,
+      ...getApplicationContext(deadline.application),
       values: {
         id: deadline.id,
+        applicationId: deadline.applicationId,
         title: deadline.title,
+        type: deadline.type,
         dueDate: deadline.dueDate.toISOString(),
         isCompleted: deadline.isCompleted,
+        email: deadline.application.contact.email,
       },
     }
   }
@@ -875,25 +1024,34 @@ export async function resolveEntitySnapshot(entityType: string, workspaceId: str
   return null
 }
 
+/** Mas'ul aniqlanmagan bo'lsa (egasiz yozuv, masalan sayt formasidan kelgan bitim) xabar workspace adminlariga boradi. */
 export async function createWorkflowNotification(input: {
   workspaceId: string
-  userId: string
+  userId: string | null
   title: string
   body: string
   link?: string | null
   dedupeKey?: string | null
 }): Promise<void> {
-  await prisma.notification.create({
-    data: {
-      workspaceId: input.workspaceId,
-      userId: input.userId,
-      title: input.title,
-      body: input.body,
-      type: "workflow",
-      link: input.link ?? null,
-      dedupeKey: input.dedupeKey ?? null,
-    },
-  })
+  const userIds = input.userId ? [input.userId] : await listWorkspaceAdminUserIds(input.workspaceId)
+  await createNotifications(userIds.map((userId) => ({ ...input, userId, type: "workflow" })))
+}
+
+/** Approval/forma so'rovi haqida xabar (egasiz yozuvdagi so'rovni faqat adminlar hal qila oladi). */
+export async function createDecisionNotifications(input: {
+  workspaceId: string
+  targetUserId: string | null
+  title: string
+  body: string
+  dedupeKey: string
+}): Promise<void> {
+  const { targetUserId, ...notification } = input
+  await createWorkflowNotification({ ...notification, userId: targetUserId, link: "/tasks" })
+}
+
+/** Mas'ul yo'q bo'lsa vazifa yoki xat egasiz qolmasligi uchun birinchi workspace admini olinadi. */
+export async function resolveResponsibleUserId(workspaceId: string, userId: string | null): Promise<string | null> {
+  return userId ?? (await listWorkspaceAdminUserIds(workspaceId))[0] ?? null
 }
 
 export async function getUserEmail(userId: string): Promise<string | null> {
@@ -904,146 +1062,138 @@ export async function getUserEmail(userId: string): Promise<string | null> {
   return user?.email ?? null
 }
 
-export async function createTaskForEntity(input: {
-  workspaceId: string
-  ownerId: string
-  entityType: string
-  entityId: string
-  title: string
-  description?: string | null
-  dueAt?: Date | null
-}): Promise<void> {
-  const common = {
-    workspaceId: input.workspaceId,
-    ownerId: input.ownerId,
-    type: "call" as const,
-    dueAt: input.dueAt ?? new Date(),
-    title: input.title,
-    description: input.description ?? null,
-  }
-
-  if (input.entityType === "deal") {
-    await prisma.task.create({
-      data: {
-        ...common,
-        dealId: input.entityId,
-      },
-    })
-    return
-  }
-
-  if (input.entityType === "lead") {
-    await prisma.task.create({
-      data: {
-        ...common,
-        leadId: input.entityId,
-      },
-    })
-    return
-  }
-
-  if (input.entityType === "application") {
-    const application = await prisma.application.findFirst({
-      where: { id: input.entityId, workspaceId: input.workspaceId },
-      select: { dealId: true, contactId: true },
-    })
-    await prisma.task.create({
-      data: {
-        ...common,
-        ...(application?.dealId ? { dealId: application.dealId } : {}),
-        ...(application?.contactId ? { contactId: application.contactId } : {}),
-      },
-    })
-    return
-  }
-
-  if (input.entityType === "deadline") {
-    const deadline = await prisma.applicationDeadline.findFirst({
-      where: { id: input.entityId, workspaceId: input.workspaceId },
-      select: {
-        application: {
-          select: {
-            dealId: true,
-            contactId: true,
-          },
-        },
-      },
-    })
-    await prisma.task.create({
-      data: {
-        ...common,
-        ...(deadline?.application.dealId ? { dealId: deadline.application.dealId } : {}),
-        ...(deadline?.application.contactId ? { contactId: deadline.application.contactId } : {}),
-      },
-    })
+export async function createTaskForEntity(
+  snapshot: WorkflowEntitySnapshot,
+  input: { ownerId: string; type: TaskType; title: string; description?: string; dueAt: Date }
+): Promise<void> {
+  const { workspaceId } = snapshot
+  const task = await taskService.create({
+    ...input,
+    workspaceId,
+    dealId: snapshot.dealId ?? undefined,
+    leadId: snapshot.type === "lead" ? snapshot.id : undefined,
+    contactId: snapshot.contactId ?? undefined,
+  })
+  if (task) {
+    await taskService.notifyTaskAssignment({ workspaceId, taskId: task.id, title: input.title, userIds: [input.ownerId] })
   }
 }
 
+/**
+ * Mas'ulni qo'lda almashtirishdagi kabi bo'limi bilan yozadi (ariza, viza va muddat uchun — bog'langan bitimda).
+ * Bitim boshqa xodimga o'tgan bo'lsa event uchun ma'lumot qaytaradi; lid eventlarini `assignLeadToUser` o'zi chiqaradi.
+ */
 export async function updateEntityOwner(
   snapshot: WorkflowEntitySnapshot,
   ownerId: string
-): Promise<void> {
-  if (snapshot.type === "deal") {
-    await prisma.deal.update({
-      where: { id: snapshot.id },
-      data: { ownerId },
-    })
-    return
-  }
-
+): Promise<{ dealId: string; previousOwnerId: string | null } | null> {
+  const { workspaceId, dealId } = snapshot
   if (snapshot.type === "lead") {
-    await prisma.lead.update({
-      where: { id: snapshot.id },
-      data: { ownerId },
-    })
-    return
+    if (snapshot.ownerId !== ownerId && !(await assignLeadToUser({ workspaceId, leadId: snapshot.id, userId: ownerId }))) {
+      throw new Error("Xodim biriktirilmadi: lid topilmadi")
+    }
+    return null
   }
 
-  if (snapshot.type === "application") {
-    const application = await prisma.application.findFirst({
-      where: { id: snapshot.id, workspaceId: snapshot.workspaceId },
-      select: { dealId: true },
-    })
-    if (application?.dealId) {
-      await prisma.deal.update({
-        where: { id: application.dealId },
-        data: { ownerId },
-      })
-    }
+  const deal = dealId
+    ? await prisma.deal.findFirst({ where: { id: dealId, workspaceId, deletedAt: null }, select: { ownerId: true } })
+    : null
+  if (!dealId || !deal) {
+    throw new Error("Xodim biriktirilmadi: bu yozuvga bitim bog'lanmagan")
+  }
+  if (deal.ownerId === ownerId) {
+    return null
+  }
+
+  const member = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId: ownerId } },
+    select: { orgUnitId: true },
+  })
+  const orgUnitId = member?.orgUnitId ?? (await orgStructureService.getWorkspaceRootOrgUnitId(workspaceId))
+  await prisma.deal.update({
+    where: { id: dealId, workspaceId },
+    data: { ownerId, orgUnitId },
+  })
+  await invalidateDealCaches(workspaceId, [dealId])
+  return { dealId, previousOwnerId: deal.ownerId }
+}
+
+const WORKFLOW_STATUS_VALUES: Readonly<Record<string, readonly string[]>> = {
+  deal: Object.values(DealStatus),
+  application: Object.values(ApplicationStatus),
+  visa_application: Object.values(VisaAppStatus),
+}
+
+/** Lid statusi — standart bosqich yoki lid voronkasidagi bosqich; konvertatsiya bosqichiga bitim yaratmasdan o'tib bo'lmaydi. */
+async function isAllowedLeadStatus(workspaceId: string, status: string): Promise<boolean> {
+  if (await isConversionLeadStage(workspaceId, status)) {
+    return false
+  }
+  const stage = await prisma.stage.findFirst({
+    where: { id: status, workspaceId, deletedAt: null, pipeline: { entityType: "leads" } },
+    select: { pipelineId: true },
+  })
+  return isValidLeadStage(workspaceId, status, { pipelineId: stage?.pipelineId })
+}
+
+/** Status ustunlari oddiy matn — boshqa turdagi yozuvning statusi yozilsa, yozuv doska va hisobotlardan yo'qoladi. */
+async function assertStatusAllowed(snapshot: WorkflowEntitySnapshot, status: string): Promise<void> {
+  const allowed =
+    snapshot.type === "lead"
+      ? await isAllowedLeadStatus(snapshot.workspaceId, status)
+      : (WORKFLOW_STATUS_VALUES[snapshot.type]?.includes(status) ?? false)
+  if (!allowed) {
+    throw new Error(`"${status}" statusini bu yozuvga qo'yib bo'lmaydi`)
   }
 }
 
 export async function updateEntityStatus(snapshot: WorkflowEntitySnapshot, status: string): Promise<void> {
+  await assertStatusAllowed(snapshot, status)
   const statusChangedAt = snapshot.values.status === status ? undefined : new Date()
 
   if (snapshot.type === "deal") {
-    await prisma.deal.update({
-      where: { id: snapshot.id },
-      data: { status },
-    })
+    await changeDealStatus(snapshot.workspaceId, snapshot.id, status)
     return
   }
 
   if (snapshot.type === "lead") {
     await prisma.lead.update({
       where: { id: snapshot.id },
-      data: { status, ...(statusChangedAt ? { statusChangedAt } : {}) },
+      data: { status: normalizeLeadStageId(status) ?? status, ...(statusChangedAt ? { statusChangedAt } : {}) },
     })
     return
   }
 
   if (snapshot.type === "application") {
+    const existing = await prisma.application.findFirst({
+      where: { id: snapshot.id, workspaceId: snapshot.workspaceId },
+      select: { status: true, submittedAt: true, acceptedAt: true, rejectedAt: true },
+    })
     await prisma.application.update({
       where: { id: snapshot.id },
-      data: { status: status as never, ...(statusChangedAt ? { statusChangedAt } : {}) },
+      data: {
+        status: status as never,
+        ...(statusChangedAt ? { statusChangedAt } : {}),
+        ...(existing ? getApplicationStatusDates(existing, status as ApplicationStatus, new Date()) : {}),
+      },
     })
     return
   }
 
   if (snapshot.type === "visa_application") {
+    const visa = await prisma.visaApplication.findFirst({
+      where: { id: snapshot.id, workspaceId: snapshot.workspaceId },
+      select: { submittedAt: true, decisionDate: true },
+    })
+    const isDecision = status === VisaAppStatus.APPROVED || status === VisaAppStatus.REJECTED
     await prisma.visaApplication.update({
       where: { id: snapshot.id },
-      data: { status: status as never },
+      data: {
+        status: status as never,
+        // Viza oynasida qo'lda o'zgartirilgandagi kabi sana faqat birinchi marta yoziladi.
+        ...(status === VisaAppStatus.SUBMITTED && !visa?.submittedAt ? { submittedAt: new Date() } : {}),
+        ...(isDecision && !visa?.decisionDate ? { decisionDate: new Date() } : {}),
+      },
     })
     return
   }
@@ -1058,14 +1208,21 @@ export async function setEntityField(snapshot: WorkflowEntitySnapshot, field: st
   if (snapshot.type === "deal") {
     if (field === "title" && typeof value === "string") {
       await prisma.deal.update({ where: { id: snapshot.id }, data: { title: value } })
+      await invalidateDealCaches(snapshot.workspaceId, [snapshot.id])
       return
     }
     if (field === "priority" && typeof value === "string") {
       await prisma.deal.update({ where: { id: snapshot.id }, data: { priority: value } })
+      await invalidateDealCaches(snapshot.workspaceId, [snapshot.id])
       return
     }
     if (field === "leadSource" && typeof value === "string") {
-      await prisma.deal.update({ where: { id: snapshot.id }, data: { leadSource: value } })
+      const source = await ensureLeadSource(snapshot.workspaceId, value, value)
+      await prisma.deal.update({
+        where: { id: snapshot.id },
+        data: { leadSource: source.slug, leadSourceId: source.id },
+      })
+      await invalidateDealCaches(snapshot.workspaceId, [snapshot.id])
       return
     }
     if (field === "utmSource" && typeof value === "string") {
@@ -1098,4 +1255,6 @@ export async function setEntityField(snapshot: WorkflowEntitySnapshot, field: st
     }
     throw new Error(`Lead field qo'llab-quvvatlanmaydi: ${field}`)
   }
+
+  throw new Error(`Bu yozuvda "${field}" maydonini o'zgartirib bo'lmaydi`)
 }

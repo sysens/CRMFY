@@ -9,13 +9,13 @@ import { NextResponse } from 'next/server';
 import { withAuth } from '@/lib/server/api-handler';
 import { container } from '@/lib/server/di/container';
 import { PDFParserService } from '@/lib/services/pdf/pdf-parser.service';
-import { RandevuService, type RandevuCheckData } from '@/lib/services/randevu/randevu.service';
+import { RandevuService, formatRandevuPhone, type RandevuCheckData } from '@/lib/services/randevu/randevu.service';
 import { RandevuRepository } from '@/lib/server/repositories/randevu.repository';
 import { rateLimit, getIP } from '@/lib/server/rate-limit';
 import { scanFile } from '@/lib/server/scanner';
 import { logger } from '@/lib/server/logger';
 import { readUploadedFileToBuffer } from '@/lib/server/upload/read-uploaded-file';
-import { RANDEVU_CONFIG } from '@/lib/services/randevu/constants';
+import { RANDEVU_CONFIG, RANDEVU_MESSAGES } from '@/lib/services/randevu/constants';
 
 const MAX_FILE_SIZE = RANDEVU_CONFIG.MAX_FILE_SIZE;
 
@@ -101,8 +101,10 @@ export const POST = withAuth(async (req, auth) => {
 
     if (checkType === 'phone') {
       // Telefon raqamini formatlash: 5000000001 -> (500) 000-00-01
-      const phone = extractedData.phone!;
-      const formatted = `(${phone.substring(0, 3)}) ${phone.substring(3, 6)}-${phone.substring(6, 8)}-${phone.substring(8)}`;
+      const formatted = formatRandevuPhone(extractedData.phone!);
+      if (!formatted) {
+        return NextResponse.json({ error: RANDEVU_MESSAGES.INVALID_PHONE }, { status: 400 });
+      }
       checkData.cepTelefonu = formatted;
     } else {
       checkData.eposta = extractedData.email!;
@@ -119,7 +121,7 @@ export const POST = withAuth(async (req, auth) => {
 
     // Randevu holatini tekshirish (caching bilan)
     const randevuService = container.resolve(RandevuService);
-    const result = await randevuService.checkStatus(checkData, auth.user.id);
+    const result = await randevuService.checkStatus(checkData);
 
     logger.info({
       success: result.success,

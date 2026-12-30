@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 type Fn = ReturnType<typeof vi.fn>
 
@@ -30,9 +31,10 @@ import {
   TrashRestoreBlockedError,
 } from "@/lib/server/trash"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { LIVE_PARENT_TASK_WHERE } from "@/lib/server/services/task/task.repository"
 
 function resetTx() {
-  for (const model of ["contact", "deal", "task", "pipeline", "stage", "webform", "note", "lead", "automationRule"]) {
+  for (const model of ["contact", "deal", "task", "pipeline", "stage", "webform", "note", "lead", "automationRule", "application"]) {
     tx[model] = delegate()
   }
   Object.assign(prismaMock, tx, {
@@ -90,6 +92,70 @@ describe("permanentlyDeleteTrashItems", () => {
       where: { id: { in: ["n1", "n2"] }, workspaceId: "ws-1", deletedAt: { not: null } },
     })
   })
+
+  it("keeps a contact that still has applications, because deleting it would cascade to them", async () => {
+    tx.contact.findMany.mockResolvedValueOnce([
+      { id: "c-used", workspaceId: "ws-1" },
+      { id: "c-free", workspaceId: "ws-1" },
+    ])
+    tx.application.findMany.mockResolvedValueOnce([{ contactId: "c-used" }])
+    tx.contact.deleteMany.mockResolvedValueOnce({ count: 1 })
+
+    const result = await permanentlyDeleteTrashItems(asTx(), "contact", ["c-used", "c-free"], "ws-1")
+
+    expect(result).toEqual({ count: 1, skipped: [{ id: "c-used", referencedBy: ["application"] }] })
+    expect(tx.contact.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ["c-free"] }, workspaceId: "ws-1", deletedAt: { not: null } },
+    })
+  })
+
+  it("deletes the trashed tasks and notes of a deal before the deal itself", async () => {
+    tx.deal.deleteMany.mockResolvedValueOnce({ count: 1 })
+
+    const result = await permanentlyDeleteTrashItems(asTx(), "deal", ["deal-1"], "ws-1")
+
+    expect(result).toEqual({ count: 1, skipped: [] })
+    const children = {
+      where: {
+        workspaceId: "ws-1",
+        dealId: { in: ["deal-1"] },
+        deal: { deletedAt: { not: null } },
+        deletedAt: { not: null },
+      },
+    }
+    expect(tx.task.deleteMany).toHaveBeenCalledWith(children)
+    expect(tx.note.deleteMany).toHaveBeenCalledWith(children)
+    const dealOrder = tx.deal.deleteMany.mock.invocationCallOrder[0]
+    expect(tx.task.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(dealOrder)
+    expect(tx.note.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(dealOrder)
+  })
+
+  it("deletes the tasks hidden together with a trashed lead or contact, but not those of a deal or another lead", async () => {
+    await permanentlyDeleteTrashItems(asTx(), "lead", ["lead-1"], "ws-1")
+    expect(tx.task.deleteMany).toHaveBeenLastCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        deletedAt: null,
+        dealId: null,
+        leadId: { in: ["lead-1"] },
+        lead: { deletedAt: { not: null } },
+      },
+    })
+    expect(tx.task.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(tx.lead.deleteMany.mock.invocationCallOrder[0])
+
+    tx.contact.findMany.mockResolvedValueOnce([{ id: "c-1", workspaceId: "ws-1" }])
+    await permanentlyDeleteTrashItems(asTx(), "contact", ["c-1"], "ws-1")
+    expect(tx.task.deleteMany).toHaveBeenLastCalledWith({
+      where: {
+        workspaceId: "ws-1",
+        deletedAt: null,
+        dealId: null,
+        leadId: null,
+        contactId: { in: ["c-1"] },
+        contact: { deletedAt: { not: null } },
+      },
+    })
+  })
 })
 
 describe("restoreTrashItems", () => {
@@ -107,6 +173,23 @@ describe("restoreTrashItems", () => {
       TrashRestoreBlockedError
     )
     expect(tx.deal.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("restores the tasks and notes that were trashed together with the deal", async () => {
+    const deletedAt = new Date("2026-10-01T10:00:00.123Z")
+    tx.deal.findMany
+      .mockResolvedValueOnce([{ id: "deal-1", pipelineId: "pipe-1", stageId: "stage-1" }])
+      .mockResolvedValueOnce([{ id: "deal-1", deletedAt }])
+    tx.pipeline.findMany.mockResolvedValueOnce([{ id: "pipe-1" }])
+    tx.stage.findMany.mockResolvedValueOnce([{ id: "stage-1" }])
+    tx.deal.updateMany.mockResolvedValueOnce({ count: 1 })
+
+    const result = await restoreTrashItems(asTx(), "deal", ["deal-1"], "ws-1")
+
+    expect(result.count).toBe(1)
+    const cascade = { where: { workspaceId: "ws-1", dealId: "deal-1", deletedAt }, data: { deletedAt: null } }
+    expect(tx.task.updateMany).toHaveBeenCalledWith(cascade)
+    expect(tx.note.updateMany).toHaveBeenCalledWith(cascade)
   })
 
   it("restores a stage when its pipeline is live", async () => {
@@ -128,6 +211,71 @@ describe("restoreTrashItems", () => {
       data: { deletedAt: null },
     })
   })
+
+  it("blocks restoring a contact whose phone or email is used by another contact", async () => {
+    tx.contact.updateMany.mockRejectedValueOnce(
+      new PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" })
+    )
+    await expect(restoreTrashItems(asTx(), "contact", ["c1"], "ws-1")).rejects.toMatchObject({
+      name: "TrashRestoreBlockedError",
+      blockedIds: ["c1"],
+    })
+  })
+
+  it("moves a restored lead out of a stage that was deleted meanwhile", async () => {
+    tx.lead.findMany.mockResolvedValueOnce([{ status: "stage-old" }, { status: "stage-live" }, { status: "NEW" }])
+    const pipeline = { deletedAt: null }
+    tx.stage.findMany
+      .mockResolvedValueOnce([
+        { id: "stage-old", pipelineId: "pipe-1", stageType: "normal", deletedAt: new Date(), pipeline },
+        { id: "stage-live", pipelineId: "pipe-1", stageType: "normal", deletedAt: null, pipeline },
+      ])
+      .mockResolvedValueOnce([
+        { id: "stage-won", stageType: "won" },
+        { id: "stage-live", stageType: "normal" },
+      ])
+
+    await restoreTrashItems(asTx(), "lead", ["lead-1", "lead-2"], "ws-1")
+
+    const moves = tx.lead.updateMany.mock.calls.filter(([args]) => args.data.status)
+    expect(moves).toHaveLength(1)
+    expect(moves[0][0]).toMatchObject({ where: { status: "stage-old" }, data: { status: "stage-live" } })
+    expect(tx.lead.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: { deletedAt: null } }))
+  })
+
+  it("moves a restored lead to NEW when the whole pipeline of its stage is gone", async () => {
+    tx.lead.findMany.mockResolvedValueOnce([{ status: "stage-old" }])
+    tx.stage.findMany.mockResolvedValueOnce([
+      { id: "stage-old", pipelineId: "pipe-1", stageType: "normal", deletedAt: null, pipeline: { deletedAt: new Date() } },
+    ])
+
+    await restoreTrashItems(asTx(), "lead", ["lead-1"], "ws-1")
+
+    expect(tx.lead.updateMany.mock.calls[0][0].data.status).toBe("NEW")
+  })
+
+  it("refuses to restore a note whose every parent is in the trash", async () => {
+    const trashed = { deletedAt: new Date() }
+    const live = { deletedAt: null }
+    tx.note.findMany.mockResolvedValueOnce([
+      { id: "note-hidden", deal: trashed, lead: null, contact: null },
+      { id: "note-visible", deal: trashed, lead: null, contact: live },
+    ])
+
+    await expect(restoreTrashItems(asTx(), "note", ["note-hidden", "note-visible"], "ws-1")).rejects.toMatchObject({
+      name: "TrashRestoreBlockedError",
+      blockedIds: ["note-hidden"],
+    })
+    expect(tx.note.updateMany).not.toHaveBeenCalled()
+  })
+
+  it("refuses to restore a task that would stay hidden because its deal, lead or contact is in the trash", async () => {
+    tx.task.findMany.mockResolvedValueOnce([{ id: "task-1" }])
+
+    await expect(restoreTrashItems(asTx(), "task", ["task-1"], "ws-1")).rejects.toMatchObject({ blockedIds: ["task-1"] })
+    expect(tx.task.findMany.mock.calls[0][0].where.NOT).toBe(LIVE_PARENT_TASK_WHERE)
+    expect(tx.task.updateMany).not.toHaveBeenCalled()
+  })
 })
 
 describe("purgeOldTrash", () => {
@@ -144,7 +292,8 @@ describe("purgeOldTrash", () => {
         return []
       })
     }
-    tx.contact.findMany.mockImplementation(async (args: { select?: { workspaceId?: boolean }; where?: { id?: unknown } }) => {
+    tx.contact.findMany.mockImplementation(async (args: { select?: { workspaceId?: boolean }; where?: { id?: { in?: string[] } } }) => {
+      if (args.where?.id?.in) return args.where.id.in.map((id) => ({ id, workspaceId: "ws-1" }))
       if (args?.select?.workspaceId && !args.where?.id) {
         order.push("contact")
         return [

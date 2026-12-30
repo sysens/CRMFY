@@ -53,6 +53,15 @@ describe("GET /api/auth/session", () => {
     expect(getAuthMock).toHaveBeenCalledOnce()
   })
 
+  it("does not report a signed-out user when the session could not be checked", async () => {
+    getAuthMock.mockRejectedValue(new Error("Can't reach database server"))
+
+    const response = await GET(new NextRequest("http://localhost:3000/api/auth/session"))
+
+    expect(response.status).toBe(503)
+    expect(await response.json()).not.toHaveProperty("authenticated")
+  })
+
   it("returns authenticated session details from getAuth", async () => {
     getAuthMock.mockResolvedValue({
       session: {

@@ -1,4 +1,3 @@
-import { randomUUID } from "crypto"
 import type {
   CalculateMathOperationActionConfig,
   CreateListItemActionConfig,
@@ -29,15 +28,12 @@ function buildListEntityId(listKey: string, itemKey: string): string {
   return `${listKey}:${itemKey}`
 }
 
-function buildGeneratedItemKey(): string {
-  return randomUUID()
-}
-
 export async function handleCreateListItemAction(
   config: CreateListItemActionConfig,
   { ctx, deal }: AutomationContext
 ) {
-  const itemKey = config.itemKey ? renderAutomationTemplate(config.itemKey, deal) : buildGeneratedItemKey()
+  // Kalitsiz element bitim ID'si bilan saqlanadi: o'zgartirish va o'qish robotlari ham shu kalitni qidiradi.
+  const itemKey = config.itemKey ? renderAutomationTemplate(config.itemKey, deal) : deal.id
   const values = fieldMapToJsonObject(renderParsedFieldMap(parseKeyValueText(config.valuesText), deal))
   await upsertAutomationDetails({
     workspaceId: ctx.workspaceId,
@@ -129,18 +125,29 @@ export async function handleGetListItemInformationAction(
   }
 }
 
-function calculate(config: CalculateMathOperationActionConfig): number {
-  if (config.operation === "subtract") return config.left - config.right
-  if (config.operation === "multiply") return config.left * config.right
-  if (config.operation === "divide") return config.right === 0 ? 0 : config.left / config.right
-  return config.left + config.right
+/** Son yoki token: "{{deal.value}}" → "5 000 UZS" → 5000. Son bo'lmasa amal xato bilan to'xtaydi. */
+function readOperand(operand: string | number, deal: AutomationContext["deal"]): number {
+  const text = renderAutomationTemplate(String(operand), deal).replace(/\s/g, "")
+  const number = /^(-?\d+(?:\.\d+)?)[A-Za-z]*$/.exec(text)?.[1]
+  if (number === undefined) throw new Error("math_operand_invalid")
+  return Number(number)
+}
+
+function calculate(operation: CalculateMathOperationActionConfig["operation"], left: number, right: number): number {
+  if (operation === "subtract") return left - right
+  if (operation === "multiply") return left * right
+  if (operation === "divide") return right === 0 ? 0 : left / right
+  return left + right
 }
 
 export async function handleCalculateMathOperationAction(
   config: CalculateMathOperationActionConfig,
   { ctx, deal }: AutomationContext
 ) {
-  const result = calculate(config)
+  const left = readOperand(config.left, deal)
+  const right = readOperand(config.right, deal)
+  // Natija mijoz matniga {{var.*}} orqali tushadi: 0.30000000000000004 kabi dumlar ko'rinmasin.
+  const result = Number(calculate(config.operation, left, right).toFixed(6))
   const values: JsonObject = { [config.resultKey]: result }
   await mergeAutomationDetails({
     workspaceId: ctx.workspaceId,
@@ -155,7 +162,7 @@ export async function handleCalculateMathOperationAction(
     workspaceId: ctx.workspaceId,
     deal,
     type: "automation.math_operation_completed",
-    payload: { operation: config.operation, left: config.left, right: config.right, resultKey: config.resultKey, result },
+    payload: { operation: config.operation, left, right, resultKey: config.resultKey, result },
   })
 }
 
@@ -163,12 +170,13 @@ export async function handleUpdateVariableAction(
   config: UpdateVariableActionConfig,
   { ctx, deal }: AutomationContext
 ) {
+  const value = typeof config.value === "string" ? renderAutomationTemplate(config.value, deal) : config.value
   await mergeAutomationDetails({
     workspaceId: ctx.workspaceId,
     entityType: VARIABLE_ENTITY_TYPE,
     entityId: deal.id,
     detailsType: "default",
-    values: { [config.name]: config.value },
+    values: { [config.name]: value },
     updatedByUserId: deal.ownerId,
   })
 
@@ -176,6 +184,6 @@ export async function handleUpdateVariableAction(
     workspaceId: ctx.workspaceId,
     deal,
     type: "automation.variable_changed",
-    payload: { name: config.name, value: config.value },
+    payload: { name: config.name, value },
   })
 }

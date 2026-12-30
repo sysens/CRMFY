@@ -5,7 +5,14 @@ import { logger } from "../utils/logger"
 import { safeRedisPublish, telegramChannels } from "../utils/redis"
 import { activeClients } from "../state"
 import { SyncHistoryData } from "../utils/types"
-import { extractMediaInfo, extractSenderId, normalizeChatId } from "../utils/utils"
+import {
+  extractMediaInfo,
+  extractSenderId,
+  getMessageText,
+  normalizeChatId,
+  TELEGRAM_SERVICE_USER_ID,
+} from "../utils/utils"
+import { connectClient, resolveInputPeer } from "../utils/client-connection"
 import { formatTelegramEntitiesToMarkdown } from "../utils/format-entities"
 
 interface PersonalDialogSnapshot {
@@ -22,7 +29,7 @@ async function ensureClientConnected(channelAccountId: string) {
   if (!client.connected) {
     logger.warn(`Client ${channelAccountId} not connected for history sync, attempting reconnect...`)
     try {
-      await client.connect()
+      await connectClient(client)
     } catch (error) {
       throw new Error(`Failed to connect client: ${error instanceof Error ? error.message : "Unknown error"}`)
     }
@@ -93,7 +100,7 @@ async function publishHistoryMessage(
     }
   }
 
-  const rawText = payload.message.message ?? ""
+  const rawText = getMessageText(payload.message)
   const text = formatTelegramEntitiesToMarkdown(rawText, payload.message.entities) || rawText
 
   await safeRedisPublish(
@@ -130,8 +137,8 @@ async function syncSingleChatHistory(
   }
 ): Promise<number> {
   const client = await ensureClientConnected(params.channelAccountId)
-  const normalizedChatId = normalizeChatId(params.chatId)
-  const messages = await client.getMessages(normalizedChatId, { limit: params.limit })
+  const peer = await resolveInputPeer(client, normalizeChatId(params.chatId))
+  const messages = await client.getMessages(peer, { limit: params.limit })
 
   const batchSize = 10
   for (let i = 0; i < messages.length; i += batchSize) {
@@ -177,7 +184,7 @@ async function resolvePersonalDialogSnapshots(channelAccountId: string): Promise
     }
 
     const dialogId = dialog.id?.toString()
-    if (dialogId) {
+    if (dialogId && dialogId !== TELEGRAM_SERVICE_USER_ID) {
       snapshots.push({
         id: dialogId,
         unreadCount: Math.max(0, Math.trunc(dialog.unreadCount ?? 0)),

@@ -6,8 +6,9 @@ import { toast } from 'sonner'
 import type { Deal, DealColumn } from '../types'
 import type { DragStartEvent, DragOverEvent, DragEndEvent, DragCancelEvent } from '@dnd-kit/core'
 import { arrayMove } from '@dnd-kit/sortable'
+import { getWorkflowColumnId } from '@/components/kanban/SortableWorkflowKanbanColumn'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
-import { ERROR_MOVE_DEAL, ERROR_REORDER_DEALS } from '../constants'
+import { DEAL_ERROR_TEXT, ERROR_MOVE_DEAL, ERROR_REORDER_DEALS, MESSAGE_REORDER_WHILE_SEARCHING } from '../constants'
 
 /** POST /api/deals/reorder bitta so'rovda qabul qiladigan maksimal ID soni */
 const MAX_REORDER_IDS = 500
@@ -17,29 +18,51 @@ async function readErrorMessage(response: Response): Promise<string | null> {
   return payload && typeof payload.error === 'string' && payload.error.trim() ? payload.error : null
 }
 
-/**
- * Ustun ichidagi tartibni bitta so'rov bilan saqlaydi (faqat boardOrder o'zgaradi).
- */
-async function persistColumnOrder(stageId: string, orderedIds: string[]): Promise<void> {
-  const response = await fetchWithCsrf('/api/deals/reorder', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stageId, orderedIds: orderedIds.slice(0, MAX_REORDER_IDS) }),
-  })
+/** Taxtadagi o'zgarishni saqlaydi. Rad etilsa server aytgan sabab ko'rsatiladi va `false` qaytadi. */
+async function saveBoardChange(
+  url: string,
+  body: { stageId: string; orderedIds?: string[]; afterDealId?: string | null },
+  action: 'move-stage' | 'reorder-column',
+  fallbackMessage: string
+): Promise<boolean> {
+  const report = (error: unknown) =>
+    Sentry.captureException(error, {
+      tags: { component: 'DealsBoard', action },
+      extra: { url, stageId: body.stageId },
+    })
 
-  if (!response.ok) {
-    const message = await readErrorMessage(response)
-    throw new Error(message ?? `Deal reorder failed with status ${response.status}`)
+  try {
+    const response = await fetchWithCsrf(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (response.ok) return true
+    report(new Error(`Deal board change failed with status ${response.status}`))
+    const reason = await readErrorMessage(response)
+    toast.error(reason ? DEAL_ERROR_TEXT[reason] ?? reason : fallbackMessage)
+  } catch (error) {
+    report(error)
+    toast.error(fallbackMessage)
   }
+  return false
 }
 
 function adjustColumnCount(total: number | undefined, delta: number): number | undefined {
   return typeof total === 'number' ? Math.max(0, total + delta) : total
 }
 
+type SetColumns = React.Dispatch<React.SetStateAction<DealColumn[]>>
+
+interface DragState {
+  sourceColumnId: string
+  snapshot: DealColumn[]
+  /** Sudrash boshidagi setColumns: taxta shu orada yangilangan bo'lsa, eski snapshot yangi ma'lumotni bosmaydi */
+  setColumns: SetColumns
+}
+
 interface UseDealDragDropReturn {
   activeDeal: Deal | null
-  dragSourceColumnId: string | null
   handleDragStart: (event: DragStartEvent) => void
   handleDragOver: (event: DragOverEvent) => void
   handleDragEnd: (event: DragEndEvent) => Promise<void>
@@ -48,14 +71,14 @@ interface UseDealDragDropReturn {
 
 export function useDealDragDrop(
   columns: DealColumn[],
-  setColumns: React.Dispatch<React.SetStateAction<DealColumn[]>>,
+  setColumns: SetColumns,
   dealsById: Map<string, Deal>,
-  fetchBoard: () => Promise<void>
+  fetchBoard: () => Promise<void>,
+  isSearchActive = false
 ): UseDealDragDropReturn {
   const [activeDeal, setActiveDeal] = useState<Deal | null>(null)
-  const [dragSourceColumnId, setDragSourceColumnId] = useState<string | null>(null)
   const columnsRef = useRef<DealColumn[]>(columns)
-  const dragColumnsSnapshotRef = useRef<DealColumn[] | null>(null)
+  const dragRef = useRef<DragState | null>(null)
 
   useEffect(() => {
     columnsRef.current = columns
@@ -63,40 +86,30 @@ export function useDealDragDrop(
 
   const findColumnId = useCallback((id: string): string | undefined => {
     const currentColumns = columnsRef.current
+    // Ustunning to'liq balandlikdagi o'rami `workflow-column:<id>` nishoni bilan ro'yxatdan o'tadi
+    const columnId = getWorkflowColumnId(id) ?? id
     return (
       currentColumns.find((col) => col.deals.some((deal: Deal) => deal.id === id))?.id ||
-      currentColumns.find((col) => col.id === id)?.id
+      currentColumns.find((col) => col.id === columnId)?.id
     )
   }, [])
 
   const handleDragStart = useCallback((event: DragStartEvent) => {
-    const deal = dealsById.get(String(event.active.id))
-    if (deal) {
+    const activeId = String(event.active.id)
+    const deal = dealsById.get(activeId)
+    const sourceColumnId = findColumnId(activeId)
+    if (deal && sourceColumnId) {
       setActiveDeal(deal)
-      dragColumnsSnapshotRef.current = columnsRef.current.map((column) => ({
-        ...column,
-        deals: [...column.deals],
-      }))
-      const sourceColumnId = findColumnId(String(event.active.id))
-      setDragSourceColumnId(sourceColumnId || null)
+      dragRef.current = { sourceColumnId, snapshot: columnsRef.current, setColumns }
     }
-  }, [dealsById, findColumnId])
+  }, [dealsById, findColumnId, setColumns])
 
-  const restoreSnapshot = useCallback(() => {
-    const snapshot = dragColumnsSnapshotRef.current
-    if (!snapshot) return
-    setColumns(
-      snapshot.map((column) => ({
-        ...column,
-        deals: [...column.deals],
-      }))
-    )
-  }, [setColumns])
-
-  const cleanupDragState = useCallback(() => {
+  /** Joriy sudrash holatini qaytaradi va darhol bo'shatadi, shunda keyingi sudrash o'z holati bilan ishlaydi */
+  const takeDragState = useCallback((): DragState | null => {
+    const drag = dragRef.current
+    dragRef.current = null
     setActiveDeal(null)
-    setDragSourceColumnId(null)
-    dragColumnsSnapshotRef.current = null
+    return drag
   }, [])
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
@@ -167,124 +180,100 @@ export function useDealDragDrop(
   }, [findColumnId, setColumns])
 
   const handleDragEnd = useCallback(async (event: DragEndEvent) => {
-    const { active, over } = event
-    const activeId = String(active.id)
-    const overId = over ? String(over.id) : null
+    const drag = takeDragState()
+    if (!drag) return
 
-    const overColumnId = overId ? findColumnId(overId) : null
-    const sourceColumnId = dragSourceColumnId
-    const restoreSnapshotWithReorder = () => {
-      const snapshot = dragColumnsSnapshotRef.current
-      if (!snapshot || !sourceColumnId) {
-        restoreSnapshot()
-        return
-      }
+    const activeId = String(event.active.id)
+    const overId = event.over ? String(event.over.id) : null
+    const { sourceColumnId, snapshot } = drag
+    const overColumnId = overId ? findColumnId(overId) : undefined
 
-      const snapshotSourceColumn = snapshot.find((column) => column.id === sourceColumnId)
-      if (!snapshotSourceColumn) {
-        restoreSnapshot()
-        return
-      }
+    if (!overId || !overColumnId) {
+      drag.setColumns(snapshot)
+      return
+    }
 
-      const activeIndex = snapshotSourceColumn.deals.findIndex((deal) => deal.id === activeId)
-      const overIndex = overId
-        ? snapshotSourceColumn.deals.findIndex((deal) => deal.id === overId)
-        : -1
+    const isOverColumn = (getWorkflowColumnId(overId) ?? overId) === overColumnId
 
-      if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) {
-        restoreSnapshot()
-        return
-      }
-
-      const reorderedDeals = arrayMove(snapshotSourceColumn.deals, activeIndex, overIndex)
-      setColumns(
-        snapshot.map((column) =>
-          column.id === sourceColumnId
-            ? {
-                ...column,
-                deals: [...reorderedDeals],
-              }
-            : {
-                ...column,
-                deals: [...column.deals],
-              }
+    if (sourceColumnId !== overColumnId) {
+      // Karta bu paytda nishon ustunda turadi (handleDragOver): javob kelguncha o'sha yerda qoladi
+      const targetDeals = columnsRef.current.find((column) => column.id === overColumnId)?.deals ?? []
+      const fromIndex = targetDeals.findIndex((deal) => deal.id === activeId)
+      const toIndex = isOverColumn
+        ? targetDeals.length - 1
+        : targetDeals.findIndex((deal) => deal.id === overId)
+      const orderedDeals = fromIndex >= 0 ? arrayMove(targetDeals, fromIndex, toIndex) : null
+      if (orderedDeals && fromIndex !== toIndex) {
+        setColumns((prev) =>
+          prev.map((column) => (column.id === overColumnId ? { ...column, deals: orderedDeals } : column))
         )
+      }
+
+      const saved = await saveBoardChange(
+        `/api/deals/${activeId}/move-stage`,
+        {
+          stageId: overColumnId,
+          ...(orderedDeals ? { afterDealId: orderedDeals[toIndex - 1]?.id ?? null } : {}),
+        },
+        'move-stage',
+        ERROR_MOVE_DEAL
       )
+      if (!saved) drag.setColumns(snapshot)
+      await fetchBoard()
+      return
     }
 
-    if (sourceColumnId && overColumnId && sourceColumnId !== overColumnId) {
-      restoreSnapshot()
-      try {
-        const res = await fetchWithCsrf(`/api/deals/${activeId}/move-stage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ stageId: overColumnId })
-        })
-        if (!res.ok) {
-          const message = await readErrorMessage(res)
-          Sentry.captureException(new Error('Failed to move stage on server'), {
-            tags: { component: 'DealsBoard', action: 'move-stage' },
-            extra: { dealId: activeId, stageId: overColumnId, status: res.status },
-          })
-          toast.error(message ?? ERROR_MOVE_DEAL)
-          await fetchBoard()
-        } else {
-          await fetchBoard()
-        }
-      } catch (err) {
-        Sentry.captureException(err, {
-          tags: { component: 'DealsBoard', action: 'move-stage' },
-          extra: { dealId: activeId, stageId: overColumnId },
-        })
-        toast.error(ERROR_MOVE_DEAL)
-        await fetchBoard()
-      }
-    } else if (sourceColumnId && overColumnId && sourceColumnId === overColumnId) {
-      restoreSnapshotWithReorder()
-      const snapshot = dragColumnsSnapshotRef.current
-      const sourceColumn = snapshot?.find((column) => column.id === sourceColumnId)
-      if (!snapshot || !sourceColumn) {
-        cleanupDragState()
-        return
-      }
+    const sourceDeals = snapshot.find((column) => column.id === sourceColumnId)?.deals ?? []
+    const activeIndex = sourceDeals.findIndex((deal) => deal.id === activeId)
+    const overIndex = isOverColumn
+      ? sourceDeals.length - 1
+      : sourceDeals.findIndex((deal) => deal.id === overId)
 
-      const activeIndex = sourceColumn.deals.findIndex((deal) => deal.id === activeId)
-      const overIndex = overId
-        ? sourceColumn.deals.findIndex((deal) => deal.id === overId)
-        : -1
-
-      if (activeIndex >= 0 && overIndex >= 0 && activeIndex !== overIndex) {
-        const reorderedDeals = arrayMove(sourceColumn.deals, activeIndex, overIndex)
-        try {
-          await persistColumnOrder(
-            sourceColumnId,
-            reorderedDeals.map((deal) => deal.id)
-          )
-          await fetchBoard()
-        } catch (err) {
-          Sentry.captureException(err, {
-            tags: { component: 'DealsBoard', action: 'reorder-column' },
-            extra: { sourceColumnId, dealId: activeId, overId },
-          })
-          toast.error(ERROR_REORDER_DEALS)
-          await fetchBoard()
-        }
-      }
-    } else if (sourceColumnId && !overColumnId) {
-      restoreSnapshot()
+    if (activeIndex < 0 || overIndex < 0 || activeIndex === overIndex) {
+      drag.setColumns(snapshot)
+      return
     }
 
-    cleanupDragState()
-  }, [cleanupDragState, dragSourceColumnId, findColumnId, fetchBoard, restoreSnapshot, setColumns])
+    // Qidiruvda ustunning faqat bir qismi ko'rinadi, natija kutilganidek chiqmasligi mumkin
+    if (isSearchActive) {
+      drag.setColumns(snapshot)
+      toast.info(MESSAGE_REORDER_WHILE_SEARCHING)
+      return
+    }
+
+    const reorderedDeals = arrayMove(sourceDeals, activeIndex, overIndex)
+    drag.setColumns(
+      snapshot.map((column) =>
+        column.id === sourceColumnId ? { ...column, deals: reorderedDeals } : column
+      )
+    )
+
+    // Sudrash paytida taxta yangilangan bo'lsa, ustundan ketgan kartalar serverga yuborilmaydi
+    const currentIds = new Set(
+      columnsRef.current.find((column) => column.id === sourceColumnId)?.deals.map((deal) => deal.id)
+    )
+    await saveBoardChange(
+      '/api/deals/reorder',
+      {
+        stageId: sourceColumnId,
+        orderedIds: reorderedDeals
+          .map((deal) => deal.id)
+          .filter((id) => id === activeId || currentIds.has(id))
+          .slice(0, MAX_REORDER_IDS),
+      },
+      'reorder-column',
+      ERROR_REORDER_DEALS
+    )
+    await fetchBoard()
+  }, [fetchBoard, findColumnId, isSearchActive, setColumns, takeDragState])
 
   const handleDragCancel = useCallback((_event: DragCancelEvent) => {
-    restoreSnapshot()
-    cleanupDragState()
-  }, [cleanupDragState, restoreSnapshot])
+    const drag = takeDragState()
+    drag?.setColumns(drag.snapshot)
+  }, [takeDragState])
 
   return {
     activeDeal,
-    dragSourceColumnId,
     handleDragStart,
     handleDragOver,
     handleDragEnd,

@@ -9,6 +9,7 @@ import { createHash } from 'crypto';
 import { injectable, inject } from 'tsyringe';
 import * as Sentry from '@sentry/nextjs';
 import { logger } from '@/lib/server/logger';
+import { normalizePhoneNumber } from '@/lib/shared/phone';
 import { SessionService } from './session.service';
 import { CaptchaService, isCaptchaSolverEnabled } from './captcha.service';
 import { RandevuCacheService } from './cache.service';
@@ -30,6 +31,14 @@ export interface RandevuStatus {
   pttBarcode?: string; // PTT Barkod
   error?: string;
   attempts?: number;
+}
+
+/**
+ * e-ikamet formasi kutadigan ko'rinish: (555) 123-45-67. Turkiya raqami bo'lmasa null.
+ */
+export function formatRandevuPhone(phone: string): string | null {
+  const match = normalizePhoneNumber(phone, { defaultCountry: 'TR' })?.match(/^\+90(\d{3})(\d{3})(\d{2})(\d{2})$/);
+  return match ? `(${match[1]}) ${match[2]}-${match[3]}-${match[4]}` : null;
 }
 
 /**
@@ -62,7 +71,7 @@ export class RandevuService {
   /**
    * Randevu holatini tekshirish (caching bilan)
    */
-  async checkStatus(data: RandevuCheckData, userId?: string): Promise<RandevuStatus> {
+  async checkStatus(data: RandevuCheckData): Promise<RandevuStatus> {
     let attempt = 0;
     const maxAttempts = RANDEVU_CONFIG.MAX_ATTEMPTS;
 
@@ -103,21 +112,15 @@ export class RandevuService {
         logger.info({ attempt, maxAttempts }, 'Randevu check attempt');
 
         try {
-          // 2. Session olish (cache'dan yoki yangi yaratish)
-          let session = userId ? await this.cacheService.getSession(userId) : null;
-          
-          if (!session || !this.sessionService.isSessionValid(session)) {
-            session = await this.sessionService.createSession();
-            if (userId) {
-              await this.cacheService.cacheSession(userId, session);
-            }
-          }
+          // 2. Har urinishga yangi session: captcha bir martalik, umumiy session esa
+          // parallel tekshiruvda boshqa ariza egasining natijasini qaytarishi mumkin
+          const session = await this.sessionService.createSession();
 
           // 3. Captcha yechish
           const captchaText = await this.captchaService.solveCaptcha(session);
           
           if (!captchaText) {
-            logger.warn('Captcha solving failed - API limit reached');
+            logger.warn('Captcha solving failed');
             return {
               success: false,
               error: RANDEVU_MESSAGES.API_LIMIT_REACHED,
@@ -131,9 +134,6 @@ export class RandevuService {
           // Captcha xato bo'lsa, qayta urinish
           if (loginResult.errors?.captchaInputText) {
             logger.info({ attempt }, 'Captcha incorrect, retrying');
-            if (userId) {
-              await this.cacheService.deleteSession(userId);
-            }
             continue;
           }
 
@@ -151,8 +151,10 @@ export class RandevuService {
               attempts: attempt
             };
             
-            // 6. Natijani cache'ga saqlash
-            await this.cacheService.cacheResult(cacheIdentity, checkType, result);
+            // 6. Natijani cache'ga saqlash (holati o'qilmagan bo'sh javob bir soatga qotib qolmasin)
+            if (result.status) {
+              await this.cacheService.cacheResult(cacheIdentity, checkType, result);
+            }
             
             Sentry.addBreadcrumb({
               category: 'randevu',

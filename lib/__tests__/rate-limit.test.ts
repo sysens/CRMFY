@@ -8,6 +8,7 @@ vi.mock('../server/redis', () => ({
     del: vi.fn(),
     incr: vi.fn(),
     pexpire: vi.fn(),
+    pttl: vi.fn(),
   }
 }))
 
@@ -104,6 +105,7 @@ describe('Rate Limit Utilities', () => {
     it('reports exhaustion without incrementing the counter', async () => {
       const { redis } = await import('../server/redis')
       vi.mocked(redis.get).mockResolvedValue('10')
+      vi.mocked(redis.pttl).mockResolvedValue(125_400)
 
       const result = await peekRateLimit('acct:hash', {
         windowMs: 15 * 60 * 1000,
@@ -112,8 +114,20 @@ describe('Rate Limit Utilities', () => {
       })
 
       expect(result.allowed).toBe(false)
-      expect(result.retryAfter).toBeGreaterThan(0)
+      // Kutish vaqti kalitning haqiqiy TTL'idan olinadi.
+      expect(result.retryAfter).toBe(126)
       expect(redis.incr).not.toHaveBeenCalled()
+    })
+
+    it('restores the expiry of a blocked key that lost its TTL', async () => {
+      const { redis } = await import('../server/redis')
+      vi.mocked(redis.get).mockResolvedValue('10')
+      vi.mocked(redis.pttl).mockResolvedValue(-1)
+
+      const result = await checkRateLimit('acct:stuck', { windowMs: 60000, maxRequests: 10 })
+
+      expect(result).toMatchObject({ allowed: false, retryAfter: 60 })
+      expect(redis.pexpire).toHaveBeenCalledWith(expect.stringContaining('acct:stuck'), 60000)
     })
 
     it('allows when below the threshold', async () => {

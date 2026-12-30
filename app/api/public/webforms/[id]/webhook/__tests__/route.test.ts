@@ -35,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/server/contacts", () => ({
   findContactByIdentifiers: mocks.findContactByIdentifiers,
+  getWorkspacePhoneCountry: vi.fn(async () => "UZ"),
   normalizeEmail: vi.fn((value: string | null) => value),
   normalizePhone: vi.fn((value: string | null) => value),
 }))
@@ -48,6 +49,11 @@ vi.mock("@/lib/server/db", () => ({
     $transaction: mocks.transaction,
     customFieldDefinition: {
       findMany: mocks.customFieldDefinitionFindMany,
+    },
+    workspace: { findUnique: vi.fn(async () => ({ inboxRoutingMode: "per_user" })) },
+    stage: {
+      findMany: vi.fn(async () => [{ id: "stage_1", name: "Yangi", color: "#111", order: 1, stageType: "normal" }]),
+      findFirst: vi.fn(async () => ({ id: "stage_live" })),
     },
   },
 }))
@@ -85,8 +91,13 @@ vi.mock("@/lib/server/scoring", () => ({
   calculateLeadPriority: vi.fn(() => "medium"),
 }))
 
+vi.mock("@/lib/server/services/analytics/workspace-time-zone", () => ({
+  getWorkspaceDefaultCurrency: vi.fn(async () => "UZS"),
+}))
+
 vi.mock("@/lib/server/webforms/lead-status", () => ({
   deriveLeadStatusFromStage: vi.fn(() => "new"),
+  isClosedWebformStage: vi.fn(() => false),
 }))
 
 vi.mock("@/lib/server/webforms/webhook-ingestion", () => ({
@@ -98,10 +109,12 @@ const webform: WebhookIngestionWebform = {
   id: "wf_1",
   name: "Load test form",
   pipelineId: "pipe_1",
+  pipeline: { entityType: "deals", deletedAt: null },
   stage: {
     id: "stage_1",
     name: "Yangi",
     stageType: "open",
+    deletedAt: null,
   },
   stageId: "stage_1",
   workspaceId: "ws_1",
@@ -290,6 +303,56 @@ describe("POST /api/public/webforms/[id]/webhook public path security", () => {
     expect(mocks.transaction).toHaveBeenCalledTimes(1)
   })
 
+  it("creates the deal in the first live stage when the configured stage was deleted", async () => {
+    mocks.findWebhookIngestionWebform.mockResolvedValue({
+      ...webform,
+      stage: { ...webform.stage, deletedAt: new Date() },
+      webhookSecret: encryptWebformWebhookSecret(WEBHOOK_SECRET),
+    })
+    const body = JSON.stringify({ name: "Ali", phone: "+998901234567" })
+
+    await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }), routeContext)
+
+    expect(mocks.tx.deal.create.mock.calls[0]?.[0].data).toMatchObject({ pipelineId: "pipe_1", stageId: "stage_live" })
+    expect(mocks.enqueueWebformSideEffectsOutbox).toHaveBeenCalledWith(
+      mocks.tx,
+      expect.objectContaining({ stageId: "stage_live" })
+    )
+  })
+
+  it("creates no deal for a form connected to a leads pipeline", async () => {
+    mocks.findWebhookIngestionWebform.mockResolvedValue({
+      ...webform,
+      pipeline: { entityType: "leads", deletedAt: null },
+      webhookSecret: encryptWebformWebhookSecret(WEBHOOK_SECRET),
+    })
+    const body = JSON.stringify({ name: "Ali", phone: "+998901234567", email: "yo'q" })
+
+    const response = await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }), routeContext)
+
+    expect(await response.json()).toMatchObject({ success: true, leadId: "lead_1", dealId: null })
+    expect(mocks.tx.deal.create).not.toHaveBeenCalled()
+    expect(mocks.tx.lead.create).toHaveBeenCalledWith(
+      // Yaroqsiz email lidga yozilmaydi
+      expect.objectContaining({ data: expect.objectContaining({ status: "stage_1", ownerId: "owner_1", email: null }) })
+    )
+  })
+
+  it("keeps the lead but not an incomplete phone number", async () => {
+    mocks.findWebhookIngestionWebform.mockResolvedValue({
+      ...webform,
+      webhookSecret: encryptWebformWebhookSecret(WEBHOOK_SECRET),
+    })
+    const body = JSON.stringify({ name: "Ali", phone: "12" })
+
+    const response = await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }), routeContext)
+
+    expect(response.status).toBe(200)
+    expect(mocks.tx.lead.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ name: "Ali", phone: null }) })
+    )
+  })
+
   it("accepts a valid Bearer secret", async () => {
     const body = JSON.stringify({ name: "Ali", phone: "+998901234567" })
 
@@ -349,6 +412,44 @@ describe("POST /api/public/webforms/[id]/webhook public path security", () => {
       expect.objectContaining({ webformId: "wf_1" }),
       expect.stringContaining("legacy mode")
     )
+  })
+
+  it("applies the strict anti-spam limit only to unsigned requests", async () => {
+    mocks.rateLimit.mockImplementation(async ({ limit }: { limit: number }) =>
+      limit > 30 ? { isAllowed: true } : { isAllowed: false, retryAfter: 120 }
+    )
+    const body = JSON.stringify({ name: "Ali", phone: "+998901234567" })
+
+    const signed = await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }), routeContext)
+    expect(signed.status).toBe(200)
+
+    // Soxta imzo header'i imzosiz rejimdagi limitni chetlab o'tmaydi
+    mocks.findWebhookIngestionWebform.mockResolvedValue({ ...webform, webhookSecret: null })
+    const unsigned = await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }), routeContext)
+    expect(unsigned.status).toBe(429)
+    expect(unsigned.headers.get("retry-after")).toBe("120")
+    expect(mocks.transaction).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops any flood before the database lookup", async () => {
+    mocks.rateLimit.mockResolvedValue({ isAllowed: false })
+
+    const response = await POST(webhookRequest("{}"), routeContext)
+
+    expect(response.status).toBe(429)
+    expect(mocks.findWebhookIngestionWebform).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ ism: "Ali", familya: "Valiyev" }, "Ali Valiyev"],
+    [{ ism: "Ali" }, "Ali"],
+    [{ fio: "Ali Valiyev", ism: "Ali", familya: "Valiyev" }, "Ali Valiyev"],
+  ])("derives the lead name from %o", async (payload, expected) => {
+    const body = JSON.stringify(payload)
+
+    await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }), routeContext)
+
+    expect(mocks.tx.lead.create.mock.calls[0]?.[0].data).toMatchObject({ name: expected })
   })
 
   it("ignores _redirect outside the configured success URL origin and returns JSON", async () => {

@@ -20,10 +20,6 @@ export type TelegramAccountRecord = Prisma.ChannelAccountGetPayload<{
   include: typeof telegramAccountInclude
 }>
 
-interface FindTelegramAccountOptions {
-  claimLegacyForUserId?: string
-}
-
 interface TelegramAccountOwnerShape {
   userId: string | null
   members: Array<{ userId: string }>
@@ -282,8 +278,7 @@ export async function unlinkTelegramAccountFromUser(
 
 export async function findTelegramAccountForUser(
   workspaceId: string,
-  userId: string,
-  options?: FindTelegramAccountOptions
+  userId: string
 ): Promise<TelegramAccountRecord | null> {
   const existingAccounts = await loadTelegramAccountsForUser(workspaceId, userId)
   const preferredAccount = pickPreferredTelegramAccount(existingAccounts)
@@ -308,34 +303,7 @@ export async function findTelegramAccountForUser(
     },
   })
 
-  if (legacyAccount) {
-    return linkTelegramAccountToUser(workspaceId, userId, legacyAccount.id, userId)
-  }
-
-  if (!options?.claimLegacyForUserId) {
-    return null
-  }
-
-  const sharedLegacyAccount = await prisma.channelAccount.findFirst({
-    where: {
-      workspaceId,
-      provider: Provider.telegram,
-      userId: null,
-      members: {
-        none: {},
-      },
-    },
-    include: telegramAccountInclude,
-    orderBy: {
-      createdAt: "desc",
-    },
-  })
-
-  if (!sharedLegacyAccount) {
-    return null
-  }
-
-  return linkTelegramAccountToUser(workspaceId, userId, sharedLegacyAccount.id, options.claimLegacyForUserId)
+  return legacyAccount ? linkTelegramAccountToUser(workspaceId, userId, legacyAccount.id, userId) : null
 }
 
 export async function findTelegramAccountByIdForUser(

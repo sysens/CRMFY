@@ -1,4 +1,4 @@
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
 import type { JsonObject } from "@/lib/shared/json"
@@ -85,6 +85,7 @@ export async function handleSendDocumentForSignatureAction(
 
   const delivery = await deliverSignatureLink({
     workspaceId: ctx.workspaceId,
+    documentId: document.id,
     config,
     deal,
     details,
@@ -132,7 +133,10 @@ export async function handleUpdateEntityDetailsAction(
     return
   }
 
-  const values = parseKeyValueText(config.valuesText)
+  // Formadagi to'ldirilmagan "taxId=" qatori saqlangan qiymatni o'chirmasin.
+  const values = Object.fromEntries(
+    Object.entries(parseKeyValueText(config.valuesText)).filter(([, value]) => value !== "")
+  )
   const existing = await prisma.crmEntityDetails.findUnique({
     where: {
       workspaceId_entityType_entityId_detailsType: {

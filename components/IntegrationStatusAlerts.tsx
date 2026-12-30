@@ -34,7 +34,7 @@ export function IntegrationStatusAlerts() {
           action: {
             label: "Sozlamalar",
             onClick: () => {
-              window.location.href = "/settings"
+              window.location.href = "/settings?tab=integrations"
             },
           },
         })

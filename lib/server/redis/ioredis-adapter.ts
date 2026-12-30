@@ -250,6 +250,10 @@ export class IORedisAdapter implements RedisClientLike {
     return this.run(() => this.client.pexpire(key, ms))
   }
 
+  async pttl(key: string): Promise<number> {
+    return this.run(() => this.client.pttl(key))
+  }
+
   async incr(key: string): Promise<number> {
     return this.run(() => this.client.incr(key))
   }

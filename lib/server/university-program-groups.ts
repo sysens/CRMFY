@@ -6,16 +6,16 @@ import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/cur
 import { prisma } from "./db"
 import type { TransactionClient } from "./db/transaction-client"
 import { assertProgramDegreeExists } from "./program-degrees"
+import { UNSUPPORTED_CURRENCY_MESSAGE, getCatalogInUseMessage, tuitionFeeSchema } from "./university-catalog"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 
 interface ProgramGroupSourceRow {
   id: string
   degree: string
-  _count: {
-    applications: number
-  }
 }
+
+const IN_USE_ERROR_PREFIX = "program_group_program_in_use:"
 
 export const programGroupPayloadSchema = z.object({
   name: z.string().trim().min(2).max(200),
@@ -24,7 +24,7 @@ export const programGroupPayloadSchema = z.object({
   language: z.string().trim().min(1).max(120).default("Turkish"),
   hasDiplomaThesis: z.boolean().optional().default(false),
   durationYears: z.number().min(0.5).max(10).default(4),
-  tuitionFee: z.number().int().min(0).optional().nullable(),
+  tuitionFee: tuitionFeeSchema,
   currency: z.string().trim().min(1).max(12).default("USD"),
   description: z.string().trim().max(4000).optional().nullable(),
   requirements: z.string().trim().max(4000).optional().nullable(),
@@ -157,6 +157,24 @@ async function assertNoDuplicatePrograms(params: {
   }
 }
 
+async function assertProgramsNotInUse(
+  db: TransactionClient,
+  workspaceId: string,
+  programs: ProgramGroupSourceRow[]
+): Promise<void> {
+  if (programs.length === 0) return
+
+  const inUse = await getCatalogInUseMessage(
+    db,
+    workspaceId,
+    `Dasturni (${programs.map((program) => program.degree).join(", ")})`,
+    { programId: { in: programs.map((program) => program.id) } }
+  )
+  if (inUse) {
+    throw new Error(`${IN_USE_ERROR_PREFIX}${inUse}`)
+  }
+}
+
 export async function createProgramGroup(params: {
   workspaceId: string
   universityId: string
@@ -227,7 +245,7 @@ export async function updateProgramGroup(params: {
       throw new Error("program_group_invalid_source")
     }
 
-    const sourcePrograms = (await tx.program.findMany({
+    const sourcePrograms: ProgramGroupSourceRow[] = await tx.program.findMany({
       where: {
         id: { in: sourceProgramIds },
         workspaceId: params.workspaceId,
@@ -236,14 +254,8 @@ export async function updateProgramGroup(params: {
           workspaceId: params.workspaceId,
         },
       },
-      include: {
-        _count: {
-          select: {
-            applications: true,
-          },
-        },
-      },
-    })) as ProgramGroupSourceRow[]
+      select: { id: true, degree: true },
+    })
 
     if (sourcePrograms.length !== sourceProgramIds.length) {
       throw new Error("program_group_not_found")
@@ -276,12 +288,7 @@ export async function updateProgramGroup(params: {
       (program: ProgramGroupSourceRow) => !nextDegreeKeys.has(normalizeDegreeKey(program.degree))
     )
 
-    const lockedProgram = removedPrograms.find(
-      (program: ProgramGroupSourceRow) => program._count.applications > 0
-    )
-    if (lockedProgram) {
-      throw new Error("program_group_program_in_use")
-    }
+    await assertProgramsNotInUse(tx, params.workspaceId, removedPrograms)
 
     const savedPrograms = await Promise.all(
       degrees.map((degree) => {
@@ -341,7 +348,7 @@ export async function deleteProgramGroup(params: {
       throw new Error("program_group_invalid_source")
     }
 
-    const sourcePrograms = (await tx.program.findMany({
+    const sourcePrograms: ProgramGroupSourceRow[] = await tx.program.findMany({
       where: {
         id: { in: sourceProgramIds },
         workspaceId: params.workspaceId,
@@ -350,25 +357,14 @@ export async function deleteProgramGroup(params: {
           workspaceId: params.workspaceId,
         },
       },
-      include: {
-        _count: {
-          select: {
-            applications: true,
-          },
-        },
-      },
-    })) as ProgramGroupSourceRow[]
+      select: { id: true, degree: true },
+    })
 
     if (sourcePrograms.length !== sourceProgramIds.length) {
       throw new Error("program_group_not_found")
     }
 
-    const lockedProgram = sourcePrograms.find(
-      (program: ProgramGroupSourceRow) => program._count.applications > 0
-    )
-    if (lockedProgram) {
-      throw new Error("program_group_program_in_use")
-    }
+    await assertProgramsNotInUse(tx, params.workspaceId, sourcePrograms)
 
     await tx.program.deleteMany({
       where: {
@@ -381,22 +377,24 @@ export async function deleteProgramGroup(params: {
 }
 
 export function getProgramGroupErrorMessage(error: Error): string {
+  if (error.message.startsWith(IN_USE_ERROR_PREFIX)) {
+    return error.message.slice(IN_USE_ERROR_PREFIX.length)
+  }
+
   switch (error.message) {
     case "program_group_unsupported_currency":
-      return "Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR"
+      return UNSUPPORTED_CURRENCY_MESSAGE
     case "program_group_faculty_not_found":
-      return "Faculty not found"
+      return "Fakultet topilmadi"
     case "program_group_degree_required":
       return "Kamida bitta daraja tanlang"
     case "program_group_duplicate":
-      return "Program with this name and degree already exists"
+      return "Bu nom va darajadagi dastur allaqachon mavjud"
     case "program_group_not_found":
-      return "Program not found"
+      return "Dastur topilmadi"
     case "program_group_invalid_source":
-      return "Program source list is invalid"
-    case "program_group_program_in_use":
-      return "Cannot remove program degree with existing applications"
+      return "Dasturlar ro'yxati eskirgan, sahifani yangilang"
     default:
-      return "Program group operation failed"
+      return "Dasturni saqlashda xatolik yuz berdi"
   }
 }

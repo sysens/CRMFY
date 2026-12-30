@@ -16,6 +16,20 @@ export interface WorkspaceProvisioningInput {
   country?: string | null
 }
 
+/** Ro'yxatdan o'tish formasi mamlakatni so'ramaydi; usiz "90 777 11 22" kabi mahalliy raqam "+907771122" bo'lib saqlanadi */
+const TIME_ZONE_COUNTRY: Readonly<Record<string, string>> = {
+  "Asia/Tashkent": "UZ",
+  "Asia/Samarkand": "UZ",
+  "Europe/Istanbul": "TR",
+  "Asia/Istanbul": "TR",
+  "Europe/Moscow": "RU",
+  "Asia/Almaty": "KZ",
+  "Asia/Bishkek": "KG",
+  "Asia/Dushanbe": "TJ",
+  "Asia/Dubai": "AE",
+  "Europe/London": "GB",
+}
+
 /**
  * Yangi workspace uchun sanoat presetidan kelib chiqqan sozlamalar.
  * Noto'g'ri qiymatlar jimgina default'ga tushiriladi (ro'yxatdan o'tish yiqilmasligi uchun).
@@ -23,6 +37,7 @@ export interface WorkspaceProvisioningInput {
 export function buildWorkspaceSettingsData(input: WorkspaceProvisioningInput = {}) {
   const preset = getIndustryPreset(input.industry)
   const country = input.country?.trim().toUpperCase()
+  const timeZoneCountry = input.timezone ? TIME_ZONE_COUNTRY[input.timezone] : undefined
 
   return {
     industry: preset.key,
@@ -32,7 +47,7 @@ export function buildWorkspaceSettingsData(input: WorkspaceProvisioningInput = {
       : DEFAULT_WORKSPACE_LOCALIZATION.defaultCurrency,
     timezone: isValidTimeZone(input.timezone) ? input.timezone : DEFAULT_WORKSPACE_LOCALIZATION.timezone,
     locale: isSupportedLocale(input.locale) ? input.locale : DEFAULT_WORKSPACE_LOCALIZATION.locale,
-    country: country && /^[A-Z]{2}$/.test(country) ? country : null,
+    country: country && /^[A-Z]{2}$/.test(country) ? country : (timeZoneCountry ?? null),
   }
 }
 

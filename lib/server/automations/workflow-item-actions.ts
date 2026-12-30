@@ -1,6 +1,10 @@
 import { prisma } from "../db"
 import { emitEvent, recordTimelineEvent } from "../events"
 import { logger } from "../logger"
+import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import { DEAL_STATUS_LABELS } from "@/lib/constants"
+import { parseMoneyInputToCents } from "@/lib/currency"
+import { resolveClosedAtTransition } from "@/lib/server/services/deal/deal-transition"
 import {
   ensureWorkspaceUserIds,
   parseKeyValueText,
@@ -51,7 +55,8 @@ function buildDealUpdateData(fieldsText: string, deal: AutomationContext["deal"]
         data.title = String(value ?? "")
         break
       case "status":
-        data.status = String(value ?? "")
+        // Noma'lum holat bitimni ro'yxat va hisobotlardan yo'qotib qo'yadi
+        if (Object.hasOwn(DEAL_STATUS_LABELS, String(value))) data.status = String(value)
         break
       case "priority":
         data.priority = String(value ?? "")
@@ -77,6 +82,12 @@ function buildDealUpdateData(fieldsText: string, deal: AutomationContext["deal"]
       case "currency":
         data.currency = String(value ?? "USD").toUpperCase()
         break
+      case "value": {
+        // Butun birlikdagi summa; o'qib bo'lmasa bitim summasi 0 ga tushmasin
+        const cents = value === null || value === "" ? null : parseMoneyInputToCents(String(value))
+        if (cents !== null) data.valueCents = cents
+        break
+      }
       case "valueCents":
         data.valueCents = numberOrZero(value)
         break
@@ -134,13 +145,16 @@ async function foreignKeyExists(workspaceId: string, field: ForeignKeyField, id:
 }
 
 /** Boshqa workspace'ga tegishli yoki mavjud bo'lmagan bog'lanish ID'larini olib tashlaydi (S25). */
-async function dropInvalidForeignKeys(workspaceId: string, data: DealAutomationUpdateData): Promise<void> {
+export async function dropInvalidForeignKeys(
+  workspaceId: string,
+  data: Partial<Record<ForeignKeyField, string | null>>
+): Promise<void> {
   const fkFields: ForeignKeyField[] = ["leadSourceId", "serviceTypeId", "universityId", "facultyId", "programId"]
   for (const field of fkFields) {
     const value = data[field]
     if (typeof value !== "string" || value.length === 0) continue
     if (!(await foreignKeyExists(workspaceId, field, value))) {
-      logger.warn({ workspaceId, field, value }, "[automation] update_crm_item: invalid reference ignored")
+      logger.warn({ workspaceId, field, value }, "[automation] invalid reference ignored")
       delete data[field]
     }
   }
@@ -172,7 +186,11 @@ export async function handleUpdateCrmItemAction(config: UpdateCrmItemActionConfi
 
   const updated = await prisma.deal.update({
     where: { id: deal.id, workspaceId: ctx.workspaceId },
-    data,
+    data: {
+      ...data,
+      ...(data.status === undefined ? {} : resolveClosedAtTransition(before.status, data.status, new Date())),
+      version: { increment: 1 },
+    },
     select: {
       title: true,
       status: true,
@@ -187,6 +205,8 @@ export async function handleUpdateCrmItemAction(config: UpdateCrmItemActionConfi
       valueCents: true,
     },
   })
+
+  await invalidateDealCaches(ctx.workspaceId, [deal.id], [deal.pipelineId])
 
   await emitDealFieldChanges({
     workspaceId: ctx.workspaceId,

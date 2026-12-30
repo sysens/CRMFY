@@ -14,32 +14,53 @@ async function mergeSingleTelegramAccountDuplicate(
   duplicateChannelAccountId: string
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    // No chats: a login nobody finished. Its members never proved that the phone is theirs, so they
+    // must not see the chats of the user who did; their membership goes with the duplicate.
+    const chatCount = await tx.conversation.count({
+      where: { workspaceId, channelAccountId: duplicateChannelAccountId },
+    })
+    if (chatCount > 0) {
+      await tx.$executeRaw`
+        DELETE FROM "ChannelAccountMember" AS member
+        WHERE member."workspaceId" = ${workspaceId}
+          AND member."channelAccountId" = ${duplicateChannelAccountId}
+          AND EXISTS (
+            SELECT 1
+            FROM "ChannelAccountMember" AS keep_member
+            WHERE keep_member."workspaceId" = member."workspaceId"
+              AND keep_member."channelAccountId" = ${keepChannelAccountId}
+              AND keep_member."userId" = member."userId"
+          )
+      `
+
+      await tx.$executeRaw`
+        UPDATE "ChannelAccountMember" AS member
+        SET "channelAccountId" = ${keepChannelAccountId}
+        WHERE member."workspaceId" = ${workspaceId}
+          AND member."channelAccountId" = ${duplicateChannelAccountId}
+      `
+
+      await tx.$executeRaw`
+        UPDATE "ChannelAccount" AS keep_account
+        SET "userId" = COALESCE(keep_account."userId", duplicate_account."userId")
+        FROM "ChannelAccount" AS duplicate_account
+        WHERE keep_account."id" = ${keepChannelAccountId}
+          AND duplicate_account."id" = ${duplicateChannelAccountId}
+      `
+    }
+
+    // Files that are not downloaded yet are referenced as tg://<account id>/<file id>.
     await tx.$executeRaw`
-      DELETE FROM "ChannelAccountMember" AS member
-      WHERE member."workspaceId" = ${workspaceId}
-        AND member."channelAccountId" = ${duplicateChannelAccountId}
-        AND EXISTS (
-          SELECT 1
-          FROM "ChannelAccountMember" AS keep_member
-          WHERE keep_member."workspaceId" = member."workspaceId"
-            AND keep_member."channelAccountId" = ${keepChannelAccountId}
-            AND keep_member."userId" = member."userId"
+      UPDATE "Message"
+      SET "mediaUrl" = REPLACE("mediaUrl", ${`tg://${duplicateChannelAccountId}/`}, ${`tg://${keepChannelAccountId}/`})
+      WHERE "workspaceId" = ${workspaceId}
+        AND "conversationId" IN (
+          SELECT "id"
+          FROM "Conversation"
+          WHERE "workspaceId" = ${workspaceId}
+            AND "channelAccountId" = ${duplicateChannelAccountId}
         )
-    `
-
-    await tx.$executeRaw`
-      UPDATE "ChannelAccountMember" AS member
-      SET "channelAccountId" = ${keepChannelAccountId}
-      WHERE member."workspaceId" = ${workspaceId}
-        AND member."channelAccountId" = ${duplicateChannelAccountId}
-    `
-
-    await tx.$executeRaw`
-      UPDATE "ChannelAccount" AS keep_account
-      SET "userId" = COALESCE(keep_account."userId", duplicate_account."userId")
-      FROM "ChannelAccount" AS duplicate_account
-      WHERE keep_account."id" = ${keepChannelAccountId}
-        AND duplicate_account."id" = ${duplicateChannelAccountId}
+        AND "mediaUrl" LIKE ${`tg://${duplicateChannelAccountId}/%`}
     `
 
     await tx.$executeRaw`

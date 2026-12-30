@@ -5,9 +5,12 @@ import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
 import { normalizePhone } from "@/lib/server/contacts"
+import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
+import { describeUtelCallMessage } from "@/lib/server/utel/payload"
 import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
-import { normalizePhoneNumber as normalizePhoneE164 } from "@/lib/shared/phone"
-import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { normalizePhoneNumber as normalizePhoneE164, phoneLookupCandidates } from "@/lib/shared/phone"
+import { CallDirection, CallStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { enqueueSipRecording } from "./sip-recording"
 import { assertSafeOutboundUrl, OutboundUrlBlockedError } from "./ssrf-guard"
 import {
   normalizeSipuniWebhook,
@@ -520,33 +523,52 @@ async function resolveWorkspaceDealId(
   return deal.id
 }
 
-function mapWebhookCallType(type: SipWebhookPayload["type"]): string {
-  if (type === "call.missed") return "missed"
-  if (type === "call.inbound" || type === "call.answered" || type === "call.completed") return "incoming"
-  return "outgoing"
+function resolveWebhookDirection(payload: SipWebhookPayload): "in" | "out" {
+  return payload.direction ?? (payload.type === "call.outbound" ? CALL_DIRECTION_OUT : CALL_DIRECTION_IN)
 }
 
-function mapWebhookDirection(type: SipWebhookPayload["type"]): "in" | "out" {
-  return type === "call.inbound" || type === "call.missed" ? CALL_DIRECTION_IN : CALL_DIRECTION_OUT
+/** Chatdagi qo'ng'iroq xabari Utel'niki bilan bir xil matnda ko'rinadi. */
+function describeWebhookCall(payload: SipWebhookPayload): { text: string; callType: string } {
+  const { messageText, messageCallType } = describeUtelCallMessage(
+    resolveWebhookDirection(payload) === CALL_DIRECTION_OUT ? CallDirection.outgoing : CallDirection.incoming,
+    payload.type === "call.missed" ? CallStatus.missed : CallStatus.answered,
+  )
+  return { text: messageText, callType: messageCallType }
+}
+
+/** null = hali jiringlayapti yoki javobsiz; javob berilgan qo'ng'iroqda PBX davomiylikni aytmasa ham 0. */
+function resolveTalkSeconds(payload: SipWebhookPayload): number | null {
+  if (payload.type === "call.missed") return null
+  const answered = payload.type === "call.answered" || payload.type === "call.completed"
+  return payload.durationSeconds || (answered ? 0 : null)
 }
 
 export async function processSipWebhookEvent(input: {
   account: SipChannelAccountRecord
   payload: SipWebhookPayload
 }) {
+  // Mijoz javob bermagan chiquvchi qo'ng'iroq "o'tkazib yuborilgan" emas.
+  if (input.payload.type === "call.missed" && input.payload.direction === CALL_DIRECTION_OUT) {
+    input = { ...input, payload: { ...input.payload, type: "call.outbound" } }
+  }
   const phoneNumber = normalizePhone(input.payload.phoneNumber) ?? input.payload.phoneNumber
+  const direction = resolveWebhookDirection(input.payload)
+  const phoneCandidates = phoneLookupCandidates(phoneNumber)
+  const occurredAt = new Date(input.payload.occurredAt ?? Date.now())
+  const talkSeconds = resolveTalkSeconds(input.payload)
   // Payload'dagi dealId faqat shu workspace'ga tegishli bo'lsa bog'lanadi (cross-tenant linkni oldini olish).
   const dealId = await resolveWorkspaceDealId(input.account.workspaceId, input.payload.dealId)
   const existingContact = await prisma.contact.findFirst({
     where: {
       workspaceId: input.account.workspaceId,
+      deletedAt: null,
       OR: [
-        { phone: phoneNumber },
+        { phone: { in: phoneCandidates } },
         {
           identities: {
             some: {
               provider: Provider.sip,
-              phone: phoneNumber,
+              phone: { in: phoneCandidates },
             },
           },
         },
@@ -564,9 +586,10 @@ export async function processSipWebhookEvent(input: {
       },
     },
     update: {
-      lastMessageAt: new Date(input.payload.occurredAt ?? Date.now()),
+      lastMessageAt: occurredAt,
       ...(dealId ? { dealId } : {}),
       ...(existingContact?.id ? { contactId: existingContact.id } : {}),
+      ...(direction === CALL_DIRECTION_IN ? { archivedAt: null, deletedAt: null } : {}),
     },
     create: {
       workspaceId: input.account.workspaceId,
@@ -574,35 +597,108 @@ export async function processSipWebhookEvent(input: {
       externalChatId: phoneNumber,
       contactId: existingContact?.id,
       dealId: dealId ?? undefined,
-      lastMessageAt: new Date(input.payload.occurredAt ?? Date.now()),
-      unreadCount: input.payload.type === "call.missed" || input.payload.type === "call.inbound" ? 1 : 0,
+      lastMessageAt: occurredAt,
     },
     select: { id: true, dealId: true },
   })
 
-  const message = await prisma.message.upsert({
+  // Bitta qo'ng'iroqning barcha eventlari bitta xabarga yoziladi; boshlanish eventi parallel takrorlanishi mumkin.
+  const { count: insertedCount } = await prisma.message.createMany({
+    data: [
+      {
+        workspaceId: input.account.workspaceId,
+        conversationId: conversation.id,
+        direction,
+        externalMessageId: input.payload.externalCallId,
+        status: CALL_MESSAGE_STATUS,
+        ...describeWebhookCall(input.payload),
+        callDurationSeconds: talkSeconds,
+      },
+    ],
+    skipDuplicates: true,
+  })
+  const isNewCall = insertedCount === 1
+  const message = await prisma.message.findUniqueOrThrow({
     where: {
       workspaceId_conversationId_externalMessageId: {
         workspaceId: input.account.workspaceId,
         conversationId: conversation.id,
-        externalMessageId: input.payload.eventId,
+        externalMessageId: input.payload.externalCallId,
       },
     },
-    update: {
-      callDurationSeconds: input.payload.durationSeconds ?? null,
+    select: {
+      id: true,
+      text: true,
+      direction: true,
+      callType: true,
+      callDurationSeconds: true,
+      mediaUrl: true,
+      createdAt: true,
     },
-    create: {
+  })
+
+  const isStartEvent = input.payload.type === "call.inbound" || input.payload.type === "call.outbound"
+  const isRinging = message.callType === "incoming" && message.callDurationSeconds === null
+  if (isNewCall) {
+    if (input.payload.type === "call.missed" || input.payload.type === "call.inbound") {
+      await prisma.conversation.update({
+        where: { id: conversation.id },
+        data: { unreadCount: { increment: 1 } },
+      })
+    }
+    await broadcastRealtime(input.account.workspaceId, {
+      type: "message.received",
+      payload: {
+        conversationId: conversation.id,
+        messageId: message.id,
+        message: {
+          id: message.id,
+          text: message.text,
+          direction,
+          callType: message.callType,
+          callDurationSeconds: message.callDurationSeconds,
+          createdAt: message.createdAt.toISOString(),
+        },
+        sourceTs: occurredAt.getTime(),
+      },
+    })
+  } else {
+    // Natija faqat oldinga o'zgaradi: tugash eventi "missed"ni, guruhdagi boshqa raqamning "missed"i esa javobni o'chirmasin.
+    const keepsOutcome =
+      isStartEvent ||
+      (input.payload.type === "call.completed" && message.callType === "missed") ||
+      (input.payload.type === "call.missed" && !isRinging)
+    // PBX yo'nalishni yubormasa, qo'ng'iroqning birinchi eventidagi yo'nalish saqlanadi.
+    const finalPayload = { ...input.payload, direction: input.payload.direction ?? message.direction }
+    // Davomiyligi aytilmagan keyingi event avval kelgan davomiylikni o'chirmaydi.
+    const callDurationSeconds =
+      message.callType === "missed" && keepsOutcome ? null : talkSeconds || (message.callDurationSeconds ?? talkSeconds)
+    const data = {
+      ...(keepsOutcome ? {} : { ...describeWebhookCall(finalPayload), direction: finalPayload.direction }),
+      ...(callDurationSeconds === message.callDurationSeconds ? {} : { callDurationSeconds }),
+    }
+    if (Object.keys(data).length > 0) {
+      await prisma.message.update({ where: { id: message.id }, data })
+      await broadcastConversationUpdated(input.account.workspaceId, conversation.id, { lastMessageId: message.id })
+    }
+  }
+
+  if (input.payload.recordingUrl && !message.mediaUrl) {
+    // Navbat ishlamasa ham qo'ng'iroqning o'zi saqlangan: webhook xato qaytarmaydi.
+    await enqueueSipRecording({
       workspaceId: input.account.workspaceId,
       conversationId: conversation.id,
-      direction: mapWebhookDirection(input.payload.type),
-      externalMessageId: input.payload.eventId,
-      text: input.payload.type,
-      status: CALL_MESSAGE_STATUS,
-      callType: mapWebhookCallType(input.payload.type),
-      callDurationSeconds: input.payload.durationSeconds ?? null,
-    },
-    select: { id: true },
-  })
+      messageId: message.id,
+      recordingUrl: input.payload.recordingUrl,
+    }).catch((error) => {
+      logger.error({ err: error, messageId: message.id }, "[sip] failed to queue call recording")
+    })
+  }
+
+  const result = { conversationId: conversation.id, messageId: message.id }
+  const isRepeated =
+    !isNewCall && (isStartEvent || (input.payload.type === "call.missed" && !isRinging))
+  if (isRepeated) return result
 
   await recordTimelineEvent({
     workspaceId: input.account.workspaceId,
@@ -620,7 +716,7 @@ export async function processSipWebhookEvent(input: {
     },
   })
 
-  if (input.payload.type === "call.inbound" || input.payload.type === "call.outbound" || input.payload.type === "call.missed") {
+  if (isStartEvent || input.payload.type === "call.missed") {
     await emitEvent({
       name: input.payload.type,
       workspaceId: input.account.workspaceId,
@@ -640,10 +736,7 @@ export async function processSipWebhookEvent(input: {
     })
   }
 
-  return {
-    conversationId: conversation.id,
-    messageId: message.id,
-  }
+  return result
 }
 
 export function normalizeSipuniWebhookEvent(raw: SipuniWebhookInput, accountId: string) {

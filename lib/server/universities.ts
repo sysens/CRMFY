@@ -9,6 +9,11 @@ import {
 
 type UniversityEntity = { id: string }
 
+/** Lid, bitim, kontakt va ariza oynalaridagi universitet tanlovi uchun: katalog huquqi bo'lmasa ham nomlar kerak. */
+export const UNIVERSITY_PICKER_PERMISSIONS = ["leads", "deals", "contacts", "applications"].flatMap((resource) =>
+  ["view", "create", "edit"].map((action) => ({ resource, action }))
+)
+
 export async function getUniversityUniqueStudentCounts(
   workspaceId: string,
   universityIds: string[]
@@ -21,6 +26,7 @@ export async function getUniversityUniqueStudentCounts(
     by: ["universityId", "contactId"],
     where: {
       workspaceId,
+      contact: { deletedAt: null },
       universityId: { in: universityIds },
     },
   })
@@ -45,6 +51,7 @@ export async function getUniversityApplicationCounts(
     by: ["universityId"],
     where: {
       workspaceId,
+      contact: { deletedAt: null },
       universityId: { in: universityIds },
     },
     _count: {
@@ -81,13 +88,6 @@ export async function serializeUniversityListWithMetrics<T extends UniversityEnt
   ])
 
   return serializedUniversities.map((university) => {
-    const existingCount =
-      typeof (university as { _count?: { applications?: number } })._count?.applications === "number"
-        ? (university as { _count?: { applications?: number } })._count?.applications ?? 0
-        : 0
-
-    const applicationCount = applicationCounts.get(university.id) ?? existingCount
-
     return {
       ...university,
       logoUrl:
@@ -104,7 +104,7 @@ export async function serializeUniversityListWithMetrics<T extends UniversityEnt
           : null,
       _count: {
         ...((university as { _count?: Record<string, unknown> })._count ?? {}),
-        applications: applicationCount,
+        applications: applicationCounts.get(university.id) ?? 0,
       },
       uniqueStudentCount: uniqueStudentCounts.get(university.id) ?? 0,
     }
@@ -125,16 +125,24 @@ export async function serializeUniversityWithMetrics<T extends UniversityEntity>
     return null
   }
 
-  const uniqueStudentCount = await prisma.application.groupBy({
+  const applicationsByStudent = await prisma.application.groupBy({
     by: ["contactId"],
     where: {
       workspaceId,
+      contact: { deletedAt: null },
       universityId: serializedUniversity.id,
+    },
+    _count: {
+      _all: true,
     },
   })
 
   return {
     ...serializedUniversity,
+    _count: {
+      ...((serializedUniversity as { _count?: Record<string, unknown> })._count ?? {}),
+      applications: applicationsByStudent.reduce((sum, row) => sum + row._count._all, 0),
+    },
     logoUrl:
       "logoUrl" in serializedUniversity
         ? normalizePublicFileUrl(
@@ -147,6 +155,6 @@ export async function serializeUniversityWithMetrics<T extends UniversityEntity>
             serializedUniversity.brochurePdfUrl as string | null | undefined
           )
         : null,
-    uniqueStudentCount: uniqueStudentCount.length,
+    uniqueStudentCount: applicationsByStudent.length,
   }
 }

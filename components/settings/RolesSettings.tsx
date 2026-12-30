@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useMemo, useCallback } from 'react'
 import useSWR from 'swr'
 import useSWRMutation from 'swr/mutation'
 import {
@@ -46,6 +46,7 @@ import { Textarea } from '@/components/ui/textarea'
 const ROLES_KEY = '/api/roles?includePermissions=true'
 const NEW_ROLE_VALUE = '__new_role__'
 const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
+const VIEW_ONLY_NOTICE = "Rollarni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak."
 
 interface RolesResponse {
   roles: CustomRole[]
@@ -119,16 +120,16 @@ const ACTION_LABELS: Record<string, string> = {
   create: 'Yaratish',
   edit: 'Tahrirlash',
   delete: "O'chirish",
-  export: 'Export',
+  export: 'Eksport qilish',
   view_all: "Barchasini ko'rish",
   create_all: 'Barchasida yaratish',
   edit_all: 'Barchasini tahrirlash',
   delete_all: "Barchasini o'chirish",
 }
 
-export default function RolesSettings() {
+export default function RolesSettings({ canEdit = true }: { canEdit?: boolean }) {
   const { confirmAsync } = useConfirmDialog()
-  const { data, isLoading, mutate: mutateRoles } = useSWR<RolesResponse>(ROLES_KEY, fetcher)
+  const { data, error: loadError, isLoading, mutate: mutateRoles } = useSWR<RolesResponse>(ROLES_KEY, fetcher)
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [editingRole, setEditingRole] = useState<CustomRole | null>(null)
   const [saving, setSaving] = useState(false)
@@ -259,41 +260,11 @@ export default function RolesSettings() {
     return fallback
   }
 
-  // 403 da api.request ogohlantirish toast'ini o'zi ko'rsatadi — ikkinchi toast chiqarmaymiz.
   const notifyError = (error: unknown, fallback: string) => {
-    if (error instanceof ApiError && error.status === 403) return
     toast.error(getErrorMessage(error, fallback))
   }
 
-  const editingRoleLocked = isRoleLocked(editingRole)
-
-  useEffect(() => {
-    if (editingRole) {
-      setForm({
-        name: editingRole.name,
-        description: editingRole.description || '',
-      })
-
-      const permissionMap = buildEmptyPermissions()
-      for (const permission of editingRole.permissions) {
-        const targets =
-          permission.resource === 'stages'
-            ? (['deal_stages', 'lead_stages'] as const)
-            : ([permission.resource] as const)
-
-        for (const targetResource of targets) {
-          if (permissionMap[targetResource]?.[permission.action] !== undefined) {
-            permissionMap[targetResource][permission.action] = permission.allowed
-          }
-        }
-      }
-      setPermissions(permissionMap)
-    } else {
-      setForm({ name: '', description: '' })
-      setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-      setPermissions(buildDefaultPermissions())
-    }
-  }, [buildDefaultPermissions, buildEmptyPermissions, editingRole])
+  const editingRoleLocked = !canEdit || isRoleLocked(editingRole)
 
   const hydratePermissionsFromRole = (role: CustomRole) => {
     const permissionMap = buildEmptyPermissions()
@@ -316,7 +287,7 @@ export default function RolesSettings() {
     setSelectedRoleIdForCreate(value)
 
     if (value === NEW_ROLE_VALUE) {
-      setForm({ name: '', description: '' })
+      setForm((prev) => ({ ...prev, description: '' }))
       setPermissions(buildDefaultPermissions())
       return
     }
@@ -325,21 +296,31 @@ export default function RolesSettings() {
     const selectedRole = roles.find((role) => role.id === value)
     if (!selectedRole) return
 
-    setForm({
-      name: selectedRole.name,
-      description: selectedRole.description || '',
-    })
+    setForm((prev) => ({ ...prev, description: selectedRole.description || '' }))
     hydratePermissionsFromRole(selectedRole)
   }
 
+  // Tozalash ochishda bo'ladi, yopishda emas: oyna yopilayotganda boshqa mazmun ko'rinib qolmaydi
+  const openDialog = (role: CustomRole | null, tab: 'details' | 'permissions') => {
+    setEditingRole(role)
+    setForm({ name: role?.name ?? '', description: role?.description ?? '' })
+    setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
+    if (role) hydratePermissionsFromRole(role)
+    else setPermissions(buildDefaultPermissions())
+    setActiveTab(tab)
+    setIsDialogOpen(true)
+  }
+
+  const closeDialog = () => setIsDialogOpen(false)
+
   const handleSave = async () => {
     if (editingRoleLocked) {
-      setIsDialogOpen(false)
+      closeDialog()
       return
     }
 
     if (!form.name.trim()) {
-      toast.error('Rol nomini tanlang')
+      toast.error('Rol nomini kiriting')
       return
     }
 
@@ -358,17 +339,6 @@ export default function RolesSettings() {
           permissions: permissionArray,
         })
         toast.success('Rol va ruxsatlar saqlandi')
-      } else if (selectedRoleIdForCreate !== NEW_ROLE_VALUE) {
-        await updateRoleTrigger({
-          id: selectedRoleIdForCreate,
-          name: form.name,
-          description: form.description || null,
-        })
-        await updateRolePermissionsTrigger({
-          id: selectedRoleIdForCreate,
-          permissions: permissionArray,
-        })
-        toast.success('Tanlangan rol uchun ruxsatlar saqlandi')
       } else {
         await createRoleTrigger({
           name: form.name,
@@ -379,10 +349,7 @@ export default function RolesSettings() {
       }
 
       await mutateRoles()
-      setIsDialogOpen(false)
-      setEditingRole(null)
-      setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-      setActiveTab('details')
+      closeDialog()
     } catch (error) {
       notifyError(error, 'Rolni saqlashda xatolik')
       if (error instanceof ApiError && error.status === 403) {
@@ -452,30 +419,31 @@ export default function RolesSettings() {
         <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
           <div className="space-y-1.5">
             <CardTitle className="flex items-center gap-2 text-xl">
-              <Shield className="size-5 text-orange-500" />
+              <Shield className="size-5 text-primary" />
               Rollar va ruxsatlar
             </CardTitle>
             <CardDescription className="max-w-2xl text-sm leading-6">
               Xodimlar uchun maxsus rollarni va resurslar bo‘yicha kirish huquqlarini boshqaring.
-              Mavjud CRUD oqimi saqlanadi, faqat boshqaruv ko‘rinishi tozalandi.
             </CardDescription>
           </div>
 
-          <Button
-            className="rounded-2xl"
-            onClick={() => {
-              setEditingRole(null)
-              setForm({ name: '', description: '' })
-              setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-              setPermissions(buildDefaultPermissions())
-              setActiveTab('details')
-              setIsDialogOpen(true)
-            }}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Rol qo'shish
-          </Button>
+          {canEdit ? (
+            <Button
+              className="rounded-2xl"
+              disabled={!data}
+              onClick={() => openDialog(null, 'details')}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Rol qo'shish
+            </Button>
+          ) : null}
         </div>
+
+        {canEdit ? null : (
+          <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
+            {VIEW_ONLY_NOTICE}
+          </div>
+        )}
 
         <div className="grid gap-3 md:grid-cols-3">
           <Card className="rounded-2xl border-border/70 bg-neutral-50/70 dark:bg-neutral-950/70 shadow-none">
@@ -487,7 +455,7 @@ export default function RolesSettings() {
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                   Rollar
                 </p>
-                <p className="text-2xl font-semibold">{roles.length}</p>
+                <p className="text-2xl font-semibold">{data ? roles.length : '—'}</p>
               </div>
             </CardContent>
           </Card>
@@ -500,7 +468,7 @@ export default function RolesSettings() {
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
                   Berilgan ruxsatlar
                 </p>
-                <p className="text-2xl font-semibold">{totalGrantedPermissions}</p>
+                <p className="text-2xl font-semibold">{data ? totalGrantedPermissions : '—'}</p>
               </div>
             </CardContent>
           </Card>
@@ -511,9 +479,9 @@ export default function RolesSettings() {
               </div>
               <div>
                 <p className="text-xs font-medium uppercase tracking-[0.16em] text-neutral-500 dark:text-neutral-400">
-                  Default rollar
+                  Standart rollar
                 </p>
-                <p className="text-2xl font-semibold">{defaultRolesCount}</p>
+                <p className="text-2xl font-semibold">{data ? defaultRolesCount : '—'}</p>
               </div>
             </CardContent>
           </Card>
@@ -524,6 +492,20 @@ export default function RolesSettings() {
         {isLoading ? (
           <div className="flex items-center justify-center py-14">
             <Loader2 className="size-6 animate-spin" />
+          </div>
+        ) : loadError && !data ? (
+          <div
+            role="alert"
+            className="flex flex-col items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-400"
+          >
+            <span>
+              {loadError instanceof ApiError && loadError.status === 403
+                ? "Bu bo'limni ko'rish uchun ruxsatingiz yo'q"
+                : 'Rollar yuklanmadi'}
+            </span>
+            <Button variant="outline" size="sm" onClick={() => void mutateRoles()}>
+              Qayta urinish
+            </Button>
           </div>
         ) : roles.length === 0 ? (
           <div className="rounded-3xl border border-dashed border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 px-6 py-14 text-center">
@@ -537,6 +519,7 @@ export default function RolesSettings() {
           <div className="grid gap-4 xl:grid-cols-2">
             {roles.map((role) => {
               const grantedPermissions = role.permissions.filter((permission) => permission.allowed).length
+              const viewOnly = !canEdit || isRoleLocked(role)
 
               return (
                 <Card
@@ -546,7 +529,7 @@ export default function RolesSettings() {
                   <CardContent className="p-5">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-start gap-4">
-                        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-orange-500/10 text-orange-500">
+                        <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                           <Shield className="size-5" />
                         </div>
                         <div className="min-w-0 space-y-1.5">
@@ -554,7 +537,7 @@ export default function RolesSettings() {
                             <p className="truncate text-base font-semibold">{role.name}</p>
                             {role.isDefault ? (
                               <Badge variant="secondary" className="rounded-full px-2.5 py-0.5 text-[11px]">
-                                Default
+                                Standart
                               </Badge>
                             ) : null}
                             {isRoleLocked(role) ? (
@@ -577,25 +560,23 @@ export default function RolesSettings() {
                           variant="outline"
                           size="icon"
                           className="rounded-2xl"
-                          title={isRoleLocked(role) ? "Ko'rish (tahrirlash mumkin emas)" : 'Tahrirlash'}
-                          onClick={() => {
-                            setEditingRole(role)
-                            setActiveTab(isRoleLocked(role) ? 'permissions' : 'details')
-                            setIsDialogOpen(true)
-                          }}
+                          title={viewOnly ? "Ko'rish (tahrirlash mumkin emas)" : 'Tahrirlash'}
+                          onClick={() => openDialog(role, viewOnly ? 'permissions' : 'details')}
                         >
-                          {isRoleLocked(role) ? <Lock className="size-4" /> : <Edit className="size-4" />}
+                          {viewOnly ? <Lock className="size-4" /> : <Edit className="size-4" />}
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="rounded-2xl text-destructive hover:text-destructive"
-                          onClick={() => handleDelete(role.id)}
-                          disabled={isRoleLocked(role)}
-                          title={isRoleLocked(role) ? getLockReason(role) : "O'chirish"}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
+                        {canEdit ? (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="rounded-2xl text-destructive hover:text-destructive"
+                            onClick={() => handleDelete(role.id)}
+                            disabled={isRoleLocked(role)}
+                            title={isRoleLocked(role) ? getLockReason(role) : "O'chirish"}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        ) : null}
                       </div>
                     </div>
 
@@ -626,14 +607,7 @@ export default function RolesSettings() {
       <Dialog
         open={isDialogOpen}
         onOpenChange={(open) => {
-          setIsDialogOpen(open)
-          if (!open) {
-            setEditingRole(null)
-            setForm({ name: '', description: '' })
-            setSelectedRoleIdForCreate(NEW_ROLE_VALUE)
-            setPermissions(buildDefaultPermissions())
-            setActiveTab('details')
-          }
+          if (!open) closeDialog()
         }}
       >
         <DialogContent className="!flex max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-xl border-border/80 p-0">
@@ -643,8 +617,10 @@ export default function RolesSettings() {
             </DialogTitle>
             <DialogDescription className="max-w-2xl text-sm leading-6">
               {editingRole && editingRoleLocked
-                ? getLockReason(editingRole)
-                : 'Rol ma’lumotlari va permission matritsasini shu oynada boshqaring.'}
+                ? isRoleLocked(editingRole)
+                  ? getLockReason(editingRole)
+                  : VIEW_ONLY_NOTICE
+                : 'Rol ma’lumotlari va ruxsatlar matritsasini shu oynada boshqaring.'}
             </DialogDescription>
           </DialogHeader>
 
@@ -689,17 +665,16 @@ export default function RolesSettings() {
                           {selectedRoleIdForCreate !== NEW_ROLE_VALUE ? (
                             <div className="rounded-2xl border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 px-4 py-3 text-sm text-neutral-500 dark:text-neutral-400">
                               <span className="font-medium text-neutral-950 dark:text-neutral-50">{selectedTemplateRoleLabel}</span>{' '}
-                              rolidan permission va tavsif nusxa olinadi.
+                              rolidan ruxsatlar va tavsif nusxa olinadi.
                             </div>
                           ) : null}
-                          {selectedRoleIdForCreate === NEW_ROLE_VALUE ? (
-                            <Input
-                              value={form.name}
-                              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-                              placeholder="Yangi rol nomi"
-                              className="rounded-2xl"
-                            />
-                          ) : null}
+                          <Input
+                            value={form.name}
+                            onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
+                            placeholder="Yangi rol nomi"
+                            aria-label="Yangi rol nomi"
+                            className="rounded-2xl"
+                          />
                         </div>
                       )}
                     </div>
@@ -722,9 +697,12 @@ export default function RolesSettings() {
               <TabsContent value="permissions" className="m-0">
                 <Card className="rounded-3xl border-border/70 shadow-none">
                   <CardHeader>
-                    <CardTitle className="text-base">Permission matrix</CardTitle>
+                    <CardTitle className="text-base">Ruxsatlar matritsasi</CardTitle>
                     <CardDescription>
-                      Har bir resurs bo‘yicha amallarni belgilang. Belgilar darhol state’da saqlanadi, yakunda umumiy saqlash tugmasi ishlaydi.
+                      {editingRoleLocked
+                        ? null
+                        : 'Har bir resurs bo‘yicha amallarni belgilang. O‘zgarishlar «Ruxsatlar bilan saqlash» bosilgandan keyin kuchga kiradi. '}
+                      Arizalarda “Ko‘rish” va “Tahrirlash” barcha arizalarga tegishli, shuning uchun “Barchasini…” amallari yo‘q.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -749,11 +727,16 @@ export default function RolesSettings() {
                               {actions.map((action) => (
                                 <TableCell key={action} className="text-center">
                                   <div className="flex justify-center">
-                                    <Checkbox
-                                      checked={permissions[resource]?.[action] || false}
-                                      onCheckedChange={() => togglePermission(resource, action)}
-                                      disabled={editingRoleLocked}
-                                    />
+                                    {resource === 'applications' && action.endsWith('_all') ? (
+                                      <span aria-hidden="true" className="text-neutral-500 dark:text-neutral-400">—</span>
+                                    ) : (
+                                      <Checkbox
+                                        aria-label={`${RESOURCE_LABELS[resource] || resource}: ${ACTION_LABELS[action] || action}`}
+                                        checked={permissions[resource]?.[action] || false}
+                                        onCheckedChange={() => togglePermission(resource, action)}
+                                        disabled={editingRoleLocked}
+                                      />
+                                    )}
                                   </div>
                                 </TableCell>
                               ))}
@@ -772,12 +755,12 @@ export default function RolesSettings() {
             <Button
               variant="outline"
               className="rounded-2xl"
-              onClick={() => setIsDialogOpen(false)}
+              onClick={closeDialog}
             >
               {editingRoleLocked ? 'Yopish' : 'Bekor qilish'}
             </Button>
             {editingRoleLocked ? null : (
-              <Button className="rounded-2xl" onClick={handleSave} disabled={!form.name || saving}>
+              <Button className="rounded-2xl" onClick={handleSave} disabled={!isDialogOpen || !form.name || saving}>
                 {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                 {activeTab === 'permissions' ? 'Ruxsatlar bilan saqlash' : 'Saqlash'}
               </Button>

@@ -289,10 +289,13 @@ export class SessionManager {
     return await this.checkSession(channelAccountId, workspaceId)
   }
   
-  getMetrics() {
-    const validSessions = Array.from(sessionCache.values()).filter(s => s.isValid).length
-    const totalSessions = sessionCache.size
-    
+  // From the database: sessionCache is filled only in the worker, not in the web process that asks.
+  async getMetrics() {
+    const [totalSessions, validSessions] = await Promise.all([
+      prisma.telegramSession.count(),
+      prisma.telegramSession.count({ where: { status: 'connected' } }),
+    ])
+
     return {
       total_sessions: totalSessions,
       valid_sessions: validSessions,

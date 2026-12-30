@@ -6,6 +6,7 @@
 
 import { CENTS_TO_CURRENCY_DIVISOR, DEFAULT_CURRENCY, LOCALE_EN } from '../constants'
 import { formatCurrencyValue, normalizeCurrencyForStorage } from '@/lib/currency'
+import { formatUzDate } from '@/lib/shared/uz-date'
 
 /**
  * Format date to Uzbek locale
@@ -13,11 +14,7 @@ import { formatCurrencyValue, normalizeCurrencyForStorage } from '@/lib/currency
  * @returns Formatted date string
  */
 export function formatDate(dateStr: string | Date): string {
-  return new Date(dateStr).toLocaleDateString(LOCALE_EN, {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  })
+  return formatUzDate(dateStr, { month: 'long', year: true })
 }
 
 /**
@@ -105,31 +102,10 @@ export function formatCurrencyTotals(
  * @returns Currency value as number
  */
 export function centsToValue(cents: number): number {
-  return cents / CENTS_TO_CURRENCY_DIVISOR
+  return Math.round(cents) / CENTS_TO_CURRENCY_DIVISOR
 }
 
-/**
- * Convert currency value to cents
- * @param value - Currency value
- * @returns Value in cents
- */
-export function valueToCents(value: string | number): number {
-  const numValue = typeof value === 'string' ? parseFloat(value) : value
-  return Math.round((numValue || 0) * CENTS_TO_CURRENCY_DIVISOR)
-}
-
-/**
- * Forma inputidagi pul qiymatini butun cents ga o'tkazish (Math.round bilan, kasr cents yo'q).
- * Bo'sh qiymat — 0. Noto'g'ri yoki manfiy qiymat uchun null qaytaradi.
- */
-export function parseMoneyInputToCents(value: string | null | undefined): number | null {
-  const trimmed = (value ?? '').trim().replace(',', '.')
-  if (!trimmed) return 0
-  const amount = Number(trimmed)
-  if (!Number.isFinite(amount) || amount < 0) return null
-  const cents = Math.round(amount * CENTS_TO_CURRENCY_DIVISOR)
-  return Number.isSafeInteger(cents) ? cents : null
-}
+export { parseMoneyInputToCents } from '@/lib/currency'
 
 /**
  * Get initials from name

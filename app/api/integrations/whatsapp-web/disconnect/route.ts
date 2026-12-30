@@ -37,10 +37,11 @@ export async function POST(req: NextRequest) {
 
     try {
       try {
+        // The session keys are wiped below, so the phone must drop this linked device too.
         if (isWhatsAppServiceConfigured()) {
-          await disconnectWhatsApp(account.id)
+          await disconnectWhatsApp(account.id, { logout: true })
         } else {
-          await disconnectClient(account.id)
+          await disconnectClient(account.id, { logout: true })
         }
       } catch (socketError) {
         // The DB state below is authoritative: a disconnected account is never restored

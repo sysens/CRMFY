@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 import { loadEnvConfig } from "@next/env"
 import { PrismaClient } from "@prisma/client"
 
+import { createPgAdapter } from "../lib/server/db/adapter"
 import { buildE2EDatabaseUrl } from "./lib/e2e-database-url.mjs"
 
 loadEnvConfig(process.cwd())
@@ -72,7 +73,7 @@ export async function generateE2EAuthState(
   ])
 
   const prisma = new PrismaClient({
-    datasourceUrl: process.env.DIRECT_URL || process.env.DATABASE_URL,
+    adapter: createPgAdapter(process.env.DIRECT_URL || process.env.DATABASE_URL),
   })
 
   const outputPath = options.outputPath?.trim() || DEFAULT_OUTPUT_PATH

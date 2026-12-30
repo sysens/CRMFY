@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -33,11 +33,19 @@ import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
-import type { Contact, CustomFieldDefinition, CreateContactPayload, UpdateContactPayload } from '@/lib/types/contact';
+import type {
+  Contact,
+  CustomFieldDefinition,
+  CreateContactPayload,
+  RandevuPayload,
+  UpdateContactPayload,
+} from '@/lib/types/contact';
 import {
   fetchServiceTypes,
   fetchUniversitiesForPreference,
   fetchUniversityDetails,
+  withSavedOption,
+  type ProgramOption,
   type ServiceTypeOption,
   type UniversityOption,
   type UniversityDetails,
@@ -45,6 +53,8 @@ import {
 import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
+  hasFilledCustomFieldValue,
+  parseCustomFieldFormValues,
 } from '@/lib/client/custom-fields';
 import { deriveProgramDegreeOptions } from '@/lib/program-degrees';
 
@@ -73,7 +83,7 @@ interface LeadSource {
 const EMPTY_SELECT_VALUE = '__none__';
 const CONTACT_SAVE_ERROR_MESSAGE = 'Kontaktni saqlashda xatolik yuz berdi';
 const CONTACT_EXISTS_MESSAGE = 'Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud';
-const CONTACT_DEDUPED_MESSAGE = "Bu ma'lumotlar bilan kontakt allaqachon mavjud edi — mavjud kontakt yangilandi";
+const CONTACT_DEDUPED_MESSAGE = "Bunday kontakt allaqachon bor edi: yangi kontakt ochilmadi, mavjudining faqat bo'sh maydonlari to'ldirildi";
 
 /** POST /api/contacts javobi: muvaffaqiyatda `{ contact, deduped? }`, xatoda `{ error, code?, existingId? }` */
 interface CreateContactResponseBody {
@@ -99,7 +109,6 @@ function splitFullName(value: string | null | undefined): { firstName: string; l
 export function ContactModal({ contact, customFields, onClose, onSaved }: ContactModalProps) {
   const isEditing = !!contact;
   const initialNameParts = splitFullName(contact?.name)
-  const router = useRouter();
   const { isEnabled } = useWorkspaceSettings();
   // Sozlamalar yuklanayotganda false — ta'lim/randevu maydonlari ko'rsatilmaydi va yuborilmaydi
   const educationEnabled = isEnabled('education');
@@ -111,9 +120,11 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [phone, setPhone] = useState(contact?.phone || '');
   const [ownerId, setOwnerId] = useState(contact?.ownerId || '');
   const [leadSourceId, setLeadSourceId] = useState(contact?.leadSource?.id || '');
+  const [randevuPayload, setRandevuPayload] = useState<RandevuPayload>({});
 
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([]);
   const [serviceTypesLoaded, setServiceTypesLoaded] = useState(false);
+  const [serviceTypesFailed, setServiceTypesFailed] = useState(false);
   const [serviceTypeId, setServiceTypeId] = useState(contact?.serviceTypeId || '');
   const [universities, setUniversities] = useState<UniversityOption[]>([]);
   const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityDetails | null>(null);
@@ -125,32 +136,38 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [leadSources, setLeadSources] = useState<LeadSource[]>([]);
   const [customFieldDefinitions, setCustomFieldDefinitions] = useState<CustomFieldDefinition[]>(customFields);
-  const [customValues, setCustomValues] = useState<Record<string, CustomFieldInputValue>>(() => {
-    const values: Record<string, CustomFieldInputValue> = {};
-    if (contact?.customFields) {
-      for (const cf of contact.customFields) {
-        if (cf.valueString !== null) values[cf.fieldId] = cf.valueString;
-        else if (cf.valueNumber !== null) values[cf.fieldId] = parseFloat(cf.valueNumber);
-        else if (cf.valueBool !== null) values[cf.fieldId] = cf.valueBool;
-        else if (cf.valueJson !== null) values[cf.fieldId] = cf.valueJson;
-        else if (cf.valueDate !== null) values[cf.fieldId] = cf.valueDate;
-      }
-    }
-    return values;
-  });
+  const [initialCustomValues] = useState<Record<string, CustomFieldInputValue>>(() =>
+    parseCustomFieldFormValues(contact?.customFields)
+  );
+  const [customValues, setCustomValues] = useState(initialCustomValues);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [existingContactId, setExistingContactId] = useState<string | null>(null);
 
   const selectedServiceType = useMemo(
     () => serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null,
     [serviceTypeId, serviceTypes]
   );
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general';
+  // Xizmat turlari yuklanmagan bo'lsa ham kontaktning saqlangan turiga tegishli maydonlar olinadi
+  const customFieldServiceTypeKey =
+    selectedServiceType?.key ??
+    (serviceTypeId && serviceTypeId === contact?.serviceTypeId ? contact.serviceType?.key : undefined) ??
+    'general';
   const isUniversityServiceType = selectedServiceTypeKey === 'university';
   const showUniversityFields = educationEnabled && isUniversityServiceType;
   const faculties = selectedUniversityDetails?.faculties ?? [];
-  const programs = useMemo(() => selectedUniversityDetails?.programs ?? [], [selectedUniversityDetails]);
+  const programs = useMemo(
+    () =>
+      withSavedOption<ProgramOption>(
+        selectedUniversityDetails?.programs ?? [],
+        contact?.program && universityId === contact.universityId
+          ? { ...contact.program, facultyId: contact.facultyId }
+          : null
+      ),
+    [contact, selectedUniversityDetails, universityId]
+  );
   const programDegreeOptions = useMemo(() => deriveProgramDegreeOptions(programs), [programs]);
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true;
@@ -165,11 +182,18 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     email?: string;
   }) => {
     if (data.phone && !phone) {
-      setPhone(data.phone);
+      // PDF turk formasidan boshidagi 0 siz mahalliy raqam qaytaradi (5XXXXXXXXX)
+      setPhone(/^5\d{9}$/.test(data.phone) ? `+90${data.phone}` : data.phone);
     }
     if (data.email && !email) {
       setEmail(data.email);
     }
+    setRandevuPayload({
+      randevuRegistrationNumber: data.registrationNumber,
+      randevuDocumentNumber: data.documentNumber,
+      randevuPhone: data.phone,
+      randevuEmail: data.email,
+    });
   };
 
   React.useEffect(() => {
@@ -202,10 +226,8 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           return preferred?.id ?? general?.id ?? types[0].id;
         });
       })
-      .catch(() => {
-        setServiceTypesLoaded(true);
-        setServiceTypes([]);
-      });
+      // serviceTypesLoaded false qoladi: aks holda saqlangan universitet/dastur tozalanib ketadi
+      .catch(() => setServiceTypesFailed(true));
   }, [contact?.serviceTypeId]);
 
   React.useEffect(() => {
@@ -216,11 +238,11 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
     void api
       .request<{ definitions?: CustomFieldDefinition[] }>(
-        `/api/custom-fields/definitions?entityType=contact&serviceTypeKey=${encodeURIComponent(selectedServiceTypeKey)}`
+        `/api/custom-fields/definitions?entityType=contact&serviceTypeKey=${encodeURIComponent(customFieldServiceTypeKey)}`
       )
       .then((data) => setCustomFieldDefinitions(data.definitions || []))
       .catch(() => setCustomFieldDefinitions([]));
-  }, [customFields, serviceTypeId, selectedServiceTypeKey]);
+  }, [customFields, serviceTypeId, customFieldServiceTypeKey]);
 
   React.useEffect(() => {
     // Xizmat turlari yuklanmaguncha tozalamaymiz — aks holda tahrirlashda kontaktning
@@ -276,6 +298,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setExistingContactId(null);
     setSaving(true);
 
     try {
@@ -284,17 +307,29 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           customFieldDefinitions.some((definition) => definition.id === fieldId)
         )
       );
-      const missingRequiredFields = getMissingRequiredCustomFields(customFieldDefinitions, scopedCustomValues);
+      // Tahrirlashda keyin qo'shilgan majburiy maydon eski kontaktni to'sib qo'ymaydi (server qoidasi ham shu)
+      const missingRequiredFields = getMissingRequiredCustomFields(
+        isEditing
+          ? customFieldDefinitions.filter((definition) => hasFilledCustomFieldValue(initialCustomValues[definition.id]))
+          : customFieldDefinitions,
+        scopedCustomValues
+      );
       if (missingRequiredFields.length > 0) {
         setError(`Majburiy maydonlar to'ldirilmagan: ${missingRequiredFields.join(', ')}`);
         return;
       }
 
-      const cfValues = buildCustomFieldPayload(scopedCustomValues);
+      // Bo'sh majburiy maydonni server rad etadi, shuning uchun u umuman yuborilmaydi
+      const cfValues = buildCustomFieldPayload(scopedCustomValues, customFieldDefinitions).filter(
+        ({ fieldId, value }) =>
+          hasFilledCustomFieldValue(value) ||
+          !customFieldDefinitions.some((definition) => definition.id === fieldId && definition.required)
+      );
       const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ').trim()
-      // Ta'lim moduli o'chiq bo'lsa universitet/fakultet/dastur umuman yuborilmaydi (mavjud qiymatlar o'zgarmaydi)
+      // Ta'lim moduli o'chiq yoki xizmat turlari yuklanmagan bo'lsa universitet/fakultet/dastur
+      // umuman yuborilmaydi (mavjud qiymatlar o'zgarmaydi)
       const educationPayload: Pick<UpdateContactPayload, 'universityId' | 'facultyId' | 'programId'> =
-        educationEnabled
+        educationEnabled && serviceTypesLoaded
           ? {
               universityId: isUniversityServiceType ? universityId || null : null,
               facultyId: isUniversityServiceType ? facultyId || null : null,
@@ -304,13 +339,21 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
       const preferencePayload = {
         serviceTypeId: serviceTypeId || null,
         ...educationPayload,
+        ...randevuPayload,
       };
 
       if (isEditing) {
+        if (contact.name && !name) {
+          setError("Ism bo'sh bo'lishi mumkin emas");
+          return;
+        }
+        // Faqat o'zgargan qiymat yuboriladi; bo'shatilgan maydon null bilan tozalanadi
+        const nextEmail = email.trim() || null;
+        const nextPhone = phone.trim() || null;
         const payload: UpdateContactPayload = {
           ...(name && { name }),
-          ...(email && { email }),
-          ...(phone && { phone }),
+          ...(nextEmail !== (contact.email || null) && { email: nextEmail }),
+          ...(nextPhone !== (contact.phone || null) && { phone: nextPhone }),
           ...preferencePayload,
           ownerId: ownerId || null,
           leadSourceId: leadSourceId || null,
@@ -318,10 +361,14 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         };
         await api.contacts.update(contact.id, payload as Parameters<typeof api.contacts.update>[1]);
       } else {
+        if (!name && !phone.trim() && !email.trim()) {
+          setError('Ism, telefon yoki email kiriting');
+          return;
+        }
         const payload: CreateContactPayload = {
           ...(name && { name }),
-          ...(email && { email }),
-          ...(phone && { phone }),
+          ...(email.trim() && { email: email.trim() }),
+          ...(phone.trim() && { phone: phone.trim() }),
           ...preferencePayload,
           ownerId: ownerId || undefined,
           leadSourceId: leadSourceId || undefined,
@@ -338,19 +385,10 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
         if (!response.ok) {
           if (response.status === 409 && body && body.code === 'CONTACT_EXISTS') {
             const message = body.error || CONTACT_EXISTS_MESSAGE;
-            const existingId = typeof body.existingId === 'string' && body.existingId ? body.existingId : null;
             setError(message);
-            toast.error(
-              message,
-              existingId
-                ? {
-                    action: {
-                      label: 'Mavjud kontaktni ochish',
-                      onClick: () => router.push(`/contacts/${encodeURIComponent(existingId)}`),
-                    },
-                  }
-                : undefined
-            );
+            // Havola formaning o'zida: modal ochiq turganda toast tugmasini bosib bo'lmaydi
+            setExistingContactId(typeof body.existingId === 'string' && body.existingId ? body.existingId : null);
+            toast.error(message);
             return;
           }
 
@@ -379,32 +417,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     const value = customValues[field.id];
 
     switch (field.type) {
-      case 'text':
-      case 'email':
-      case 'phone':
-        return (
-          <Input
-            type={field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : 'text'}
-            value={(value as string) || ''}
-            onChange={(event) => setCustomValues((prev) => ({ ...prev, [field.id]: event.target.value }))}
-            placeholder={field.label}
-          />
-        );
-      case 'number':
-        return (
-          <Input
-            type="number"
-            value={(value as number) || ''}
-            onChange={(event) =>
-              setCustomValues((prev) => ({ ...prev, [field.id]: parseFloat(event.target.value) || 0 }))
-            }
-            placeholder={field.label}
-          />
-        );
       case 'date':
         return (
           <Input
+            id={`contact-field-${field.id}`}
             type="date"
+            aria-label={field.label}
             value={(value as string) || ''}
             onChange={(event) => setCustomValues((prev) => ({ ...prev, [field.id]: event.target.value }))}
           />
@@ -432,7 +450,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
               }))
             }
           >
-            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+            <SelectTrigger id={`contact-field-${field.id}`} aria-label={field.label} className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
               <SelectValue placeholder={`Tanlang: ${field.label}`} />
             </SelectTrigger>
             <SelectContent>
@@ -448,7 +466,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
       case 'multi_select': {
         const selectedValues = (value as string[]) || [];
         return (
-          <div className="space-y-2">
+          <div role="group" aria-label={field.label} className="space-y-2">
             {(field.optionsJson || []).map((option) => (
               <label key={option} className="flex items-center gap-2 cursor-pointer">
                 <Checkbox
@@ -467,9 +485,14 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           </div>
         );
       }
+      case 'text':
+      case 'email':
+      case 'phone':
+      case 'number':
       case 'file': {
         return (
           <CustomFieldValueInput
+            id={`contact-field-${field.id}`}
             field={field}
             value={customValues[field.id]}
             disabled={saving}
@@ -500,21 +523,32 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                 {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
               </DialogTitle>
             </div>
-            <Button type="button" variant="ghost" size="icon" onClick={onClose} className="rounded-full">
+            <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Yopish" className="rounded-full">
               <X size={20} />
             </Button>
           </div>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {/* Aylanadigan qismdan tashqarida: pastdagi maydonlar to'ldirilayotganda ham xato ko'rinib turadi */}
+          {error ? (
+            <div
+              role="alert"
+              className="mx-6 mt-6 shrink-0 rounded-2xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            >
+              {error}
+              {existingContactId ? (
+                <Link
+                  href={`/contacts/${encodeURIComponent(existingContactId)}`}
+                  className="mt-1 block w-fit font-medium underline underline-offset-4"
+                >
+                  Mavjud kontaktni ochish
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
           <div className="min-h-0 flex-1 overflow-y-auto">
             <div className="space-y-6 p-6">
-              {error ? (
-                <div className="rounded-2xl border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-                  {error}
-                </div>
-              ) : null}
-
               <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                 <CardHeader className="border-b border-border/60">
                   <CardTitle className="text-base">Asosiy ma&apos;lumotlar</CardTitle>
@@ -523,22 +557,24 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                 <CardContent className="space-y-4 pt-6">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Ism</label>
+                      <label htmlFor="contact-first-name" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Ism</label>
                       <Input
+                        id="contact-first-name"
                         type="text"
                         value={firstName}
                         onChange={(event) => setFirstName(event.target.value)}
-                        placeholder="John"
+                        placeholder="Ali"
                         className="h-11 rounded-xl"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Familya</label>
+                      <label htmlFor="contact-last-name" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Familya</label>
                       <Input
+                        id="contact-last-name"
                         type="text"
                         value={lastName}
                         onChange={(event) => setLastName(event.target.value)}
-                        placeholder="Doe"
+                        placeholder="Valiyev"
                         className="h-11 rounded-xl"
                       />
                     </div>
@@ -553,22 +589,24 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Elektron pochta</label>
+                      <label htmlFor="contact-email" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Elektron pochta</label>
                       <Input
+                        id="contact-email"
                         type="email"
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
-                        placeholder="john@example.com"
+                        placeholder="ali@example.com"
                         className="h-11 rounded-xl"
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Telefon</label>
+                      <label htmlFor="contact-phone" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Telefon</label>
                       <Input
+                        id="contact-phone"
                         type="tel"
                         value={phone}
                         onChange={(event) => setPhone(event.target.value)}
-                        placeholder="+1234567890"
+                        placeholder="+998901234567"
                         className="h-11 rounded-xl"
                       />
                     </div>
@@ -579,17 +617,17 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
               <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                 <CardHeader className="border-b border-border/60">
                   <CardTitle className="text-base">Bog&apos;lanish konteksti</CardTitle>
-                  <CardDescription>Xizmat yo&apos;nalishi, owner va lead manbasini belgilang.</CardDescription>
+                  <CardDescription>Xizmat yo&apos;nalishi, mas&apos;ul xodim va lid manbasini belgilang.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-6">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Xizmat yo&apos;nalishi</label>
+                      <label htmlFor="contact-service-type" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Xizmat yo&apos;nalishi</label>
                       <Select
                         value={serviceTypeId || EMPTY_SELECT_VALUE}
                         onValueChange={(value) => setServiceTypeId(value === EMPTY_SELECT_VALUE ? '' : value)}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                        <SelectTrigger id="contact-service-type" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                           <SelectValue placeholder="Xizmat yo'nalishini tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -599,38 +637,59 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                               {serviceType.name}
                             </SelectItem>
                           ))}
+                          {serviceTypesFailed && contact?.serviceType ? (
+                            <SelectItem value={contact.serviceType.id}>{contact.serviceType.name}</SelectItem>
+                          ) : null}
                         </SelectContent>
                       </Select>
+                      {serviceTypesFailed ? (
+                        <p role="alert" className="text-xs text-destructive">
+                          Xizmat yo&apos;nalishlari yuklanmadi. Oynani yopib, qayta ochib ko&apos;ring.
+                        </p>
+                      ) : null}
                     </div>
 
                     <div className="space-y-1.5">
-                      <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Mas&apos;ul</label>
+                      <label htmlFor="contact-owner" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Mas&apos;ul</label>
                       <Select
                         value={ownerId || EMPTY_SELECT_VALUE}
                         onValueChange={(value) => setOwnerId(value === EMPTY_SELECT_VALUE ? '' : value)}
                       >
-                        <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                        <SelectTrigger id="contact-owner" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                           <SelectValue placeholder="Biriktirilmagan" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={EMPTY_SELECT_VALUE}>Biriktirilmagan</SelectItem>
+                          {/* Xodimlar ro'yxatini ko'rmaydigan operator kontaktni yo'qotib qo'ymasin */}
+                          {members.length > 0 || !contact?.owner ? (
+                            // Yangi kontakt egasiz qolmaydi: server uni yaratgan xodimga biriktiradi
+                            <SelectItem value={EMPTY_SELECT_VALUE}>
+                              {isEditing ? 'Biriktirilmagan' : "O'zim (avtomatik)"}
+                            </SelectItem>
+                          ) : null}
                           {members.map((member) => (
                             <SelectItem key={member.user.id} value={member.user.id}>
                               {member.user.name || member.user.email}
                             </SelectItem>
                           ))}
+                          {contact?.owner && !members.some((member) => member.user.id === contact.owner?.id) ? (
+                            <SelectItem value={contact.owner.id}>
+                              {contact.owner.name || contact.owner.email}
+                              {/* members bo'sh — ro'yxat yuklanmagan yoki uni ko'rish huquqi yo'q */}
+                              {members.length > 0 ? ' (sobiq xodim)' : ''}
+                            </SelectItem>
+                          ) : null}
                         </SelectContent>
                       </Select>
                     </div>
                   </div>
 
                   <div className="space-y-1.5">
-                    <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Lead manbasi</label>
+                    <label htmlFor="contact-lead-source" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Lid manbasi</label>
                     <Select
                       value={leadSourceId || EMPTY_SELECT_VALUE}
                       onValueChange={(value) => setLeadSourceId(value === EMPTY_SELECT_VALUE ? '' : value)}
                     >
-                      <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                      <SelectTrigger id="contact-lead-source" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                         <SelectValue placeholder="Tanlanmagan" />
                       </SelectTrigger>
                       <SelectContent>
@@ -640,6 +699,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             {source.name}
                           </SelectItem>
                         ))}
+                        {contact?.leadSource && !leadSources.some((source) => source.id === contact.leadSource?.id) ? (
+                          <SelectItem value={contact.leadSource.id}>
+                            {contact.leadSource.name}
+                            {leadSources.length > 0 ? ' (nofaol)' : ''}
+                          </SelectItem>
+                        ) : null}
                       </SelectContent>
                     </Select>
                   </div>
@@ -649,7 +714,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Universitet tanlovi</p>
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Universitet</label>
+                          <label htmlFor="contact-university" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Universitet</label>
                           <Select
                             value={universityId || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => {
@@ -660,12 +725,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                               setProgramId('');
                             }}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-university" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
                               <SelectItem value={EMPTY_SELECT_VALUE}>Tanlang</SelectItem>
-                              {universities.map((university) => (
+                              {withSavedOption(universities, contact?.university).map((university) => (
                                 <SelectItem key={university.id} value={university.id}>
                                   {university.name}
                                 </SelectItem>
@@ -675,7 +740,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Fakultet</label>
+                          <label htmlFor="contact-faculty" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Fakultet</label>
                           <Select
                             value={facultyId || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => {
@@ -684,7 +749,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             }}
                             disabled={!universityId}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-faculty" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -699,7 +764,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Daraja</label>
+                          <label htmlFor="contact-degree" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Daraja</label>
                           <Select
                             value={programDegree || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => {
@@ -708,7 +773,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             }}
                             disabled={!universityId}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-degree" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -723,13 +788,13 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         </div>
 
                         <div className="space-y-1.5">
-                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Dastur</label>
+                          <label htmlFor="contact-program" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Dastur</label>
                           <Select
                             value={programId || EMPTY_SELECT_VALUE}
                             onValueChange={(value) => setProgramId(value === EMPTY_SELECT_VALUE ? '' : value)}
                             disabled={!universityId || programsByDegree.length === 0}
                           >
-                            <SelectTrigger className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-program" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -758,7 +823,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                     {customFieldDefinitions.map((field) => (
                       <div key={field.id} className="space-y-1.5">
                         {field.type !== 'boolean' ? (
-                          <label className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">
+                          <label htmlFor={`contact-field-${field.id}`} className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">
                             {field.label}
                             {field.required ? <span className="ml-1 text-destructive">*</span> : null}
                           </label>

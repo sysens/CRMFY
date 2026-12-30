@@ -7,7 +7,7 @@
  * - Dynamic query building
  */
 
-import type { InputJsonValue, JsonObject, JsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue, JsonObject, JsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import {
@@ -52,6 +52,8 @@ interface ReportWhereClause {
 type ApplicationWhereClause = ReportWhereClause
 type ContactWhereClause = ReportWhereClause
 type DealWhereClause = ReportWhereClause
+
+const QUERY_LIMIT = 1000
 
 export class ReportService {
   private toInputJsonValue(config: ReportConfig): InputJsonValue {
@@ -128,14 +130,24 @@ export class ReportService {
     return report
   }
 
+  /** Admin o'zinikidan tashqari ochiq hisobotlarni ham boshqaradi: ishdan ketgan xodimniki qolib ketmasin. */
+  private findManageable(id: string, workspaceId: string, userId: string, isAdmin: boolean) {
+    return prisma.savedReport.findFirst({
+      where: {
+        id,
+        workspaceId,
+        ...(isAdmin ? { OR: [{ creatorId: userId }, { isPublic: true }] } : { creatorId: userId }),
+      },
+      select: { id: true },
+    })
+  }
+
   /**
    * Update an existing report
-   * Only the creator can update their report
+   * Allowed for its creator, and for a workspace admin when the report is public
    */
-  async update(id: string, workspaceId: string, userId: string, input: ReportUpdateInput) {
-    const existing = await prisma.savedReport.findFirst({
-      where: { id, workspaceId, creatorId: userId },
-    })
+  async update(id: string, workspaceId: string, userId: string, input: ReportUpdateInput, isAdmin = false) {
+    const existing = await this.findManageable(id, workspaceId, userId, isAdmin)
 
     if (!existing) {
       return null
@@ -146,6 +158,7 @@ export class ReportService {
       data: {
         name: input.name,
         description: input.description,
+        type: input.type,
         config: input.config ? this.toInputJsonValue(input.config) : undefined,
         schedule: input.schedule,
         isPublic: input.isPublic,
@@ -164,12 +177,10 @@ export class ReportService {
 
   /**
    * Delete a report
-   * Only the creator can delete their report
+   * Allowed for its creator, and for a workspace admin when the report is public
    */
-  async delete(id: string, workspaceId: string, userId: string): Promise<boolean> {
-    const existing = await prisma.savedReport.findFirst({
-      where: { id, workspaceId, creatorId: userId },
-    })
+  async delete(id: string, workspaceId: string, userId: string, isAdmin = false): Promise<boolean> {
+    const existing = await this.findManageable(id, workspaceId, userId, isAdmin)
 
     if (!existing) {
       return false
@@ -205,6 +216,7 @@ export class ReportService {
     const config = this.normalizeReportConfig(report.config)
     const where = this.buildWhereClause(config.entity, workspaceId, config.filters, scope)
     const data = await this.executeQuery(config.entity, where)
+    const total = data.length < QUERY_LIMIT ? data.length : await this.countRows(config.entity, where)
 
     await prisma.savedReport.update({
       where: { id },
@@ -221,6 +233,7 @@ export class ReportService {
 
     return {
       data,
+      total,
       report: {
         id: report.id,
         name: report.name,
@@ -324,21 +337,38 @@ export class ReportService {
     return clauses.length > 0
       ? {
           workspaceId,
+          contact: { deletedAt: null },
           AND: clauses,
         }
       : {
           workspaceId,
+          contact: { deletedAt: null },
         }
   }
 
+  private async countRows(
+    entity: ReportConfig["entity"],
+    where: ApplicationWhereClause | ContactWhereClause | DealWhereClause
+  ): Promise<number> {
+    switch (entity) {
+      case "applications":
+        return prisma.application.count({ where: where as ApplicationWhereClause })
+      case "deals":
+        return prisma.deal.count({ where: where as DealWhereClause })
+      case "contacts":
+        return prisma.contact.count({ where: where as ContactWhereClause })
+    }
+  }
+
   /**
-   * Execute query for a specific entity type
+   * Execute query for a specific entity type (newest records first)
    */
   private async executeQuery(
     entity: ReportConfig["entity"],
     where: ApplicationWhereClause | ContactWhereClause | DealWhereClause
   ): Promise<ReportDataRow[]> {
-    const QUERY_LIMIT = 1000
+    // id: import qilingan yozuvlarning createdAt'i bir xil bo'lsa ham tartib o'zgarmaydi
+    const orderBy = [{ createdAt: "desc" as const }, { id: "desc" as const }]
 
     switch (entity) {
       case "applications":
@@ -349,6 +379,7 @@ export class ReportService {
             university: { select: { id: true, name: true } },
             program: { select: { id: true, name: true } },
           },
+          orderBy,
           take: QUERY_LIMIT,
         })
 
@@ -360,12 +391,14 @@ export class ReportService {
             owner: { select: { id: true, name: true } },
             stage: { select: { id: true, name: true } },
           },
+          orderBy,
           take: QUERY_LIMIT,
         })
 
       case "contacts":
         return prisma.contact.findMany({
           where: where as ContactWhereClause,
+          orderBy,
           take: QUERY_LIMIT,
         })
 

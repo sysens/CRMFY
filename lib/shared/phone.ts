@@ -107,6 +107,21 @@ export function normalizePhoneNumber(
   return finalize(digits)
 }
 
+/**
+ * Qo'lda kiritilgan raqam haqiqiy telefonga o'xshaydimi: faqat telefon belgilari va
+ * E.164 uzunligi (9–15 raqam). normalizePhoneNumber "12" yoki "abc1" ni ham qabul qiladi.
+ */
+export function isValidPhoneInput(raw: string, options: NormalizePhoneOptions = {}): boolean {
+  if (!/^\+?[\d\s().-]+$/.test(raw.trim())) return false
+  const digits = normalizePhoneNumber(raw, options)?.slice(1) ?? ""
+  return digits.length >= 9 && digits.length <= 15
+}
+
+/** Qidiruv uchun: "+998 90 123-45-67" → "998901234567"; telefon ko'rinishida bo'lmasa — null */
+export function phoneSearchDigits(query: string): string | null {
+  return /^\+?[\d\s()-]*\d[\d\s()-]*$/.test(query.trim()) ? query.replace(/\D/g, "") : null
+}
+
 function finalize(digits: string): string | null {
   if (!digits) return null
   return `+${digits.slice(0, MAX_DIGITS)}`

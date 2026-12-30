@@ -9,9 +9,14 @@ import {
 import { cache, invalidateCache, invalidateDealCache } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
-import { getEffectiveDealStatus } from "../deal/stage-status"
-import { DealStatus, isClosingStatus } from "../deal/deal.enums"
+import { deleteLeadStage, getLeadStageErrorMessage, isOpenLeadStage } from "@/lib/server/lead-stages"
+import { isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
 import { pickStageMigrationTarget } from "./stage-migration"
+
+/** Arizalar doskasi bosqichlarni qat'iy holatlar bilan tartib raqami bo'yicha juftlaydi */
+export const APPLICATION_STAGES_LOCKED_MESSAGE =
+  "Hujjatlar voronkasi bosqichlari ariza holatlariga bog'langan: ularni qo'shib, o'chirib yoki tartibini o'zgartirib bo'lmaydi"
 
 export class StageDeletionBlockedError extends Error {
   readonly code = "STAGE_DELETION_BLOCKED"
@@ -22,11 +27,20 @@ export class StageDeletionBlockedError extends Error {
   }
 }
 
+export class LastOpenStageError extends Error {
+  readonly code = "STAGE_LAST_OPEN"
+
+  constructor() {
+    super("Bu voronkadagi oxirgi ochiq bosqich. Avval yangi bosqich qo'shing, so'ng buning turini o'zgartiring")
+    this.name = "LastOpenStageError"
+  }
+}
+
 export interface StageDeleteResult {
   deletedStageId: string
   pipelineId: string
   fallbackStageId: string | null
-  movedDealsCount: number
+  movedLeadsCount: number
 }
 
 export interface StageRepairResult {
@@ -63,16 +77,33 @@ export class StageService {
     return stage
   }
 
+  /** `data.order` — bosqichning voronkadagi o'rni (1 dan): qolgan bosqichlar ham surilib, takror raqam qolmaydi. */
   async update(id: string, workspaceId: string, data: StageUpdateInput) {
+    const current = data.stageType !== undefined ? await repo.findStageById(id, workspaceId) : null
+    // Tartibdan oldin: rad etilgan so'rovdan hech narsa saqlanmaydi
+    if (current && data.stageType !== StageType.normal) await this.assertNotLastOpenStage(current, workspaceId)
+    if (data.order !== undefined) await this.moveToPosition(id, workspaceId, data.order)
+
     const updateData: StageUpdateMutationData = {}
     if (data.name !== undefined) updateData.name = data.name
     if (data.color !== undefined) updateData.color = data.color
-    if (data.order !== undefined) updateData.order = data.order
     if (data.stageType !== undefined) updateData.stageType = data.stageType as StageType
     if (data.maxInactiveDays !== undefined) updateData.maxInactiveDays = data.maxInactiveDays
 
-    const stage = await repo.updateStage(id, workspaceId, updateData)
-    
+    const dealStageTypeChanged =
+      current !== null && current.pipeline.entityType === "deals" && current.stageType !== data.stageType
+
+    let stage: Awaited<ReturnType<typeof repo.updateStage>>
+    let updatedDealsCount = 0
+    if (dealStageTypeChanged) {
+      const result = await repo.updateDealStageType(id, workspaceId, updateData)
+      stage = result.stage
+      updatedDealsCount = result.dealIds.length
+      await this.invalidateDeals(workspaceId, result.dealIds, [stage.pipelineId])
+    } else {
+      stage = await repo.updateStage(id, workspaceId, updateData)
+    }
+
     await invalidateCache(this.getCacheKey(workspaceId))
 
     logger.info({
@@ -82,49 +113,70 @@ export class StageService {
       workspaceId,
     })
 
-    return stage
+    return { ...stage, updatedDealsCount }
   }
 
-  async delete(id: string, workspaceId: string) {
+  /** Ochiq bosqichi qolmagan voronkada yangi bitim yoki lid ochib bo'lmaydi */
+  private async assertNotLastOpenStage(
+    stage: NonNullable<Awaited<ReturnType<typeof repo.findStageById>>>,
+    workspaceId: string
+  ) {
+    const { entityType } = stage.pipeline
+    if (entityType !== "deals" && entityType !== "leads") return
+
+    const isOpen = (item: { id: string; name: string; stageType: StageType | null }) =>
+      entityType === "leads"
+        ? isOpenLeadStage(item)
+        : !isClosingStatus(getEffectiveDealStatus(item.stageType, item.name))
+    if (!isOpen(stage)) return
+
+    const stages = await repo.findStagesByPipeline(workspaceId, stage.pipelineId)
+    if (!stages.some((item) => item.id !== stage.id && isOpen(item))) throw new LastOpenStageError()
+  }
+
+  async delete(id: string, workspaceId: string): Promise<StageDeleteResult> {
     const stage = await repo.findStageById(id, workspaceId)
 
     if (!stage) {
       throw new Error("Stage not found")
     }
 
-    const pipelineStages = await repo.findStagesByPipeline(workspaceId, stage.pipelineId, true)
-    const fallbackStage = pickStageMigrationTarget(stage.id, pipelineStages)
-    const affectedDealsCount = await repo.countActiveDealsByStage(id, workspaceId)
-
-    if (affectedDealsCount > 0 && fallbackStage === null) {
-      throw new StageDeletionBlockedError(
-        "Bosqichdagi bitimlarni ko'chirish uchun shu voronkada kamida bitta faol bosqich qolishi kerak."
-      )
+    if (stage.pipeline.entityType === "applications") {
+      throw new StageDeletionBlockedError(APPLICATION_STAGES_LOCKED_MESSAGE)
     }
 
-    const deletedAt = new Date()
-
-    const movedDealIds = await repo.executeStageDeletion({
-      stageId: id,
-      workspaceId,
-      deletedAt,
-      fallbackStageId: fallbackStage?.id ?? null,
-      fallbackStatus:
-        fallbackStage === null
-          ? null
-          : getEffectiveDealStatus(fallbackStage.stageType, fallbackStage.name),
-      closeMovedDeals:
-        fallbackStage === null
-          ? false
-          : isClosingStatus(getEffectiveDealStatus(fallbackStage.stageType, fallbackStage.name)),
-    }).then((result) => result.movedDealIds)
+    let fallbackStageId: string | null = null
+    let movedLeadsCount = 0
+    if (stage.pipeline.entityType === "leads") {
+      // Lead.status bosqich ID'sini saqlaydi — lidlar ham ko'chirilishi shart
+      const result = await deleteLeadStage({ workspaceId, stageId: id, pipelineId: stage.pipelineId }).catch(
+        (error: unknown) => {
+          if (error instanceof Error && error.message.startsWith("lead_stage_")) {
+            throw new StageDeletionBlockedError(getLeadStageErrorMessage(error))
+          }
+          throw error
+        }
+      )
+      fallbackStageId = result.fallbackStageId
+      movedLeadsCount = result.movedLeadsCount
+    } else {
+      // Ochiq bosqichi qolmagan voronkada yangi bitim ochib bo'lmaydi
+      if (
+        !isClosingStatus(getEffectiveDealStatus(stage.stageType, stage.name)) &&
+        !pickStageMigrationTarget(id, await repo.findStagesByPipeline(workspaceId, stage.pipelineId))
+      ) {
+        throw new StageDeletionBlockedError(getLeadStageErrorMessage(new Error("lead_stage_last_open")))
+      }
+      const activeDealsCount = await repo.deleteStageIfEmpty(id, workspaceId)
+      if (activeDealsCount > 0) {
+        throw new StageDeletionBlockedError(
+          `Bosqichda ${activeDealsCount} ta faol bitim bor. Avval ularni boshqa bosqichga o'tkazing.`
+        )
+      }
+    }
 
     await invalidateCache(this.getCacheKey(workspaceId))
-    await invalidateEntityCache("deals", workspaceId)
     await cache.del(`kanban:${workspaceId}:${stage.pipelineId}`)
-    await Promise.all(
-      movedDealIds.map((dealId: string) => invalidateDealCache(dealId, workspaceId))
-    )
 
     logger.info({
       type: "business_event",
@@ -132,16 +184,33 @@ export class StageService {
       stageId: id,
       workspaceId,
       pipelineId: stage.pipelineId,
-      fallbackStageId: fallbackStage?.id ?? null,
-      movedDealsCount: movedDealIds.length,
+      fallbackStageId,
+      movedLeadsCount,
     })
 
-    return {
-      deletedStageId: id,
-      pipelineId: stage.pipelineId,
-      fallbackStageId: fallbackStage?.id ?? null,
-      movedDealsCount: movedDealIds.length,
-    } satisfies StageDeleteResult
+    return { deletedStageId: id, pipelineId: stage.pipelineId, fallbackStageId, movedLeadsCount }
+  }
+
+  private async invalidateDeals(workspaceId: string, dealIds: string[], pipelineIds: string[]) {
+    await invalidateEntityCache("deals", workspaceId)
+    await Promise.all([
+      ...pipelineIds.map((pipelineId) => cache.del(`kanban:${workspaceId}:${pipelineId}`)),
+      ...dealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)),
+    ])
+  }
+
+  private async moveToPosition(id: string, workspaceId: string, position: number) {
+    const stage = await repo.findStageById(id, workspaceId)
+    if (!stage) throw new Error("Stage not found")
+
+    const stages = await repo.findStagesByPipeline(workspaceId, stage.pipelineId)
+    const orderedIds = stages.map((item) => item.id).filter((itemId) => itemId !== id)
+    orderedIds.splice(Math.max(0, position - 1), 0, id)
+    await this.reorder(
+      workspaceId,
+      stage.pipelineId,
+      orderedIds.map((itemId, index) => ({ id: itemId, order: index + 1 }))
+    )
   }
 
   async reorder(workspaceId: string, pipelineId: string, stageOrders: { id: string; order: number }[]) {
@@ -191,21 +260,16 @@ export class StageService {
             return null
           }
 
-          const fallbackStatus = getEffectiveDealStatus(fallbackStage.stageType, fallbackStage.name)
           return {
             pipelineId: currentPipelineId,
             deletedStageId: stage.id,
             fallbackStageId: fallbackStage.id,
-            fallbackStatus,
-            closeMovedDeals: isClosingStatus(fallbackStatus),
           }
         })
         .filter((plan): plan is {
           pipelineId: string
           deletedStageId: string
           fallbackStageId: string
-          fallbackStatus: DealStatus
-          closeMovedDeals: boolean
         } => plan !== null)
     })
 
@@ -215,13 +279,7 @@ export class StageService {
       return result
     }
 
-    await invalidateEntityCache("deals", workspaceId)
-    await Promise.all([
-      ...result.affectedPipelineIds.map((currentPipelineId: string) =>
-        cache.del(`kanban:${workspaceId}:${currentPipelineId}`)
-      ),
-      ...result.movedDealIds.map((dealId: string) => invalidateDealCache(dealId, workspaceId)),
-    ])
+    await this.invalidateDeals(workspaceId, result.movedDealIds, result.affectedPipelineIds)
 
     logger.info({
       type: "business_event",

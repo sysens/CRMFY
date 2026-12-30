@@ -3,7 +3,7 @@
 import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { MemberPicker } from '@/components/ui/MemberPicker'
@@ -11,9 +11,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
-import { api, ApiError } from '@/lib/client/api'
+import { api } from '@/lib/client/api'
+import { resolveErrorToastMessage } from '@/lib/client/error-handling'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
-import { LEAD_CONVERSION_STAGE_ID } from './lead-board-state'
 import type { CustomFieldDefinition } from '@/lib/types/inbox'
 import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
 import {
@@ -35,6 +35,9 @@ interface CreateLeadModalProps {
   onCreated: () => void
   pipelineId?: string | null
   initialStageId?: string | null
+  /** leads:edit_all — bo'lmasa server faqat o'ziga biriktirishga ruxsat beradi */
+  canAssignOwner: boolean
+  canCreateStage: boolean
 }
 
 interface LeadSource {
@@ -47,13 +50,36 @@ interface LeadStage {
   name: string
   color: string
   isCustom?: boolean
+  isConversion?: boolean
+}
+
+/** Server xatosi qaysi maydonniki ekanini foydalanuvchi ko'radigan nom bilan aytish uchun */
+const FIELD_LABELS: Record<string, string> = {
+  title: 'Sarlavha',
+  firstName: 'Ism',
+  lastName: 'Familya',
+  phone: 'Telefon',
+  email: 'Email',
+  username: 'Username',
 }
 
 function isSingleSelectCustomField(field: CustomFieldDefinition): boolean {
   return field.type === 'single_select'
 }
 
-export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId }: CreateLeadModalProps) => {
+/** "Saralanmaganlar" kirish navbati — qo'lda yaratilgan lid odatda birinchi ish bosqichiga tushadi */
+function findDefaultStageId(stages: LeadStage[]): string | undefined {
+  return (stages.find((stage) => stage.id !== 'UNASSIGNED') ?? stages[0])?.id
+}
+
+export const CreateLeadModal = ({
+  onClose,
+  onCreated,
+  pipelineId,
+  initialStageId,
+  canAssignOwner,
+  canCreateStage,
+}: CreateLeadModalProps) => {
   const { confirmAsync } = useConfirmDialog()
   const { isEnabled } = useWorkspaceSettings()
   const isEducationEnabled = isEnabled('education')
@@ -116,7 +142,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
     const general = serviceTypes.find((serviceType) => serviceType.key === 'general')
     return general?.id || serviceTypes[0]?.id || ''
   }, [serviceTypes])
-  const defaultStageId = leadStages[0]?.id || 'NEW'
+  const defaultStageId = findDefaultStageId(leadStages) ?? 'NEW'
   const isStagePreset = Boolean(initialStageId)
   const hasUnsavedChanges =
     Boolean(formData.title.trim()) ||
@@ -159,7 +185,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
   }
 
   useEffect(() => {
-    fetch('/api/lead-sources', { credentials: 'include' })
+    fetch('/api/lead-sources?active=true', { credentials: 'include' })
       .then(res => res.json())
       .then(data => {
         if (data.sources && Array.isArray(data.sources)) {
@@ -183,13 +209,23 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
   }, [])
 
   useEffect(() => {
+    setCustomFields([])
     if (!serviceTypeId) return
 
+    // Kechikkan javob endi tanlanmagan yo'nalish maydonlarini qaytarib qo'ymasligi uchun
+    let cancelled = false
     void api.request<{ definitions?: CustomFieldDefinition[] }>(
       `/api/custom-fields/definitions?entityType=lead&serviceTypeKey=${encodeURIComponent(selectedServiceTypeKey)}`
     )
-      .then((data) => setCustomFields(data.definitions || []))
-      .catch(() => setCustomFields([]))
+      .then((data) => {
+        if (!cancelled) setCustomFields(data.definitions || [])
+      })
+      .catch(() => {
+        if (!cancelled) setCustomFields([])
+      })
+    return () => {
+      cancelled = true
+    }
   }, [serviceTypeId, selectedServiceTypeKey])
 
   useEffect(() => {
@@ -234,7 +270,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
       const data = await api.request<{ stages?: LeadStage[] }>(`/api/leads/stages${params}`)
       // "Bitimga o'tdi" bosqichiga lid faqat konvertatsiya (bitim yaratish) orqali tushadi.
       const stages: LeadStage[] = (Array.isArray(data.stages) ? data.stages : []).filter(
-        (stage) => stage.id !== LEAD_CONVERSION_STAGE_ID
+        (stage) => !stage.isConversion
       )
       setLeadStages(stages)
       setFormData((prev) => {
@@ -242,16 +278,16 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         if (initialStageId && stages.some((stage) => stage.id === initialStageId)) {
           return prev.status === initialStageId ? prev : { ...prev, status: initialStageId }
         }
-        // Aks holda joriy status stages ichida bo'lmasa, birinchisini tanlaymiz
-        if (stages.length > 0 && !stages.some((stage) => stage.id === prev.status)) {
-          return { ...prev, status: stages[0].id }
+        // Aks holda joriy status stages ichida bo'lmasa, standart bosqichni tanlaymiz
+        const defaultId = findDefaultStageId(stages)
+        if (defaultId && !stages.some((stage) => stage.id === prev.status)) {
+          return { ...prev, status: defaultId }
         }
         return prev
       })
     } catch (error) {
-      if (!(error instanceof ApiError)) {
-        toast.error("Bosqichlar ro'yxatini yuklashda xatolik")
-      }
+      const message = resolveErrorToastMessage(error, "Bosqichlar ro'yxatini yuklashda xatolik")
+      if (message) toast.error(message)
       setLeadStages([])
     }
   }, [pipelineId, initialStageId])
@@ -290,9 +326,8 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
       setNewStageName('')
       toast.success("Yangi bosqich yaratildi")
     } catch (error) {
-      if (!(error instanceof ApiError)) {
-        toast.error("Bosqich yaratishda xatolik")
-      }
+      const message = resolveErrorToastMessage(error, "Bosqich yaratishda xatolik")
+      if (message) toast.error(message)
     } finally {
       setIsCreatingStage(false)
     }
@@ -339,7 +374,10 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         // Bo'sh stringni yubormaymiz — zod .min(1) ni triggerlamasligi uchun
         // undefined yuboramiz, backend default stage'ni o'rnatadi.
         status: formData.status.trim() ? formData.status.trim() : undefined,
-        customFields: buildCustomFieldPayload(customFieldValues),
+        // Boshqa yo'nalish maydonlari yuborilsa server butun so'rovni rad etadi
+        customFields: buildCustomFieldPayload(customFieldValues, customFields).filter(({ fieldId }) =>
+          customFields.some((definition) => definition.id === fieldId)
+        ),
       }
       const res = await fetchWithCsrf('/api/leads', {
         method: 'POST',
@@ -354,7 +392,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         const fieldErrors = body?.issues?.fieldErrors
         if (fieldErrors && Object.keys(fieldErrors).length > 0) {
           const summary = Object.entries(fieldErrors)
-            .map(([field, errors]) => `${field}: ${errors.join(', ')}`)
+            .map(([field, errors]) => (FIELD_LABELS[field] ? `${FIELD_LABELS[field]}: ` : '') + errors.join(', '))
             .join('; ')
           throw new Error(summary)
         }
@@ -364,8 +402,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
       onCreated()
       onClose()
     } catch (error) {
-      const message = error instanceof Error && error.message ? error.message : 'Xatolik yuz berdi'
-      toast.error(message)
+      toast.error(resolveErrorToastMessage(error, 'Lid yaratishda xatolik'))
     } finally {
       setIsSaving(false)
     }
@@ -391,16 +428,17 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
         }}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
-          <h2 className="font-bold text-neutral-950 dark:text-neutral-50 uppercase tracking-tight">Yangi lid qo'shish</h2>
-          <Button variant="ghost" size="icon" onClick={() => void attemptClose()} className="rounded-full hover:bg-neutral-200 dark:hover:bg-neutral-800">
+          <DialogTitle className="text-base font-bold text-neutral-950 dark:text-neutral-50 uppercase tracking-tight">Yangi lid qo'shish</DialogTitle>
+          <Button variant="ghost" size="icon" aria-label="Yopish" onClick={() => void attemptClose()} className="rounded-full hover:bg-neutral-200 dark:hover:bg-neutral-800">
             <X size={20} />
           </Button>
         </div>
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
           <div className="space-y-1">
-            <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Sarlavha (Zarur)</label>
-            <Input 
+            <label htmlFor="create-lead-title" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Sarlavha (yoki ism-familya zarur)</label>
+            <Input
+              id="create-lead-title"
               placeholder="Masalan: Yangi mijoz so'rovi" 
               value={formData.title} 
               onChange={e => setFormData({...formData, title: e.target.value})}
@@ -410,8 +448,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Ism</label>
-              <Input 
+              <label htmlFor="create-lead-first-name" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Ism</label>
+              <Input
+                id="create-lead-first-name"
                 placeholder="Ism" 
                 value={formData.firstName} 
                 onChange={e => setFormData({...formData, firstName: e.target.value})}
@@ -419,8 +458,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familya</label>
-              <Input 
+              <label htmlFor="create-lead-last-name" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familya</label>
+              <Input
+                id="create-lead-last-name"
                 placeholder="Familya" 
                 value={formData.lastName} 
                 onChange={e => setFormData({...formData, lastName: e.target.value})}
@@ -430,8 +470,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Telefon</label>
-              <Input 
+              <label htmlFor="create-lead-phone" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Telefon</label>
+              <Input
+                id="create-lead-phone"
                 placeholder="+998..." 
                 value={formData.phone} 
                 onChange={e => setFormData({...formData, phone: e.target.value})}
@@ -439,8 +480,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Email</label>
-              <Input 
+              <label htmlFor="create-lead-email" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Email</label>
+              <Input
+                id="create-lead-email"
                 placeholder="example@mail.com" 
                 value={formData.email} 
                 onChange={e => setFormData({...formData, email: e.target.value})}
@@ -450,8 +492,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Username</label>
+              <label htmlFor="create-lead-username" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Username (messenjer manbasi bilan)</label>
               <Input
+                id="create-lead-username"
                 placeholder="@username"
                 value={formData.username}
                 onChange={e => setFormData({ ...formData, username: e.target.value })}
@@ -459,12 +502,12 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Manba</label>
+              <label htmlFor="create-lead-source" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Manba</label>
               <Select
                 value={formData.leadSourceId || undefined}
                 onValueChange={val => setFormData({ ...formData, leadSourceId: val })}
               >
-                <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                <SelectTrigger id="create-lead-source" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                   <SelectValue placeholder="Manbani tanlang" />
                 </SelectTrigger>
                 <SelectContent className="z-[70]">
@@ -477,22 +520,25 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
           </div>
 
           <div className="grid grid-cols-2 gap-4">
+            {canAssignOwner ? (
+              <div className="space-y-1">
+                <label htmlFor="create-lead-owner" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
+                <MemberPicker
+                  id="create-lead-owner"
+                  value={formData.ownerId ? { id: formData.ownerId, name: null } : null}
+                  onChange={(member) => setFormData((prev) => ({ ...prev, ownerId: member?.id || '' }))}
+                  placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
+                  purpose="lead_owner"
+                />
+              </div>
+            ) : null}
             <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul xodim</label>
-              <MemberPicker
-                value={formData.ownerId ? { id: formData.ownerId, name: null } : null}
-                onChange={(member) => setFormData((prev) => ({ ...prev, ownerId: member?.id || '' }))}
-                placeholder="Bo'sh qoldirilsa joriy foydalanuvchi tanlanadi"
-                purpose="mentions"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
+              <label htmlFor="create-lead-service-type" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
               <Select
                 value={serviceTypeId || undefined}
                 onValueChange={setServiceTypeId}
               >
-                <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                <SelectTrigger id="create-lead-service-type" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                   <SelectValue placeholder="Yo'nalishni tanlang" />
                 </SelectTrigger>
                 <SelectContent className="z-[70]">
@@ -506,12 +552,12 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
             </div>
             {!isStagePreset ? (
               <div className="space-y-1">
-                <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
+                <label htmlFor="create-lead-stage" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
                 <Select
                   value={formData.status}
                   onValueChange={val => setFormData({ ...formData, status: val })}
                 >
-                  <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                  <SelectTrigger id="create-lead-stage" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                     <SelectValue placeholder="Bosqichni tanlang" />
                   </SelectTrigger>
                   <SelectContent className="z-[70]">
@@ -528,14 +574,14 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
 
           {isUniversityServiceType ? (
             <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">
+              <p className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">
                 Universitet tanlovi
-              </label>
+              </p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1 col-span-2">
-                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
+                  <label htmlFor="create-lead-university" className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
                   <Select value={universityId || undefined} onValueChange={setUniversityId}>
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                    <SelectTrigger id="create-lead-university" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Universitetni tanlang" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -546,9 +592,17 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
-                  <Select value={facultyId || undefined} onValueChange={setFacultyId} disabled={!universityId}>
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                  <label htmlFor="create-lead-faculty" className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
+                  <Select
+                    value={facultyId || undefined}
+                    onValueChange={(value) => {
+                      setFacultyId(value)
+                      // Tanlangan dastur boshqa fakultetniki bo'lib qolsa, server lidni rad etadi
+                      setProgramId('')
+                    }}
+                    disabled={!universityId}
+                  >
+                    <SelectTrigger id="create-lead-faculty" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Fakultet" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -559,9 +613,9 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                   </Select>
                 </div>
                 <div className="space-y-1">
-                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
+                  <label htmlFor="create-lead-degree" className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
                   <Select value={programDegree || undefined} onValueChange={setProgramDegree} disabled={!universityId}>
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                    <SelectTrigger id="create-lead-degree" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Daraja" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -572,13 +626,13 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                   </Select>
                 </div>
                 <div className="space-y-1 col-span-2">
-                  <label className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
+                  <label htmlFor="create-lead-program" className="text-xs text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
                   <Select
                     value={programId || undefined}
                     onValueChange={setProgramId}
                     disabled={!universityId || programsByDegree.length === 0}
                   >
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
+                    <SelectTrigger id="create-lead-program" className="bg-neutral-50 dark:bg-neutral-950 border-border w-full">
                       <SelectValue placeholder="Dastur" />
                     </SelectTrigger>
                     <SelectContent className="z-[70]">
@@ -591,11 +645,12 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
               </div>
             </div>
           ) : null}
-          {!isStagePreset ? (
+          {!isStagePreset && canCreateStage ? (
             <div className="space-y-2 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-4">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Yangi bosqich qo'shish</label>
+              <label htmlFor="create-lead-new-stage" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Yangi bosqich qo'shish</label>
               <div className="flex gap-2">
                 <Input
+                  id="create-lead-new-stage"
                   value={newStageName}
                   onChange={(e) => setNewStageName(e.target.value)}
                   placeholder="Masalan: Qiziqmoqda"
@@ -610,7 +665,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
 
           {customFields.length > 0 && (
             <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
-              <label className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Qo'shimcha maydonlar</label>
+              <p className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Qo'shimcha maydonlar</p>
               <div className={customFieldGridClassName}>
                 {customFields.map((field, index) => {
                   const isSelectField = isSingleSelectCustomField(field)
@@ -621,12 +676,13 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
                   return (
                   <div key={field.id} className={shouldSpanFull ? spanClassName : 'space-y-1'}>
                     {!isSelectField ? (
-                      <label className="text-xs text-neutral-500 dark:text-neutral-400">
+                      <label htmlFor={`create-lead-field-${field.id}`} className="text-xs text-neutral-500 dark:text-neutral-400">
                         {field.label}
                         {field.required ? <span className="ml-1 text-destructive">*</span> : null}
                       </label>
                     ) : null}
                     <CustomFieldValueInput
+                      id={`create-lead-field-${field.id}`}
                       field={field}
                       value={customFieldValues[field.id]}
                       disabled={isSaving}
@@ -649,7 +705,7 @@ export const CreateLeadModal = ({ onClose, onCreated, pipelineId, initialStageId
 
           <div className="flex shrink-0 gap-3 border-t border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 p-6">
             <Button variant="outline" type="button" className="flex-1 rounded-xl border-border hover:bg-neutral-200 dark:hover:bg-neutral-800" onClick={() => void attemptClose()}>Bekor qilish</Button>
-            <Button className="flex-1 rounded-xl bg-orange-500 text-white hover:bg-orange-500/90" type="submit" disabled={isSaving}>
+            <Button className="flex-1 rounded-xl" type="submit" disabled={isSaving}>
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
               Saqlash
             </Button>

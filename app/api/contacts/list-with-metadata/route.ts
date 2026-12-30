@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { buildContactSearchWhere } from "@/lib/server/contact-search"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { getServiceTypeByKey } from "@/lib/server/service-types"
@@ -59,6 +60,8 @@ interface ContactListRow {
   programId: string | null
   leadSourceId: string | null
   workspaceId: string
+  randevuRegistrationNumber: string | null
+  randevuDocumentNumber: string | null
   identities: ContactListIdentityRow[]
   owner: ContactListOwnerRow | null
   leadSource: ContactListLeadSourceRow | null
@@ -104,8 +107,6 @@ interface WorkspaceMemberMetadataRow {
   }
 }
 
-const INSENSITIVE_MODE = "insensitive" as const
-
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "contacts", "view"))) {
     return NextResponse.json({ error: "Missing permission: contacts:view" }, { status: 403 })
@@ -136,26 +137,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     deletedAt: null,
     ...(includeArchived ? {} : { archivedAt: null }),
     ...(effectiveOwnerId ? { ownerId: effectiveOwnerId } : {}),
-    ...(q
-      ? {
-          OR: [
-            { name: { contains: q, mode: INSENSITIVE_MODE } },
-            { phone: { contains: q, mode: INSENSITIVE_MODE } },
-            { email: { contains: q, mode: INSENSITIVE_MODE } },
-            {
-              identities: {
-                some: {
-                  OR: [
-                    { externalId: { contains: q, mode: INSENSITIVE_MODE } },
-                    { username: { contains: q, mode: INSENSITIVE_MODE } },
-                    { phone: { contains: q, mode: INSENSITIVE_MODE } },
-                  ],
-                },
-              },
-            },
-          ],
-        }
-      : {}),
+    ...(q?.trim() ? buildContactSearchWhere(q) : {}),
     ...(leadSource ? { leadSource: { slug: slugifyLeadSource(leadSource) } } : {}),
     ...(leadSourceId ? { leadSourceId } : {}),
   }
@@ -183,6 +165,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         programId: true,
         leadSourceId: true,
         workspaceId: true,
+        randevuRegistrationNumber: true,
+        randevuDocumentNumber: true,
         identities: {
           select: {
             id: true,

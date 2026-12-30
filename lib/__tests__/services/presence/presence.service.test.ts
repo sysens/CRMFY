@@ -15,6 +15,8 @@ const listPresenceLogs = vi.fn()
 const listCurrentPresences = vi.fn()
 const listIntervalLogs = vi.fn()
 const listPriorLogs = vi.fn()
+const updateUnchangedPresence = vi.fn()
+const listStalePresences = vi.fn()
 
 vi.mock("@/lib/server/services/presence/presence.repository", () => ({
   findCurrentPresence,
@@ -24,6 +26,8 @@ vi.mock("@/lib/server/services/presence/presence.repository", () => ({
   listCurrentPresences,
   listIntervalLogs,
   listPriorLogs,
+  updateUnchangedPresence,
+  listStalePresences,
 }))
 
 vi.mock("@/lib/server/logger", () => ({
@@ -103,6 +107,8 @@ describe("PresenceService", () => {
     listCurrentPresences.mockResolvedValue([])
     listIntervalLogs.mockResolvedValue([])
     listPriorLogs.mockResolvedValue([])
+    updateUnchangedPresence.mockResolvedValue(true)
+    listStalePresences.mockResolvedValue([])
   })
 
   it("adds worked minutes on clock out and syncs offline provider state", async () => {
@@ -167,8 +173,8 @@ describe("PresenceService", () => {
     const result = await service.getHistory({
       workspaceId: "ws-1",
       userId: "user-1",
-      from: "2026-04-22T09:00:00.000Z",
-      to: "2026-04-22T10:30:00.000Z",
+      from: new Date("2026-04-22T09:00:00.000Z"),
+      to: new Date("2026-04-22T10:30:00.000Z"),
       limit: 100,
     })
 
@@ -252,10 +258,134 @@ describe("PresenceService", () => {
     expect(createPresenceLog).toHaveBeenCalledWith(
       expect.objectContaining({ action: "CLOCK_OUT", timestamp: lastActivity })
     )
-    expect(upsertPresence).toHaveBeenCalledWith(
+    expect(updateUnchangedPresence).toHaveBeenCalledWith(
+      expect.objectContaining({ updatedAt: lastActivity }),
       expect.objectContaining({ status: "OFFLINE", totalMinutesToday: 60, updatedAt: lastActivity })
     )
     expect(syncProvider.setOffline).toHaveBeenCalled()
     expect(state.status).toBe("OFFLINE")
+  })
+
+  it("keeps a long shift open while the header keeps polling and records the last seen time", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    const now = new Date("2026-04-22T21:30:00.000Z")
+    findCurrentPresence.mockResolvedValue(
+      createPresence({
+        status: "ONLINE",
+        clockedInAt: new Date("2026-04-22T08:00:00.000Z"),
+        totalMinutesToday: 5,
+        updatedAt: new Date("2026-04-22T21:29:00.000Z"),
+      })
+    )
+
+    const state = await new PresenceService(new TestPresenceSyncProvider()).getCurrentState("ws-1", "user-1", now)
+
+    expect(state.status).toBe("ONLINE")
+    expect(updateUnchangedPresence).toHaveBeenCalledWith(expect.anything(), { updatedAt: now, totalMinutesToday: 5 })
+    expect(createPresenceLog).not.toHaveBeenCalled()
+  })
+
+  it("does not carry yesterday's minutes into today through the heartbeat", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    const now = new Date("2026-04-23T00:01:00.000Z")
+    findCurrentPresence.mockResolvedValue(
+      createPresence({ status: "ONLINE", totalMinutesToday: 300, updatedAt: new Date("2026-04-22T23:59:00.000Z") })
+    )
+
+    await new PresenceService(new TestPresenceSyncProvider()).getCurrentState("ws-1", "user-1", now)
+
+    expect(updateUnchangedPresence).toHaveBeenCalledWith(expect.anything(), { updatedAt: now, totalMinutesToday: 0 })
+  })
+
+  it("closes sessions of users who left without clocking out at their last seen time", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    const lastSeen = new Date("2026-04-22T18:00:00.000Z")
+    listStalePresences.mockResolvedValue([
+      createPresence({ status: "ONLINE", clockedInAt: new Date("2026-04-22T09:00:00.000Z"), updatedAt: lastSeen }),
+    ])
+
+    await new PresenceService(new TestPresenceSyncProvider()).closeStaleSessions(new Date("2026-04-22T22:05:00.000Z"))
+
+    expect(updateUnchangedPresence).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ status: "OFFLINE", clockedOutAt: lastSeen, totalMinutesToday: 540 })
+    )
+    expect(createPresenceLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "CLOCK_OUT", timestamp: lastSeen })
+    )
+  })
+
+  it("does not log a second CLOCK_OUT when the session changed meanwhile", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    listStalePresences.mockResolvedValue([
+      createPresence({ status: "ONLINE", updatedAt: new Date("2026-04-22T10:00:00.000Z") }),
+    ])
+    updateUnchangedPresence.mockResolvedValue(false)
+
+    await new PresenceService(new TestPresenceSyncProvider()).closeStaleSessions(new Date("2026-04-22T22:00:00.000Z"))
+
+    expect(createPresenceLog).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["GO_AWAY", createPresence({ status: "OFFLINE" })],
+    ["CLOCK_OUT", createPresence({ status: "OFFLINE" })],
+    ["CLOCK_OUT", null],
+  ] as const)("ignores %s from an old tab when no session is open", async (action, current) => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    findCurrentPresence.mockResolvedValue(current)
+
+    const result = await new PresenceService(new TestPresenceSyncProvider()).update({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      action,
+      ipAddress: null,
+      userAgent: null,
+      now: new Date("2026-04-22T12:00:00.000Z"),
+    })
+
+    expect(result.status).toBe("OFFLINE")
+    expect(upsertPresence).not.toHaveBeenCalled()
+    expect(createPresenceLog).not.toHaveBeenCalled()
+  })
+
+  it("does not count the rest of today as time off work", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    listCurrentPresences.mockResolvedValue([{ ...createPresence({}), user: createLog({}).user }])
+    listIntervalLogs.mockResolvedValue([])
+
+    const hour = 60 * 60_000
+    const result = await new PresenceService(new TestPresenceSyncProvider()).getHistory({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      from: new Date(Date.now() - hour),
+      to: new Date(Date.now() + 5 * hour),
+      limit: 100,
+    })
+
+    expect(result.dailyStats[0].offlineMinutes).toBe(60)
+  })
+
+  it("counts an unseen open session only until the last seen time in history", async () => {
+    const { PresenceService } = await import("@/lib/server/services/presence")
+    listCurrentPresences.mockResolvedValue([
+      {
+        ...createPresence({ status: "ONLINE", updatedAt: new Date("2026-04-22T10:00:00.000Z") }),
+        user: createLog({}).user,
+      },
+    ])
+    listIntervalLogs.mockResolvedValue([createTimeline({ timestamp: new Date("2026-04-22T09:00:00.000Z") })])
+
+    const result = await new PresenceService(new TestPresenceSyncProvider()).getHistory({
+      workspaceId: "ws-1",
+      userId: "user-1",
+      from: new Date("2026-04-22T09:00:00.000Z"),
+      to: new Date("2026-04-22T12:00:00.000Z"),
+      limit: 100,
+    })
+
+    expect(result.dailyStats[0]).toEqual(
+      expect.objectContaining({ status: "OFFLINE", onlineMinutes: 60, offlineMinutes: 120 })
+    )
   })
 })

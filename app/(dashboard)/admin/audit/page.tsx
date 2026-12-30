@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { 
   History, 
   ChevronLeft, 
@@ -37,6 +37,53 @@ interface AuditLog {
   } | null;
 }
 
+const ACTION_LABELS: Record<string, string> = {
+  CREATE: 'Yaratish',
+  UPDATE: 'Tahrirlash',
+  DELETE: "O'chirish",
+  RESTORE: 'Tiklash',
+  PURGE: "Butunlay o'chirish",
+  EXPORT: 'Eksport',
+  EXECUTE: 'Bajarish',
+  APPROVED: 'Tasdiqlash',
+  REJECTED: 'Rad etish',
+  SUBMITTED: 'Forma yuborish',
+  REVEAL: "Maxfiy kalitni ko'rish",
+  REGENERATE: 'Maxfiy kalitni yangilash',
+  LOGOUT: 'Tizimdan chiqish',
+};
+
+const ENTITY_TYPE_LABELS: Record<string, string> = {
+  contact: 'Kontakt',
+  deal: 'Bitim',
+  task: 'Vazifa',
+  lead: 'Lead',
+  application: 'Ariza',
+  pipeline: 'Voronka',
+  stage: 'Bosqich',
+  webform: 'Veb-forma',
+  note: 'Eslatma',
+  automation_rule: 'Avtomatlashtirish qoidasi',
+  workspace_automation_settings: 'Avtomatlashtirish sozlamalari',
+  workflow_approval: 'Workflow tasdiqlashi',
+  workflow_form_request: 'Workflow formasi',
+  custom_field_definition: "Qo'shimcha maydon",
+  custom_role: 'Rol',
+  custom_role_permissions: 'Rol ruxsatlari',
+  workspace: 'Ish maydoni',
+  workspace_member: 'Xodim',
+  workspace_member_role: 'Xodim roli',
+  workspace_member_invite: 'Xodim taklifi',
+  user: 'Foydalanuvchi',
+  auth: 'Tizimga kirish/chiqish',
+};
+
+/** "webform.create" -> CREATE; CSV eksportlarning bir qismi jurnalda READ deb yozilgan. */
+function getActionKey(action: string): string {
+  const key = action.slice(action.lastIndexOf('.') + 1).toUpperCase();
+  return key === 'READ' ? 'EXPORT' : key;
+}
+
 export default function AuditLogPage() {
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [total, setTotal] = useState(0);
@@ -46,7 +93,10 @@ export default function AuditLogPage() {
   const [entityType, setEntityType] = useState('');
   const [action, setAction] = useState('');
   const limit = 20;
+  const requestIdRef = useRef(0);
     const fetchLogs = useCallback(async () => {
+      // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
+      const requestId = ++requestIdRef.current;
       setLoading(true);
       setErrorMessage(null);
       try {
@@ -58,7 +108,8 @@ export default function AuditLogPage() {
         
         const res = await fetch(`/api/admin/audit?${params}`);
         const data = await res.json();
-        
+        if (requestId !== requestIdRef.current) return;
+
         if (res.ok) {
           setLogs(data.logs);
           setTotal(data.total);
@@ -68,11 +119,12 @@ export default function AuditLogPage() {
           toast.error(nextError);
         }
       } catch {
+        if (requestId !== requestIdRef.current) return;
         const nextError = 'Loglarni yuklashda xatolik';
         setErrorMessage(nextError);
         toast.error(nextError);
       } finally {
-        setLoading(false);
+        if (requestId === requestIdRef.current) setLoading(false);
       }
     }, [action, entityType, limit, offset]);
 
@@ -81,39 +133,20 @@ export default function AuditLogPage() {
   }, [fetchLogs]);
 
     const getActionColor = (action: string) => {
-      switch (action) {
-        case 'CREATE': return 'bg-green-100 text-green-700';
-        case 'UPDATE': return 'bg-orange-500/10 text-orange-500';
-        case 'DELETE': return 'bg-red-100 text-red-700';
-        case 'RESTORE': return 'bg-purple-100 text-purple-700';
-        default: return 'bg-gray-100 text-gray-700';
+      switch (getActionKey(action)) {
+        case 'CREATE': return 'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-400';
+        case 'UPDATE': return 'bg-orange-500/10 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+        case 'DELETE':
+        case 'PURGE': return 'bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-400';
+        case 'RESTORE': return 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400';
+        default: return 'bg-gray-100 text-gray-700 dark:bg-gray-500/15 dark:text-gray-300';
       }
     };
 
-    const getActionLabel = (action: string) => {
-      switch (action) {
-        case 'CREATE': return 'Yaratish';
-        case 'UPDATE': return 'Tahrirlash';
-        case 'DELETE': return "O'chirish";
-        case 'RESTORE': return 'Tiklash';
-        default: return action;
-      }
-    };
+    const getActionLabel = (action: string) => ACTION_LABELS[getActionKey(action)] ?? action;
 
-    const getEntityTypeLabel = (entityType: string | null) => {
-      if (!entityType) return '-';
-      switch (entityType) {
-        case 'contact': return 'Kontakt';
-        case 'deal': return 'Bitim';
-        case 'task': return 'Vazifa';
-        case 'pipeline': return 'Voronka';
-        case 'stage': return 'Bosqich';
-        case 'webform': return 'Veb-forma';
-        case 'note': return 'Eslatma';
-        case 'lead': return 'Lead';
-        default: return entityType;
-      }
-    };
+    const getEntityTypeLabel = (entityType: string | null) =>
+      entityType ? ENTITY_TYPE_LABELS[entityType] ?? entityType : '-';
 
     const parseDetails = (payload: JsonObject | null): string => {
     if (!payload) return '-';
@@ -136,27 +169,22 @@ export default function AuditLogPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
-              <History className="text-orange-500" />
+              <History className="text-primary" />
               Tizim amallari tarixi
             </h1>
-          <p className="text-neutral-500 dark:text-neutral-400">Tizimda foydalanuvchilar tomonidan amalga oshirilgan barcha o'zgarishlar.</p>
+          <p className="text-neutral-500 dark:text-neutral-400">Kontakt, lid, bitim, vazifa, ariza, voronka va xodimlar bo'yicha amallar. Universitetlar va oylik hisob-kitobi bu yerda yozilmaydi.</p>
         </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Select value={entityType || 'all'} onValueChange={(value) => { setEntityType(value === 'all' ? '' : value); setOffset(0); }}>
               <SelectTrigger className="w-45">
                 <SelectValue placeholder="Barcha turlar" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Barcha turlar</SelectItem>
-                <SelectItem value="contact">Kontaktlar</SelectItem>
-                <SelectItem value="deal">Bitimlar</SelectItem>
-                <SelectItem value="task">Vazifalar</SelectItem>
-                <SelectItem value="lead">Leadlar</SelectItem>
-                <SelectItem value="pipeline">Voronkalar</SelectItem>
-                <SelectItem value="stage">Bosqichlar</SelectItem>
-                <SelectItem value="webform">Veb-formalar</SelectItem>
-                <SelectItem value="note">Eslatmalar</SelectItem>
+                {Object.entries(ENTITY_TYPE_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
 
@@ -166,10 +194,9 @@ export default function AuditLogPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Barcha amallar</SelectItem>
-                <SelectItem value="CREATE">Yaratish</SelectItem>
-                <SelectItem value="UPDATE">Tahrirlash</SelectItem>
-                <SelectItem value="DELETE">O&apos;chirish</SelectItem>
-                <SelectItem value="RESTORE">Tiklash</SelectItem>
+                {Object.entries(ACTION_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
 
@@ -187,7 +214,7 @@ export default function AuditLogPage() {
               <CardTitle className="text-base">Audit jurnali</CardTitle>
               <CardDescription>Foydalanuvchi amallari va tizim o&apos;zgarishlari tarixi.</CardDescription>
             </div>
-            <Badge variant="secondary">{total} ta yozuv</Badge>
+            {logs.length > 0 || (!loading && !errorMessage) ? <Badge variant="secondary">{total} ta yozuv</Badge> : null}
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -220,7 +247,7 @@ export default function AuditLogPage() {
               ) : logs.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={6} className="px-4 py-8 text-center text-neutral-500 dark:text-neutral-400">
-                    Hech qanday ma'lumot topilmadi.
+                    {errorMessage ? 'Yozuvlar yuklanmadi.' : "Hech qanday ma'lumot topilmadi."}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -258,7 +285,7 @@ export default function AuditLogPage() {
                           {log.payload ? (
                             <Popover>
                               <PopoverTrigger asChild>
-                                <Button variant="ghost" size="sm" className="gap-1 px-0 text-orange-500 hover:text-orange-500">
+                                <Button variant="ghost" size="sm" className="gap-1 px-0 text-primary hover:text-primary">
                                 <Info size={14} /> Ko'rish
                                 </Button>
                               </PopoverTrigger>
@@ -282,7 +309,7 @@ export default function AuditLogPage() {
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {total > 0 ? (
                 <>Jami: <span className="font-medium text-neutral-950 dark:text-neutral-50">{total}</span> tadan {offset + 1}-{Math.min(offset + limit, total)} ko'rsatilmoqda</>
-              ) : (
+              ) : loading || errorMessage ? null : (
                 <>Hech qanday yozuv topilmadi</>
               )}
             </p>

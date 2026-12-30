@@ -8,6 +8,7 @@ import { encryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
+import { inspectWhatsAppAuthState } from "@/lib/server/whatsapp-auth-state"
 import { createWhatsAppClient, disconnectClient } from "@/lib/server/whatsapp-client"
 import {
   connectWhatsApp,
@@ -47,6 +48,25 @@ export async function POST(req: NextRequest) {
       claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
     })
 
+    // Telefon hali bog'langan (vaqtincha uzilish) bo'lsa saqlangan sessiya bilan qayta ulanamiz:
+    // authState'ni tozalash uni yaroqsiz qiladi va QR'ni qayta skanerlashni talab qiladi.
+    const resumeSession =
+      account !== null &&
+      account.status !== "disconnected" &&
+      account.whatsappSession !== null &&
+      account.whatsappSession.status !== "disconnected" &&
+      inspectWhatsAppAuthState(account.whatsappSession.authState) === "registered"
+
+    // DB'dan oldin: eski socketni to'xtatib bo'lmasa (xizmat ishlamayapti) sessiyaga tegmaymiz.
+    // Sessiya qayta ishlatilmasa kalitlari o'chadi: eski qurilma telefon ro'yxatidan ham chiqariladi.
+    if (account) {
+      if (isWhatsAppServiceConfigured()) {
+        await disconnectWhatsApp(account.id, { logout: !resumeSession })
+      } else {
+        await disconnectClient(account.id, { logout: !resumeSession })
+      }
+    }
+
     if (!account) {
       account = await prisma.channelAccount.create({
         data: {
@@ -79,14 +99,12 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    // Force a clean QR login attempt every time this endpoint is called
-    if (isWhatsAppServiceConfigured()) {
-      await disconnectWhatsApp(account.id).catch(() => {})
-    } else {
-      await disconnectClient(account.id).catch(() => {})
-    }
-
-    if (!account.whatsappSession) {
+    if (resumeSession) {
+      await prisma.whatsAppSession.update({
+        where: { channelAccountId: account.id },
+        data: { status: "connecting", qrCode: null },
+      })
+    } else if (!account.whatsappSession) {
       await prisma.whatsAppSession.create({
         data: {
           workspaceId,
@@ -125,11 +143,14 @@ export async function POST(req: NextRequest) {
       success: true,
       channelAccountId: account.id,
       status: "connecting",
-      message: "QR kod tayyorlanmoqda...",
+      resumed: resumeSession,
+      message: resumeSession ? "Saqlangan sessiya bilan qayta ulanmoqda..." : "QR kod tayyorlanmoqda...",
     })
   } catch (error) {
     logger.error({ err: error }, "WhatsApp QR connect error")
-    const message = error instanceof Error ? error.message : "Ulashda xatolik"
-    return NextResponse.json({ error: message }, { status: 400 })
+    return NextResponse.json(
+      { error: "WhatsApp'ga ulanib bo'lmadi. Birozdan keyin qayta urinib ko'ring." },
+      { status: 503 }
+    )
   }
 }

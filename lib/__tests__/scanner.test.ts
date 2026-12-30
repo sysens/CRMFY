@@ -1,3 +1,5 @@
+import net from "node:net"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { scanFile } from "@/lib/server/scanner"
@@ -39,6 +41,23 @@ afterEach(() => {
 })
 
 describe("scanFile", () => {
+  it("warns about the missing CLAMAV_URL only when it is really missing", async () => {
+    vi.resetModules()
+    const { logger } = await import("@/lib/server/logger")
+    const { scanFile: freshScanFile } = await import("@/lib/server/scanner")
+    const warn = vi.spyOn(logger, "warn")
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ safe: true }))
+    process.env.NODE_ENV = "production"
+
+    process.env.CLAMAV_URL = "http://scanner.local"
+    expect(await freshScanFile(createPngBuffer(), "image.png")).toEqual({ safe: true })
+    expect(warn).not.toHaveBeenCalled()
+
+    delete process.env.CLAMAV_URL
+    expect(await freshScanFile(createPngBuffer(), "image.png")).toEqual({ safe: true })
+    expect(warn).toHaveBeenCalledTimes(1)
+  })
+
   it("allows JPEG files without ClamAV when strict fallback validation passes", async () => {
     process.env.NODE_ENV = "production"
     delete process.env.CLAMAV_URL
@@ -57,6 +76,27 @@ describe("scanFile", () => {
 
     expect(pngResult).toEqual({ safe: true })
     expect(pdfResult).toEqual({ safe: true })
+  })
+
+  it.each([
+    ["stream: OK\0", true],
+    ["stream: OK", true],
+    ["stream: Win.Trojan.TOKEN-1 FOUND\0", false],
+    ["INSTREAM size limit exceeded. ERROR\0", false],
+    ["", false],
+  ])("reads the clamd verdict %j as safe=%s", async (reply, safe) => {
+    const server = net.createServer((socket) => {
+      socket.on("error", () => {})
+      socket.once("data", () => socket.end(reply))
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    process.env.CLAMAV_URL = `tcp://127.0.0.1:${(server.address() as net.AddressInfo).port}`
+
+    const result = await scanFile(createPdfBuffer(), "document.pdf")
+    server.close()
+
+    expect(result.safe).toBe(safe)
+    expect(Boolean(result.error)).toBe(!safe)
   })
 
   it("rejects unsupported binary formats even when they look valid", async () => {

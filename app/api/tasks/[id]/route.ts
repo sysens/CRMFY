@@ -6,6 +6,7 @@ import { getAuth } from "@/lib/server/auth"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
+import { findTaskLinkError, taskDateTimeSchema } from "@/lib/server/services/task/task-input"
 import { isTaskParticipant, taskService } from "@/lib/server/services/task/task.service"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
@@ -13,12 +14,12 @@ const updateSchema = z.object({
   type: z.nativeEnum(TaskType).optional(),
   title: z.string().trim().min(1).nullable().optional(),
   description: z.string().trim().nullable().optional(),
-  dueAt: z.string().datetime().optional(),
+  dueAt: taskDateTimeSchema.optional(),
   contactId: z.string().trim().nullable().optional(),
   dealId: z.string().trim().nullable().optional(),
   ownerId: z.string().trim().min(1).optional(),
   assigneeIds: z.array(z.string().trim().min(1)).max(100).optional(),
-  reminderAt: z.string().datetime().nullable().optional(),
+  reminderAt: taskDateTimeSchema.nullable().optional(),
 })
 
 function sameIdSet(a: string[], b: string[]): boolean {
@@ -105,13 +106,14 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Bitta yoki bir nechta ijrochi workspace'da topilmadi" }, { status: 400 })
     }
   }
-  if (body.contactId !== undefined && body.contactId !== null) {
-    const contact = await taskService.validateContact(body.contactId, workspaceId)
-    if (!contact) return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
-  }
-  if (body.dealId !== undefined && body.dealId !== null) {
-    const deal = await taskService.validateDeal(body.dealId, workspaceId)
-    if (!deal) return NextResponse.json({ error: "Bitim topilmadi" }, { status: 404 })
+  // Ijrochi o'ziga ko'rinmaydigan bitimga bog'langan vazifani ham saqlay oladi: faqat yangi bog'lanish tekshiriladi
+  const linkError = await findTaskLinkError(auth, workspaceId, {
+    contactId: body.contactId !== existingTask.contactId ? body.contactId : undefined,
+    dealId: body.dealId !== existingTask.dealId ? body.dealId : undefined,
+  })
+  if (linkError) return NextResponse.json({ error: linkError }, { status: 404 })
+  if (body.reminderAt && new Date(body.reminderAt) >= new Date(body.dueAt ?? existingTask.dueAt)) {
+    return NextResponse.json({ error: "Eslatma vaqti vazifa muddatidan oldin bo'lishi kerak" }, { status: 400 })
   }
 
   const task = await taskService.update(

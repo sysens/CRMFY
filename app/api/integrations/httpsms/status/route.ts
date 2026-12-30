@@ -8,11 +8,6 @@ import { Provider } from "@/lib/shared/prisma-enums"
 import { Role } from "@/lib/shared/workspace-role"
 import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
-type HttpsmsCredentials = {
-  encrypted?: boolean
-  phoneNumber?: string
-}
-
 const resolveStatusError = (error: unknown) => {
   if (error instanceof Error) {
     if (error.message.includes("invalid input value for enum") && error.message.includes("Provider")) {
@@ -25,12 +20,12 @@ const resolveStatusError = (error: unknown) => {
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "view"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
   if (auth.membership.role !== Role.admin && !auth.user.isAdmin) {
-    return NextResponse.json({ error: "Only admins can view SMS integration" }, { status: 403 })
+    return NextResponse.json({ error: "SMS sozlamalarini faqat administrator ko'ra oladi." }, { status: 403 })
   }
 
   try {
@@ -46,22 +41,11 @@ export async function GET(req: NextRequest) {
         name: true,
         externalId: true,
         status: true,
-        credentials: true,
         createdAt: true,
       },
     })
 
-    const payload = accounts.map((acc) => {
-      const creds = (acc.credentials ?? {}) as HttpsmsCredentials
-      return {
-        id: acc.id,
-        name: acc.name,
-        phoneNumber: acc.externalId,
-        status: acc.status,
-        encrypted: Boolean(creds.encrypted),
-        createdAt: acc.createdAt,
-      }
-    })
+    const payload = accounts.map(({ externalId, ...account }) => ({ ...account, phoneNumber: externalId }))
 
     return NextResponse.json({ accounts: payload })
   } catch (error) {
@@ -71,12 +55,12 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
   if (auth.membership.role !== Role.admin && !auth.user.isAdmin) {
-    return NextResponse.json({ error: "Only admins can manage SMS integration" }, { status: 403 })
+    return NextResponse.json({ error: "SMS sozlamalarini faqat administrator o'zgartira oladi." }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })

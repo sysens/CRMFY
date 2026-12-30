@@ -3,29 +3,31 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { findTaskLinkError, taskDateTimeSchema } from "@/lib/server/services/task/task-input"
 import { taskService } from "@/lib/server/services/task/task.service"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 
-type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
+type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "later" | "all_buckets"
 
 const createSchema = z.object({
   type: z.nativeEnum(TaskType),
   title: z.string().trim().min(1).optional(),
   description: z.string().trim().optional(),
-  dueAt: z.string().datetime(),
+  dueAt: taskDateTimeSchema,
   contactId: z.string().trim().optional(),
   dealId: z.string().trim().optional(),
   leadId: z.string().trim().optional(),
   ownerId: z.string().trim().optional(),
   assigneeIds: z.array(z.string()).optional(),
-  reminderAt: z.string().datetime().nullable().optional(),
+  reminderAt: taskDateTimeSchema.nullable().optional(),
 })
 
 function parsePreset(value: string | null): TaskPreset | null {
   if (!value) return null
-  if (value === "overdue" || value === "today" || value === "tomorrow" || value === "next_week" || value === "all_buckets") return value
+  if (value === "overdue" || value === "today" || value === "tomorrow" || value === "next_week" || value === "later" || value === "all_buckets") return value
   return null
 }
 
@@ -128,21 +130,12 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   if (Number.isNaN(dueAt.getTime())) {
     return badRequest("Noto'g'ri dueAt qiymati")
   }
-
-  if (body.contactId) {
-    const contact = await taskService.validateContact(body.contactId, workspaceId)
-    if (!contact) return notFound("Kontakt topilmadi")
+  if (body.reminderAt && new Date(body.reminderAt) >= dueAt) {
+    return badRequest("Eslatma vaqti vazifa muddatidan oldin bo'lishi kerak")
   }
 
-  if (body.dealId) {
-    const deal = await taskService.validateDeal(body.dealId, workspaceId)
-    if (!deal) return notFound("Bitim topilmadi")
-  }
-
-  if (body.leadId) {
-    const lead = await taskService.validateLead(body.leadId, workspaceId)
-    if (!lead) return notFound("Lid topilmadi")
-  }
+  const linkError = await findTaskLinkError(auth, workspaceId, body)
+  if (linkError) return notFound(linkError)
 
   let ownerId = body.ownerId ?? auth.user.id
   const canEditAllTasks = await hasPermissionForAuth(auth, "tasks:edit_all")
@@ -173,6 +166,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     ownerId,
     assigneeIds: body.assigneeIds,
     reminderAt: body.reminderAt ? new Date(body.reminderAt) : null,
+  })
+
+  await createAuditLog({
+    action: AuditAction.CREATE,
+    entityType: "task",
+    entityId: task!.id,
+    payload: body,
+    userId: auth.user.id,
+    workspaceId,
+    req,
   })
 
   await recordTimelineEvent({

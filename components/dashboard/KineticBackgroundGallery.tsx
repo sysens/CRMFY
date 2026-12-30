@@ -77,7 +77,7 @@ function KineticGridItem({
         <span
           className={cn(
             "absolute inset-0 transition-colors",
-            selected ? "bg-orange-500/20 ring-2 ring-inset ring-primary" : "bg-neutral-950/0 group-hover:bg-neutral-950/15"
+            selected ? "bg-primary/20 ring-2 ring-inset ring-primary" : "bg-neutral-950/0 group-hover:bg-neutral-950/15"
           )}
         />
         <span className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 bg-neutral-950/45 px-3 py-2 text-xs font-semibold text-white backdrop-blur-sm">
@@ -92,8 +92,8 @@ function KineticGridItem({
         size="icon-sm"
         onClick={() => onRemove(image)}
         disabled={working}
-        aria-label={`${image.name} rasmini gallerydan o'chirish`}
-        className="absolute right-2 top-2 z-20 h-8 w-8 rounded-full border-white/40 bg-neutral-950/45 text-white opacity-0 shadow-md backdrop-blur-sm transition-opacity hover:bg-neutral-950/60 hover:text-white group-hover:opacity-100"
+        aria-label={`${image.name} rasmini galereyadan o'chirish`}
+        className="absolute right-2 top-2 z-20 h-8 w-8 rounded-full border-white/40 bg-neutral-950/45 text-white opacity-0 shadow-md backdrop-blur-sm transition-opacity hover:bg-neutral-950/60 hover:text-white group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
       >
         <Trash2 className="h-4 w-4" />
       </Button>
@@ -114,8 +114,8 @@ export function KineticBackgroundGallery({
 
   if (images.length === 0) {
     return (
-      <div className="flex min-h-64 items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-4 text-center text-sm text-neutral-500 dark:text-neutral-400">
-        Hali galleryga rasm yuklanmagan
+      <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-4 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        Hali galereyaga rasm yuklanmagan
       </div>
     )
   }

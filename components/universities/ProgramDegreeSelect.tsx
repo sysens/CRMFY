@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type KeyboardEvent } from 'react'
 import { Check, ChevronsUpDown, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils'
 import type { ProgramDegreeOption } from './types'
 
 interface ProgramDegreeSelectProps {
+  id?: string
   options: ProgramDegreeOption[]
   value: string[]
   multiple?: boolean
@@ -36,7 +37,13 @@ function normalizeOptionName(value: string): string {
   return value.trim().toLocaleLowerCase()
 }
 
+/** cmdk Enter, Home va o'qlarni ushlab, ro'yxatda belgilangan darajani tanlab yuboradi */
+function keepKeysFromCommand(event: KeyboardEvent) {
+  event.stopPropagation()
+}
+
 export function ProgramDegreeSelect({
+  id,
   options,
   value,
   multiple = false,
@@ -51,6 +58,7 @@ export function ProgramDegreeSelect({
   const [open, setOpen] = useState(false)
   const [creating, setCreating] = useState(false)
   const [newOptionName, setNewOptionName] = useState('')
+  const [savingNewOption, setSavingNewOption] = useState(false)
   const [editingOptionId, setEditingOptionId] = useState<string | null>(null)
   const [editingOptionName, setEditingOptionName] = useState('')
   const [savingOptionId, setSavingOptionId] = useState<string | null>(null)
@@ -113,11 +121,14 @@ export function ProgramDegreeSelect({
   }
 
   const handleCreate = async () => {
-    if (!onCreateOption) {
+    if (!onCreateOption || savingNewOption) {
       return
     }
 
+    setSavingNewOption(true)
     const created = await onCreateOption(newOptionName)
+    setSavingNewOption(false)
+
     if (!created) {
       return
     }
@@ -171,14 +182,15 @@ export function ProgramDegreeSelect({
     }
   }
 
-  const canManage = Boolean(onCreateOption && onUpdateOption && onDeleteOption)
-
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          id={id}
           type="button"
           variant="outline"
+          role="combobox"
+          aria-expanded={open}
           disabled={disabled}
           className={cn(
             'h-9 w-full justify-between px-3 text-sm font-normal shadow-none',
@@ -236,12 +248,22 @@ export function ProgramDegreeSelect({
 
                   if (isEditing) {
                     return (
-                      <div key={option.id} className="mb-1 rounded-md border border-border p-1.5">
+                      <div
+                        key={option.id}
+                        className="mb-1 rounded-md border border-border p-1.5"
+                        onKeyDown={keepKeysFromCommand}
+                      >
                         <div className="flex items-center gap-2">
                           <Input
+                            autoFocus
                             className="h-8"
                             value={editingOptionName}
                             onChange={(event) => setEditingOptionName(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key !== 'Enter') return
+                              event.preventDefault()
+                              void handleRename(option)
+                            }}
                             placeholder="Daraja nomi"
                             disabled={savingOptionId === option.id}
                           />
@@ -257,7 +279,7 @@ export function ProgramDegreeSelect({
                               'Saqlash'
                             )}
                           </Button>
-                          <Button type="button" size="icon" variant="ghost" onClick={resetEditState}>
+                          <Button type="button" size="icon" variant="ghost" aria-label="Bekor qilish" onClick={resetEditState}>
                             <X className="h-4 w-4" />
                           </Button>
                         </div>
@@ -280,13 +302,17 @@ export function ProgramDegreeSelect({
                       />
                       <span className="min-w-0 flex-1 truncate">{option.name}</span>
 
-                      {canManage ? (
-                        <div className="ml-2 flex shrink-0 items-center gap-1">
+                      <div
+                        className="ml-2 flex shrink-0 items-center gap-1"
+                        onKeyDown={keepKeysFromCommand}
+                      >
+                        {onUpdateOption ? (
                           <Button
                             type="button"
                             size="icon"
                             variant="ghost"
                             className="h-6 w-6"
+                            aria-label={`${option.name}: nomini o'zgartirish`}
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={(event) => {
                               event.stopPropagation()
@@ -297,11 +323,14 @@ export function ProgramDegreeSelect({
                           >
                             <Pencil className="h-3.5 w-3.5" />
                           </Button>
+                        ) : null}
+                        {onDeleteOption ? (
                           <Button
                             type="button"
                             size="icon"
                             variant="ghost"
                             className="h-6 w-6 text-destructive hover:text-destructive"
+                            aria-label={`${option.name}: o'chirish`}
                             disabled={deletingOptionId === option.id}
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={(event) => {
@@ -315,30 +344,36 @@ export function ProgramDegreeSelect({
                               <Trash2 className="h-3.5 w-3.5" />
                             )}
                           </Button>
-                        </div>
-                      ) : null}
+                        ) : null}
+                      </div>
                     </CommandItem>
                   )
                 })}
               </CommandGroup>
 
-              {canManage ? (
+              {onCreateOption ? (
                 <>
                   <CommandSeparator />
-                  <div className="p-1.5">
+                  <div className="p-1.5" onKeyDown={keepKeysFromCommand}>
                     {creating ? (
                       <div className="space-y-2 rounded-md border border-border p-1.5">
                         <Input
+                          autoFocus
                           className="h-8"
                           value={newOptionName}
                           onChange={(event) => setNewOptionName(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter') return
+                            event.preventDefault()
+                            void handleCreate()
+                          }}
                           placeholder="Yangi daraja nomi"
                         />
                         <div className="flex items-center justify-end gap-2">
                           <Button type="button" size="sm" variant="ghost" onClick={resetCreateState}>
                             Bekor
                           </Button>
-                          <Button type="button" size="sm" onClick={() => void handleCreate()}>
+                          <Button type="button" size="sm" disabled={savingNewOption} onClick={() => void handleCreate()}>
                             Saqlash
                           </Button>
                         </div>

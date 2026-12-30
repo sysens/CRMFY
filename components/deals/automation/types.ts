@@ -79,6 +79,10 @@ export interface AutomationRunApi {
 }
 
 export interface AutomationDraft {
+  /** Mavjud qoida tahrirlanayotgan bo'lsa — uning ID'si */
+  ruleId?: string
+  /** Robot tanlangan bosqich: board yangilansa ham saqlashda o'zgarmaydi */
+  stage: AutomationStage
   name: string
   kind: AutomationRuleKind
   groupKey: AutomationCatalogGroupKey

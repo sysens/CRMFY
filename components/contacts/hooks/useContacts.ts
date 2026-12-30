@@ -4,10 +4,13 @@ import { useState, useEffect, useCallback, useMemo } from 'react'
 import useSWR, { mutate as globalMutate } from 'swr'
 import { toast } from 'sonner'
 import { api, ApiError } from '@/lib/client/api'
+import { formatUzDate } from '@/lib/shared/uz-date'
 import type { Contact, CustomFieldDefinition } from '@/lib/types/contact'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
 const LIMIT = 25
+/** /api/contacts/bulk bitta so'rovda qabul qiladigan eng ko'p id */
+const BULK_CHUNK_SIZE = 100
 const GENERIC_IDENTITY_USERNAMES = new Set(['instagram user', 'facebook user', 'telegram user'])
 
 interface ContactsMetadata {
@@ -275,6 +278,37 @@ export function useContactActions(): UseContactActionsReturn {
 
   const clearSelection = useCallback(() => setSelectedIds([]), [])
 
+  const runBulkAction = useCallback(async (
+    init: { method: 'PATCH' | 'DELETE'; ownerId?: string },
+    describe: (count: number) => string,
+    fallbackError: string,
+    onSuccess: () => void
+  ) => {
+    setIsBulkActionLoading(true)
+    const processed = new Set<string>()
+    let count = 0
+    try {
+      for (let start = 0; start < selectedIds.length; start += BULK_CHUNK_SIZE) {
+        const ids = selectedIds.slice(start, start + BULK_CHUNK_SIZE)
+        const result = await api.request<{ count: number }>('/api/contacts/bulk', {
+          method: init.method,
+          body: JSON.stringify({ ids, ownerId: init.ownerId }),
+        })
+        count += result.count
+        ids.forEach((id) => processed.add(id))
+      }
+      toast.success(describe(count))
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : fallbackError
+      toast.error(processed.size > 0 ? `${describe(count)}. Qolganlari bajarilmadi: ${message}` : message)
+    } finally {
+      // Bajarilmaganlar tanlovda qoladi — foydalanuvchi qayta urinishi mumkin
+      setSelectedIds((prev) => prev.filter((id) => !processed.has(id)))
+      setIsBulkActionLoading(false)
+    }
+    if (processed.size > 0) onSuccess()
+  }, [selectedIds])
+
   const handleArchive = useCallback(async (contact: Contact, onSuccess: () => void) => {
     const isArchived = !!contact.archivedAt
     try {
@@ -283,6 +317,7 @@ export function useContactActions(): UseContactActionsReturn {
         body: JSON.stringify({ archived: !isArchived }),
       })
       toast.success(isArchived ? 'Mijoz tiklandi' : 'Mijoz arxivlandi')
+      setSelectedIds((prev) => prev.filter((id) => id !== contact.id))
       onSuccess()
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Mijozni yangilashda xatolik')
@@ -304,6 +339,7 @@ export function useContactActions(): UseContactActionsReturn {
     try {
       await api.request(`/api/contacts/${contact.id}`, { method: 'DELETE' })
       toast.success('Mijoz savatchaga o\'tkazildi')
+      setSelectedIds((prev) => prev.filter((id) => id !== contact.id))
       onSuccess()
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : 'Mijozni o\'chirishda xatolik')
@@ -319,38 +355,21 @@ export function useContactActions(): UseContactActionsReturn {
       variant: "destructive",
     })
     if (!confirmed) return
-    setIsBulkActionLoading(true)
-    try {
-      await api.request('/api/contacts/bulk', {
-        method: 'DELETE',
-        body: JSON.stringify({ ids: selectedIds }),
-      })
-      toast.success(`${selectedIds.length} ta mijoz savatchaga o'tkazildi`)
-      setSelectedIds([])
-      onSuccess()
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Ommaviy o\'chirishda xatolik')
-    } finally {
-      setIsBulkActionLoading(false)
-    }
-  }, [confirmAsync, selectedIds])
+    await runBulkAction(
+      { method: 'DELETE' },
+      (count) => `${count} ta mijoz savatchaga o'tkazildi`,
+      'Ommaviy o\'chirishda xatolik',
+      onSuccess
+    )
+  }, [confirmAsync, runBulkAction, selectedIds.length])
 
-  const handleBulkChangeOwner = useCallback(async (ownerId: string, onSuccess: () => void) => {
-    setIsBulkActionLoading(true)
-    try {
-      await api.request('/api/contacts/bulk', {
-        method: 'PATCH',
-        body: JSON.stringify({ ids: selectedIds, ownerId }),
-      })
-      toast.success('Tanlangan mijozlar mas\'uli o\'zgartirildi')
-      setSelectedIds([])
-      onSuccess()
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : 'Ommaviy tahrirlashda xatolik')
-    } finally {
-      setIsBulkActionLoading(false)
-    }
-  }, [selectedIds])
+  const handleBulkChangeOwner = useCallback((ownerId: string, onSuccess: () => void) =>
+    runBulkAction(
+      { method: 'PATCH', ownerId },
+      (count) => `${count} ta mijozning mas'uli o'zgartirildi`,
+      'Ommaviy tahrirlashda xatolik',
+      onSuccess
+    ), [runBulkAction])
 
   const handleExport = useCallback(async (filters?: ContactsExportFilters) => {
     try {
@@ -368,12 +387,17 @@ export function useContactActions(): UseContactActionsReturn {
         const url = window.URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
-        a.download = `mijozlar-eksport-${new Date().toISOString().split('T')[0]}.csv`
+        // sv-SE — mahalliy sana YYYY-MM-DD ko'rinishida (toISOString tunda kechagi kunni beradi)
+        a.download = `mijozlar-eksport-${new Date().toLocaleDateString('sv-SE')}.csv`
         document.body.appendChild(a)
         a.click()
         a.remove()
         window.URL.revokeObjectURL(url)
         toast.success('Eksport muvaffaqiyatli yakunlandi')
+      } else if (res.status === 403) {
+        toast.error("Mijozlarni eksport qilish uchun ruxsat yo'q")
+      } else if (res.status === 429) {
+        toast.error("Eksport limiti tugadi. Bir daqiqadan keyin qayta urinib ko'ring")
       } else {
         toast.error('Eksportda xatolik')
       }
@@ -444,9 +468,5 @@ export function getContactInitials(contact: Contact): string {
 }
 
 export function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  })
+  return formatUzDate(dateStr, { year: true })
 }

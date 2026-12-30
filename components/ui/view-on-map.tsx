@@ -126,7 +126,7 @@ export const ViewOnMap: React.FC<ViewOnMapProps> = ({
           >
             <MapIcon className="h-5 w-5 text-neutral-200" />
             <span className="text-base font-semibold tracking-tight">
-              View on Map
+              Xaritada ko&apos;rish
             </span>
           </motion.button>
         ) : (
@@ -143,7 +143,7 @@ export const ViewOnMap: React.FC<ViewOnMapProps> = ({
               rel="noopener noreferrer"
               className="absolute left-3 top-3 z-50 inline-flex items-center gap-1 rounded-md bg-white/92 px-3 py-1.5 text-sm font-medium text-neutral-700 shadow-sm hover:bg-white"
             >
-              Open in Maps
+              Xaritada ochish
               <ExternalLink className="h-3.5 w-3.5" />
             </a>
             <motion.div
@@ -154,7 +154,7 @@ export const ViewOnMap: React.FC<ViewOnMapProps> = ({
             >
               {embedMapUrl ? (
                 <iframe
-                  title="Map"
+                  title="Xarita"
                   width="100%"
                   height="100%"
                   style={{ border: 0 }}
@@ -173,7 +173,7 @@ export const ViewOnMap: React.FC<ViewOnMapProps> = ({
                     className="inline-flex items-center gap-2 rounded-full bg-neutral-950 px-5 py-3 text-sm font-semibold text-white shadow-sm hover:bg-neutral-900"
                   >
                     <MapIcon className="h-5 w-5" />
-                    View on Map
+                    Xaritada ko&apos;rish
                   </a>
                 </div>
               )}
@@ -190,6 +190,7 @@ export const ViewOnMap: React.FC<ViewOnMapProps> = ({
               initial={{ opacity: 0, scale: 0.5 }}
               animate={{ opacity: 1, scale: 1 }}
               onClick={toggleOpen}
+              aria-label="Xaritani yopish"
               className="absolute top-4 right-4 z-50 flex h-10 w-10 items-center justify-center rounded-full bg-neutral-50 text-neutral-500 shadow-lg transition-all hover:bg-neutral-100 active:scale-90 sm:top-6 sm:right-6 sm:h-11 sm:w-11 dark:bg-neutral-800 dark:text-neutral-50 dark:hover:bg-neutral-700"
             >
               <X className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={3} />

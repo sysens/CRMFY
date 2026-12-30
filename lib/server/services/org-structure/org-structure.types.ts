@@ -27,6 +27,8 @@ export interface OrgUnitRecord {
   createdAt: Date
   updatedAt: Date
   manager: OrgUnitManagerRecord | null
+  /** Faqat filiallarda bo'ladi */
+  address: string | null
   compatibility: OrgUnitCompatibilityRecord
 }
 

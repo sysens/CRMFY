@@ -8,21 +8,24 @@ type MockSafeParse = ReturnType<typeof vi.fn>
 const mocks = vi.hoisted(() => ({
   queueAdd: vi.fn().mockResolvedValue(undefined),
   redisSet: vi.fn().mockResolvedValue('OK'),
-  broadcastToUsers: vi.fn().mockResolvedValue(undefined),
+  sendRealtimeNotification: vi.fn().mockResolvedValue(undefined),
   sendAutomationSms: vi.fn(),
   isWorkspaceModuleEnabled: vi.fn().mockResolvedValue(true),
 }))
 
 vi.mock('../server/db', () => ({
   prisma: {
-    task: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
-    deal: { update: vi.fn(), findFirst: vi.fn() },
+    $transaction: vi.fn((operations: Promise<unknown>[]) => Promise.all(operations)),
+    task: { create: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    note: { updateMany: vi.fn() },
+    deal: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })), findFirst: vi.fn() },
     contact: { findFirst: vi.fn() },
     workspaceMember: { findUnique: vi.fn(), findMany: vi.fn() },
     stage: { findFirst: vi.fn() },
+    pipeline: { findFirst: vi.fn() },
     conversation: { findFirst: vi.fn() },
     message: { create: vi.fn() },
-    notification: { create: vi.fn(), createMany: vi.fn() },
+    notification: { createManyAndReturn: vi.fn(async () => []) },
     automationRule: { findFirst: vi.fn() },
     auditLog: { create: vi.fn() },
   },
@@ -54,8 +57,15 @@ vi.mock('../server/realtime', () => ({
   broadcastToWorkspace: vi.fn(),
 }))
 
+vi.mock('../server/services/deal/deal.service', () => ({ invalidateDealCaches: vi.fn() }))
+
+vi.mock('../server/cache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../server/cache')>()),
+  bumpDashboardCacheVersion: vi.fn(),
+}))
+
 vi.mock('../server/pusher', () => ({
-  broadcastToUsers: mocks.broadcastToUsers,
+  sendRealtimeNotification: mocks.sendRealtimeNotification,
 }))
 
 vi.mock('../server/automations/sms', () => ({
@@ -445,6 +455,26 @@ describe('Automations Actions', () => {
     expect(mocks.queueAdd).not.toHaveBeenCalled()
   })
 
+  it('keeps the chat that started the robot in the delayed job', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    mocks.redisSet.mockResolvedValueOnce('OK')
+    schemasModule.actionConfigSchemas.wait_delay.safeParse.mockReturnValue({ success: true, data: { delayMinutes: 15 } })
+
+    await runActionsSequentially(
+      [
+        { ...mockAction, id: 'action-delay', type: 'wait_delay', configJson: { delayMinutes: 15 } },
+        { ...mockAction, id: 'reply', type: 'send_notification', order: 2 },
+      ],
+      { ...mockContext, ctx: { workspaceId: 'ws-123', conversationId: 'conv-9', event: mockContext.ctx.event } }
+    )
+
+    expect(mocks.queueAdd).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ conversationId: 'conv-9' }),
+      expect.anything()
+    )
+  })
+
   it('resumes delayed automation jobs and executes subsequent actions', async () => {
     const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
     const dbModule = await import('../server/db')
@@ -523,7 +553,7 @@ describe('Automations Actions', () => {
       idempotencyKey: 'rule-123:deal-123:action-delay:stage-123:1',
     })
 
-    expect(vi.mocked(dbModule.prisma.notification.createMany)).toHaveBeenCalledWith(
+    expect(vi.mocked(dbModule.prisma.notification.createManyAndReturn)).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.arrayContaining([
           expect.objectContaining({
@@ -547,14 +577,19 @@ describe('Automations Actions', () => {
       data: { title: 'Salom', message: 'Xabar', recipientId: 'user-123' },
     })
     vi.mocked(dbModule.prisma.workspaceMember.findUnique).mockResolvedValue({ userId: 'user-123' } as never)
+    vi.mocked(dbModule.prisma.notification.createManyAndReturn).mockResolvedValueOnce([
+      { id: 'n-1', workspaceId: 'ws-123', userId: 'user-123', title: 'Salom', body: 'Xabar', type: 'AUTOMATION', link: null, createdAt: new Date() },
+    ] as never)
 
     await runAction({ ...mockAction, id: 'notify-a', type: 'send_notification', configJson: {} }, mockContext)
 
-    const call = vi.mocked(dbModule.prisma.notification.createMany).mock.calls[0]?.[0] as {
+    const call = vi.mocked(dbModule.prisma.notification.createManyAndReturn).mock.calls[0]?.[0] as {
       data: Array<{ dedupeKey: string }>
     }
     expect(call.data[0].dedupeKey).toMatch(/^automation:rule-123:notify-a:deal-123:user-123:\d+$/)
-    expect(mocks.broadcastToUsers).toHaveBeenCalledWith(['user-123'], 'notification', expect.objectContaining({ title: 'Salom' }))
+    expect(mocks.sendRealtimeNotification).toHaveBeenCalledWith(
+      'ws-123', 'notification', expect.objectContaining({ id: 'n-1', title: 'Salom' }), { userId: 'user-123' }
+    )
     expect(realtimeModule.broadcastToWorkspace).not.toHaveBeenCalled()
   })
 
@@ -587,6 +622,208 @@ describe('Automations Actions', () => {
     )
     expect(eventsModule.recordTimelineEvent).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'automation.sms_sent' })
+    )
+  })
+
+  it('starts round-robin with members that were never assigned', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+
+    schemasModule.actionConfigSchemas.assign_round_robin_online.safeParse.mockReturnValue({
+      success: true,
+      data: { roleName: 'Operator', requireOnline: false },
+    })
+    vi.mocked(dbModule.prisma.workspaceMember.findMany).mockResolvedValue([])
+
+    await runAction({ ...mockAction, id: 'rr-1', type: 'assign_round_robin_online', configJson: {} }, mockContext)
+
+    expect(dbModule.prisma.workspaceMember.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: [{ lastAssignedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }] })
+    )
+  })
+
+  it.each([
+    ['delete_crm_item', { mode: 'soft' }, 'updateMany'],
+    ['add_tag', { tag: 'vip' }, 'update'],
+  ] as const)('tells open boards about the deal after %s', async (type, data, write) => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const dealModule = await import('../server/services/deal/deal.service')
+
+    schemasModule.actionConfigSchemas[type].safeParse.mockReturnValue({ success: true, data })
+    vi.mocked(dbModule.prisma.deal.update).mockResolvedValue({} as never)
+
+    await runAction({ ...mockAction, id: `${type}-1`, type, configJson: {} }, mockContext)
+
+    expect(dealModule.invalidateDealCaches).toHaveBeenCalledWith('ws-123', ['deal-123'], ['pipeline-123'])
+    expect(vi.mocked(dealModule.invalidateDealCaches).mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(dbModule.prisma.deal[write]).mock.invocationCallOrder[0]
+    )
+  })
+
+  it('keeps both tags when one rule adds two', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const stored = { tags: ['eski'] }
+    schemasModule.actionConfigSchemas.add_tag.safeParse.mockImplementation((data: unknown) => ({ success: true, data }))
+    vi.mocked(dbModule.prisma.deal.findFirst).mockImplementation((async () => ({ ...mockContext.deal, ...stored })) as never)
+    vi.mocked(dbModule.prisma.deal.update).mockImplementation((async ({ data }: { data: { tags: string[] } }) => {
+      stored.tags = data.tags
+    }) as never)
+
+    for (const tag of ['vip', 'issiq']) {
+      await runAction({ ...mockAction, id: `tag-${tag}`, type: 'add_tag', configJson: { tag } }, mockContext)
+    }
+
+    expect(stored.tags).toEqual(['eski', 'vip', 'issiq'])
+    vi.mocked(dbModule.prisma.deal.findFirst).mockReset()
+    vi.mocked(dbModule.prisma.deal.update).mockReset()
+  })
+
+  it('moves the open tasks and notes of a deal deleted by a robot to the trash with it', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const eventsModule = await import('../server/events')
+    schemasModule.actionConfigSchemas.delete_crm_item.safeParse.mockReturnValue({ success: true, data: { mode: 'soft' } })
+    const run = () => runAction({ ...mockAction, id: 'delete-1', type: 'delete_crm_item', configJson: {} }, mockContext)
+
+    await run()
+
+    const deletedAt = vi.mocked(dbModule.prisma.deal.updateMany).mock.calls[0]?.[0].data.deletedAt
+    expect(deletedAt).toBeInstanceOf(Date)
+    for (const model of [dbModule.prisma.task, dbModule.prisma.note]) {
+      expect(model.updateMany).toHaveBeenCalledWith({
+        where: { dealId: 'deal-123', workspaceId: 'ws-123', deletedAt: null },
+        data: { deletedAt },
+      })
+    }
+    expect(eventsModule.recordTimelineEvent).toHaveBeenCalledTimes(1)
+
+    // Allaqachon savatchada: tarixga ikkinchi marta yozilmaydi
+    vi.mocked(dbModule.prisma.deal.updateMany).mockResolvedValueOnce({ count: 0 })
+    await run()
+    expect(eventsModule.recordTimelineEvent).toHaveBeenCalledTimes(1)
+  })
+
+  it('refreshes the dashboard after a robot creates a task', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const cacheModule = await import('../server/cache')
+    schemasModule.actionConfigSchemas.create_task.safeParse.mockReturnValue({
+      success: true,
+      data: { type: 'call', dueInMinutes: 5 },
+    })
+    vi.mocked(dbModule.prisma.workspaceMember.findUnique).mockResolvedValue({ userId: 'user-123' } as never)
+    vi.mocked(dbModule.prisma.task.create).mockResolvedValue({ id: 'task-1' } as never)
+
+    await runAction(mockAction, mockContext)
+
+    expect(cacheModule.bumpDashboardCacheVersion).toHaveBeenCalledWith('ws-123')
+    expect(vi.mocked(cacheModule.bumpDashboardCacheVersion).mock.invocationCallOrder[0]).toBeGreaterThan(
+      vi.mocked(dbModule.prisma.task.create).mock.invocationCallOrder[0]
+    )
+  })
+
+  it('emails the contact when the recipient field is left empty', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const emailModule = await import('../server/workspace-email')
+
+    schemasModule.actionConfigSchemas.send_email.safeParse.mockReturnValue({
+      success: true,
+      data: { to: '', subject: 'Salom', body: 'Matn' },
+    })
+    vi.mocked(dbModule.prisma.contact.findFirst).mockResolvedValue({ email: 'mijoz@example.com' } as never)
+
+    await runAction({ ...mockAction, id: 'email-1', type: 'send_email', configJson: {} }, mockContext)
+
+    expect(emailModule.sendWorkspaceEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'mijoz@example.com' }))
+  })
+
+  it('stores the rendered email subject in the timeline', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const emailModule = await import('../server/workspace-email')
+    const eventsModule = await import('../server/events')
+
+    schemasModule.actionConfigSchemas.send_email.safeParse.mockReturnValue({
+      success: true,
+      data: { to: 'mijoz@example.com', subject: 'Bitim {{deal.id}}', body: 'Matn' },
+    })
+    vi.mocked(emailModule.sendWorkspaceEmail).mockResolvedValueOnce({ success: true } as never)
+
+    await runAction({ ...mockAction, id: 'email-2', type: 'send_email', configJson: {} }, mockContext)
+
+    expect(eventsModule.recordTimelineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'automation.email_sent',
+        payload: expect.objectContaining({ subject: 'Bitim deal-123' }),
+      })
+    )
+  })
+
+  it('records a notification without recipients as skipped, not as success', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const auditModule = await import('../server/audit-logger')
+
+    schemasModule.actionConfigSchemas.send_notification.safeParse.mockReturnValue({
+      success: true,
+      data: { title: 'Salom', message: 'Xabar', recipientId: 'user-left' },
+    })
+    vi.mocked(dbModule.prisma.workspaceMember.findUnique).mockResolvedValueOnce(null)
+
+    await runAction({ ...mockAction, id: 'notify-b', type: 'send_notification', configJson: {} }, mockContext)
+
+    expect(dbModule.prisma.notification.createManyAndReturn).not.toHaveBeenCalled()
+    expect(auditModule.recordAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ payload: expect.objectContaining({ status: 'skipped', reason: 'no_recipients' }) })
+    )
+  })
+
+  it('messages the contact chat when no conversation is linked to the deal', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const outboundModule = await import('../server/outbound')
+
+    schemasModule.actionConfigSchemas.send_message.safeParse.mockReturnValue({ success: true, data: { body: 'Salom' } })
+    vi.mocked(dbModule.prisma.conversation.findFirst).mockImplementation((async (args: { where: { contactId?: string } }) =>
+      args.where.contactId === 'contact-123' ? { id: 'conv-contact' } : null) as never)
+    vi.mocked(dbModule.prisma.message.create).mockResolvedValue({ id: 'message-1' } as never)
+
+    await runAction({ ...mockAction, id: 'message-1', type: 'send_message', configJson: {} }, mockContext)
+
+    const fallbackWhere = vi.mocked(dbModule.prisma.conversation.findFirst).mock.calls[1]?.[0]?.where
+    expect(fallbackWhere).toMatchObject({ workspaceId: 'ws-123', deletedAt: null, blockedAt: null })
+    expect(outboundModule.enqueueOutboundMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-contact', messageId: 'message-1' })
+    )
+  })
+
+  it('answers in the chat that triggered the robot, not in the chat linked to the deal', async () => {
+    const schemasModule = await import('../server/automations/schemas') as MockedSchemasModule
+    const dbModule = await import('../server/db')
+    const outboundModule = await import('../server/outbound')
+
+    schemasModule.actionConfigSchemas.send_message.safeParse.mockReturnValue({ success: true, data: { body: 'Salom' } })
+    vi.mocked(dbModule.prisma.conversation.findFirst).mockImplementation((async (args: { where: { id?: string } }) =>
+      ({ id: args.where.id ?? 'conv-linked' })) as never)
+    vi.mocked(dbModule.prisma.message.create).mockResolvedValue({ id: 'message-2' } as never)
+
+    await runAction(
+      { ...mockAction, id: 'message-2', type: 'send_message', configJson: {} },
+      {
+        ...mockContext,
+        ctx: { workspaceId: 'ws-123', conversationId: 'conv-trigger', event: mockContext.ctx.event },
+      } as AutomationContext
+    )
+
+    expect(vi.mocked(dbModule.prisma.conversation.findFirst).mock.calls[0]?.[0]?.where).toMatchObject({
+      id: 'conv-trigger',
+      workspaceId: 'ws-123',
+      blockedAt: null,
+    })
+    expect(outboundModule.enqueueOutboundMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ conversationId: 'conv-trigger', messageId: 'message-2' })
     )
   })
 
@@ -659,7 +896,7 @@ describe('Automations Actions', () => {
     })
 
     expect(schemasModule.actionConfigSchemas.send_notification.safeParse).not.toHaveBeenCalled()
-    expect(vi.mocked(dbModule.prisma.notification.createMany)).not.toHaveBeenCalled()
+    expect(vi.mocked(dbModule.prisma.notification.createManyAndReturn)).not.toHaveBeenCalled()
   })
 
   it('skips delayed continuation when the deal re-entered the stage', async () => {
@@ -691,7 +928,7 @@ describe('Automations Actions', () => {
       expectedStageChangedAt: '2026-10-01T10:00:00.000Z',
     })
 
-    expect(vi.mocked(dbModule.prisma.notification.createMany)).not.toHaveBeenCalled()
+    expect(vi.mocked(dbModule.prisma.notification.createManyAndReturn)).not.toHaveBeenCalled()
   })
 })
 

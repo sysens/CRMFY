@@ -33,9 +33,10 @@ import { PrismaClient } from "@prisma/client"
 import {
   PrismaClientInitializationError,
   PrismaClientKnownRequestError,
-} from "@prisma/client/runtime/library"
-import { withOptimize } from "@prisma/extension-optimize"
+} from "@prisma/client/runtime/client"
 import { logger } from "../logger"
+import { createPgAdapter } from "./adapter"
+import { isDatabaseConnectionFailure } from "./connection-errors"
 
 declare global {
   var __prisma: PrismaClient | undefined
@@ -88,9 +89,6 @@ const RETRY_CONFIG = {
 
 const ENV = process.env.NODE_ENV || "development"
 const IS_PRODUCTION = ENV === "production"
-const FORCE_PGBOUNCER =
-  process.env.DATABASE_USE_PGBOUNCER === "1" ||
-  process.env.DATABASE_USE_PGBOUNCER === "true"
 
 function databaseUrlLooksNeon(value?: string | null): boolean {
   return typeof value === "string" && value.toLowerCase().includes("neon.tech")
@@ -209,9 +207,11 @@ function canAttemptRequest(): boolean {
 }
 
 function isRetryableError(error: unknown): boolean {
+  if (isDatabaseConnectionFailure(error)) return true
+  if (error instanceof Error && isDatabasePoolPressureError(error)) return true
+
   if (error instanceof PrismaClientKnownRequestError) {
-    const retryableCodes = ['P1001', 'P1002', 'P1008', 'P1017', 'P2024']
-    return retryableCodes.includes(error.code)
+    return false
   }
 
   if (error instanceof PrismaClientInitializationError) {
@@ -225,6 +225,7 @@ function isRetryableError(error: unknown): boolean {
       'ETIMEDOUT',
       'ECONNRESET',
       'ENOTFOUND',
+      'EAI_AGAIN',
       'socket hang up',
       'connect ECONNREFUSED',
       'Too many connections',
@@ -242,7 +243,10 @@ export function isDatabasePoolPressureError(error: Error): boolean {
     message.includes("Unable to check out process from the pool") ||
     message.includes("Connection pool timeout") ||
     message.includes("Timed out fetching a new connection") ||
+    message.includes("timeout exceeded when trying to connect") ||
     message.includes("Too many connections") ||
+    message.includes("Too many database connections opened") ||
+    message.includes("too many clients already") ||
     message.includes("remaining connection slots are reserved")
   )
 }
@@ -330,7 +334,7 @@ export async function withRetry<T>(
   throw lastError
 }
 
-function buildConnectionUrl(isReadReplica = false): string {
+function getDatabaseUrl(isReadReplica = false): string {
   const baseUrl = isReadReplica
     ? process.env.DATABASE_READ_REPLICA_URL || process.env.DATABASE_URL
     : RUNTIME_SERVICE_NAME === "migrate"
@@ -351,38 +355,7 @@ function buildConnectionUrl(isReadReplica = false): string {
     }
   }
 
-  const url = new URL(baseUrl)
-  url.searchParams.set("connection_limit", String(POOL_CONFIG.connectionLimit))
-  url.searchParams.set("pool_timeout", String(POOL_CONFIG.poolTimeout))
-  url.searchParams.set("connect_timeout", String(POOL_CONFIG.connectTimeout))
-
-  const explicitSslMode = process.env.DATABASE_SSLMODE?.trim()
-  if (!url.searchParams.has("sslmode")) {
-    const hostname = url.hostname.toLowerCase()
-    const isLoopbackHost =
-      hostname === "localhost" ||
-      hostname === "127.0.0.1" ||
-      hostname === "::1"
-    const isLocalServiceHost =
-      !hostname.includes(".") || hostname.endsWith(".local") || hostname.endsWith(".internal")
-
-    if (explicitSslMode) {
-      url.searchParams.set("sslmode", explicitSslMode)
-    } else if (!isLoopbackHost && !isLocalServiceHost) {
-      url.searchParams.set("sslmode", "require")
-    }
-  }
-
-  const shouldUsePgbouncer =
-    RUNTIME_SERVICE_NAME !== "migrate" &&
-    (FORCE_PGBOUNCER || databaseUrlLooksPooled(baseUrl))
-
-  if (shouldUsePgbouncer) {
-    url.searchParams.set("pgbouncer", "true")
-    url.searchParams.set("statement_cache_size", "0")
-  }
-
-  return url.toString()
+  return baseUrl
 }
 
 async function warmupConnection(client: PrismaClient): Promise<void> {
@@ -442,9 +415,12 @@ function ensureProductionWarmupInterval(client: PrismaClient): void {
 }
 
 const createPrismaClient = (isReadReplica = false): PrismaClient => {
-  const connectionUrl = buildConnectionUrl(isReadReplica)
-
-  const baseClient = new PrismaClient({
+  const client = new PrismaClient({
+    adapter: createPgAdapter(getDatabaseUrl(isReadReplica), {
+      max: POOL_CONFIG.connectionLimit,
+      // pg has one timer for both waiting in the queue and connecting
+      connectionTimeoutMillis: Math.max(POOL_CONFIG.poolTimeout, POOL_CONFIG.connectTimeout) * 1000,
+    }),
     log: IS_PRODUCTION
       ? [{ level: "error", emit: "stdout" }]
       : [
@@ -452,45 +428,23 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
           { level: "error", emit: "event" },
           { level: "warn", emit: "stdout" },
         ],
-    datasources: {
-      db: { url: connectionUrl },
-    },
   })
 
   if (!IS_PRODUCTION) {
-    baseClient.$on("error", (e: PrismaErrorLogEvent) => {
+    client.$on("error", (e: PrismaErrorLogEvent) => {
       const msg = e.message ?? ""
       if (/Connection.*Closed|kind:\s*Closed|Error in PostgreSQL connection/.test(msg)) return
       logger.error({ message: msg }, "Prisma error")
     })
   }
 
-  // Optimize extension faqat production API jarayonida yoqiladi.
-  // Development (bun run dev) da Turbopack/HMR + tracing context farqlari sabab
-  // prisma extension "span is expected" xatolari berishi mumkin.
-  const optimizeApiKey = process.env.OPTIMIZE_API_KEY
-  const isWorker = process.env.CRMFY_WORKER === "1"
-  const optimizeExplicitlyEnabled =
-    process.env.PRISMA_OPTIMIZE_ENABLED === "1" ||
-    process.env.PRISMA_OPTIMIZE_ENABLED === "true"
-  const shouldUseOptimize =
-    Boolean(optimizeApiKey) &&
-    !isWorker &&
-    IS_PRODUCTION &&
-    optimizeExplicitlyEnabled
-
-  let client: PrismaClient = baseClient
-  if (shouldUseOptimize && optimizeApiKey) {
-    client = baseClient.$extends(withOptimize({ apiKey: optimizeApiKey })) as PrismaClient
-  }
-
-  attachSlowQueryLogger(baseClient)
+  attachSlowQueryLogger(client)
   if (!isReadReplica) {
-    ensureProductionWarmupInterval(baseClient)
+    ensureProductionWarmupInterval(client)
   }
 
-  baseClient
-    .$connect()
+  // With a driver adapter $connect() opens no connection, so only a query shows that the database answers.
+  client.$queryRaw`SELECT 1`
     .then(() => {
       logger.info({
         isReadReplica,
@@ -500,7 +454,7 @@ const createPrismaClient = (isReadReplica = false): PrismaClient => {
         serviceName: POOL_CONFIG.serviceName,
         isServerless: IS_SERVERLESS,
       }, `Database ${isReadReplica ? "(read replica) " : ""}connected successfully`)
-      if (!isReadReplica) warmupConnection(baseClient)
+      if (!isReadReplica) warmupConnection(client)
     })
     .catch((err: Error) => {
       logger.error({ err }, `Failed to connect to database${isReadReplica ? " (read replica)" : ""}`)
@@ -619,14 +573,8 @@ if (typeof process !== "undefined") {
 
     // `once`: async cleanup event loop'ni qayta uyg'otadi va beforeExit yana chaqiriladi,
     // `on` bilan skriptlar hech qachon tugamaydi.
+    // SIGINT/SIGTERM bu yerda ushlanmaydi: jarayonni uning egasi (Next.js, worker, xizmatlar)
+    // bajarilayotgan ishlar tugagach to'xtatadi.
     process.once("beforeExit", cleanup)
-    process.on("SIGINT", async () => {
-      await cleanup()
-      process.exit(0)
-    })
-    process.on("SIGTERM", async () => {
-      await cleanup()
-      process.exit(0)
-    })
   }
 }

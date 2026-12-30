@@ -3,8 +3,11 @@ import { describe, expect, it } from 'vitest'
 import {
   appendLeadColumnPage,
   applyLeadCardUpdate,
+  applyLeadColumnTotals,
   buildLeadBoardColumns,
   commitLeadColumnMove,
+  loadAllLeadBoardColumns,
+  returnLeadToColumn,
   type LeadBoardColumn,
   type LeadBoardStatusMeta,
 } from '../lead-board-state'
@@ -72,6 +75,49 @@ describe('buildLeadBoardColumns', () => {
     )
     expect(column.hasMore).toBe(false)
     expect(column.nextCursor).toBeNull()
+  })
+})
+
+describe('loadAllLeadBoardColumns', () => {
+  const firstPage = {
+    statuses,
+    leads: [
+      { id: 'a', status: 'NEW' },
+      { id: 'b', status: 'NEW' },
+      { id: 'c', status: 'CONTACTED' },
+    ],
+  }
+
+  it('follows the cursor of every column until its last page', async () => {
+    const requests: Record<string, string>[] = []
+    const columns = await loadAllLeadBoardColumns<TestLead>(async (params) => {
+      requests.push(params)
+      if (!params.cursor) return firstPage
+      const isLast = params.cursor === 'c-new-2'
+      return {
+        statuses: [{ ...statuses[0], total: 4, hasMore: !isLast, nextCursor: isLast ? null : 'c-new-2' }],
+        leads: [{ id: isLast ? 'e' : 'd', status: 'NEW' }],
+      }
+    })
+
+    expect(requests).toEqual([
+      {},
+      { status: 'NEW', cursor: 'c-new' },
+      { status: 'NEW', cursor: 'c-new-2' },
+    ])
+    expect(summary(columns)).toEqual([
+      { id: 'NEW', ids: ['a', 'b', 'd', 'e'], total: 4 },
+      { id: 'CONTACTED', ids: ['c'], total: 1 },
+      { id: 'CONVERTED', ids: [], total: 0 },
+    ])
+  })
+
+  it('rejects instead of returning a partial list when a column page is missing', async () => {
+    await expect(
+      loadAllLeadBoardColumns<TestLead>(async (params) =>
+        params.cursor ? { statuses: [], leads: [] } : firstPage
+      )
+    ).rejects.toThrow()
   })
 })
 
@@ -175,5 +221,36 @@ describe('commitLeadColumnMove', () => {
       { id: 'NEW', ids: ['b'], total: 2 },
       { id: 'CONTACTED', ids: ['a', 'c'], total: 2 },
     ])
+  })
+})
+
+describe('applyLeadColumnTotals', () => {
+  it('takes totals from the server without touching the loaded cards', () => {
+    const columns = applyLeadColumnTotals(board(), [
+      { id: 'NEW', name: 'Yangi', color: '#000', total: 2 },
+      { id: 'CONTACTED', name: 'Aloqa', color: '#000', total: 5 },
+    ])
+    expect(summary(columns)).toEqual([
+      { id: 'NEW', ids: ['a', 'b'], total: 2 },
+      { id: 'CONTACTED', ids: ['c'], total: 5 },
+      { id: 'CONVERTED', ids: [], total: 0 },
+    ])
+  })
+})
+
+describe('returnLeadToColumn', () => {
+  it('puts back only the dragged card and keeps later changes of other cards', () => {
+    const origin = { leadId: 'a', columnId: 'NEW', index: 0 }
+    const movedOther = commitLeadColumnMove(commitLeadColumnMove(board(), 'a', 'NEW', 'CONTACTED'), 'b', 'NEW', 'CONTACTED')
+    const columns = returnLeadToColumn(movedOther, origin)
+
+    expect(columns[0].leads).toEqual([{ id: 'a', status: 'NEW' }])
+    expect(columns[1].leads.map((lead) => lead.id)).toEqual(['b', 'c'])
+  })
+
+  it('changes nothing when the card is in place or already gone', () => {
+    const columns = board()
+    expect(returnLeadToColumn(columns, { leadId: 'b', columnId: 'NEW', index: 1 })).toBe(columns)
+    expect(returnLeadToColumn(columns, { leadId: 'x', columnId: 'NEW', index: 0 })).toBe(columns)
   })
 })

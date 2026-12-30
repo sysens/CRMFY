@@ -10,27 +10,42 @@ import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-aler
 import { handleSendCode } from "@/lib/server/telegram/auth/handlers/send-code"
 import { handleVerifyCode } from "@/lib/server/telegram/auth/handlers/verify-code"
 import { handleVerify2FA } from "@/lib/server/telegram/auth/handlers/verify-2fa"
-import { Role } from "@/lib/shared/workspace-role"
+import { abandonPendingTelegramLogin } from "@/lib/server/telegram/auth/handlers/utils"
+import { findTelegramAccountByIdForUser } from "@/lib/server/telegram-accounts"
+
+const INVALID_REQUEST = "So'rov ma'lumotlari noto'g'ri"
+const INVALID_PHONE = "Telefon raqam noto'g'ri. Masalan: +998901234567"
+const INVALID_CODE = "Tasdiqlash kodini to'liq kiriting"
+const INVALID_PASSWORD = "Parolni kiriting"
 
 const sendCodeSchema = z.object({
   step: z.literal("send_code"),
-  phone: z.string().min(5),
+  phone: z
+    .string({ error: INVALID_PHONE })
+    .refine((value) => value.replace(/\D/g, "").length >= 5, INVALID_PHONE),
   name: z.string().trim().min(1).max(100).optional(),
 })
 
 const verifyCodeSchema = z.object({
   step: z.literal("verify_code"),
   channelAccountId: z.string(),
-  code: z.string().min(4).max(10),
+  code: z.string({ error: INVALID_CODE }).min(4, INVALID_CODE).max(10, INVALID_CODE),
 })
 
 const verify2FASchema = z.object({
   step: z.literal("verify_2fa"),
   channelAccountId: z.string(),
-  password: z.string().min(1),
+  password: z.string({ error: INVALID_PASSWORD }).min(1, INVALID_PASSWORD),
 })
 
-const connectSchema = z.union([sendCodeSchema, verifyCodeSchema, verify2FASchema])
+const cancelSchema = z.object({
+  step: z.literal("cancel"),
+  channelAccountId: z.string(),
+})
+
+const connectSchema = z.discriminatedUnion("step", [sendCodeSchema, verifyCodeSchema, verify2FASchema, cancelSchema], {
+  error: INVALID_REQUEST,
+})
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
@@ -49,7 +64,10 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null)
   const parsed = connectSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json(
+      { error: parsed.error.issues[0]?.message ?? INVALID_REQUEST, issues: parsed.error.flatten() },
+      { status: 400 }
+    )
   }
 
   const workspaceId = auth.workspace.id
@@ -60,7 +78,7 @@ export async function POST(req: NextRequest) {
       name: parsed.data.name,
       workspaceId,
       userId: auth.user.id,
-      claimLegacyAccount: auth.membership.role === Role.admin,
+      canUseColleagueAccount: await hasIntegrationSettingsAccessForAuth(auth, "edit"),
     })
 
     if (!result.success) {
@@ -76,6 +94,15 @@ export async function POST(req: NextRequest) {
       channelAccountId: result.channelAccountId,
       message: result.message,
     })
+  }
+
+  if (parsed.data.step === "cancel") {
+    const account = await findTelegramAccountByIdForUser(workspaceId, auth.user.id, parsed.data.channelAccountId)
+    if (!account) {
+      return NextResponse.json({ error: "Telegram akkaunt topilmadi" }, { status: 404 })
+    }
+    await abandonPendingTelegramLogin(account.id)
+    return NextResponse.json({ success: true, step: "cancelled" })
   }
 
   if (parsed.data.step === "verify_code") {

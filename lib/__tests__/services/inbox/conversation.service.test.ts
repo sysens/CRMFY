@@ -14,6 +14,7 @@ const getCachedConversationListMeta = vi.fn(
 const getCachedUnreadConversationCount = vi.fn()
 const findConversationPermissionRecord = vi.fn()
 const updateConversationUnreadState = vi.fn()
+const updateConversationLinks = vi.fn()
 const invalidateConversationsCache = vi.fn()
 const broadcastConversationUpdated = vi.fn()
 const broadcastRealtime = vi.fn()
@@ -27,6 +28,7 @@ vi.mock("@/lib/server/services/conversation.repository", () => ({
   countConversationTotals,
   findConversationPermissionRecord,
   updateConversationUnreadState,
+  updateConversationLinks,
 }))
 
 vi.mock("@/lib/server/cache/workspace-cache", () => ({
@@ -159,6 +161,40 @@ describe("conversation service access", () => {
     expect(result.contact?.avatarUrl).toBe("/avatar.png")
   })
 
+  it("does not show a deal or lead from the trash as linked", async () => {
+    hasPermissionForAuth.mockResolvedValue(true)
+    const row = {
+      id: "conv-1",
+      externalChatId: "chat-1",
+      unreadCount: 0,
+      lastMessageAt: null,
+      assignedUserId: null,
+      archivedAt: null,
+      blockedAt: null,
+      channelAccount: { id: "chan-1", name: "Inbox", provider: "whatsapp", userId: null },
+      contact: null,
+      messages: [],
+      lead: { id: "lead-1", title: "Lid", deletedAt: null },
+      deal: { id: "deal-1", title: "Deal", deletedAt: new Date() },
+    }
+    findConversationDetail.mockResolvedValue(row)
+    getCachedConversations.mockResolvedValue({ conversations: [row], nextCursor: null })
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    const detail = await conversationService.getConversation(createAuth("agent-1"), "conv-1")
+    const { conversations } = await conversationService.listConversations(createAuth("agent-1"), {
+      limit: 50,
+      unreadOnly: false,
+      includeArchived: false,
+      includeStatus: false,
+    })
+
+    for (const item of [detail, conversations[0]]) {
+      expect(item.deal).toBeNull()
+      expect(item.lead?.id).toBe("lead-1")
+    }
+  })
+
   it("counts unread conversations with the same centralized scope used by the list", async () => {
     hasPermissionForAuth.mockResolvedValue(false)
     findWorkspaceInboxRoutingMode.mockResolvedValue("centralized")
@@ -222,6 +258,59 @@ describe("conversation service access", () => {
     expect(findAvailableConversationProviders).toHaveBeenCalledWith(
       expect.not.objectContaining({ channelAccount: { provider: Provider.telegram } })
     )
+  })
+
+  it("searches the list and counts inside the user's scope without shrinking provider options", async () => {
+    hasPermissionForAuth.mockResolvedValue(false)
+    findWorkspaceInboxRoutingMode.mockResolvedValue("per_user")
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    await conversationService.listConversations(createAuth("agent-1"), {
+      limit: 100,
+      q: "+998 90 123-45-67",
+      unreadOnly: false,
+      includeArchived: false,
+      includeStatus: false,
+    })
+
+    expect(getCachedConversations).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({ q: "+998 90 123-45-67", restrictToCurrentUser: true }),
+      undefined,
+      100
+    )
+    const countWhere = countConversationTotals.mock.calls[0]?.[0]
+    // Scope'ning OR'i va qidiruvning OR'i bir-birini almashtirmasligi kerak
+    expect(countWhere.OR).toEqual(expect.arrayContaining([expect.objectContaining({ assignedUserId: "agent-1" })]))
+    expect(countWhere.AND).toEqual([
+      expect.objectContaining({ OR: expect.arrayContaining([{ externalChatId: { contains: "998901234567" } }]) }),
+    ])
+    expect(findAvailableConversationProviders).toHaveBeenCalledWith(
+      expect.not.objectContaining({ AND: expect.anything() })
+    )
+  })
+
+  it("lists only blocked chats, archived ones included, when blockedOnly is set", async () => {
+    hasPermissionForAuth.mockResolvedValue(true)
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    await conversationService.listConversations(createAuth("agent-1"), {
+      limit: 100,
+      blockedOnly: true,
+      unreadOnly: false,
+      includeArchived: false,
+      includeStatus: false,
+    })
+
+    expect(getCachedConversations).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({ blockedOnly: true }),
+      undefined,
+      100
+    )
+    const countWhere = countConversationTotals.mock.calls[0]?.[0]
+    expect(countWhere.blockedAt).toEqual({ not: null })
+    expect(countWhere).not.toHaveProperty("archivedAt")
   })
 
   it("allows ChannelAccountMember users to open unassigned chats in per_user mode", async () => {
@@ -335,5 +424,25 @@ describe("conversation service access", () => {
     )
     expect(broadcastConversationUpdated).toHaveBeenCalledWith("ws-1", "conv-1", { unreadCount: 1 })
     expect(result).toEqual({ provider: "whatsapp", readApplied: true, unreadCount: 1 })
+  })
+
+  it("drops the cached chat list only after the contact link is saved and tells the other operators", async () => {
+    hasPermissionForAuth.mockResolvedValue(true)
+    findConversationPermissionRecord.mockResolvedValue({
+      id: "conv-1",
+      assignedUserId: "agent-1",
+      channelAccount: { id: "chan-1", provider: "telegram", userId: "agent-1", members: [] },
+    })
+    updateConversationLinks.mockResolvedValue({ id: "conv-1", contact: { id: "contact-1" }, deal: null })
+
+    const { conversationService } = await import("@/lib/server/services/conversation.service")
+    const result = await conversationService.linkConversation(createAuth("agent-1"), "conv-1")
+
+    expect(result.id).toBe("conv-1")
+    expect(broadcastConversationUpdated).toHaveBeenCalledWith("ws-1", "conv-1", { contactId: "contact-1", dealId: null })
+    expect(invalidateConversationsCache).toHaveBeenCalledWith("ws-1")
+    expect(updateConversationLinks.mock.invocationCallOrder[0]).toBeLessThan(
+      invalidateConversationsCache.mock.invocationCallOrder[0]
+    )
   })
 })

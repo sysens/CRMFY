@@ -1,16 +1,16 @@
 /**
- * Salary service — har bir hodimning kunlik/oylik maoshini real-time
+ * Salary service — har bir xodimning kunlik/oylik maoshini real-time
  * hisoblaydi. Manbaalar:
  *   - SalaryConfig (base monthly, ish vaqti)
  *   - SalaryAdjustment (penalty / commission / bonus / daily accrual)
  *   - PresenceLog (kech kelganligini aniqlash uchun)
  *
- * Bu yerda DB'ga yozish yo'q — faqat read-only summa hisoblaymiz.
- * Daily accrual va penalty yozish workers/jobs/salary-daily-accrual.ts
- * va workers/jobs/salary-attendance-check.ts ga tegishli.
+ * SalaryAdjustment yozuvlarini (daily accrual va penalty) salary-tasks.ts yaratadi.
  */
 
 import { prisma } from "@/lib/server/db"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
+import { processDailySalaryAccrual, toWorkDay } from "@/lib/server/services/salary-tasks"
 
 export interface PenaltyRulePayload {
   id: string
@@ -30,6 +30,8 @@ export interface SalaryAdjustmentPayload {
 }
 
 export interface SalarySnapshot {
+  /** false — xodimga oylik belgilanmagan, dashboard kartasi ko'rsatilmaydi */
+  configured: boolean
   currency: string
   baseMonthlyCents: number
   accruedDailyCents: number
@@ -43,14 +45,6 @@ export interface SalarySnapshot {
   workEndTime: string
 }
 
-function startOfMonth(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-}
-
-function startOfDay(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
-}
-
 function bigIntToNumber(value: bigint | number): number {
   return typeof value === "bigint" ? Number(value) : value
 }
@@ -60,9 +54,8 @@ export async function getSalarySnapshot(params: {
   userId: string
   now?: Date
 }): Promise<SalarySnapshot> {
-  const now = params.now ?? new Date()
-  const monthStart = startOfMonth(now)
-  const dayStart = startOfDay(now)
+  const dayStart = toWorkDay(params.now ?? new Date(), await getWorkspaceTimeZone(params.workspaceId))
+  const monthStart = new Date(Date.UTC(dayStart.getUTCFullYear(), dayStart.getUTCMonth(), 1))
 
   const [config, monthAdjustments, todayAdjustments] = await Promise.all([
     prisma.salaryConfig.findUnique({
@@ -123,6 +116,7 @@ export async function getSalarySnapshot(params: {
     accruedDailyCents + totalCommissionsCents + totalBonusesCents + totalPenaltiesCents
 
   return {
+    configured: Boolean(config),
     currency: config?.currency ?? "UZS",
     baseMonthlyCents,
     accruedDailyCents,
@@ -153,6 +147,85 @@ function adjustmentToPayload(adj: {
   }
 }
 
+export interface SalaryConfigPayload {
+  baseMonthlyCents: number
+  workStartTime: string
+  workEndTime: string
+  /** ISO hafta kunlari: 1 — dushanba, 7 — yakshanba */
+  workDays: number[]
+}
+
+export interface SalaryMemberPayload {
+  userId: string
+  name: string
+  config: SalaryConfigPayload | null
+}
+
+function configToPayload(config: {
+  baseMonthlyCents: bigint
+  workStartTime: string
+  workEndTime: string
+  workDaysJson: unknown
+}): SalaryConfigPayload {
+  return {
+    baseMonthlyCents: bigIntToNumber(config.baseMonthlyCents),
+    workStartTime: config.workStartTime,
+    workEndTime: config.workEndTime,
+    workDays: Array.isArray(config.workDaysJson) ? config.workDaysJson : [1, 2, 3, 4, 5],
+  }
+}
+
+export async function listSalaryConfigs(workspaceId: string): Promise<SalaryMemberPayload[]> {
+  const [members, configs] = await Promise.all([
+    prisma.workspaceMember.findMany({
+      where: { workspaceId },
+      select: { userId: true, user: { select: { name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    prisma.salaryConfig.findMany({ where: { workspaceId } }),
+  ])
+  const configByUser = new Map(configs.map((config) => [config.userId, configToPayload(config)]))
+
+  return members.map((member) => ({
+    userId: member.userId,
+    name: member.user.name || member.user.email,
+    config: configByUser.get(member.userId) ?? null,
+  }))
+}
+
+/** Xodim workspace a'zosi bo'lmasa null qaytaradi. */
+export async function upsertSalaryConfig(
+  params: { workspaceId: string; userId: string } & SalaryConfigPayload
+): Promise<SalaryConfigPayload | null> {
+  const key = { workspaceId: params.workspaceId, userId: params.userId }
+  const member = await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: key }, select: { id: true } })
+  if (!member) return null
+
+  // O'tgan kunlar eski shartlar bilan yopiladi — yangi oylik va jadval bugundan kuchga kiradi
+  await processDailySalaryAccrual(new Date(), key)
+
+  // Valyuta doim UZS (ustun standarti): shtraf summalari so'mda kiritiladi va shu hisobdan ayriladi
+  const data = {
+    baseMonthlyCents: BigInt(params.baseMonthlyCents),
+    workStartTime: params.workStartTime,
+    workEndTime: params.workEndTime,
+    workDaysJson: params.workDays,
+  }
+  const config = await prisma.salaryConfig.upsert({
+    where: { workspaceId_userId: key },
+    update: data,
+    create: { ...key, ...data },
+  })
+  return configToPayload(config)
+}
+
+export async function deleteSalaryConfig(workspaceId: string, userId: string): Promise<boolean> {
+  // Worker hali yopib ulgurmagan ish kunlari sozlama bilan birga yo'qolmasin
+  await processDailySalaryAccrual(new Date(), { workspaceId, userId })
+  const { count } = await prisma.salaryConfig.deleteMany({ where: { workspaceId, userId } })
+  return count > 0
+}
+
 /**
  * Workspace bo'yicha barcha PenaltyRule'larni qaytaradi. Hech qaysisi
  * yo'q bo'lsa, default to'plamni avtomatik yaratadi.
@@ -180,19 +253,20 @@ export async function getPenaltyRules(workspaceId: string): Promise<PenaltyRuleP
     label: string
     amountCents: bigint
     thresholdMinutes: number | null
+    enabled: boolean
   }> = [
-    { code: "LATE_5MIN", label: "5+ daqiqa kech kelish", amountCents: BigInt(2_000_000), thresholdMinutes: 5 },
-    { code: "LATE_15MIN", label: "15+ daqiqa kech kelish", amountCents: BigInt(5_000_000), thresholdMinutes: 15 },
-    { code: "LATE_30MIN", label: "30+ daqiqa kech kelish", amountCents: BigInt(10_000_000), thresholdMinutes: 30 },
-    { code: "ABSENT", label: "Ishga kelmaslik", amountCents: BigInt(50_000_000), thresholdMinutes: null },
-    { code: "EARLY_LEAVE", label: "Erta ketish", amountCents: BigInt(5_000_000), thresholdMinutes: null },
+    { code: "LATE_5MIN", label: "5+ daqiqa kech kelish", amountCents: BigInt(2_000_000), thresholdMinutes: 5, enabled: true },
+    { code: "LATE_15MIN", label: "15+ daqiqa kech kelish", amountCents: BigInt(5_000_000), thresholdMinutes: 15, enabled: true },
+    { code: "LATE_30MIN", label: "30+ daqiqa kech kelish", amountCents: BigInt(10_000_000), thresholdMinutes: 30, enabled: true },
+    // Bayram va ta'til kunlari tizimga noma'lum — bu ikkisini administrator ongli ravishda yoqadi
+    { code: "ABSENT", label: "Ishga kelmaslik", amountCents: BigInt(50_000_000), thresholdMinutes: null, enabled: false },
+    { code: "EARLY_LEAVE", label: "Erta ketish", amountCents: BigInt(5_000_000), thresholdMinutes: null, enabled: false },
   ]
 
   await prisma.penaltyRule.createMany({
     data: defaults.map((rule) => ({
       ...rule,
       workspaceId,
-      enabled: true,
     })),
     skipDuplicates: true,
   })

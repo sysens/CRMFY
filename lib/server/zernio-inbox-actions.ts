@@ -40,17 +40,24 @@ export async function sendZernioConversationMessage(input: {
   mediaUrl: string | null
   mediaType: string | null
   replyTo?: string
+  /** Bir xil kalit bilan takror yuborish mijozga ikkinchi xabarni jo'natmaydi. */
+  idempotencyKey: string
 }): Promise<ZernioSendMessageResponse | null> {
   const config = getZernioChannelConfig(input.account)
   if (!config) return null
 
-  return sendInboxMessage(config.apiKey, input.conversationId, {
-    accountId: config.accountId,
-    message: input.text.trim() || undefined,
-    attachmentUrl: input.mediaUrl ?? undefined,
-    attachmentType: input.mediaUrl ? inferAttachmentType(input.mediaType) : undefined,
-    replyTo: input.replyTo,
-  })
+  return sendInboxMessage(
+    config.apiKey,
+    input.conversationId,
+    {
+      accountId: config.accountId,
+      message: input.text.trim() || undefined,
+      attachmentUrl: input.mediaUrl ?? undefined,
+      attachmentType: input.mediaUrl ? inferAttachmentType(input.mediaType) : undefined,
+      replyTo: input.replyTo,
+    },
+    input.idempotencyKey
+  )
 }
 
 export async function uploadZernioMediaFile(input: {

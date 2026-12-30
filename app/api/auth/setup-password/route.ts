@@ -17,7 +17,7 @@ import { getIP, rateLimit, resolveRateLimitOnError } from "@/lib/server/rate-lim
 
 const setupPasswordSchema = z.object({
   token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Kirish uchun havola noto'g'ri yoki yo'q."),
-  password: z.string().min(1, "Parol majburiy").max(128),
+  password: z.string().min(1, "Parol majburiy").max(128, "Parol 128 ta belgidan oshmasligi kerak"),
 })
 
 const SETUP_PASSWORD_RATE_LIMIT = 10
@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   // token oladi va cookie o'rnatadi, shuning uchun CSRF boshqa auth route'lardagidek majburiy.
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
-    return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+    return NextResponse.json({ error: "CSRF token noto'g'ri. Sahifani yangilab, qayta urinib ko'ring." }, { status: 403 })
   }
 
   const ip = getIP(req)
@@ -57,7 +57,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = setupPasswordSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.errors[0]?.message || "Invalid body" }, { status: 400 })
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || "Kiritilgan ma'lumotlar noto'g'ri" }, { status: 400 })
   }
 
   const { token, password } = parsed.data
@@ -109,6 +109,7 @@ export async function POST(req: NextRequest) {
 
       const membership = await tx.workspaceMember.findFirst({
         where: { userId: onboardingToken.userId },
+        orderBy: { createdAt: "asc" },
       })
 
       const workspaceId = membership?.workspaceId ?? null

@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client"
 
 import type { AuthContext } from "../auth"
+import { apostrophesToLikeWildcard, phoneSearchDigits } from "../contact-search"
 import { prisma } from "../db"
 import { getWorkspaceLeadStageFilterIds } from "../lead-stages"
 import { hasPermissionForAuth } from "../permissions"
@@ -38,6 +39,7 @@ interface LeadSearchResult {
   id: string
   title: string | null
   name: string | null
+  phone: string | null
   email: string | null
   rank: number
 }
@@ -111,9 +113,7 @@ function sanitizeSearchQuery(query: string): string {
 }
 
 function sanitizeLikePattern(query: string): string {
-  return query
-    .replace(/[%_\\]/g, "")
-    .slice(0, 100)
+  return apostrophesToLikeWildcard(query.trim().slice(0, 100).replace(/[%_\\]/g, "\\$&"))
 }
 
 export async function searchContacts(
@@ -124,6 +124,8 @@ export async function searchContacts(
 ): Promise<SearchResult<ContactSearchResult>> {
   const searchQuery = sanitizeSearchQuery(query)
   const likePattern = `%${sanitizeLikePattern(query)}%`
+  const usernamePattern = `%${sanitizeLikePattern(query.trim().replace(/^@(?=.)/, ""))}%`
+  const phonePattern = `%${phoneSearchDigits(query) ?? sanitizeLikePattern(query)}%`
 
   if (!searchQuery) {
     return { items: [], total: 0 }
@@ -153,7 +155,17 @@ export async function searchContacts(
         @@ to_tsquery('simple', ${searchQuery})
         OR name ILIKE ${likePattern}
         OR email ILIKE ${likePattern}
-        OR phone ILIKE ${likePattern}
+        OR phone ILIKE ${phonePattern}
+        OR EXISTS (
+          SELECT 1 FROM "ContactIdentity" ci
+          WHERE ci."workspaceId" = "Contact"."workspaceId"
+            AND ci."contactId" = "Contact"."id"
+            AND (
+              ci."phone" ILIKE ${phonePattern}
+              OR ci."username" ILIKE ${usernamePattern}
+              OR ci."externalId" ILIKE ${likePattern}
+            )
+        )
       )
     ORDER BY rank DESC
     LIMIT ${safeLimit}
@@ -243,6 +255,14 @@ export async function searchTasks(
     WHERE
       "workspaceId" = ${workspaceId}
       AND "deletedAt" IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM "Lead" l
+        WHERE t."dealId" IS NULL AND l."id" = t."leadId" AND l."deletedAt" IS NOT NULL
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM "Contact" c
+        WHERE t."dealId" IS NULL AND t."leadId" IS NULL AND c."id" = t."contactId" AND c."deletedAt" IS NOT NULL
+      )
       ${ownerId
         ? Prisma.sql`AND (t."ownerId" = ${ownerId} OR EXISTS (
             SELECT 1 FROM "_TaskAssignees" ta WHERE ta."A" = t."id" AND ta."B" = ${ownerId}
@@ -271,6 +291,7 @@ export async function searchLeads(
 ): Promise<SearchResult<LeadSearchResult>> {
   const searchQuery = sanitizeSearchQuery(query)
   const likePattern = `%${sanitizeLikePattern(query)}%`
+  const phonePattern = `%${phoneSearchDigits(query) ?? sanitizeLikePattern(query)}%`
 
   if (!searchQuery) {
     return { items: [], total: 0 }
@@ -283,6 +304,7 @@ export async function searchLeads(
       id,
       title,
       name,
+      phone,
       email,
       ts_rank(
         setweight(to_tsvector('simple', COALESCE(name, '')), 'A') ||
@@ -305,6 +327,7 @@ export async function searchLeads(
         OR name ILIKE ${likePattern}
         OR title ILIKE ${likePattern}
         OR email ILIKE ${likePattern}
+        OR phone ILIKE ${phonePattern}
       )
     ORDER BY rank DESC
     LIMIT ${safeLimit}
@@ -327,9 +350,9 @@ export interface GlobalSearchResults {
 const NAVIGATION_ITEMS: ReadonlyArray<{ id: NavigationItemId; title: string; link: string }> = [
   { id: "nav-dashboard", title: "Dashboard", link: "/dashboard" },
   { id: "nav-deals", title: "Bitimlar", link: "/deals" },
-  { id: "nav-contacts", title: "Kontaktlar", link: "/contacts" },
-  { id: "nav-leads", title: "Leadlar", link: "/leads" },
-  { id: "nav-inbox", title: "Inbox", link: "/inbox" },
+  { id: "nav-contacts", title: "Mijozlar", link: "/contacts" },
+  { id: "nav-leads", title: "Lidlar", link: "/leads" },
+  { id: "nav-inbox", title: "Xabarlar", link: "/inbox" },
   { id: "nav-tasks", title: "Vazifalar", link: "/tasks" },
   { id: "nav-settings", title: "Sozlamalar", link: "/settings" },
   { id: "nav-analytics", title: "Analitika", link: "/analytics" },

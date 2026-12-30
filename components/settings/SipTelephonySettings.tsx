@@ -1,7 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
-import { CheckCircle, Key, Loader2, PhoneCall, RefreshCw, Trash2 } from "lucide-react"
+import { useCallback, useEffect, useState } from "react"
+import { CheckCircle, Copy, Key, Loader2, PhoneCall, RefreshCw, Trash2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/select"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 type SipCountryCode = "UZ" | "TR"
 type SipPbxType = "asterisk_ari" | "sipuni"
@@ -118,12 +119,34 @@ function createWebhookSecret(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
+type WebhookField = { id: string; label: string; value: string }
+
+/** PBX'ga kiritiladigan tayyor qiymatlar; secret keyin API orqali qaytarilmaydi. */
+function buildWebhookFields(pbxType: SipPbxType, accountId: string, secret: string): WebhookField[] {
+  const base = `${window.location.origin}/api/public/telephony`
+  if (pbxType === "sipuni") {
+    return [
+      {
+        id: "sip-webhook-url",
+        label: "Webhook URL",
+        value: `${base}/sipuni/webhook?${new URLSearchParams({ accountId, secret })}`,
+      },
+    ]
+  }
+  return [
+    { id: "sip-webhook-url", label: "Webhook URL", value: `${base}/sip/webhook` },
+    { id: "sip-webhook-auth", label: "Authorization header", value: `Bearer ${secret}` },
+    { id: "sip-webhook-account", label: "accountId (JSON body)", value: accountId },
+  ]
+}
+
 export function SipTelephonySettings() {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<SipAccount[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [connectError, setConnectError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -135,6 +158,8 @@ export function SipTelephonySettings() {
   const [phoneNumber, setPhoneNumber] = useState("")
   const [callerId, setCallerId] = useState("")
   const [webhookSecret, setWebhookSecret] = useState("")
+  const [webhookFields, setWebhookFields] = useState<WebhookField[] | null>(null)
+  const [copiedField, setCopiedField] = useState<string | null>(null)
 
   // Asterisk fields
   const [ariBaseUrl, setAriBaseUrl] = useState("")
@@ -149,12 +174,6 @@ export function SipTelephonySettings() {
   const [sipnumber, setSipnumber] = useState("")
   const [sipnumber2, setSipnumber2] = useState("")
 
-  const webhookUrl = useMemo(() => {
-    if (pbxType === "sipuni") {
-      return "/api/public/telephony/sipuni/webhook?accountId=<accountId>&secret=<webhookSecret>"
-    }
-    return "/api/public/telephony/sip/webhook"
-  }, [pbxType])
   const countryOption = getSipCountryOption(countryCode)
 
   const loadStatus = useCallback(async () => {
@@ -167,7 +186,7 @@ export function SipTelephonySettings() {
     setRefreshing(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/sip/status", { credentials: "include" })
+      const res = await fetchWithNetworkError("/api/integrations/sip/status", { credentials: "include" })
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "SIP statusini yuklashda xatolik")
@@ -184,7 +203,7 @@ export function SipTelephonySettings() {
   useEffect(() => {
     const loadMe = async () => {
       try {
-        const res = await fetch("/api/me", { credentials: "include" })
+        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = (await readJsonSafe(res)) as CurrentUserResponse
         if (res.ok) {
           const name = (body.user?.name || body.user?.email || "").trim()
@@ -233,10 +252,30 @@ export function SipTelephonySettings() {
     setEndpointTemplate(getSipCountryOption(value).endpointTemplate)
   }
 
+  const handleDialogOpenChange = (open: boolean) => {
+    // Ulanish javobi (xato yoki webhook qiymatlari) shu oynada ko'rsatiladi; Esc uni yashirib qo'ymasin.
+    if (connecting && !webhookFields) return
+    setDialogOpen(open)
+    if (!open) {
+      setWebhookFields(null)
+      setCopiedField(null)
+      setConnectError(null)
+    }
+  }
+
+  const handleCopy = async (field: WebhookField) => {
+    try {
+      await navigator.clipboard.writeText(field.value)
+      setCopiedField(field.id)
+    } catch (err) {
+      console.error("Webhook qiymatini nusxalashda xatolik", err)
+    }
+  }
+
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()
     setConnecting(true)
-    setError(null)
+    setConnectError(null)
     try {
       const commonBody = {
         pbxType,
@@ -272,11 +311,11 @@ export function SipTelephonySettings() {
       if (!res.ok) {
         throw new Error(responseBody.error || "SIP ulashda xatolik")
       }
+      setWebhookFields(buildWebhookFields(pbxType, responseBody.account.id, commonBody.webhookSecret))
       resetForm()
       await loadStatus()
-      setDialogOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "SIP ulashda xatolik")
+      setConnectError(err instanceof Error ? err.message : "SIP ulashda xatolik")
     } finally {
       setConnecting(false)
     }
@@ -321,22 +360,50 @@ export function SipTelephonySettings() {
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
-            <PhoneCall className="h-5 w-5 text-orange-500" />
+            <PhoneCall className="h-5 w-5 text-primary" />
             SIP / PBX telefoniya
           </CardTitle>
         </div>
-        <div className="flex items-center gap-2">
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <div className="flex flex-wrap items-center gap-2">
+          <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
             <DialogTrigger asChild>
               <Button size="sm">{accounts.length > 0 ? "Yana raqam ulash" : "Ulash"}</Button>
             </DialogTrigger>
             <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
               <DialogHeader>
-                <DialogTitle>SIP / PBX ulash</DialogTitle>
+                <DialogTitle>{webhookFields ? "Webhookni PBX'da sozlang" : "SIP / PBX ulash"}</DialogTitle>
                 <DialogDescription>
-                  Cloud PBX (Sipuni/Fonix) yoki o&apos;z Asterisk serveringizni ulang. Davlat raqamlari alohida akkaunt sifatida sozlanadi.
+                  {webhookFields
+                    ? "Raqam ulandi. Kiruvchi qo'ng'iroqlar CRM'ga tushishi uchun quyidagi qiymatlarni PBX sozlamalariga kiriting. Oyna yopilgach secret qayta ko'rsatilmaydi."
+                    : "Cloud PBX (Sipuni/Fonix) yoki o'z Asterisk serveringizni ulang. Davlat raqamlari alohida akkaunt sifatida sozlanadi."}
                 </DialogDescription>
               </DialogHeader>
+              {webhookFields ? (
+              <div className="space-y-4">
+                {webhookFields.map((field) => (
+                  <div key={field.id} className="space-y-2">
+                    <Label htmlFor={field.id}>{field.label}</Label>
+                    <div className="flex items-center gap-2">
+                      <Input id={field.id} value={field.value} readOnly className="font-mono text-xs" onFocus={(e) => e.target.select()} />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label={`${field.label}: ${copiedField === field.id ? "nusxalandi" : "nusxa olish"}`}
+                        onClick={() => void handleCopy(field)}
+                      >
+                        <Copy className="mr-2 h-4 w-4" /> {copiedField === field.id ? "Nusxalandi" : "Nusxa olish"}
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                <DialogFooter>
+                  <Button type="button" onClick={() => handleDialogOpenChange(false)}>
+                    Tayyor
+                  </Button>
+                </DialogFooter>
+              </div>
+              ) : (
               <form onSubmit={handleConnect} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="sip-pbx-type">PBX turi</Label>
@@ -449,13 +516,17 @@ export function SipTelephonySettings() {
                   </div>
                 </div>
                 <div className="rounded-md border border-border bg-neutral-200/40 dark:bg-neutral-800/40 p-3 text-xs text-neutral-500 dark:text-neutral-400">
-                  PBX webhook URL: <code>{webhookUrl}</code>
                   {pbxType === "sipuni"
-                    ? ". Sipuni dashboard'da Integratsiyalar bo'limiga shu URL'ni qo'ying."
-                    : ". PBX bu endpointga Authorization: Bearer <secret> bilan call event yuboradi."}
+                    ? "Webhook URL ulangandan keyin shu yerda ko'rsatiladi. Uni Sipuni dashboard'da Integratsiyalar bo'limiga qo'yasiz."
+                    : "Webhook URL, Authorization header va accountId ulangandan keyin shu yerda ko'rsatiladi. PBX call eventlarni shu URL'ga yuboradi."}
                 </div>
+                {connectError && (
+                  <p role="alert" className="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                    {connectError}
+                  </p>
+                )}
                 <DialogFooter>
-                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={connecting}>
+                  <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)} disabled={connecting}>
                     Bekor qilish
                   </Button>
                   <Button type="submit" disabled={connecting}>
@@ -464,12 +535,13 @@ export function SipTelephonySettings() {
                   </Button>
                 </DialogFooter>
               </form>
+              )}
             </DialogContent>
           </Dialog>
 
           {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
-          <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing}>
-            <RefreshCw className="mr-2 h-4 w-4" />
+          <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing} aria-label="Yangilash">
+            <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
       </CardHeader>
@@ -490,8 +562,8 @@ export function SipTelephonySettings() {
             {accounts.map((account) => (
               <div key={account.id} className="flex items-center justify-between rounded-md border border-border p-4">
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/10">
-                    <PhoneCall className="h-5 w-5 text-orange-500" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+                    <PhoneCall className="h-5 w-5 text-primary" />
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium text-neutral-950 dark:text-neutral-50">{account.name}</p>
@@ -500,8 +572,12 @@ export function SipTelephonySettings() {
                       {account.pbxType === "asterisk_ari" && account.ariBaseUrl ? ` · ${account.ariBaseUrl}` : ""}
                       {account.pbxType === "sipuni" && account.sipnumber ? ` · ext ${account.sipnumber}` : ""}
                     </p>
+                    <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
+                      ID: <code>{account.id}</code>
+                    </p>
                     <p className="flex items-center gap-1 text-xs text-orange-500">
-                      <CheckCircle className="h-3 w-3" /> {account.status}
+                      {account.status === "active" ? <CheckCircle className="h-3 w-3" /> : null}
+                      {account.status === "active" ? "Ulangan" : account.status}
                     </p>
                   </div>
                 </div>
@@ -509,6 +585,7 @@ export function SipTelephonySettings() {
                   variant="ghost"
                   size="sm"
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={`${account.name}: uzish`}
                   onClick={() => void handleDisconnect(account.id)}
                   disabled={deleting === account.id}
                 >

@@ -12,13 +12,19 @@
  *   qayta o'qishda parallel yaratilgan contact topiladi.
  */
 
+import { z } from "zod"
+
+import { isValidPhoneInput, normalizePhoneNumber } from "@/lib/shared/phone"
 import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { findContactByIdentifiers } from "@/lib/server/contacts"
 import { upsertCustomFieldValues, type CustomFieldValueInput } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { findLeadColumnId } from "@/lib/server/lead-columns"
+import { listLeadStages, normalizeLeadStageId } from "@/lib/server/lead-stages"
 import { logger } from "@/lib/server/logger"
+import { deriveLeadStatusFromStage, isClosedWebformStage, type WebformLeadStage } from "@/lib/server/webforms/lead-status"
 
 export type WebformPayloadValue = string | number | boolean | null
 
@@ -30,6 +36,19 @@ export interface WebformFieldDefinition {
 }
 
 const MAX_CUSTOM_FIELD_KEYS = 100
+
+const webformEmailSchema = z.string().trim().toLowerCase().email().max(255)
+
+/** Yaroqsiz email lidga yozilmaydi (keyin CRM uni qabul qilmaydi) — asl matn submission payload'ida qoladi. */
+export function parseWebformEmail(value: unknown): string | null {
+  const parsed = webformEmailSchema.safeParse(value)
+  return parsed.success ? parsed.data : null
+}
+
+/** Chala raqam ("12") saqlanmaydi: dedup shu raqam bo'yicha begona odamlarni bitta mijozga birlashtirardi. */
+export function parseWebformPhone(value: string | null, defaultCountry: string | null): string | null {
+  return value && isValidPhoneInput(value, { defaultCountry }) ? normalizePhoneNumber(value, { defaultCountry }) : null
+}
 
 /** fieldsJson (Json) ni xavfsiz parse qiladi — noto'g'ri elementlar tashlab yuboriladi. */
 export function parseWebformFields(fieldsJson: unknown): WebformFieldDefinition[] {
@@ -54,11 +73,78 @@ export function getConfiguredWebformFieldKeys(fieldsJson: unknown): Set<string> 
   return new Set(parseWebformFields(fieldsJson).map((field) => field.key))
 }
 
+export interface WebformLeadTarget {
+  status: string
+  /** Lid egasiz yaratiladi va operatorlarga navbat bilan beriladi */
+  distribute: boolean
+  createsDeal: boolean
+}
+
+/**
+ * Lid voronkasida lid o'z statusi bilan turadi, bitim yaratilmaydi: u bitimlar bo'limida ko'rinmaydi,
+ * statistikani buzadi va bosqichni o'chirishga to'sqinlik qiladi.
+ */
+export async function resolveWebformLeadTarget(webform: {
+  workspaceId: string
+  pipelineId: string
+  pipeline: { entityType: string; deletedAt: Date | null } | null
+  stage: (WebformLeadStage & { deletedAt: Date | null }) | null
+}): Promise<WebformLeadTarget> {
+  // Forma saqlangandan keyin bosqich yakuniyga aylantirilgan bo'lishi mumkin
+  const isStageClosed = webform.stage ? isClosedWebformStage(webform.stage) : false
+  if (webform.pipeline?.entityType !== "leads") {
+    // O'chirilgan voronkada bitim ham, uning bosqichidagi lid ham ko'rinmaydi — lid NEW ustuniga tushadi
+    const isPipelineDeleted = Boolean(webform.pipeline?.deletedAt)
+    const liveStage = isPipelineDeleted || webform.stage?.deletedAt || isStageClosed ? null : webform.stage
+    return { status: deriveLeadStatusFromStage(liveStage), distribute: false, createsDeal: !isPipelineDeleted }
+  }
+
+  const leadStages = await listLeadStages(webform.workspaceId, webform.pipelineId)
+  const chosenStatus = normalizeLeadStageId(webform.stage?.id) ?? "NEW"
+  // Yakuniy ustunga yangi lid tushmaydi, o'chirilgan ustun yoki voronkadagi lidni hech kim ko'rmaydi.
+  const canHoldLead =
+    !isStageClosed &&
+    !webform.pipeline.deletedAt &&
+    findLeadColumnId(leadStages, chosenStatus) !== null
+  const status = canHoldLead ? chosenStatus : "NEW"
+  const workspace = await prisma.workspace.findUnique({
+    where: { id: webform.workspaceId },
+    select: { inboxRoutingMode: true },
+  })
+  if (workspace?.inboxRoutingMode === "centralized") {
+    // Tarqatilgan lid NEW ustuniga tushadi, shuning uchun boshqa ustun tanlangan forma lidi tarqatilmaydi.
+    if (status === "UNASSIGNED" || findLeadColumnId(leadStages, status) === findLeadColumnId(leadStages, "NEW")) {
+      return { status: "UNASSIGNED", distribute: true, createsDeal: false }
+    }
+  }
+
+  // "Saralanmaganlar" ustuni faqat markaziy rejimda ko'rinadi.
+  return { status: status === "UNASSIGNED" ? "NEW" : status, distribute: false, createsDeal: false }
+}
+
+/** Forma bosqichi keyin o'chirilgan yoki yakuniy bo'lsa, bitim voronkaning birinchi tirik bosqichiga tushadi — aks holda doskada ko'rinmaydi */
+export async function resolveWebformDealStageId(webform: {
+  workspaceId: string
+  pipelineId: string
+  stageId: string
+  stage: (WebformLeadStage & { deletedAt: Date | null }) | null
+}): Promise<string> {
+  if (!webform.stage || (!webform.stage.deletedAt && !isClosedWebformStage(webform.stage))) return webform.stageId
+  const liveStage = await prisma.stage.findFirst({
+    where: { workspaceId: webform.workspaceId, pipelineId: webform.pipelineId, deletedAt: null },
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: { id: true },
+  })
+  return liveStage?.id ?? webform.stageId
+}
+
 export interface ResolveWebformContactInput {
   workspaceId: string
   name: string
   email: string | null
   phone: string | null
+  /** Workspace mamlakati — mavjud contact mahalliy formatdagi raqam bilan ham topilishi uchun */
+  phoneCountry: string | null
   leadSourceId: string
 }
 
@@ -74,6 +160,7 @@ export async function resolveWebformContact(
     workspaceId: input.workspaceId,
     email: input.email,
     phone: input.phone,
+    defaultCountry: input.phoneCountry,
     db: tx,
   })
 

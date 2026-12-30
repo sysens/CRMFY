@@ -19,6 +19,8 @@ import {
 interface BulkActionsBarProps {
   selectedCount: number
   columns: DealColumn[]
+  canMove: boolean
+  canDelete: boolean
   onMove: (stageId: string) => void
   onDelete: () => void
   onCancel: () => void
@@ -29,6 +31,8 @@ interface BulkActionsBarProps {
 export function BulkActionsBar({
   selectedCount,
   columns,
+  canMove,
+  canDelete,
   onMove,
   onDelete,
   onCancel,
@@ -42,39 +46,44 @@ export function BulkActionsBar({
       <span className="text-sm font-medium">{selectedCount} {LABEL_SELECTED_COUNT}</span>
       <div className="h-6 w-px bg-border/70" />
       <div className="flex items-center gap-3">
-        <Select onValueChange={onMove} disabled={isBulkMoving || isBulkDeleting}>
-          <SelectTrigger className="h-9 w-[160px] rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 text-xs shadow-none" aria-label={ARIA_SELECT_STAGE}>
-            {isBulkMoving ? (
-              <span className="flex items-center gap-1">
-                <Loader2 size={12} className="animate-spin" /> {LABEL_MOVING}
-              </span>
+        {canMove ? (
+          // value="" — tanlov saqlanib qolmaydi: xatodan keyin o'sha bosqichni qayta tanlash ham ishlaydi
+          <Select value="" onValueChange={onMove} disabled={isBulkMoving || isBulkDeleting}>
+            <SelectTrigger className="h-9 w-[160px] rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-950 text-xs shadow-none" aria-label={ARIA_SELECT_STAGE}>
+              {isBulkMoving ? (
+                <span className="flex items-center gap-1">
+                  <Loader2 size={12} className="animate-spin" /> {LABEL_MOVING}
+                </span>
+              ) : (
+                <SelectValue placeholder={LABEL_MOVE_TO} />
+              )}
+            </SelectTrigger>
+            <SelectContent>
+              {columns.map((col) => (
+                <SelectItem key={col.id} value={col.id}>
+                  {col.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        {canDelete ? (
+          <Button
+            variant="destructive"
+            size="sm"
+            className="h-9 rounded-xl px-3 text-xs font-semibold uppercase tracking-[0.14em]"
+            onClick={onDelete}
+            disabled={isBulkDeleting || isBulkMoving}
+            aria-label={ARIA_DELETE_SELECTED}
+          >
+            {isBulkDeleting ? (
+              <Loader2 size={14} className="mr-1 animate-spin" />
             ) : (
-              <SelectValue placeholder={LABEL_MOVE_TO} />
+              <Trash2 size={14} className="mr-1" />
             )}
-          </SelectTrigger>
-          <SelectContent>
-            {columns.map((col) => (
-              <SelectItem key={col.id} value={col.id}>
-                {col.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button 
-          variant="destructive" 
-          size="sm" 
-          className="h-9 rounded-xl px-3 text-xs font-semibold uppercase tracking-[0.14em]"
-          onClick={onDelete}
-          disabled={isBulkDeleting || isBulkMoving}
-          aria-label={ARIA_DELETE_SELECTED}
-        >
-          {isBulkDeleting ? (
-            <Loader2 size={14} className="mr-1 animate-spin" />
-          ) : (
-            <Trash2 size={14} className="mr-1" />
-          )}
-          {LABEL_DELETE}
-        </Button>
+            {LABEL_DELETE}
+          </Button>
+        ) : null}
         <Button 
           variant="outline" 
           size="sm" 

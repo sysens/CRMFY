@@ -8,6 +8,7 @@ import crypto from "crypto"
 import { prisma } from "@/lib/server/db"
 import { Provider } from "@/lib/shared/prisma-enums"
 import { decryptSecret, encryptSecret } from "@/lib/server/crypto"
+import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { logger } from "@/lib/server/logger"
 
 import {
@@ -23,8 +24,11 @@ import {
 import {
   UTEL_WEBHOOK_CONFIG_EVENTS,
   type UtelCallHistoryFilters,
+  type UtelCallHistoryResponse,
   type UtelPsUserResource,
+  type UtelWebhookConfig,
   type UtelWebhookConfigEvent,
+  UtelApiError,
 } from "./types"
 import { normalizeUtelCallHistoryRecord } from "./payload"
 import { persistUtelCallProjection, toInputJson } from "./projection"
@@ -110,10 +114,21 @@ function psUserState(user: UtelPsUserResource): string | null {
 
 async function readUtelAccount(workspaceId: string) {
   return prisma.utelAccount.findFirst({
-    where: { workspaceId, status: "connected" },
+    // "error" holati ham o'qiladi: keyingi urinish tokenni yangilab, akkauntni o'zi tiklaydi.
+    where: { workspaceId, status: { not: "disconnected" } },
     include: {
       channelAccount: { select: { id: true, name: true, status: true, createdAt: true } },
     },
+  })
+}
+
+/** Utel'ning PUT'i barcha webhook'larni almashtiradi: ro'yxat o'qilmasa xato qaytadi va hech narsa yozilmaydi. */
+async function installUtelWebhook(input: { apiBaseUrl: string; token: string; webhook: UtelWebhookConfig }) {
+  const existing = await utelListWebhooks({ apiBaseUrl: input.apiBaseUrl, token: input.token })
+  await utelSetWebhooks({
+    apiBaseUrl: input.apiBaseUrl,
+    token: input.token,
+    webhooks: [...existing.filter((w) => !w.url?.includes("/api/public/utel/webhook/")), input.webhook],
   })
 }
 
@@ -142,6 +157,16 @@ interface ConnectResult {
 
 export async function connectUtelAccount(input: ConnectInput): Promise<ConnectResult> {
   const { workspaceId, subdomain, email, password } = input
+
+  if (input.defaultOwnerUserId) {
+    const member = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId, userId: input.defaultOwnerUserId } },
+      select: { id: true },
+    })
+    if (!member) {
+      return { success: false, error: "Tanlangan xodim workspace a'zosi emas" }
+    }
+  }
 
   // 1. Test credentials
   const test = await utelTestConnection({ subdomain, email, password })
@@ -181,11 +206,18 @@ export async function connectUtelAccount(input: ConnectInput): Promise<ConnectRe
           externalId: domain,
           accessTokenEncrypted: encryptSecret(accessToken),
           status: "connected",
+          disconnectedAt: null,
           credentials: toInputJson({ subdomain, domain, apiBaseUrl }),
         },
       })
 
       if (existing.utelAccount) {
+        if (existing.utelAccount.domain !== domain) {
+          // Boshqa Utel serveri: eski serverning extension va SIP parollari yangisiga aralashmasin.
+          await tx.utelExtensionMapping.deleteMany({
+            where: { workspaceId, utelAccountId: existing.utelAccount.id },
+          })
+        }
         await tx.utelAccount.update({
           where: { id: existing.utelAccount.id },
           data: {
@@ -269,16 +301,10 @@ export async function connectUtelAccount(input: ConnectInput): Promise<ConnectRe
   let webhookConfigured = false
   let configError: string | undefined
   try {
-    let existingWebhooks = await utelListWebhooks({ apiBaseUrl, token: accessToken }).catch(
-      () => [] as Awaited<ReturnType<typeof utelListWebhooks>>,
-    )
-    // Filter out webhooks that point to our domain; this preserves third-party hooks.
-    existingWebhooks = existingWebhooks.filter((w) => !w.url || !w.url.includes("/api/public/utel/webhook/"))
-    const ourWebhook = buildWebhookConfig({ url: webhookUrl, events })
-    await utelSetWebhooks({
+    await installUtelWebhook({
       apiBaseUrl,
       token: accessToken,
-      webhooks: [...existingWebhooks, ourWebhook],
+      webhook: buildWebhookConfig({ url: webhookUrl, events }),
     })
     webhookConfigured = true
 
@@ -342,7 +368,8 @@ export async function disconnectUtelAccount(input: {
     }),
     prisma.channelAccount.update({
       where: { id: input.channelAccountId },
-      data: { status: "disconnected" },
+      // disconnectedAt: ataylab uzilgan kanal all-status'da "xato" bo'lib ko'rinmasin.
+      data: { status: "disconnected", disconnectedAt: new Date() },
     }),
   ])
 
@@ -353,16 +380,36 @@ export async function disconnectUtelAccount(input: {
 // TOKEN REFRESH (when token revoked externally)
 // ============================================
 
-export async function refreshUtelToken(input: {
+/** Login/parol rad etilgandagina akkaunt "error" bo'ladi; tarmoq xatosi yoki limit vaqtinchalik. */
+const REJECTED_LOGIN_STATUS_CODES = new Set([400, 401, 403, 422])
+
+/**
+ * Utel so'rovini saqlangan token bilan bajaradi; token bekor qilingan bo'lsa (401)
+ * bir marta qayta login qilib takrorlaydi.
+ */
+export async function withUtelToken<T>(
+  account: { workspaceId: string; channelAccountId: string; accessTokenEncrypted: string | null },
+  request: (token: string) => Promise<T>,
+): Promise<T> {
+  try {
+    return await request(decryptAccessToken(account.accessTokenEncrypted))
+  } catch (error) {
+    if (!(error instanceof UtelApiError && error.statusCode === 401)) throw error
+    const refreshed = await refreshUtelToken(account)
+    // Keyingi so'rovlar (sahifalar) ham yangi token bilan ketsin.
+    account.accessTokenEncrypted = refreshed.accessTokenEncrypted
+    return request(decryptAccessToken(account.accessTokenEncrypted))
+  }
+}
+
+async function refreshUtelToken(input: {
   workspaceId: string
   channelAccountId: string
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ accessTokenEncrypted: string }> {
   const utelAccount = await prisma.utelAccount.findFirst({
     where: { workspaceId: input.workspaceId, channelAccountId: input.channelAccountId },
   })
-  if (!utelAccount) {
-    return { success: false, error: "Utel account not found" }
-  }
+  if (!utelAccount) throw new Error("Utel akkaunt topilmadi")
 
   try {
     const password = decryptSecret(utelAccount.passwordEncrypted)
@@ -371,23 +418,22 @@ export async function refreshUtelToken(input: {
       email: utelAccount.email,
       password,
     })
+    const accessTokenEncrypted = encryptSecret(accessToken)
     await prisma.utelAccount.update({
       where: { id: utelAccount.id },
-      data: {
-        accessTokenEncrypted: encryptSecret(accessToken),
-        tokenObtainedAt: new Date(),
-        status: "connected",
-        lastError: null,
-      },
+      data: { accessTokenEncrypted, tokenObtainedAt: new Date(), status: "connected", lastError: null },
     })
-    return { success: true }
+    return { accessTokenEncrypted }
   } catch (error) {
-    const message = errorMessage(error)
+    const rejected = error instanceof UtelApiError && REJECTED_LOGIN_STATUS_CODES.has(error.statusCode)
+    const message = rejected
+      ? "Utel login yoki parolni qabul qilmadi. Akkauntni qayta ulang."
+      : errorMessage(error)
     await prisma.utelAccount.update({
       where: { id: utelAccount.id },
-      data: { status: "error", lastError: message },
+      data: { ...(rejected ? { status: "error" } : {}), lastError: message },
     })
-    return { success: false, error: message }
+    throw new Error(message)
   }
 }
 
@@ -405,17 +451,17 @@ export async function reconfigureUtelWebhook(input: {
       workspaceId: input.workspaceId,
       ...(input.channelAccountId ? { channelAccountId: input.channelAccountId } : {}),
     },
+    include: { channelAccount: { select: { status: true } } },
   })
   if (!utelAccount) {
     return { success: false, error: "Utel akkaunt topilmadi" }
   }
+  // Uzilgan kanalga kelgan webhook'lar o'tkazib yuboriladi, shuning uchun faqat qayta ulash yordam beradi.
+  if (utelAccount.status === "disconnected" || utelAccount.channelAccount.status === "disconnected") {
+    return { success: false, error: "Utel uzilgan. Avval qaytadan ulang." }
+  }
   if (!utelAccount.accessTokenEncrypted) {
     return { success: false, error: "Access token yo'q. Qaytadan ulang." }
-  }
-
-  let token = decryptSecret(utelAccount.accessTokenEncrypted)
-  if (!token) {
-    return { success: false, error: "Token decrypt qilolmadim. Qaytadan ulang." }
   }
 
   let webhookUrl: string
@@ -430,17 +476,9 @@ export async function reconfigureUtelWebhook(input: {
   const ourWebhook = buildWebhookConfig({ url: webhookUrl, events })
 
   try {
-    // Get current webhooks, replace ones pointing to our domain, PUT all
-    let existing = await utelListWebhooks({ apiBaseUrl: utelAccount.apiBaseUrl, token }).catch(
-      () => [] as Awaited<ReturnType<typeof utelListWebhooks>>,
+    await withUtelToken(utelAccount, (token) =>
+      installUtelWebhook({ apiBaseUrl: utelAccount.apiBaseUrl, token, webhook: ourWebhook }),
     )
-    existing = existing.filter((w) => !w.url || !w.url.includes("/api/public/utel/webhook/"))
-
-    await utelSetWebhooks({
-      apiBaseUrl: utelAccount.apiBaseUrl,
-      token,
-      webhooks: [...existing, ourWebhook],
-    })
 
     await prisma.utelAccount.update({
       where: { id: utelAccount.id },
@@ -454,55 +492,6 @@ export async function reconfigureUtelWebhook(input: {
 
     return { success: true, webhookUrl }
   } catch (error) {
-    // If token expired, try refresh once
-    if (error instanceof Error && error.message.includes("401")) {
-      logger.info({ utelAccountId: utelAccount.id }, "[utel] token may be invalid, attempting refresh")
-      try {
-        const password = decryptSecret(utelAccount.passwordEncrypted)
-        const fresh = await utelLogin({
-          apiBaseUrl: utelAccount.apiBaseUrl,
-          email: utelAccount.email,
-          password,
-        })
-        token = fresh.accessToken
-        await prisma.utelAccount.update({
-          where: { id: utelAccount.id },
-          data: {
-            accessTokenEncrypted: encryptSecret(token),
-            tokenObtainedAt: new Date(),
-          },
-        })
-
-        // Retry the webhook config with fresh token
-        let existing = await utelListWebhooks({ apiBaseUrl: utelAccount.apiBaseUrl, token }).catch(
-          () => [] as Awaited<ReturnType<typeof utelListWebhooks>>,
-        )
-        existing = existing.filter((w) => !w.url || !w.url.includes("/api/public/utel/webhook/"))
-        await utelSetWebhooks({
-          apiBaseUrl: utelAccount.apiBaseUrl,
-          token,
-          webhooks: [...existing, ourWebhook],
-        })
-        await prisma.utelAccount.update({
-          where: { id: utelAccount.id },
-          data: {
-            webhookUrlConfigured: true,
-            lastSyncAt: new Date(),
-            lastError: null,
-            status: "connected",
-          },
-        })
-        return { success: true, webhookUrl }
-      } catch (refreshError) {
-        const msg = errorMessage(refreshError)
-        await prisma.utelAccount.update({
-          where: { id: utelAccount.id },
-          data: { lastError: msg, status: "error" },
-        })
-        return { success: false, error: msg }
-      }
-    }
-
     const msg = errorMessage(error)
     await prisma.utelAccount.update({
       where: { id: utelAccount.id },
@@ -524,21 +513,21 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
 
   let users: UtelPsUserResource[]
   try {
-    const token = decryptAccessToken(utelAccount.accessTokenEncrypted)
-    users = await utelListPsUsers({
-      apiBaseUrl: utelAccount.apiBaseUrl,
-      token,
-    })
+    users = await withUtelToken(utelAccount, (token) =>
+      utelListPsUsers({ apiBaseUrl: utelAccount.apiBaseUrl, token }),
+    )
   } catch (error) {
     const message = errorMessage(error)
     logger.error({ err: error, workspaceId: input.workspaceId }, "[utel] failed to sync extensions")
-    return { success: false, error: message }
+    await prisma.utelAccount.update({ where: { id: utelAccount.id }, data: { lastError: message } })
+    return { success: false, error: `Extensionlarni yangilab bo'lmadi: ${message}` }
   }
 
-  let synced = 0
+  const extensions: string[] = []
   for (const user of users) {
     const extension = extensionFromPsUser(user)
     if (!extension) continue
+    extensions.push(extension)
     const sipPassword = psUserSipPassword(user)
     await prisma.utelExtensionMapping.upsert({
       where: {
@@ -569,7 +558,13 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
         syncedAt: new Date(),
       },
     })
-    synced += 1
+  }
+
+  // Utel'da o'chirilgan extension operator va softphone'da qolmasin. Bo'sh ro'yxat shubhali — hech narsa o'chirilmaydi.
+  if (extensions.length > 0) {
+    await prisma.utelExtensionMapping.deleteMany({
+      where: { workspaceId: input.workspaceId, utelAccountId: utelAccount.id, extension: { notIn: extensions } },
+    })
   }
 
   await prisma.utelAccount.update({
@@ -577,7 +572,7 @@ export async function syncUtelExtensions(input: { workspaceId: string }) {
     data: { lastSyncAt: new Date(), lastError: null },
   })
 
-  return { success: true, synced }
+  return { success: true, synced: extensions.length }
 }
 
 export async function listUtelExtensions(input: { workspaceId: string }) {
@@ -668,15 +663,15 @@ export async function updateUtelExtensionMapping(input: {
       }),
     ])
     if (!member) {
-      return { success: false, error: "Tanlangan hodim workspace a'zosi emas" }
+      return { success: false, error: "Tanlangan xodim workspace a'zosi emas" }
     }
     if (!isUtelOperatorMember(member, workspace)) {
-      return { success: false, error: "Extension faqat call center operator rolidagi hodimga biriktiriladi" }
+      return { success: false, error: "Extension faqat call center operator rolidagi xodimga biriktiriladi" }
     }
   }
 
   if (input.softphoneEnabled === true && !nextUserId) {
-    return { success: false, error: "Softphone yoqish uchun extensionni hodimga biriktiring" }
+    return { success: false, error: "Softphone yoqish uchun extensionni xodimga biriktiring" }
   }
   if (input.softphoneEnabled === true && (!mapping.sipUsername || !mapping.sipPasswordEncrypted)) {
     return { success: false, error: "Bu extension uchun SIP login yoki parol topilmadi. Extensionlarni qayta sync qiling." }
@@ -726,11 +721,11 @@ export async function syncUtelCallHistory(input: {
     return { success: false, error: "Utel akkaunt ulanmagan" }
   }
 
-  const token = decryptAccessToken(utelAccount.accessTokenEncrypted)
   const pagesLimit = Math.max(1, Math.min(input.pagesLimit ?? 10, 100))
   let page = 1
   let processed = 0
   let skipped = 0
+  let hasMore = false
 
   while (page <= pagesLimit) {
     const filters: UtelCallHistoryFilters = {
@@ -740,11 +735,18 @@ export async function syncUtelCallHistory(input: {
       "filter[from]": input.from,
       "filter[to]": input.to,
     }
-    const response = await utelGetCallHistory({
-      apiBaseUrl: utelAccount.apiBaseUrl,
-      token,
-      filters,
-    })
+    let response: UtelCallHistoryResponse
+    try {
+      response = await withUtelToken(utelAccount, (token) =>
+        utelGetCallHistory({ apiBaseUrl: utelAccount.apiBaseUrl, token, filters }),
+      )
+    } catch (error) {
+      const message = errorMessage(error)
+      logger.error({ err: error, workspaceId: input.workspaceId, page, processed }, "[utel] call history sync failed")
+      void invalidateConversationsCache(input.workspaceId)
+      await prisma.utelAccount.update({ where: { id: utelAccount.id }, data: { lastError: message } })
+      return { success: false, error: `Qo'ng'iroqlar tarixini yuklab bo'lmadi: ${message}` }
+    }
 
     for (const record of response.data) {
       const normalized = normalizeUtelCallHistoryRecord({
@@ -761,17 +763,21 @@ export async function syncUtelCallHistory(input: {
           workspaceId: input.workspaceId,
           channelAccountId: utelAccount.channelAccountId,
           defaultOwnerUserId: utelAccount.defaultOwnerUserId,
+          defaultExtension: utelAccount.defaultExtension,
         },
         normalized,
         raw: toInputJson({ source: "call-history", record }),
+        historical: true,
       })
       processed += 1
     }
 
-    if (page >= response.meta.last_page || response.data.length === 0) break
+    hasMore = page < response.meta.last_page && response.data.length > 0
+    if (!hasMore) break
     page += 1
   }
 
+  void invalidateConversationsCache(input.workspaceId)
   await prisma.utelAccount.update({
     where: { id: utelAccount.id },
     data: {
@@ -781,7 +787,7 @@ export async function syncUtelCallHistory(input: {
     },
   })
 
-  return { success: true, processed, skipped, pages: page }
+  return { success: true, processed, skipped, pages: Math.min(page, pagesLimit), hasMore }
 }
 
 // ============================================
@@ -807,7 +813,7 @@ export async function getUtelAccountStatus(input: { workspaceId: string }) {
     domain: utel.domain,
     apiBaseUrl: utel.apiBaseUrl,
     email: utel.email,
-    status: utel.status,
+    status: utel.channelAccount.status === "disconnected" ? "disconnected" : utel.status,
     webhookUrlConfigured: utel.webhookUrlConfigured,
     configuredEvents: utel.configuredEvents,
     defaultExtension: utel.defaultExtension,

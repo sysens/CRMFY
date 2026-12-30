@@ -75,13 +75,21 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
   }
 
-  const pipeline = await pipelineService.create({
-    workspaceId: auth.workspace.id,
-    name: parsed.data.name,
-    departmentId: parsed.data.departmentId ?? null,
-    orgUnitId: parsed.data.orgUnitId ?? null,
-    entityType: parsed.data.entityType,
-  })
+  const targetScope = { orgUnitId: parsed.data.orgUnitId ?? null, departmentId: parsed.data.departmentId ?? null }
+  if (!(await canAccessPipelineScope(auth, auth.workspace.id, targetScope))) {
+    return forbidden("Bu bo'lim uchun voronka yaratishga ruxsatingiz yo'q")
+  }
+
+  const pipeline = await pipelineService.create(
+    {
+      workspaceId: auth.workspace.id,
+      name: parsed.data.name,
+      departmentId: parsed.data.departmentId ?? null,
+      orgUnitId: parsed.data.orgUnitId ?? null,
+      entityType: parsed.data.entityType,
+    },
+    { creatorId: auth.user.id, creatorName: auth.user.name, workspaceName: auth.workspace.name }
+  )
 
   await createAuditLog({
     action: AuditAction.CREATE,

@@ -1,20 +1,26 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
-import useSWR, { mutate as globalMutate } from 'swr'
+import useSWR from 'swr'
+import { toast } from 'sonner'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api } from '@/lib/client/api'
-import type { OrgUnitScopeOption, Pipeline, Stage, StageRow, StageType } from './types'
+import type { OrgUnitScopeOption, Pipeline, PipelineEntityType, Stage, StageRow, StageType } from './types'
 import { DEFAULT_STAGE_COLOR, PIPELINES_KEY } from './types'
+
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+const INVALID_COLOR_MESSAGE = "Rang noto'g'ri: #3b82f6 ko'rinishida yozing"
 
 const pipelinesFetcher = (url: string) =>
   fetch(url, { credentials: 'include' }).then(async (res) => {
     const body = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(body.error || 'Failed to load pipelines')
+    if (!res.ok) throw new Error(body.error || "Voronkalarni yuklab bo'lmadi")
     return body
   })
 
 export function usePipelinesSettings() {
-  const { data, error: swrError, isLoading, isValidating } = useSWR<{ pipelines: Pipeline[] }>(
+  const { confirmAsync } = useConfirmDialog()
+  const { data, error: swrError, isLoading, isValidating, mutate } = useSWR<{ pipelines: Pipeline[] }>(
     PIPELINES_KEY,
     pipelinesFetcher,
     { revalidateOnFocus: false }
@@ -24,7 +30,7 @@ export function usePipelinesSettings() {
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const displayError =
-    error ?? (swrError ? (swrError instanceof Error ? swrError.message : 'Failed to load pipelines') : null)
+    error ?? (swrError ? (swrError instanceof Error ? swrError.message : "Voronkalarni yuklab bo'lmadi") : null)
 
   const [selectedPipelineId, setSelectedPipelineId] = useState<string | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -34,13 +40,12 @@ export function usePipelinesSettings() {
 
   const [newPipelineName, setNewPipelineName] = useState('')
   const [newPipelineOrgUnitId, setNewPipelineOrgUnitId] = useState('')
+  const [newPipelineEntityType, setNewPipelineEntityType] = useState<PipelineEntityType>('deals')
   const [creatingPipeline, setCreatingPipeline] = useState(false)
   const [deletingPipelineId, setDeletingPipelineId] = useState<string | null>(null)
   const [renamingPipelineId, setRenamingPipelineId] = useState<string | null>(null)
-  const [pipelineNames, setPipelineNames] = useState<Record<string, string>>({})
   const [orgUnits, setOrgUnits] = useState<OrgUnitScopeOption[]>([])
 
-  const [selectedStageIds, setSelectedStageIds] = useState<string[]>([])
   const [addStageOpen, setAddStageOpen] = useState(false)
   const [addStagePipelineId, setAddStagePipelineId] = useState<string | null>(null)
   const [addStageName, setAddStageName] = useState('')
@@ -62,25 +67,20 @@ export function usePipelinesSettings() {
   const hasData = pipelines.length > 0
 
   useEffect(() => {
-    if (pipelines.length === 0) return
-    setPipelineNames((prev) => {
-      const next: Record<string, string> = {}
-      pipelines.forEach((p) => {
-        next[p.id] = prev[p.id] ?? p.name
-      })
-      return next
-    })
-  }, [pipelines])
-
-  useEffect(() => {
     void fetch('/api/org-structure', { credentials: 'include' })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}))
-        if (!res.ok) throw new Error(body.error || "Failed to load org units")
+        if (!res.ok) throw new Error(body.error || "Bo'limlarni yuklab bo'lmadi")
         return body
       })
       .then((body: { flatUnits?: OrgUnitScopeOption[] }) => {
-        const nextUnits = (body.flatUnits ?? []).filter((unit) => unit.type === 'DEPARTMENT')
+        const units = body.flatUnits ?? []
+        // Ildiz bo'g'in oxirida: yangi voronka uchun standart tanlov birinchi bo'lim bo'lib qoladi.
+        // Ildizdagi voronkani bo'lim xodimlari ko'rmaydi — faqat "Bo'limsiz" xodimlar va boshqaruvchilar
+        const nextUnits = [
+          ...units.filter((unit) => unit.type === 'DEPARTMENT'),
+          ...units.filter((unit) => unit.type === 'ROOT').map((unit) => ({ ...unit, name: "Bo'limsiz" })),
+        ]
         setOrgUnits(nextUnits)
         setNewPipelineOrgUnitId((prev) => prev || nextUnits[0]?.id || '')
       })
@@ -98,7 +98,7 @@ export function usePipelinesSettings() {
     }
   }, [pipelines, selectedPipelineId])
 
-  const revalidate = () => globalMutate(PIPELINES_KEY)
+  const revalidate = () => mutate()
 
   const selectedPipeline = useMemo(
     () => pipelines.find((p) => p.id === selectedPipelineId) ?? null,
@@ -107,7 +107,8 @@ export function usePipelinesSettings() {
 
   const filteredStages = useMemo(() => {
     if (!selectedPipeline) return []
-    let list = selectedPipeline.stages
+    // "Tartib" — voronkadagi o'rin: bazadagi eski raqamlar takror yoki 0 dan boshlangan bo'lishi mumkin
+    let list = selectedPipeline.stages.map((stage, index) => ({ ...stage, order: index + 1 }))
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase()
       list = list.filter((s) => s.name.toLowerCase().includes(q))
@@ -118,70 +119,80 @@ export function usePipelinesSettings() {
     return list
   }, [selectedPipeline, searchQuery, stageTypeFilter])
 
-  const paginatedStages = useMemo(() => {
-    const start = stagePage * rowsPerPage
-    return filteredStages.slice(start, start + rowsPerPage)
-  }, [filteredStages, stagePage, rowsPerPage])
-
   const totalStagePages = Math.max(1, Math.ceil(filteredStages.length / rowsPerPage))
+  // Voronka yoki filtr almashganda ro'yxat qisqarsa, bo'sh sahifada qolib ketmaydi
+  const currentStagePage = Math.min(stagePage, totalStagePages - 1)
 
-  const toggleStageSelection = (id: string) => {
-    setSelectedStageIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
-  }
-
-  const toggleAllStages = () => {
-    const ids = paginatedStages.map((s) => s.id)
-    setSelectedStageIds((prev) => (prev.length === ids.length ? [] : ids))
-  }
+  const paginatedStages = useMemo(() => {
+    const start = currentStagePage * rowsPerPage
+    return filteredStages.slice(start, start + rowsPerPage)
+  }, [filteredStages, currentStagePage, rowsPerPage])
 
   const handleCreatePipeline = async () => {
     if (!newPipelineName.trim()) return
     setCreatingPipeline(true)
     setError(null)
     try {
-      await api.request('/api/pipelines', {
+      const { pipeline } = await api.request<{ pipeline?: { id: string } }>('/api/pipelines', {
         method: 'POST',
         body: JSON.stringify({
           name: newPipelineName.trim(),
           orgUnitId: newPipelineOrgUnitId || null,
+          entityType: newPipelineEntityType,
         }),
       })
       setNewPipelineName('')
+      setNewPipelineEntityType('deals')
       setNewPipelineOrgUnitId(orgUnits[0]?.id || '')
       await revalidate()
+      // Aks holda hech narsa o'zgarmagandek ko'rinadi va keyingi "Yangi bosqich" eski voronkaga tushadi
+      if (pipeline) setSelectedPipelineId(pipeline.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create pipeline')
+      setError(err instanceof Error ? err.message : "Voronkani qo'shib bo'lmadi")
     } finally {
       setCreatingPipeline(false)
     }
   }
 
+  const getPipelineOrgUnitId = (pipeline: Pipeline) =>
+    pipeline.orgUnitId ??
+    (pipeline.departmentId ? '' : orgUnits.find((unit) => unit.type === 'ROOT')?.id ?? '')
+
   const handleRenamePipeline = async (id: string) => {
-    const nextName = (id === editPipelineId ? editPipelineName : pipelineNames[id])?.trim()
-    const nextOrgUnitId =
-      id === editPipelineId
-        ? editPipelineOrgUnitId
-        : pipelines.find((pipeline) => pipeline.id === id)?.orgUnitId ?? ''
-    if (!nextName) return
+    const pipeline = pipelines.find((p) => p.id === id)
+    const nextName = editPipelineName.trim()
+    if (!pipeline || !nextName) return
+    // Bo'lim faqat o'zgartirilganda yuboriladi: nomni tuzatish voronkani boshqa bo'limga o'tkazmasin
+    const orgUnitChanged = editPipelineOrgUnitId && editPipelineOrgUnitId !== getPipelineOrgUnitId(pipeline)
     setRenamingPipelineId(id)
     setError(null)
     try {
       await api.request(`/api/pipelines/${id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ name: nextName, orgUnitId: nextOrgUnitId || null }),
+        body: JSON.stringify({ name: nextName, ...(orgUnitChanged ? { orgUnitId: editPipelineOrgUnitId } : {}) }),
       })
       setEditPipelineId(null)
       setEditPipelineName('')
       setEditPipelineOrgUnitId('')
       await revalidate()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to rename pipeline')
+      setError(err instanceof Error ? err.message : "Voronkani saqlab bo'lmadi")
     } finally {
       setRenamingPipelineId(null)
     }
   }
 
   const handleDeletePipeline = async (id: string) => {
+    const pipeline = pipelines.find((p) => p.id === id)
+    if (!pipeline) return
+    const confirmed = await confirmAsync({
+      title: "Voronkani o'chirish",
+      message: `"${pipeline.name}" voronkasini barcha bosqichlari bilan o'chirmoqchimisiz? Unda faol bitim yoki lidlar bo'lsa, o'chirib bo'lmaydi.`,
+      confirmLabel: "O'chirish",
+      cancelLabel: 'Bekor qilish',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     setDeletingPipelineId(id)
     setError(null)
     try {
@@ -189,7 +200,7 @@ export function usePipelinesSettings() {
       if (selectedPipelineId === id) setSelectedPipelineId(pipelines.find((p) => p.id !== id)?.id ?? null)
       await revalidate()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete pipeline')
+      setError(err instanceof Error ? err.message : "Voronkani o'chirib bo'lmadi")
     } finally {
       setDeletingPipelineId(null)
     }
@@ -198,6 +209,10 @@ export function usePipelinesSettings() {
   const handleCreateStage = async () => {
     const pipelineId = addStagePipelineId ?? selectedPipelineId
     if (!pipelineId || !addStageName.trim()) return
+    if (addStageColor && !HEX_COLOR_PATTERN.test(addStageColor)) {
+      toast.error(INVALID_COLOR_MESSAGE)
+      return
+    }
     setSavingStageId('new')
     setError(null)
     try {
@@ -216,7 +231,8 @@ export function usePipelinesSettings() {
       setAddStageType('normal')
       await revalidate()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create stage')
+      // Ochiq oyna ortidagi sahifa xatosi ko'rinmaydi
+      toast.error(err instanceof Error ? err.message : "Bosqichni qo'shib bo'lmadi")
     } finally {
       setSavingStageId(null)
     }
@@ -233,30 +249,57 @@ export function usePipelinesSettings() {
       setEditStage(null)
       return
     }
+    if (payload.color !== undefined && !HEX_COLOR_PATTERN.test(payload.color)) {
+      toast.error(INVALID_COLOR_MESSAGE)
+      return
+    }
     setSavingStageId(editStage.id)
     setError(null)
     try {
-      await api.request(`/api/stages/${editStage.id}`, {
+      const response = await api.request<{ stage?: { updatedDealsCount?: number } }>(`/api/stages/${editStage.id}`, {
         method: 'PATCH',
         body: JSON.stringify(payload),
       })
+      const updatedDealsCount = response?.stage?.updatedDealsCount ?? 0
+      if (updatedDealsCount > 0) {
+        toast.success(`Bosqich saqlandi, undagi ${updatedDealsCount} ta bitimning holati ham o'zgardi`)
+      }
       setEditStage(null)
       await revalidate()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update stage')
+      toast.error(err instanceof Error ? err.message : "Bosqichni saqlab bo'lmadi")
     } finally {
       setSavingStageId(null)
     }
   }
 
   const handleDeleteStage = async (stageId: string) => {
+    const stage = selectedPipeline?.stages.find((s) => s.id === stageId)
+    if (!stage) return
+    const consequence =
+      selectedPipeline?.entityType === 'leads'
+        ? "Undagi lidlar boshqa bosqichga ko'chiriladi."
+        : "Agar unda bitimlar bo'lsa, o'chirib bo'lmaydi."
+    const confirmed = await confirmAsync({
+      title: "Bosqichni o'chirish",
+      message: `"${stage.name}" bosqichini o'chirmoqchimisiz? ${consequence}`,
+      confirmLabel: "O'chirish",
+      cancelLabel: 'Bekor qilish',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
     setDeletingStageId(stageId)
     setError(null)
     try {
-      await api.request(`/api/stages/${stageId}`, { method: 'DELETE' })
+      const { movedLeadsCount = 0 } = await api.request<{ movedLeadsCount?: number }>(`/api/stages/${stageId}`, {
+        method: 'DELETE',
+      })
+      if (movedLeadsCount > 0) {
+        toast.success(`Bosqich o'chirildi, ${movedLeadsCount} ta lid boshqa bosqichga ko'chirildi`)
+      }
       await revalidate()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete stage')
+      setError(err instanceof Error ? err.message : "Bosqichni o'chirib bo'lmadi")
     } finally {
       setDeletingStageId(null)
     }
@@ -272,13 +315,12 @@ export function usePipelinesSettings() {
 
   const openEditPipeline = (p: Pipeline) => {
     setEditPipelineId(p.id)
-    setEditPipelineName(pipelineNames[p.id] ?? p.name)
-    setEditPipelineOrgUnitId(p.orgUnit?.type === 'DEPARTMENT' ? p.orgUnitId ?? '' : orgUnits[0]?.id ?? '')
+    setEditPipelineName(p.name)
+    setEditPipelineOrgUnitId(getPipelineOrgUnitId(p))
   }
 
   return {
     pipelines,
-    pipelineNames,
     selectedPipelineId,
     setSelectedPipelineId,
     selectedPipeline,
@@ -295,7 +337,7 @@ export function usePipelinesSettings() {
     setStageTypeFilter,
     rowsPerPage,
     setRowsPerPage,
-    stagePage,
+    stagePage: currentStagePage,
     setStagePage,
     filteredStages,
     paginatedStages,
@@ -304,6 +346,8 @@ export function usePipelinesSettings() {
     setNewPipelineName,
     newPipelineOrgUnitId,
     setNewPipelineOrgUnitId,
+    newPipelineEntityType,
+    setNewPipelineEntityType,
     orgUnits,
     creatingPipeline,
     handleCreatePipeline,
@@ -318,9 +362,6 @@ export function usePipelinesSettings() {
     setEditPipelineOrgUnitId,
     setEditPipelineId,
     openEditPipeline,
-    selectedStageIds,
-    toggleStageSelection,
-    toggleAllStages,
     addStageOpen,
     setAddStageOpen,
     addStagePipelineId,

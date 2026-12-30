@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { useWorkspaceSettings } from "@/lib/client/hooks/use-workspace-settings"
+import { formatUzDate } from "@/lib/shared/uz-date"
 import type { CustomerProfile } from "@/lib/types/customer-profile"
 
 function initials(name: string): string {
@@ -21,11 +22,7 @@ function initials(name: string): string {
 }
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("uz-UZ", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value))
+  return formatUzDate(value, { year: true })
 }
 
 export function CustomerProfileHeader({ profile }: { profile: CustomerProfile }) {

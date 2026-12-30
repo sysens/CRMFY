@@ -7,6 +7,7 @@ import { sileo } from "sileo"
 
 import { FacebookCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { t } from "@/lib/i18n/uz"
@@ -58,6 +59,7 @@ export function FacebookSettings() {
   const [apiKeyDialogOpen, setApiKeyDialogOpen] = useState(false)
   const [apiKeyInput, setApiKeyInput] = useState("")
   const [savingApiKey, setSavingApiKey] = useState(false)
+  const { confirmAsync } = useConfirmDialog()
 
   const fetchStatus = useCallback(async () => {
     try {
@@ -84,8 +86,11 @@ export function FacebookSettings() {
     if (platform === "facebook") {
       if (zernioStatus === "error") {
         setErrorMessage(message || "Facebook ulashda xatolik")
+        // Kartochkadagi matn qisqarib qoladi, sabab to'liq ko'rinishi kerak.
+        sileo.error({ title: message || "Facebook ulashda xatolik" })
         cleanZernioOAuthParams()
       } else if (zernioStatus === "success") {
+        sileo.success({ title: "Facebook ulandi" })
         cleanZernioOAuthParams()
         void fetchStatus()
       }
@@ -121,6 +126,11 @@ export function FacebookSettings() {
     } finally {
       setSavingApiKey(false)
     }
+  }
+
+  const handleReplaceApiKey = () => {
+    setErrorMessage(null)
+    setApiKeyDialogOpen(true)
   }
 
   const handleConnect = async () => {
@@ -168,6 +178,15 @@ export function FacebookSettings() {
   }
 
   const handleDisconnect = async () => {
+    const confirmed = await confirmAsync({
+      title: "Facebookni uzish",
+      message: "Yangi xabarlar kelmay qoladi. Qayta ulash uchun API kalit va Facebook'ga kirish yana kerak bo'ladi.",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
     setDisconnecting(true)
     setErrorMessage(null)
     try {
@@ -189,16 +208,19 @@ export function FacebookSettings() {
   }
 
   const isConnected = statusData?.account?.status === "connected"
+  const isBroken = statusData?.account?.status === "error"
   const hasApiKey = statusData?.hasApiKey ?? false
 
   const description = useMemo(() => {
     if (isConnected) {
       return statusData?.account?.displayName || statusData?.account?.name || "Facebook ulangan"
     }
-    return errorMessage || t("settings.facebook.description")
-  }, [isConnected, errorMessage, statusData?.account?.displayName, statusData?.account?.name])
+    if (errorMessage) return errorMessage
+    if (isBroken) return hasApiKey ? "Ulanish uzilgan, qayta ulang" : "API kalit yaroqsiz, yangisini kiriting"
+    return t("settings.facebook.description")
+  }, [isConnected, isBroken, hasApiKey, errorMessage, statusData?.account?.displayName, statusData?.account?.name])
 
-  const actionLabel = hasApiKey ? "Ulash" : "API Kalit"
+  const actionLabel = !hasApiKey ? "API Kalit" : isBroken ? "Qayta ulash" : "Ulash"
 
   return (
     <>
@@ -208,9 +230,11 @@ export function FacebookSettings() {
         description={description}
         status={isConnected ? "online" : "offline"}
         loading={loading}
-        onDisconnect={isConnected ? handleDisconnect : undefined}
+        onDisconnect={isConnected || isBroken ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
+        onManage={!isConnected && hasApiKey ? handleReplaceApiKey : undefined}
+        manageLabel="Kalitni almashtirish"
         actionDisabled={connecting}
         disconnectDisabled={disconnecting}
         footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "" : undefined}
@@ -240,6 +264,7 @@ export function FacebookSettings() {
 
           <Input
             placeholder="zrn_..."
+            aria-label="Zernio API kalit"
             value={apiKeyInput}
             onChange={(e) => setApiKeyInput(e.target.value)}
             onKeyDown={(e) => {

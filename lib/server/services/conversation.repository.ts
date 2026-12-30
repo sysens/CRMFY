@@ -112,8 +112,8 @@ export async function findConversationDetail(workspaceId: string, id: string) {
           ownerId: true,
         },
       },
-      lead: { select: { id: true, ownerId: true, status: true } },
-      deal: { select: { id: true, title: true, stageId: true, ownerId: true } },
+      lead: { select: { id: true, title: true, ownerId: true, status: true, deletedAt: true } },
+      deal: { select: { id: true, title: true, stageId: true, ownerId: true, deletedAt: true } },
     },
   })
 }
@@ -147,7 +147,7 @@ export async function findConversationPermissionRecord(workspaceId: string, id: 
           },
         },
       },
-      contact: { select: { ownerId: true } },
+      contact: { select: { ownerId: true, phone: true, email: true } },
       lead: { select: { ownerId: true } },
     },
   })
@@ -396,6 +396,19 @@ export async function updateConversationAfterSend(
   })
 }
 
+/** Atomik: faqat yuborilmagan chiquvchi xabar qayta navbatga o'tadi (ikki marta bosish xavfsiz). */
+export async function markFailedMessagePending(
+  workspaceId: string,
+  conversationId: string,
+  messageId: string
+): Promise<boolean> {
+  const { count } = await prisma.message.updateMany({
+    where: { id: messageId, workspaceId, conversationId, direction: "out", status: "failed", deletedAt: null },
+    data: { status: "pending" },
+  })
+  return count > 0
+}
+
 export async function findMessagesByIds(messageIds: string[]) {
   return prisma.message.findMany({
     where: { id: { in: messageIds } },
@@ -432,6 +445,7 @@ export async function findStageByIdInPipeline(
       pipeline: {
         select: {
           orgUnitId: true,
+          entityType: true,
         },
       },
     },
@@ -440,7 +454,7 @@ export async function findStageByIdInPipeline(
 
 export async function findConversationContact(workspaceId: string, contactId: string) {
   return prisma.contact.findFirst({
-    where: { id: contactId, workspaceId },
+    where: { id: contactId, workspaceId, deletedAt: null },
   })
 }
 

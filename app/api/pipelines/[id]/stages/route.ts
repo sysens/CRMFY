@@ -2,12 +2,15 @@ import { StageType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { getAuth } from "@/lib/server/auth"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { invalidateCache } from "@/lib/server/cache"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { pipelineService } from "@/lib/server/services"
+import { pipelineService, stageService } from "@/lib/server/services"
 import { ensurePipelineScope } from "@/lib/server/pipeline-scope"
+import { ensureLeadPipelineStages } from "@/lib/server/lead-stages"
+import { APPLICATION_STAGES_LOCKED_MESSAGE } from "@/lib/server/services/stage/stage.service"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -78,11 +81,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const pipeline = await pipelineService.getById(id, auth.workspace.id)
   if (!pipeline) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
+  if (pipeline.entityType === "applications") {
+    return NextResponse.json({ error: APPLICATION_STAGES_LOCKED_MESSAGE, code: "STAGES_LOCKED" }, { status: 409 })
+  }
+  if (pipeline.entityType === "leads") {
+    await ensureLeadPipelineStages(auth.workspace.id, pipeline.id, auth.user.id)
+  }
+
   const nextOrder =
     parsed.data.order ??
     await pipelineService.getNextStageOrder(auth.workspace.id, pipeline.id)
 
-  const stage = await pipelineService.createStage({
+  // Tartibi ko'rsatilmagan jarayon bosqichi yutilgan/yo'qotilgan bosqichlardan oldin turadi
+  const closingIndex =
+    parsed.data.order === undefined && (parsed.data.stageType ?? "normal") === "normal"
+      ? (await pipelineService.getStages(pipeline.id, auth.workspace.id)).findIndex((item) => item.stageType !== "normal")
+      : -1
+
+  const created = await pipelineService.createStage({
     workspaceId: auth.workspace.id,
     pipelineId: pipeline.id,
     creatorId: auth.user.id,
@@ -94,6 +110,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     order: nextOrder,
     stageType: (parsed.data.stageType as StageType) || "normal",
   })
+  const stage =
+    closingIndex === -1
+      ? created
+      : await stageService.update(created.id, auth.workspace.id, { order: closingIndex + 1 })
+
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "stage",
+      entityId: created.id,
+      payload: { name: parsed.data.name, pipelineId: pipeline.id },
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
+    })
 
     await invalidateCache(`pipelines:${auth.workspace.id}`)
 

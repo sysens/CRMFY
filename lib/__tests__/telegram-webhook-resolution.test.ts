@@ -167,6 +167,21 @@ describe("telegram webhook resolution", () => {
     expect(saveIncomingMessage).toHaveBeenCalledWith(expect.objectContaining({ accountId: "account-1" }))
   })
 
+  it.each([
+    [{ first_name: "Alisher", last_name: "Valiyev", username: "alice" }, "Alisher Valiyev"],
+    [{ username: "alice" }, "alice"],
+    [{}, "Telegram 12345"],
+  ])("names the contact by the real name first: %o", async (names, contactName) => {
+    process.env.TELEGRAM_WEBHOOK_CHANNEL_ACCOUNT_ID = "bot-account"
+    findFirstChannelAccount.mockResolvedValue({ id: "bot-account", workspaceId: "ws-1", userId: "user-1", members: [] })
+    const chat = { id: 12345, ...names }
+    safeParse.mockReturnValue({ success: true, data: { ...updatePayload, message: { ...updatePayload.message, chat } } })
+
+    await callWebhook()
+
+    expect(findOrCreateContact.mock.calls[0]?.[2]).toBe(contactName)
+  })
+
   it("captures ambiguous multi-workspace chats instead of binding them to the wrong workspace", async () => {
     findContactIdentities.mockResolvedValueOnce([{ workspaceId: "ws-1" }, { workspaceId: "ws-2" }])
 

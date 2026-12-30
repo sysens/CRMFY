@@ -42,6 +42,8 @@ interface UseDealDataReturn {
   deal: Deal | null
   stages: Stage[]
   customFields: CustomFieldDefinition[]
+  /** Maydonlar ro'yxati yuklanmadi (bo'sh ro'yxat "maydon yo'q" degani emas) */
+  customFieldsFailed: boolean
   loading: boolean
   error: string | null
   fetchDeal: () => Promise<void>
@@ -73,13 +75,13 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
   const [deal, setDeal] = useState<Deal | null>(null)
   const [stages, setStages] = useState<Stage[]>([])
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([])
+  const [customFieldsFailed, setCustomFieldsFailed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   
   // Race condition prevention
   const requestIdRef = useRef(0)
   const isMountedRef = useRef(true)
-  const fetchInProgressRef = useRef(false)
   
   // Store dealId in ref to avoid useCallback recreation
   const dealIdRef = useRef(dealId)
@@ -92,14 +94,13 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
   const fetchDeal = useCallback(async () => {
     const currentDealId = dealIdRef.current
 
-    if (!isMountedRef.current || !currentDealId || fetchInProgressRef.current) {
+    if (!isMountedRef.current || !currentDealId) {
       return
     }
     
-    // Increment request ID to track latest request
+    // Increment request ID to track latest request: eng oxirgi so'rov natijasi qo'llanadi
     const currentRequestId = ++requestIdRef.current
     
-    fetchInProgressRef.current = true
     setLoading(true)
     setError(null)
 
@@ -134,16 +135,19 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
           FETCH_TIMEOUT_MS
         )
           .then(async (cfRes) => {
-            if (cfRes.ok) {
-              const cfData: CustomFieldsFetchResponse = await cfRes.json()
-              if (currentRequestId === requestIdRef.current && isMountedRef.current) {
-                setCustomFields(cfData.definitions || [])
-              }
+            if (!cfRes.ok) throw new Error(`HTTP error! status: ${cfRes.status}`)
+            const cfData: CustomFieldsFetchResponse = await cfRes.json()
+            if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+              setCustomFields(cfData.definitions || [])
+              setCustomFieldsFailed(false)
             }
           })
           .catch((err) => {
             // Log but don't fail the whole operation
             console.warn('Failed to fetch custom fields:', err)
+            if (currentRequestId === requestIdRef.current && isMountedRef.current) {
+              setCustomFieldsFailed(true)
+            }
           })
       ]
 
@@ -207,7 +211,6 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
       if (currentRequestId === requestIdRef.current && isMountedRef.current) {
         setLoading(false)
       }
-      fetchInProgressRef.current = false
     }
   }, []) // ✅ EMPTY DEPENDENCIES - function never recreated
 
@@ -231,6 +234,7 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
     deal,
     stages,
     customFields,
+    customFieldsFailed,
     loading,
     error,
     fetchDeal,

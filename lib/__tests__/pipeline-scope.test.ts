@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { ensurePipelineScope, ensureStageScope } from "@/lib/server/pipeline-scope"
+import { DEAL_STAGE_REQUIRED_ERROR, ensurePipelineScope, ensureStageScope } from "@/lib/server/pipeline-scope"
 
 const mocks = vi.hoisted(() => ({
   findPipeline: vi.fn(),
@@ -154,5 +154,24 @@ describe("pipeline scope", () => {
         },
       },
     })
+  })
+
+  it("refuses a stage of a non-deals pipeline when a deal is placed on it", async () => {
+    const auth = createAuth("org-1", "dep-1")
+    const stage = (entityType: string) => ({
+      id: "stage-1",
+      pipelineId: "pipe-1",
+      pipeline: { id: "pipe-1", departmentId: "dep-1", orgUnitId: "org-1", entityType },
+    })
+
+    mocks.findStage.mockResolvedValue(stage("leads"))
+    expect((await ensureStageScope(auth, "ws-1", "stage-1", "deals")).failure).toEqual({
+      error: DEAL_STAGE_REQUIRED_ERROR,
+      status: 400,
+    })
+    expect((await ensureStageScope(auth, "ws-1", "stage-1")).failure).toBeUndefined()
+
+    mocks.findStage.mockResolvedValue(stage("deals"))
+    expect((await ensureStageScope(auth, "ws-1", "stage-1", "deals")).value?.id).toBe("stage-1")
   })
 })

@@ -32,7 +32,7 @@ export function useLoginForm(): UseLoginFormReturn {
 
   useEffect(() => {
     try {
-      const savedEmail = sessionStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
+      const savedEmail = localStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
       const rememberMe = localStorage.getItem(STORAGE_KEY_REMEMBER_ME) === 'true'
 
       setFormData((current) => ({
@@ -40,6 +40,8 @@ export function useLoginForm(): UseLoginFormReturn {
         email: savedEmail,
         rememberMe,
       }))
+    } catch {
+      // Brauzer xotirasi bloklangan bo'lsa ham forma ishlashi kerak.
     } finally {
       setHasLoadedStoredLogin(true)
     }
@@ -53,10 +55,11 @@ export function useLoginForm(): UseLoginFormReturn {
 
     try {
       if (formData.rememberMe && formData.email) {
-        sessionStorage.setItem(STORAGE_KEY_LOGIN_EMAIL, formData.email)
+        localStorage.setItem(STORAGE_KEY_LOGIN_EMAIL, formData.email)
         localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'true')
       } else if (!formData.rememberMe) {
-        // Only update rememberMe preference, don't clear email until logout
+        // Umumiy kompyuterda email keyingi odamga ko'rinib qolmasin
+        localStorage.removeItem(STORAGE_KEY_LOGIN_EMAIL)
         localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'false')
       }
     } catch {

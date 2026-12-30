@@ -41,7 +41,7 @@ export function AddStageDialog({
   isLoading,
 }: AddStageDialogProps) {
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && stageName.trim()) {
+    if (e.key === 'Enter' && !isLoading && stageName.trim()) {
       onSubmit()
     }
   }
@@ -54,8 +54,9 @@ export function AddStageDialog({
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <label className="text-sm font-medium">{TEXT_STAGE_NAME_LABEL}</label>
+            <label htmlFor="new-stage-name" className="text-sm font-medium">{TEXT_STAGE_NAME_LABEL}</label>
             <Input
+              id="new-stage-name"
               autoFocus
               placeholder={PLACEHOLDER_STAGE_NAME}
               value={stageName}
@@ -67,10 +68,11 @@ export function AddStageDialog({
             </p>
           </div>
           <div className="space-y-2">
-            <label className="text-sm font-medium">{TEXT_CATEGORY_LABEL}</label>
-            <div className="flex gap-2">
+            <p id="new-stage-type" className="text-sm font-medium">{TEXT_CATEGORY_LABEL}</p>
+            <div role="group" aria-labelledby="new-stage-type" className="flex gap-2">
               <Button
                 type="button"
+                aria-pressed={stageType === 'normal'}
                 variant={stageType === 'normal' ? 'default' : 'outline'}
                 size="sm"
                 className="flex-1 text-xs"
@@ -80,6 +82,7 @@ export function AddStageDialog({
               </Button>
               <Button
                 type="button"
+                aria-pressed={stageType === 'won'}
                 variant={stageType === 'won' ? 'default' : 'outline'}
                 size="sm"
                 className="flex-1 text-xs"
@@ -89,6 +92,7 @@ export function AddStageDialog({
               </Button>
               <Button
                 type="button"
+                aria-pressed={stageType === 'lost'}
                 variant={stageType === 'lost' ? 'default' : 'outline'}
                 size="sm"
                 className="flex-1 text-xs"

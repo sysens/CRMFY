@@ -8,9 +8,11 @@ import {
   NumberField,
   SelectField,
   TextField,
-  ValuesText,
+  TextAreaField,
+  readString,
   type SetConfig,
 } from "./advancedAutomationFieldUtils"
+import { MemberField, PipelineStageFields } from "./automationPickers"
 
 const ADVANCED_ACTIONS = new Set<ActionType>([
   "get_task_information",
@@ -79,7 +81,7 @@ export function AdvancedRobotActionFields({
             <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
           </>
         ) : (
-          <ValuesText label="Element maydonlari" config={config} setConfig={setActionConfig} />
+          <TextAreaField label="Element maydonlari" field="valuesText" config={config} setConfig={setActionConfig} />
         )}
       </>
     )
@@ -89,9 +91,10 @@ export function AdvancedRobotActionFields({
     return (
       <>
         <SelectField label="Amal" field="operation" config={config} setConfig={setActionConfig} options={[["add", "Qo‘shish"], ["subtract", "Ayirish"], ["multiply", "Ko‘paytirish"], ["divide", "Bo‘lish"]]} />
-        <NumberField label="Chap qiymat" field="left" config={config} setConfig={setActionConfig} />
-        <NumberField label="O‘ng qiymat" field="right" config={config} setConfig={setActionConfig} />
+        <TextField label="Chap qiymat (son yoki {{deal.value}} kabi token)" field="left" config={config} setConfig={setActionConfig} />
+        <TextField label="O‘ng qiymat (son yoki {{deal.value}} kabi token)" field="right" config={config} setConfig={setActionConfig} />
         <TextField label="Natija kaliti" field="resultKey" config={config} setConfig={setActionConfig} />
+        <VariableHint name={readString(config, "resultKey") || "result"} />
       </>
     )
   }
@@ -101,6 +104,7 @@ export function AdvancedRobotActionFields({
       <>
         <TextField label="O‘zgaruvchi nomi" field="name" config={config} setConfig={setActionConfig} />
         <TextField label="Qiymat" field="value" config={config} setConfig={setActionConfig} />
+        <VariableHint name={readString(config, "name") || "nomi"} />
       </>
     )
   }
@@ -119,7 +123,7 @@ export function AdvancedRobotActionFields({
         ) : actionType === "delete_spa_item" ? (
           <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 md:col-span-2">SPA element soft-delete qilinadi, bazadan fizik o‘chmaydi.</p>
         ) : (
-          <ValuesText label="SPA maydonlari" config={config} setConfig={setActionConfig} />
+          <TextAreaField label="SPA maydonlari" field="fieldsText" config={config} setConfig={setActionConfig} />
         )}
       </>
     )
@@ -140,10 +144,17 @@ export function AdvancedRobotActionFields({
       <>
         <SelectField label="CRM elementi" field="entityType" config={config} setConfig={setActionConfig} options={[["deal", "Bitim"], ["lead", "Lid"]]} />
         <TextField label="Nomi shabloni" field="titleTemplate" config={config} setConfig={setActionConfig} />
-        <TextField label="Maqsad voronka ID" field="targetPipelineId" config={config} setConfig={setActionConfig} />
-        <TextField label="Maqsad bosqich ID" field="targetStageId" config={config} setConfig={setActionConfig} />
-        <TextField label="Mas’ul user ID" field="ownerId" config={config} setConfig={setActionConfig} />
-        <ValuesText label="Qo‘shimcha maydonlar" config={config} setConfig={setActionConfig} />
+        {config.entityType !== "lead" ? (
+          <PipelineStageFields
+            config={config}
+            noneLabel="Joriy voronka va bosqich"
+            pipelineField="targetPipelineId"
+            setConfig={setActionConfig}
+            stageField="targetStageId"
+          />
+        ) : null}
+        <MemberField label="Mas’ul xodim" noneLabel="Bitim mas’uli" field="ownerId" config={config} setConfig={setActionConfig} />
+        <TextAreaField label="Qo‘shimcha maydonlar" field="fieldsText" config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -168,7 +179,7 @@ export function AdvancedRobotActionFields({
   if (actionType === "get_employee_information") {
     return (
       <>
-        <TextField label="User ID" field="userId" config={config} setConfig={setActionConfig} />
+        <MemberField label="Xodim" noneLabel="Bitim mas’uli" field="userId" config={config} setConfig={setActionConfig} />
         <FieldsCsv config={config} setConfig={setActionConfig} />
         <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
       </>
@@ -200,11 +211,20 @@ export function AdvancedRobotActionFields({
         <NumberField label="Uzunligi" field="length" config={config} setConfig={setActionConfig} />
         <SelectField label="Alfavit" field="alphabet" config={config} setConfig={setActionConfig} options={[["numeric", "Raqamli"], ["alphanumeric", "Raqam va harf"]]} />
         <TextField label="Natija kaliti" field="resultKey" config={config} setConfig={setActionConfig} />
+        <VariableHint name={readString(config, "resultKey") || "generatedCode"} />
       </>
     )
   }
 
   return null
+}
+
+function VariableHint({ name }: { name: string }) {
+  return (
+    <p className="text-xs text-neutral-500 md:col-span-2 dark:text-neutral-400">
+      Keyingi robotlar matnida {`{{var.${name}}}`} ko‘rinishida ishlatiladi.
+    </p>
+  )
 }
 
 export function AdvancedRobotTriggerFields({
@@ -245,7 +265,7 @@ export function AdvancedRobotTriggerFields({
     return (
       <>
         <TextField label="Uchrashuv ID" field="meetingId" config={triggerConfig} setConfig={setTriggerConfig} />
-        <TextField label="Xodim user ID" field="userId" config={triggerConfig} setConfig={setTriggerConfig} />
+        <MemberField label="Xodim" noneLabel="Istalgan xodim" field="userId" config={triggerConfig} setConfig={setTriggerConfig} />
       </>
     )
   }

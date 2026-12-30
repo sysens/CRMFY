@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { api } from '@/lib/client/api';
+import { fetchWithNetworkError } from '@/lib/client/error-handling';
+import { useDebounce } from '@/lib/client/hooks';
+import { TRASH_RETENTION_DAYS } from '@/lib/constants';
 
 interface TrashItem {
   id: string;
@@ -41,9 +44,12 @@ interface TrashResponse {
   page: number;
   limit: number;
   totalPages: number;
+  /** "Barcha turlar" ro'yxati oxirgi 2000 ta element bilan cheklangan */
+  truncated?: boolean;
 }
 
 const PAGE_SIZE = 20;
+const ITEM_GONE_MESSAGE = "Element topilmadi yoki uning holati allaqachon o'zgargan";
 
 export default function TrashPage() {
   const [items, setItems] = useState<TrashItem[]>([]);
@@ -54,6 +60,7 @@ export default function TrashPage() {
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [truncated, setTruncated] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     type: 'restore' | 'purge';
@@ -61,7 +68,12 @@ export default function TrashPage() {
   }>({ open: false, type: 'restore', item: null });
   const [actionLoading, setActionLoading] = useState(false);
 
+  const debouncedSearch = useDebounce(search, 300);
+  const requestIdRef = useRef(0);
+
   const fetchTrash = useCallback(async () => {
+    // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
+    const requestId = ++requestIdRef.current;
     setLoading(true);
     setLoadError(null);
     try {
@@ -70,19 +82,20 @@ export default function TrashPage() {
         limit: String(PAGE_SIZE),
       });
 
-      if (search.trim()) {
-        query.set('q', search.trim());
+      if (debouncedSearch.trim()) {
+        query.set('q', debouncedSearch.trim());
       }
 
       if (filterType !== 'all') {
         query.set('type', filterType);
       }
 
-      const res = await fetch(`/api/admin/trash?${query.toString()}`, {
+      const res = await fetchWithNetworkError(`/api/admin/trash?${query.toString()}`, {
         credentials: 'include',
         cache: 'no-store',
       });
       const data = (await res.json().catch(() => ({}))) as Partial<TrashResponse> & { error?: string };
+      if (requestId !== requestIdRef.current) return;
 
       if (!res.ok) {
         throw new Error(data.error || "O'chirilgan elementlarni yuklashda xatolik");
@@ -91,8 +104,10 @@ export default function TrashPage() {
       setItems(data.items ?? []);
       setTotal(data.total ?? 0);
       setTotalPages(data.totalPages ?? 1);
+      setTruncated(data.truncated === true);
       setPage(data.page ?? 1);
     } catch (fetchError) {
+      if (requestId !== requestIdRef.current) return;
       const message =
         fetchError instanceof Error
           ? fetchError.message
@@ -102,27 +117,27 @@ export default function TrashPage() {
       setTotalPages(1);
       setLoadError(message);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
-  }, [filterType, page, search]);
+  }, [debouncedSearch, filterType, page]);
 
   useEffect(() => {
     void fetchTrash();
   }, [fetchTrash]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [filterType, search]);
-
   const handleRestore = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      await api.request('/api/admin/trash/restore', {
+      const result = await api.request<{ count?: number }>('/api/admin/trash/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-      toast.success('Element muvaffaqiyatli tiklandi');
+      if (result.count === 0) {
+        toast.warning(ITEM_GONE_MESSAGE);
+      } else {
+        toast.success('Element muvaffaqiyatli tiklandi');
+      }
       void fetchTrash();
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : 'Tiklashda xatolik');
@@ -142,6 +157,8 @@ export default function TrashPage() {
       });
       if ((result.skipped?.length ?? 0) > 0) {
         toast.warning('Ba\'zi elementlar hali ishlatilayotgani uchun o\'chirilmadi');
+      } else if (result.count === 0) {
+        toast.warning(ITEM_GONE_MESSAGE);
       } else {
         toast.success('Element butunlay o\'chirildi');
       }
@@ -169,15 +186,15 @@ export default function TrashPage() {
 
   const getTypeColor = (type: string) => {
     switch (type) {
-      case 'contact': return 'bg-orange-500/10 text-orange-500';
-      case 'deal': return 'bg-green-100 text-green-700';
-      case 'lead': return 'bg-violet-100 text-violet-700';
-      case 'task': return 'bg-amber-100 text-amber-700';
-      case 'pipeline': return 'bg-purple-100 text-purple-700';
-      case 'stage': return 'bg-indigo-100 text-indigo-700';
-      case 'webform': return 'bg-orange-500/10 text-orange-500';
-      case 'note': return 'bg-orange-100 text-orange-700';
-      default: return 'bg-gray-100 text-gray-700';
+      case 'contact': return 'bg-orange-500/10 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+      case 'deal': return 'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-400';
+      case 'lead': return 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-400';
+      case 'task': return 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400';
+      case 'pipeline': return 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400';
+      case 'stage': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-400';
+      case 'webform': return 'bg-orange-500/10 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+      case 'note': return 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+      default: return 'bg-gray-100 text-gray-700 dark:bg-gray-500/15 dark:text-gray-300';
     }
   };
 
@@ -209,9 +226,11 @@ export default function TrashPage() {
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
               <Trash2 className="w-6 h-6 text-red-500" />
-              Axlat qutisi
+              Savatcha
             </h1>
-            <p className="text-neutral-500 dark:text-neutral-400">O'chirilgan elementlarni boshqaring va tiklang.</p>
+            <p className="text-neutral-500 dark:text-neutral-400">
+              O'chirilgan elementlarni boshqaring va tiklang. O'chirilganidan {TRASH_RETENTION_DAYS} kun o'tgan elementlar, agar boshqa yozuvlarda ishlatilmayotgan bo'lsa, avtomatik ravishda butunlay o'chiriladi.
+            </p>
           </div>
           <Button variant="outline" size="sm" onClick={() => void fetchTrash()} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
@@ -222,7 +241,7 @@ export default function TrashPage() {
       <Card className="border-border/70 shadow-none">
         <CardHeader className="pb-4">
           <CardTitle className="text-base">Filtrlar</CardTitle>
-          <CardDescription>Qidiruv va tur bo&apos;yicha axlat qutisidagi elementlarni toraytiring.</CardDescription>
+          <CardDescription>Qidiruv va tur bo&apos;yicha savatchadagi elementlarni toraytiring.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4 sm:flex-row">
@@ -232,10 +251,10 @@ export default function TrashPage() {
                 placeholder="O'chirilgan elementlarni qidirish..." 
                 className="pl-10"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               />
             </div>
-            <Select value={filterType} onValueChange={setFilterType}>
+            <Select value={filterType} onValueChange={(value) => { setFilterType(value); setPage(1); }}>
               <SelectTrigger className="w-full sm:w-[220px]">
                 <SelectValue placeholder="Barcha turlar" />
               </SelectTrigger>
@@ -259,8 +278,13 @@ export default function TrashPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-base">O&apos;chirilgan elementlar</CardTitle>
-            <Badge variant="secondary">{resultCountBadge}</Badge>
+            {loadError ? null : <Badge variant="secondary">{resultCountBadge}</Badge>}
           </div>
+          {truncated && !loadError ? (
+            <CardDescription>
+              Bu yerda faqat oxirgi 2000 ta element ko&apos;rsatiladi. Eskiroqlarini ko&apos;rish uchun yuqoridan turni tanlang.
+            </CardDescription>
+          ) : null}
         </CardHeader>
         <CardContent className="p-0">
           {loadError ? (
@@ -305,13 +329,13 @@ export default function TrashPage() {
                 ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center py-10 text-neutral-500 dark:text-neutral-400">
-                      Axlat qutisi bo&apos;sh
+                      Savatcha bo&apos;sh
                     </TableCell>
                   </TableRow>
                 ) : (
                   items.map((item) => (
                     <TableRow key={`${item.type}-${item.id}`}>
-                      <TableCell className="font-medium">{item.displayName}</TableCell>
+                      <TableCell className="max-w-56 truncate font-medium sm:max-w-md" title={item.displayName}>{item.displayName}</TableCell>
                       <TableCell>
                         <Badge variant="secondary" className={getTypeColor(item.type)}>
                           {getTypeLabel(item.type)}

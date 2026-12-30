@@ -4,7 +4,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, notFound } from "@/lib/server/responses"
-import { downloadFile } from "@/lib/server/storage"
+import { canReadStorageKey, downloadFile, resolveStoredObjectKey } from "@/lib/server/storage"
 
 type Params = { id: string }
 type ContentDispositionMode = "inline" | "attachment"
@@ -50,9 +50,15 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
     return notFound("Universitet PDF fayli topilmadi")
   }
 
+  // Havola so'rov tanasidan saqlanadi: boshqa workspace faylini ko'rsatib qo'ygan bo'lishi mumkin
+  const storageKey = resolveStoredObjectKey(university.brochurePdfUrl)
+  if (!canReadStorageKey(storageKey, auth.workspace.id)) {
+    return notFound("Universitet PDF fayli topilmadi")
+  }
+
   let fileBuffer: Buffer
   try {
-    fileBuffer = await downloadFile(university.brochurePdfUrl)
+    fileBuffer = await downloadFile(storageKey)
   } catch {
     return notFound("Universitet PDF fayli storage ichida topilmadi")
   }

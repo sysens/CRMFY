@@ -6,7 +6,7 @@ import { API_HASH, API_ID, prisma } from './config'
 import { decrypt } from './utils/crypto'
 import { logger } from './utils/logger'
 import { safeRedisPublish, telegramChannels } from './utils/redis'
-import { handleSessionTerminated } from './utils/session-handler'
+import { handleSessionTerminated, resolveTerminationReason } from './utils/session-handler'
 import { getTelegramClientOptions, isTelegramWssEnabled } from './utils/client-options'
 import { logTelegramClientUpdateError } from './utils/log-throttle'
 import {
@@ -14,74 +14,27 @@ import {
 } from './utils/avatar-cache'
 import { scheduleProfilePhotoCacheFill } from './utils/profile-photo-cache'
 import {
+  activatingClients,
   activeClients,
-  healthCheckIntervals,
   tempClients,
   tempClientTimestamps,
   TEMP_CLIENT_TTL,
 } from './state'
-import { extractMediaInfo, extractSenderId, isAuthError, toTelegramTimestampMs } from './utils/utils'
+import {
+  extractMediaInfo,
+  extractSenderId,
+  getMessageText,
+  isAuthError,
+  TELEGRAM_SERVICE_USER_ID,
+  toTelegramTimestampMs,
+} from './utils/utils'
+import { connectAuthorizedClient, warmEntityCache } from './utils/client-connection'
+import { startClientHealthCheck } from './utils/client-health-check'
 import { formatTelegramEntitiesToMarkdown } from './utils/format-entities'
 import { attachTelegramUpdatesCatchUp } from './utils/updates-catch-up'
+import { publishReadUpdate } from './utils/read-updates'
+import { publishUserStatusSnapshot } from './utils/user-status'
 import type { Redis } from 'ioredis'
-
-function deriveTelegramPresence(status: Api.TypeUserStatus | undefined): { isOnline: boolean; lastSeen?: number } | null {
-  if (!status) return null
-
-  if (status instanceof Api.UserStatusOnline) {
-    return { isOnline: true }
-  }
-
-  if (status instanceof Api.UserStatusOffline) {
-    return { isOnline: false, lastSeen: status.wasOnline }
-  }
-
-  const now = Math.floor(Date.now() / 1000)
-  if (status instanceof Api.UserStatusRecently) {
-    return { isOnline: false, lastSeen: now - 5 * 60 }
-  }
-
-  if (status instanceof Api.UserStatusLastWeek) {
-    return { isOnline: false, lastSeen: now - 7 * 24 * 60 * 60 }
-  }
-
-  if (status instanceof Api.UserStatusLastMonth) {
-    return { isOnline: false, lastSeen: now - 30 * 24 * 60 * 60 }
-  }
-
-  if (status instanceof Api.UserStatusEmpty) {
-    return { isOnline: false }
-  }
-
-  return null
-}
-
-async function publishUserStatusSnapshot(
-  publisher: Redis | null,
-  params: {
-    channelAccountId: string
-    workspaceId: string
-    userId: string
-    status: Api.TypeUserStatus | undefined
-  }
-): Promise<void> {
-  const presence = deriveTelegramPresence(params.status)
-  if (!presence) return
-
-  await safeRedisPublish(
-    publisher,
-    telegramChannels.message,
-    JSON.stringify({
-      type: 'user_status',
-      channelAccountId: params.channelAccountId,
-      workspaceId: params.workspaceId,
-      userId: params.userId,
-      isOnline: presence.isOnline,
-      lastSeen: presence.lastSeen,
-      timestamp: Date.now(),
-    })
-  )
-}
 
 export function startTempClientCleanup() {
   return setInterval(() => {
@@ -91,7 +44,7 @@ export function startTempClientCleanup() {
       const clientAge = now - createdAt
       if (clientAge > TEMP_CLIENT_TTL) {
         logger.warn(`Cleaning up stale temp client: ${sessionId}`)
-        client.disconnect().catch(() => {})
+        client.destroy().catch(() => {})
         tempClients.delete(sessionId)
         tempClientTimestamps.delete(sessionId)
       }
@@ -99,8 +52,19 @@ export function startTempClientCleanup() {
   }, 5 * 60 * 1000)
 }
 
-export async function initializeTelegramClients(publisher: Redis | null) {
-  const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
+const STARTUP_RETRY_DELAY_MS = 60_000
+
+function scheduleStartupRetry(publisher: Redis | null, channelIds: string[]): void {
+  setTimeout(() => {
+    initializeTelegramClients(publisher, channelIds).catch((error: unknown) => {
+      logger.error('Telegram startup retry failed:', error)
+      scheduleStartupRetry(publisher, channelIds)
+    })
+  }, STARTUP_RETRY_DELAY_MS).unref()
+}
+
+/** Brings all connected accounts online; accounts that cannot be reached are retried later. */
+export async function initializeTelegramClients(publisher: Redis | null, onlyChannelIds?: string[]) {
   logger.info('Telegram client transport configuration', {
     useWss: isTelegramWssEnabled(),
     connectionRetries: Number(process.env.TELEGRAM_CONNECTION_RETRIES || 5),
@@ -110,6 +74,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
     where: {
       provider: 'telegram',
       status: { in: ['active', 'connected'] },
+      ...(onlyChannelIds ? { id: { in: onlyChannelIds } } : {}),
     },
     include: {
       telegramSession: true,
@@ -118,11 +83,12 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
   logger.info(`Found ${channels.length} Telegram channels`)
 
-  for (const channel of channels) {
+  // Returns false when the account could not be reached and should be tried again later.
+  const startChannel = async (channel: (typeof channels)[number]): Promise<boolean> => {
     try {
       if (!channel.telegramSession) {
         logger.warn(`No telegramSession for ${channel.id}, skipping`)
-        continue
+        return true
       }
 
       const encryptedSessionString = channel.telegramSession.sessionString
@@ -130,7 +96,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
       if (!sessionString || sessionString.length === 0) {
         logger.error(`Empty session string after decryption for ${channel.id}`)
-        continue
+        return true
       }
 
       const session = new StringSession(sessionString)
@@ -141,53 +107,15 @@ export async function initializeTelegramClients(publisher: Redis | null) {
         logTelegramClientUpdateError(channel.id, err)
       }
 
-      await client.connect()
-      logger.info(`Connected: ${channel.id}`)
-
-      const isAuthorized = await client.isUserAuthorized()
-      if (!isAuthorized) {
-        logger.warn(`Session invalid for ${channel.id}, marking as disconnected`)
-        await prisma.channelAccount
-          .update({
-            where: { id: channel.id },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update account status:', err))
-        await prisma.telegramSession
-          .update({
-            where: { channelAccountId: channel.id },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update session status:', err))
-        try {
-          await client.disconnect()
-        } catch {
-          // Ignore disconnect errors
-        }
-        continue
-      }
-
       try {
-        const me = await client.getMe()
-        if (!me) {
-          throw new Error('Failed to get user info')
-        }
+        const me = await connectAuthorizedClient(client)
         logger.info(`Session validated for ${channel.id}, user: ${me.firstName || 'Unknown'}`)
       } catch (error) {
-        logger.error(`Session validation failed for ${channel.id}:`, error)
-        await prisma.channelAccount
-          .update({
-            where: { id: channel.id },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update account status:', err))
-        await prisma.telegramSession
-          .update({
-            where: { channelAccountId: channel.id },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update session status:', err))
-        continue
+        await client.destroy().catch(() => {})
+        // The outer catch marks a dead session as disconnected; anything else is worth another try.
+        if (isAuthError(error)) throw error
+        logger.error(`Telegram is unreachable for ${channel.id}, will retry:`, error)
+        return false
       }
 
         activeClients.set(channel.id, client)
@@ -199,15 +127,6 @@ export async function initializeTelegramClients(publisher: Redis | null) {
           publisher,
           isActive: () => activeClients.get(channel.id) === client,
         })
-
-        const terminateSession = (reason: string) => {
-          handleSessionTerminated({
-            channelAccountId: channel.id,
-            workspaceId: channel.workspaceId,
-            reason,
-            publisher,
-          })
-        }
 
         client.addEventHandler(async (update: Api.TypeUpdate) => {
           try {
@@ -225,134 +144,20 @@ export async function initializeTelegramClients(publisher: Redis | null) {
               return
             }
 
-            // Read receipt – mijoz bizning chiquvchi xabarlarimizni o'qiganida
-            if (update.className === 'UpdateReadHistoryOutbox') {
-              const outboxUpdate = update as Api.UpdateReadHistoryOutbox
-              const peer = outboxUpdate.peer
-              let chatIdStr: string | undefined
-              if (peer instanceof Api.PeerUser) {
-                chatIdStr = peer.userId?.toString()
-              } else if (peer instanceof Api.PeerChat) {
-                chatIdStr = peer.chatId?.toString()
-              } else if (peer instanceof Api.PeerChannel) {
-                chatIdStr = peer.channelId?.toString()
-              }
-              if (chatIdStr && outboxUpdate.maxId != null) {
-                await safeRedisPublish(
-                  publisher,
-                  telegramChannels.message,
-                  JSON.stringify({
-                    type: 'read_receipt',
-                    channelAccountId: channel.id,
-                    workspaceId: channel.workspaceId,
-                    chatId: chatIdStr,
-                    maxId: outboxUpdate.maxId,
-                    timestamp: Date.now(),
-                  })
-                )
-                logger.debug(`Read receipt: chatId=${chatIdStr}, maxId=${outboxUpdate.maxId}`)
-              }
-              return
-            }
-
-            // Inbox read – bizning kiruvchi xabarlarni (mijoz yuborgan) Telegram'da o'qiganda
-            if (update.className === 'UpdateReadHistoryInbox') {
-              const inboxUpdate = update as Api.UpdateReadHistoryInbox
-              const peer = inboxUpdate.peer
-              let chatIdStr: string | undefined
-              if (peer instanceof Api.PeerUser) {
-                chatIdStr = peer.userId?.toString()
-              } else if (peer instanceof Api.PeerChat) {
-                chatIdStr = peer.chatId?.toString()
-              } else if (peer instanceof Api.PeerChannel) {
-                chatIdStr = peer.channelId?.toString()
-              }
-              if (chatIdStr && inboxUpdate.maxId != null) {
-                await safeRedisPublish(
-                  publisher,
-                  telegramChannels.message,
-                  JSON.stringify({
-                    type: 'inbox_read',
-                    channelAccountId: channel.id,
-                    workspaceId: channel.workspaceId,
-                    chatId: chatIdStr,
-                    maxId: inboxUpdate.maxId,
-                    timestamp: Date.now(),
-                  })
-                )
-                logger.debug(`Inbox read: chatId=${chatIdStr}, maxId=${inboxUpdate.maxId}`)
-              }
-              return
-            }
-
-            if (update.className === 'UpdateServiceNotification') {
-              const svcUpdate = update as Api.UpdateServiceNotification
-              logger.info(`Service notification for ${channel.id}: ${svcUpdate.message}`)
-              if (svcUpdate.type?.includes('AUTH') || svcUpdate.message?.toLowerCase().includes('session')) {
-                await terminateSession('service_notification')
-              }
-              return
-            }
+            const account = { channelAccountId: channel.id, workspaceId: channel.workspaceId }
+            await publishReadUpdate(publisher, account, update)
           } catch (error) {
             logger.error(`Error handling raw update for ${channel.id}:`, error)
           }
         }, new Raw({}))
 
-            const healthCheckInterval = setInterval(async () => {
-              try {
-                if (!activeClients.has(channel.id)) {
-                  clearInterval(healthCheckInterval)
-                  healthCheckIntervals.delete(channel.id)
-                  return
-                }
-
-                const currentClient = activeClients.get(channel.id)
-                if (!currentClient) {
-                  clearInterval(healthCheckInterval)
-                  healthCheckIntervals.delete(channel.id)
-                  return
-                }
-
-                if (!currentClient.connected) {
-                  logger.warn(`Client ${channel.id} disconnected, attempting reconnect...`)
-                  if (currentClient === client) catchUp.markGap('healthcheck-reconnect')
-                  try {
-                    await currentClient.connect()
-                  } catch (error) {
-                    logger.error(`Failed to reconnect client ${channel.id}:`, error)
-                    if (isAuthError(error)) {
-                      clearInterval(healthCheckInterval)
-                      healthCheckIntervals.delete(channel.id)
-                      await terminateSession('auth_error_reconnect')
-                      return
-                    }
-                  }
-                }
-
-                const stillAuthorized = await currentClient.isUserAuthorized()
-                if (!stillAuthorized) {
-                  clearInterval(healthCheckInterval)
-                  healthCheckIntervals.delete(channel.id)
-                  await terminateSession('session_revoked')
-                  return
-                }
-
-                // Retry a pending catch-up or advance the committed updates state.
-                if (currentClient === client) {
-                  await catchUp.tick()
-                }
-              } catch (error) {
-                logger.error(`Health check failed for ${channel.id}:`, error)
-                
-                if (isAuthError(error)) {
-                  clearInterval(healthCheckInterval)
-                  healthCheckIntervals.delete(channel.id)
-                  await terminateSession('auth_error_healthcheck')
-                }
-              }
-            }, healthCheckIntervalMs)
-
-            healthCheckIntervals.set(channel.id, healthCheckInterval)
+        startClientHealthCheck({
+          client,
+          channelAccountId: channel.id,
+          workspaceId: channel.workspaceId,
+          publisher,
+          catchUp,
+        })
 
         client.addEventHandler(async (event: NewMessageEvent) => {
         try {
@@ -412,6 +217,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             logger.warn(`No chatId for message ${message.id}, skipping`)
             return
           }
+          if (effectiveChatId === TELEGRAM_SERVICE_USER_ID) return
 
           // Qo'ng'iroq xabari (MessageService + MessageActionPhoneCall)
           const isMessageService = 'action' in message && message.action != null
@@ -661,7 +467,7 @@ export async function initializeTelegramClients(publisher: Redis | null) {
             }
           }
 
-          const rawText = message.message ?? message.text ?? ''
+          const rawText = getMessageText(message)
           const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
           await publishUserStatusSnapshot(publisher, {
             channelAccountId: channel.id,
@@ -803,25 +609,37 @@ export async function initializeTelegramClients(publisher: Redis | null) {
 
         // Handlerlar ro'yxatdan o'tgach – servis o'chiq bo'lgan vaqtdagi xabarlarni tiklash (background).
         void catchUp.run('startup')
+        warmEntityCache(client, channel.id)
     } catch (error) {
       logger.error(`Failed to connect ${channel.id}:`, error)
 
       if (isAuthError(error)) {
-        logger.warn(`Auth error for ${channel.id}, marking as disconnected`)
-        await prisma.channelAccount
-          .update({
-            where: { id: channel.id },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update account status:', err))
-
-        await prisma.telegramSession
-          .update({
-            where: { channelAccountId: channel.id },
-            data: { status: 'disconnected' },
-          })
-          .catch((err) => logger.error('Failed to update session status:', err))
+        await handleSessionTerminated({
+          channelAccountId: channel.id,
+          workspaceId: channel.workspaceId,
+          reason: resolveTerminationReason(error),
+          publisher,
+        })
       }
     }
+    return true
   }
+
+  const retryIds: string[] = []
+  for (const channel of channels) {
+    if (activeClients.has(channel.id)) continue
+    // The CRM is activating this account right now; the retry only acts if that fails.
+    if (activatingClients.has(channel.id)) {
+      retryIds.push(channel.id)
+      continue
+    }
+    activatingClients.add(channel.id)
+    try {
+      if (!(await startChannel(channel))) retryIds.push(channel.id)
+    } finally {
+      activatingClients.delete(channel.id)
+    }
+  }
+
+  if (retryIds.length > 0) scheduleStartupRetry(publisher, retryIds)
 }

@@ -60,7 +60,21 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '429':
-          $ref: '#/components/responses/RateLimited'
+          description: Too many failed logins for this account or IP
+          headers:
+            Retry-After:
+              description: Seconds to wait before the next attempt
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/ErrorResponse'
+                  - type: object
+                    properties:
+                      retryAfter:
+                        type: integer
 
   /auth/logout:
     post:
@@ -87,12 +101,70 @@ paths:
             schema:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
-        '201':
-          description: User created
+        '200':
+          description: User, workspace and session created
         '400':
           $ref: '#/components/responses/BadRequest'
         '429':
           $ref: '#/components/responses/RateLimited'
+        '500':
+          description: Server error, or the account was created but automatic sign-in failed (see `error`)
+
+  /me/workspaces:
+    get:
+      tags: [Auth]
+      summary: List workspaces of the current user
+      security:
+        - sessionAuth: []
+      responses:
+        '200':
+          description: Workspaces, oldest membership first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  currentWorkspaceId:
+                    type: string
+                  workspaces:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: string
+                        name:
+                          type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      tags: [Auth]
+      summary: Switch the current session to another workspace
+      security:
+        - sessionAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workspaceId]
+              properties:
+                workspaceId:
+                  type: string
+      responses:
+        '200':
+          description: Workspace switched
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /contacts:
     get:
@@ -145,16 +217,25 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateContactRequest'
       responses:
-        '201':
-          description: Contact created
+        '200':
+          description: Contact created, or the empty fields of a matching contact filled (deduped is true)
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Contact'
+                type: object
+                properties:
+                  contact:
+                    $ref: '#/components/schemas/Contact'
+                  deduped:
+                    type: boolean
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: >-
+            A matching contact exists and the user may not edit it (code CONTACT_EXISTS).
+            existingId is returned only if the user may view that contact.
 
   /contacts/{id}:
     get:
@@ -198,8 +279,14 @@ paths:
       responses:
         '200':
           description: Contact updated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '403':
+          description: The user may not edit this contact, or may not clear or reassign its owner
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Phone or email is already used by another active contact
 
     delete:
       tags: [Contacts]
@@ -213,8 +300,8 @@ paths:
           schema:
             type: string
       responses:
-        '204':
-          description: Contact deleted
+        '200':
+          description: Contact moved to the trash
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -247,6 +334,7 @@ paths:
     post:
       tags: [Deals]
       summary: Create deal
+      description: stageId must belong to a deals pipeline, a stage of a leads or applications pipeline returns 400
       security:
         - sessionAuth: []
       requestBody:
@@ -272,13 +360,15 @@ paths:
           in: query
           schema:
             type: string
-            enum: [today, week, month, quarter, year]
+            enum: [today, yesterday, last7days, thisMonth, lastMonth, thisYear, custom, all]
+            default: last7days
         - name: pipelineId
           in: query
           schema:
             type: string
         - name: branchId
           in: query
+          description: A deal without its own branch counts under the branch of its owner
           schema:
             type: string
       responses:
@@ -298,10 +388,22 @@ paths:
           in: query
           schema:
             type: boolean
-        - name: archived
+        - name: includeArchived
           in: query
+          description: Only archived conversations (hidden otherwise). Ignored with blockedOnly
           schema:
             type: boolean
+        - name: blockedOnly
+          in: query
+          description: Only blocked conversations (hidden otherwise), archived ones included
+          schema:
+            type: boolean
+        - name: q
+          in: query
+          description: Search by contact name, phone, username, chat ID or deal title
+          schema:
+            type: string
+            maxLength: 100
       responses:
         '200':
           description: List of conversations
@@ -330,11 +432,45 @@ paths:
               properties:
                 text:
                   type: string
+                  maxLength: 4096
       responses:
         '200':
-          description: Message sent
+          description: Message accepted; `status` is `failed` when it could not be queued
+        '400':
+          description: Invalid body; `error` gives the reason when the text or the number of files is over the limit
         '401':
           $ref: '#/components/responses/Unauthorized'
+
+  /inbox/conversations/{id}/messages/{messageId}/resend:
+    post:
+      tags: [Inbox]
+      summary: Resend a failed outgoing message
+      security:
+        - sessionAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: messageId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Message queued again
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Missing inbox:create permission or no access to the conversation
+        '404':
+          description: Conversation not found
+        '409':
+          description: The message is not in the failed status
+        '503':
+          description: The queue is unavailable
 
 components:
   securitySchemes:
@@ -357,20 +493,38 @@ components:
           format: email
         password:
           type: string
-          minLength: 8
+          minLength: 1
+        workspaceId:
+          type: string
+        rememberMe:
+          type: boolean
+          default: false
+          description: Without it the session cookie ends when the browser is closed
 
     RegisterRequest:
       type: object
-      required: [email, password, name]
+      required: [email, password]
       properties:
         email:
           type: string
           format: email
         password:
           type: string
-          minLength: 8
+          minLength: 12
         name:
           type: string
+        workspaceName:
+          type: string
+        industry:
+          type: string
+          default: general
+        timezone:
+          type: string
+          default: UTC
+          description: IANA time zone
+        defaultCurrency:
+          type: string
+          default: USD
 
     AuthResponse:
       type: object
@@ -378,7 +532,10 @@ components:
         user:
           $ref: '#/components/schemas/User'
         workspace:
-          $ref: '#/components/schemas/Workspace'
+          nullable: true
+          description: null for a user without any workspace
+          allOf:
+            - $ref: '#/components/schemas/Workspace'
 
     User:
       type: object
@@ -446,8 +603,18 @@ components:
           type: string
         phone:
           type: string
+          nullable: true
+          description: null clears the value
         email:
           type: string
+          nullable: true
+          description: null clears the value
+        ownerId:
+          type: string
+          nullable: true
+        leadSourceId:
+          type: string
+          nullable: true
         archived:
           type: boolean
 
@@ -477,9 +644,14 @@ components:
       properties:
         error:
           type: string
+          description: Text for people, mostly in Uzbek; the wording may change
         code:
           type: string
           enum: [UNAUTHORIZED, FORBIDDEN, NOT_FOUND, BAD_REQUEST, VALIDATION_ERROR, RATE_LIMITED, CONFLICT, INTERNAL_ERROR]
+        permission:
+          type: string
+          description: The missing permission, only on a 403 caused by one
+          example: inbox:create
         issues:
           type: object
           additionalProperties:

@@ -16,6 +16,8 @@ export interface WeeklySummaryData {
   newDeals: number
   wonDeals: number
   wonValueCents: number
+  /** `wonDeals` ichida bor, lekin valyutasi boshqa bo'lgani uchun summaga kirmagan bitimlar */
+  otherCurrencyDeals: number
   currency: string
   newMessages: number
   startDate: Date
@@ -24,6 +26,7 @@ export interface WeeklySummaryData {
 
 interface WorkspaceAdminEmailRow {
   user: {
+    id: string
     email: string | null
     name: string | null
   } | null
@@ -32,13 +35,15 @@ interface WorkspaceAdminEmailRow {
 interface EmailRecipient {
   email: string
   name: string | null
+  lockKey: string
 }
 
 /** Bir hafta + zaxira: takroriy cron ishga tushishlari xabarni qayta yubormaydi */
 const WEEKLY_REPORT_LOCK_TTL_SECONDS = 8 * 24 * 60 * 60
 
-function weeklyReportLockKey(workspaceId: string, weekKey: string): string {
-  return `reports:weekly:${workspaceId}:${weekKey}`
+/** Har bir administrator uchun alohida: bittasiga yetib bormasa, qayta ishga tushirish faqat unga yuboradi */
+function weeklyReportLockKey(workspaceId: string, weekKey: string, userId: string): string {
+  return `reports:weekly:${workspaceId}:${weekKey}:${userId}`
 }
 
 /** Workspace timezone'idagi oldingi to'liq hafta (dushanba 00:00 — keyingi dushanba 00:00) */
@@ -86,10 +91,13 @@ async function collectWeeklySummary(
 
   let wonDeals = 0
   let wonValueCents = 0
+  let otherCurrencyDeals = 0
   for (const row of wonRows) {
     wonDeals += row._count._all
     if (isSameCurrency(row.currency, currency)) {
       wonValueCents += row._sum.valueCents ?? 0
+    } else {
+      otherCurrencyDeals += row._count._all
     }
   }
 
@@ -99,6 +107,7 @@ async function collectWeeklySummary(
     newDeals,
     wonDeals,
     wonValueCents,
+    otherCurrencyDeals,
     currency,
     newMessages,
     startDate: period.start,
@@ -111,9 +120,30 @@ function formatPeriodLabel(summary: WeeklySummaryData, timeZone: string): string
   return `${zonedDayKey(summary.startDate, timeZone)} - ${zonedDayKey(lastDay, timeZone)}`
 }
 
-/** PDF standart shrifti (WinAnsi) uchun: o'zbekcha apostrof variantlarini oddiy apostrofga almashtiradi */
+/** Kirill (rus, o'zbek, qozoq, qirg'iz, tojik) va turkcha ı — NFKD bilan lotinga aylanmaydigan harflar */
+const PDF_LATIN_LETTERS: Record<string, string> = {
+  а: "a", б: "b", в: "v", г: "g", д: "d", е: "e", ё: "yo", ж: "j", з: "z", и: "i", й: "y", к: "k", л: "l",
+  м: "m", н: "n", о: "o", п: "p", р: "r", с: "s", т: "t", у: "u", ф: "f", х: "x", ц: "ts", ч: "ch", ш: "sh",
+  щ: "sh", ъ: "'", ы: "i", ь: "", э: "e", ю: "yu", я: "ya", ў: "o'", қ: "q", ғ: "g'", ҳ: "h",
+  ә: "a", ң: "ng", ө: "o", ұ: "u", ү: "u", һ: "h", і: "i", ӣ: "i", ӯ: "u", ҷ: "j", ı: "i",
+}
+
+/**
+ * PDF standart shrifti faqat WinAnsi belgilarini biladi: bitta begona harf butun qatorni buzadi,
+ * shuning uchun matn lotinga o'giriladi.
+ * shortcut: lotin va kirilldan boshqa yozuv "?" bo'lib chiqadi, kerak bo'lsa Unicode TTF shrift ulansin.
+ */
 function toPdfText(value: string): string {
-  return value.replace(/[‘’ʻʼ]/g, "'")
+  return value
+    .normalize("NFC")
+    .replace(/[‘’ʻʼ]/g, "'")
+    .replace(/[^\x20-\x7E\xA0-\xFF€–—“”„]/gu, (char) => {
+      const lower = char.toLowerCase()
+      const latin = PDF_LATIN_LETTERS[lower]
+      if (latin !== undefined) return char === lower ? latin : latin.charAt(0).toUpperCase() + latin.slice(1)
+      const base = char.normalize("NFKD").replace(/\p{M}/gu, "")
+      return /^[\x20-\x7E]+$/.test(base) ? base : "?"
+    })
 }
 
 function buildWeeklyReportPdf(summary: WeeklySummaryData, timeZone: string): Buffer {
@@ -121,15 +151,24 @@ function buildWeeklyReportPdf(summary: WeeklySummaryData, timeZone: string): Buf
   const wonValue = formatCurrencyValue(summary.wonValueCents / 100, summary.currency, { maximumFractionDigits: 0 })
 
   doc.setFontSize(20);
-  doc.text(toPdfText(`Haftalik hisobot: ${summary.workspaceName}`), 20, 20);
+  // 170 mm: A4 kengligi (210) minus ikki tomondan 20 mm hoshiya
+  const titleLines: string[] = doc.splitTextToSize(toPdfText(`Haftalik hisobot: ${summary.workspaceName}`), 170)
+  doc.text(titleLines, 20, 20);
+  const titleEnd = 20 + (titleLines.length - 1) * 9
 
   doc.setFontSize(12);
-  doc.text(toPdfText(`Davr: ${formatPeriodLabel(summary, timeZone)} (${timeZone})`), 20, 30);
+  doc.text(toPdfText(`Davr: ${formatPeriodLabel(summary, timeZone)} (${timeZone})`), 20, titleEnd + 10);
 
-  doc.text(toPdfText(`Yangi bitimlar: ${summary.newDeals}`), 20, 50);
-  doc.text(toPdfText(`Yutilgan bitimlar: ${summary.wonDeals}`), 20, 60);
-  doc.text(toPdfText(`Yutilgan bitimlar summasi (${summary.currency}): ${wonValue}`), 20, 70);
-  doc.text(toPdfText(`Qayta ishlangan xabarlar: ${summary.newMessages}`), 20, 80);
+  const lines = [
+    `Yangi bitimlar: ${summary.newDeals}`,
+    `Yutilgan bitimlar: ${summary.wonDeals}`,
+    `Yutilgan bitimlar summasi (${summary.currency}): ${wonValue}`,
+    ...(summary.otherCurrencyDeals > 0
+      ? [`Boshqa valyutada: ${summary.otherCurrencyDeals} ta bitim (summaga kirmagan)`]
+      : []),
+    `Qayta ishlangan xabarlar: ${summary.newMessages}`,
+  ]
+  lines.forEach((line, index) => doc.text(toPdfText(line), 20, titleEnd + 30 + index * 10))
 
   return Buffer.from(doc.output("arraybuffer"));
 }
@@ -219,20 +258,22 @@ export async function generateWeeklySummary(workspaceId: string, now: Date = new
   // Faqat workspace administratorlari (barcha xodimlar emas)
   const admins = (await prisma.workspaceMember.findMany({
     where: { workspaceId, role: "admin" },
-    select: { user: { select: { email: true, name: true } } },
+    select: { user: { select: { id: true, email: true, name: true } } },
   })) as WorkspaceAdminEmailRow[];
 
-  const emailRecipients = admins
+  const candidates = admins
     .filter((member: WorkspaceAdminEmailRow) => member.user?.email)
     .map((member: WorkspaceAdminEmailRow): EmailRecipient => ({
       email: member.user!.email!,
       name: member.user!.name,
+      lockKey: weeklyReportLockKey(workspaceId, period.weekKey, member.user!.id),
     }));
 
-  if (emailRecipients.length === 0) return
+  if (candidates.length === 0) return
 
-  const lockKey = weeklyReportLockKey(workspaceId, period.weekKey)
-  if (!(await acquireWeeklyLock(lockKey))) {
+  const locked = await Promise.all(candidates.map((recipient) => acquireWeeklyLock(recipient.lockKey)))
+  const emailRecipients = candidates.filter((_, index) => locked[index])
+  if (emailRecipients.length === 0) {
     logger.info({ workspaceId, weekKey: period.weekKey }, "[reports] weekly report already sent for this week")
     return
   }
@@ -262,10 +303,9 @@ export async function generateWeeklySummary(workspaceId: string, now: Date = new
     )
 
     const sentCount = results.filter(Boolean).length
-    if (sentCount === 0) {
-      // Hech kimga yuborilmadi — keyingi urinishda qayta yuborish mumkin bo'lsin
-      await releaseWeeklyLock(lockKey)
-    }
+    // Yetib bormaganlarga keyingi urinishda qayta yuborish mumkin bo'lsin
+    const failed = emailRecipients.filter((_, index) => !results[index])
+    await Promise.all(failed.map((recipient) => releaseWeeklyLock(recipient.lockKey)))
 
     logger.info({
       type: "business_event",
@@ -276,7 +316,7 @@ export async function generateWeeklySummary(workspaceId: string, now: Date = new
       sentCount,
     });
   } catch (error) {
-    await releaseWeeklyLock(lockKey)
+    await Promise.all(emailRecipients.map((recipient) => releaseWeeklyLock(recipient.lockKey)))
     throw error
   }
 }

@@ -7,7 +7,7 @@
 import { TelegramAuthError } from '../errors/telegram-errors'
 import type { TelegramClientStub, TelegramUserInfo } from '../types'
 import { callTelegramAuthService } from './client-creator'
-import { decryptTelegramSession } from "@/lib/server/telegram/crypto"
+import { decryptTelegramSession, encryptTelegramSession } from "@/lib/server/telegram/crypto"
 
 /**
  * Sign In with 2FA Password
@@ -28,7 +28,8 @@ export async function signInWith2FA(
     action: 'sign-in-2fa',
     sessionId: client.sessionId,
     password,
-    sessionString: client.sessionString,
+    // The service decrypts it to resume the login when its own half-open client is gone.
+    sessionString: client.sessionString ? encryptTelegramSession(client.sessionString) : undefined,
   })
 
   if (!response.success) {

@@ -37,6 +37,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-strong: var(--primary-strong);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
@@ -72,6 +73,8 @@
   --popover: oklch(0.998 0.002 264.53);
   --popover-foreground: oklch(0.236 0.018 264.18);
   --primary: #ff7a3f;
+  /* Och fondagi kichik matn uchun aksentning to'qroq tusi: --primary u yerda o'qilishi qiyin */
+  --primary-strong: color-mix(in oklab, var(--primary) 75%, black);
   --primary-foreground: oklch(0.985 0.003 264.53);
   --secondary: oklch(0.962 0.005 264.52);
   --secondary-foreground: oklch(0.332 0.018 264.17);
@@ -106,7 +109,9 @@
   --card-foreground: oklch(0.963 0.003 264.53);
   --popover: oklch(0.235 0.012 264.22);
   --popover-foreground: oklch(0.963 0.003 264.53);
-  --primary: #ff7a3f;
+  /* Aksent o'zgaruvchilari (--primary, --ring, --chart-1, --sidebar-primary, --sidebar-ring) bu yerda takrorlanmaydi:
+     aks holda ichki "dark" panellarda kompaniya tanlagan rang standart to'q sariqqa qaytib qoladi */
+  --primary-strong: color-mix(in oklab, var(--primary) 60%, white);
   --primary-foreground: oklch(0.17 0.01 264.24);
   --secondary: oklch(0.285 0.011 264.2);
   --secondary-foreground: oklch(0.963 0.003 264.53);
@@ -118,20 +123,16 @@
   --destructive-foreground: oklch(0.17 0.01 264.24);
   --border: oklch(0.34 0.012 264.23);
   --input: oklch(0.285 0.011 264.2);
-  --ring: #ff7a3f;
-  --chart-1: #ff7a3f;
   --chart-2: oklch(0.69 0.131 197.24);
   --chart-3: oklch(0.743 0.137 143.74);
   --chart-4: oklch(0.784 0.154 80.16);
   --chart-5: oklch(0.705 0.18 21.46);
   --sidebar: oklch(0.205 0.01 264.24);
   --sidebar-foreground: oklch(0.963 0.003 264.53);
-  --sidebar-primary: #ff7a3f;
   --sidebar-primary-foreground: oklch(0.17 0.01 264.24);
   --sidebar-accent: oklch(0.285 0.011 264.2);
   --sidebar-accent-foreground: oklch(0.963 0.003 264.53);
   --sidebar-border: oklch(0.34 0.012 264.23);
-  --sidebar-ring: #ff7a3f;
 }
 
 @layer base {

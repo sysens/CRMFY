@@ -8,6 +8,8 @@
 export interface MessageReceivedEvent {
   conversationId: string
   messageId: string
+  /** Suhbat bloklangan: xabar saqlanadi, lekin operator bezovta qilinmaydi */
+  muted?: boolean
   text?: string
   direction?: 'in' | 'out'
   message?: {
@@ -72,6 +74,12 @@ export interface ConversationUpdatedEvent {
   archivedAt?: string | null
   blockedAt?: string | null
   deletedAt?: string | null
+  /** Bog'langan mijoz yoki bitim o'zgarganda yuboriladi */
+  contactId?: string | null
+  dealId?: string | null
+  /** Mijoz o'z ilovasida tahrirlagan yoki o'chirgan xabarlar */
+  editedMessages?: { id: string; text: string }[]
+  deletedMessageIds?: string[]
   lastMessage?: {
     text: string
     createdAt: string

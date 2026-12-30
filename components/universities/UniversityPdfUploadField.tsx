@@ -5,6 +5,7 @@ import { FileText, Loader2, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
 
 import { api } from "@/lib/client/api"
+import { getUploadFileError } from "@/lib/shared/upload-policy"
 import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import type { UniversityPdfValue } from "./types"
@@ -54,23 +55,24 @@ export function UniversityPdfUploadField({
       return
     }
 
-    if (!isPdfFile(file)) {
-      toast.error("Faqat PDF fayl yuklash mumkin")
+    const fileError = isPdfFile(file) ? getUploadFileError(file) : "Faqat PDF fayl yuklash mumkin"
+    if (fileError) {
+      toast.error(fileError)
       event.target.value = ""
       return
     }
 
     try {
       setUploading(true)
-      const { url } = await api.upload.file(file, "university")
+      const { url } = await api.upload.file(file)
       onChange({
         url,
         fileName: file.name,
         sizeBytes: file.size,
       })
       toast.success("Universitet PDF fayli yuklandi")
-    } catch {
-      toast.error("PDF yuklashda xatolik yuz berdi")
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "PDF yuklashda xatolik yuz berdi")
     } finally {
       setUploading(false)
       event.target.value = ""

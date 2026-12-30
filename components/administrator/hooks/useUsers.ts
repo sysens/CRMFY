@@ -1,7 +1,8 @@
 import useSWR from 'swr'
-import { User } from '../types'
+import { User, WorkspaceSummary } from '../types'
 
 interface UsersResponse {
+  workspaces: WorkspaceSummary[]
   users: User[]
   smtpConfigured: boolean
 }
@@ -31,11 +32,11 @@ export function useUsers() {
   )
 
   return {
+    workspaces: data?.workspaces || [],
     users: data?.users || [],
     smtpConfigured: data?.smtpConfigured ?? true,
     isLoading,
     isError: error,
-    errorMessage: error instanceof Error ? error.message : null,
     isUnauthorized: error?.message === 'Unauthorized',
     mutate,
   }

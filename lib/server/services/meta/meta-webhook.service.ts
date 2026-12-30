@@ -1,8 +1,10 @@
 import { prisma } from "@/lib/server/db"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { Provider, Direction, MessageStatus, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { startConversationSla } from "@/lib/server/inbox/conversation-sla"
+import { restoreContactOnInbound } from "@/lib/server/services/contact/contact.repository"
 import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { logger } from "@/lib/server/logger"
@@ -135,7 +137,13 @@ async function resolveMetaContactId(params: {
     where: identityWhere,
     select: { contactId: true },
   })
-  if (existingIdentity?.contactId) return existingIdentity.contactId
+  if (existingIdentity?.contactId) {
+    return restoreContactOnInbound({
+      workspaceId: params.workspaceId,
+      contactId: existingIdentity.contactId,
+      provider: params.provider,
+    })
+  }
 
   const leadSource = await ensureLeadSource(params.workspaceId, params.leadSourceSlug, params.leadSourceName)
 
@@ -225,6 +233,9 @@ export async function processInstagramMessage(
           unreadCount: { increment: 1 },
           contactId,
           channelAccountId,
+          archivedAt: null,
+          deletedAt: null,
+          ...startConversationSla(messageAt),
         },
         create: {
           workspaceId,
@@ -233,6 +244,7 @@ export async function processInstagramMessage(
           contactId,
           lastMessageAt: messageAt,
           unreadCount: 1,
+          ...startConversationSla(messageAt),
         },
       })
 
@@ -381,6 +393,9 @@ export async function processFacebookMessage(
           unreadCount: { increment: 1 },
           contactId,
           channelAccountId,
+          archivedAt: null,
+          deletedAt: null,
+          ...startConversationSla(messageAt),
         },
         create: {
           workspaceId,
@@ -389,6 +404,7 @@ export async function processFacebookMessage(
           contactId,
           lastMessageAt: messageAt,
           unreadCount: 1,
+          ...startConversationSla(messageAt),
         },
       })
 

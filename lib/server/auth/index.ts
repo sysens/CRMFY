@@ -31,6 +31,7 @@ export {
   createRefreshToken,
   revokeRefreshTokenValue,
   deleteSession,
+  deleteDbAuthFallbackCache,
   invalidateAllUserSessions,
   invalidateOtherUserSessions,
   getAuth,
@@ -41,12 +42,6 @@ export {
   type AuthContext,
   type GetAuthOptions,
 } from "./session"
-
-export {
-  getServerSideAuth,
-  clearAuthCache,
-  type ServerAuthResult,
-} from "./server-auth"
 
 export {
   getAuthRepository,

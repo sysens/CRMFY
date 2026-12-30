@@ -29,6 +29,11 @@ export interface UniversityDetails extends UniversityOption {
   programs: ProgramOption[]
 }
 
+/** Ro'yxatlarda faqat faollari keladi: yozuvda oldin tanlangani keyin nofaol qilingan bo'lsa ham nomi ko'rinib tursin */
+export function withSavedOption<T extends { id: string }>(options: T[], saved: T | null | undefined): T[] {
+  return saved && !options.some((option) => option.id === saved.id) ? [...options, saved] : options
+}
+
 export async function fetchServiceTypes(): Promise<ServiceTypeOption[]> {
   const data = await api.request<{ serviceTypes?: ServiceTypeOption[] }>("/api/service-types")
   return Array.isArray(data.serviceTypes) ? data.serviceTypes : []
