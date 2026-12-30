@@ -9,7 +9,7 @@ function getTelegramKey(): Buffer {
   if (!key) {
     throw new Error("TELEGRAM_ENCRYPTION_KEY is required")
   }
-  if (key.length !== 64) {
+  if (!/^[0-9a-f]{64}$/i.test(key)) {
     throw new Error("TELEGRAM_ENCRYPTION_KEY must be 64 hex characters (32 bytes)")
   }
   return Buffer.from(key, "hex")

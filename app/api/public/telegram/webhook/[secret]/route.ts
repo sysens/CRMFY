@@ -90,6 +90,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   const update = parsed.data
   const message = update.message!
 
+  // Only a private chat is a customer: a group would become a contact and a lead.
+  if (message.chat.type && message.chat.type !== "private") {
+    return NextResponse.json({ ok: true })
+  }
+
   const rawChatId = message.chat.id
   if (typeof rawChatId !== 'number' || !Number.isFinite(rawChatId)) {
     return NextResponse.json({ ok: true })

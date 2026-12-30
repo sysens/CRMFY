@@ -565,9 +565,9 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
 
   const hasItems = message.items && message.items.length > 0;
   // `temp-` xabar serverda yo'q, uni qayta navbatga qo'yib bo'lmaydi.
-  const failedIds = (hasItems ? message.items! : [message])
-    .filter((item) => item.status === 'failed' && !item.id.startsWith('temp-'))
-    .map((item) => item.id);
+  const failedItems = (hasItems ? message.items! : [message]).filter((item) => item.status === 'failed');
+  const failedIds = failedItems.filter((item) => !item.id.startsWith('temp-')).map((item) => item.id);
+  const failureReason = failedItems.find((item) => item.failureReason)?.failureReason;
   const imageMessages = hasItems
     ? message.items!.filter((item) => isGroupedImageCandidate(item) && Boolean(getResolvedMediaUrl(item.mediaUrl)))
     : isGroupedImageCandidate(message) && getResolvedMediaUrl(message.mediaUrl)
@@ -745,7 +745,9 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
                       isSimpleTextMessage ? "rounded" : "rounded-full rounded-bl-none"
                     ),
         isVideo && "dark:bg-transparent",
-        hasVisualContent && "flex-col rounded"
+        hasVisualContent && "flex-col rounded",
+        // Sabab uzun matn: bir qatorda turganda vaqt va "Qayta yuborish" tugmasini siqib qo'yardi
+        failureReason && "flex-col"
       )}>
         {locationAddress ? (
           <ViewOnMap address={locationAddress} isOutgoing={isOutgoing} />
@@ -850,6 +852,9 @@ export function MessageBubble({ message, onResend }: MessageBubbleProps) {
               </button>
             )}
           </sub>
+        )}
+        {isOutgoing && failureReason && (
+          <p className="mt-1 text-xs text-white/90">Yuborilmadi: {failureReason}</p>
         )}
       </div>
       {imageSlides.length > 0 && (

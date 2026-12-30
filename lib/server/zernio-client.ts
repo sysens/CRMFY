@@ -37,6 +37,13 @@ export class ZernioApiError extends Error {
   }
 }
 
+/** Foydalanuvchiga ko'rsatiladigan matn: Zernio javobining o'zi faqat log'da qoladi. */
+export function zernioUserErrorMessage(error: unknown): string {
+  if (error instanceof ZernioApiError && error.status === 402 && error.data?.code === "PAYMENT_REQUIRED") {
+    return "2 tadan ortiq akkaunt ulash uchun Zernio'da to'lov usulini qo'shishingiz kerak (bepul limit tugagan)."
+  }
+  return "Zernio'ga ulanib bo'lmadi. Birozdan keyin qayta urinib ko'ring, takrorlansa API kalitni tekshiring"
+}
 
 export interface ZernioAccount {
   _id: string

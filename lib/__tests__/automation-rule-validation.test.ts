@@ -32,7 +32,7 @@ import {
   MAX_AUTOMATION_RULES_PER_WORKSPACE,
 } from "../server/services/automation-rule/automation-rule.validation"
 import { getAutomationCatalogForModules } from "../server/automations/catalog"
-import { changeFieldActionSchema } from "../server/automations/schemas"
+import { changeFieldActionSchema, sendWebhookActionSchema } from "../server/automations/schemas"
 
 describe("automation rule validation", () => {
   beforeEach(() => {
@@ -69,9 +69,16 @@ describe("automation rule validation", () => {
     await expect(assertAutomationRuleShape({ ...input, kind: "trigger" })).resolves.toBeUndefined()
   })
 
-  it("rejects triggers without a runtime handler (S10)", async () => {
+  it.each([
+    "deal_value_changed",
+    "document_sender_signed",
+    "order_delivery_delivered",
+    "crm_form_submitted",
+    "customer_meeting_recorded",
+    "returning_customer",
+  ])("rejects %s, a trigger without a runtime handler (S10)", async (triggerType) => {
     await expect(
-      assertAutomationRuleShape({ workspaceId: "ws-1", triggerType: "deal_value_changed", actions: [] })
+      assertAutomationRuleShape({ workspaceId: "ws-1", kind: "trigger", triggerType, actions: [] })
     ).rejects.toThrow(/qo'llab-quvvatlanmaydi/)
   })
 
@@ -187,4 +194,11 @@ describe("automation catalog module gating (U3)", () => {
     expect(on.items.some((item) => item.id === "contract_validate_and_move_to_documents")).toBe(true)
     expect(on.items.find((item) => item.id === "copy_deal")?.defaultActionConfig?.copyEducationFields).toBe(true)
   })
+})
+
+it("refuses at save time every webhook address that delivery would refuse", () => {
+  for (const url of ["http://hooks.example.com/crm", "https://user:pass@hooks.example.com/", "https://crm.internal/", "https://[::1]/"]) {
+    expect(sendWebhookActionSchema.safeParse({ url }).success, url).toBe(false)
+  }
+  expect(sendWebhookActionSchema.safeParse({ url: "https://hooks.example.com/crm" }).success).toBe(true)
 })

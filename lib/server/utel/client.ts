@@ -13,6 +13,7 @@ import {
   type AssertSafeOutboundUrlOptions,
 } from "@/lib/server/telephony/ssrf-guard"
 import {
+  isRejectedUtelLogin,
   UtelApiError,
   type UtelApiResponseBody,
   type UtelCallHistoryFilters,
@@ -26,6 +27,7 @@ import {
 } from "./types"
 
 const DEFAULT_TIMEOUT_MS = 15_000
+const UNEXPECTED_RESPONSE = "Utel kutilmagan javob qaytardi. Birozdan keyin qayta urinib ko'ring."
 
 type UtelRequestBody = object | readonly object[]
 
@@ -241,13 +243,15 @@ export async function utelGetCallHistory(input: {
   token: string
   filters?: UtelCallHistoryFilters
 }): Promise<UtelCallHistoryResponse> {
-  return utelFetch<UtelCallHistoryResponse>({
+  const response = await utelFetch<UtelCallHistoryResponse | null>({
     apiBaseUrl: input.apiBaseUrl,
     path: "call-history",
     method: "GET",
     token: input.token,
     query: input.filters,
   })
+  if (!Array.isArray(response?.data) || !response.meta) throw new UtelApiError(0, UNEXPECTED_RESPONSE)
+  return response
 }
 
 // ============================================
@@ -258,15 +262,16 @@ export async function utelListPsUsers(input: {
   apiBaseUrl: string
   token: string
 }): Promise<UtelPsUserResource[]> {
-  const response = await utelFetch<UtelPsUserListResponse>({
+  const response = await utelFetch<UtelPsUserListResponse | null>({
     apiBaseUrl: input.apiBaseUrl,
     path: "ats/ps-user",
     method: "GET",
     token: input.token,
   })
 
-  if (Array.isArray(response)) return response
-  return response.result ?? response.data ?? []
+  const users = Array.isArray(response) ? response : (response?.result ?? response?.data)
+  if (!Array.isArray(users)) throw new UtelApiError(0, UNEXPECTED_RESPONSE)
+  return users
 }
 
 // ============================================
@@ -484,7 +489,13 @@ export async function utelTestConnection(input: {
     })
     return { ok: true, accessToken, apiBaseUrl, domain }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    return { ok: false, error: message }
+    // Javob tanasida token bo'lishi mumkin: faqat xato matni yoziladi.
+    logger.warn({ domain, reason: error instanceof Error ? error.message : String(error) }, "[utel] connection test failed")
+    return {
+      ok: false,
+      error: isRejectedUtelLogin(error)
+        ? "Utel login yoki parolni qabul qilmadi. Email va parolni tekshirib, qayta urinib ko'ring."
+        : "Utel serveriga ulanib bo'lmadi. Subdomenni tekshirib, qayta urinib ko'ring.",
+    }
   }
 }

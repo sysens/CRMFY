@@ -77,6 +77,42 @@ describe("telegram-service login", () => {
     expect(sendCode).toHaveBeenCalledTimes(1)
   })
 
+  it.each([
+    { name: "keeps the connection after a wrong code", action: "sign-in", error: "400: PHONE_CODE_INVALID", closed: false },
+    { name: "keeps the connection after a wrong password", action: "sign-in-2fa", error: "400: PASSWORD_HASH_INVALID", closed: false },
+    { name: "closes the connection when no code was sent", action: "send-code", error: "400: PHONE_NUMBER_INVALID", closed: true },
+  ] as const)("$name", async ({ action, error, closed }) => {
+    const { handleAuthRequest } = await import("../../telegram-service/handlers/auth")
+    const fail = vi.fn(async () => { throw new Error(error) })
+    const client = fakeClient({ invoke: fail, sendCode: fail, signInWithPassword: fail })
+    const tempClients = await useTempClient(client)
+
+    await handleAuthRequest(publisher, {
+      action,
+      sessionId: "s-1",
+      phone: "+998901110099",
+      code: "00000",
+      phoneCodeHash: "hash",
+      password: "wrong",
+    })
+
+    expect(answers().at(-1)).toMatchObject({ sessionId: "s-1", success: false })
+    expect(client.destroy).toHaveBeenCalledTimes(closed ? 1 : 0)
+    expect(tempClients.has("s-1")).toBe(!closed)
+    tempClients.delete("s-1")
+  })
+
+  it("closes the connection of a cancelled login", async () => {
+    const { performAuthAction } = await import("../../telegram-service/handlers/auth")
+    const client = fakeClient()
+    const tempClients = await useTempClient(client)
+
+    await expect(performAuthAction({ action: "cancel", sessionId: "s-1" })).resolves.toMatchObject({ success: true })
+
+    expect(client.destroy).toHaveBeenCalledTimes(1)
+    expect(tempClients.has("s-1")).toBe(false)
+  })
+
   it("closes the login connection once the session is saved", async () => {
     const { performAuthAction } = await import("../../telegram-service/handlers/auth")
     const client = fakeClient({ getMe: vi.fn(async () => ({ firstName: "Ali" })), session: { save: () => "session" } })

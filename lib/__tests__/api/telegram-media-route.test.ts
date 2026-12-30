@@ -8,6 +8,7 @@ const mediaRateLimiter = vi.fn()
 const findFirstMessage = vi.fn()
 const waitForMediaResponse = vi.fn()
 const publish = vi.fn()
+const hasResourceActionForAuth = vi.fn()
 
 vi.hoisted(() => {
   process.env.REDIS_URL = "redis://127.0.0.1:6379"
@@ -23,6 +24,8 @@ vi.mock("ioredis", () => ({
 vi.mock("@/lib/server/auth", () => ({
   getAuth,
 }))
+
+vi.mock("@/lib/server/permissions", () => ({ hasResourceActionForAuth }))
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
@@ -73,6 +76,35 @@ describe("GET /api/media/telegram", () => {
       workspace: { id: "ws-1" },
     })
     mediaRateLimiter.mockResolvedValue({ allowed: true, retryAfter: 0 })
+    hasResourceActionForAuth.mockResolvedValue(true)
+    publish.mockResolvedValue(1)
+  })
+
+  it("requires access to the inbox", async () => {
+    hasResourceActionForAuth.mockResolvedValue(false)
+    const { GET } = await import("@/app/api/media/telegram/route")
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/media/telegram?url=tg://account-1/file-1")
+    )
+
+    expect(response.status).toBe(403)
+    expect(hasResourceActionForAuth).toHaveBeenCalledWith(expect.anything(), "inbox", "view")
+    expect(findFirstChannelAccount).not.toHaveBeenCalled()
+  })
+
+  it("answers at once when no telegram-service is running", async () => {
+    findFirstChannelAccount.mockResolvedValueOnce({ id: "account-1" })
+    redisGet.mockResolvedValueOnce(null)
+    publish.mockResolvedValueOnce(0)
+    const { GET } = await import("@/app/api/media/telegram/route")
+
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/media/telegram?url=tg://account-1/file-1")
+    )
+
+    expect(response.status).toBe(503)
+    expect(waitForMediaResponse).not.toHaveBeenCalled()
   })
 
   it("rejects tg:// media access when the channel account is outside the workspace", async () => {

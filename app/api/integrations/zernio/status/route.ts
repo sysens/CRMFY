@@ -184,8 +184,19 @@ export async function DELETE(req: NextRequest) {
     const credentials = readZernioCredentials(account.credentials)
     if (credentials.zernioApiKey && credentials.zernioAccountId) {
       try {
-        const apiKey = decryptSecret(account.accessTokenEncrypted)
-        await deleteAccount(apiKey, credentials.zernioAccountId)
+        // Boshqa workspace ham shu Zernio akkauntini ishlatayotgan bo'lsa, uning kanali o'chib ketmasin.
+        const usedElsewhere = await prisma.channelAccount.findFirst({
+          where: {
+            provider: account.provider,
+            workspaceId: { not: auth.workspace.id },
+            status: { not: "disconnected" },
+            credentials: { path: ["zernioAccountId"], equals: credentials.zernioAccountId },
+          },
+          select: { id: true },
+        })
+        if (!usedElsewhere) {
+          await deleteAccount(decryptSecret(account.accessTokenEncrypted), credentials.zernioAccountId)
+        }
       } catch (error) {
         logger.warn(
           { err: error },

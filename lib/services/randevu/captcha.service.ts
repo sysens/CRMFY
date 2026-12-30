@@ -88,7 +88,7 @@ export class CaptchaService {
   /**
    * Captcha yechish
    */
-  async solveCaptcha(session: SessionData): Promise<string | null> {
+  async solveCaptcha(session: SessionData, signal: AbortSignal): Promise<string | null> {
     if (!isCaptchaSolverEnabled()) {
       logger.warn('Captcha solver disabled (RANDEVU_CAPTCHA_SOLVER_ENABLED != true)');
       return null;
@@ -96,14 +96,14 @@ export class CaptchaService {
 
     try {
       // 1. Captcha rasmini yuklash
-      const captchaBuffer = await this.loadCaptcha(session);
+      const captchaBuffer = await this.loadCaptcha(session, signal);
 
       // 2. AI bilan yechish
-      const captchaText = await this.solveCaptchaWithAI(captchaBuffer);
+      const captchaText = await this.solveCaptchaWithAI(captchaBuffer, signal);
 
       return captchaText;
     } catch (error) {
-      logger.error({ error }, 'Captcha solving failed');
+      logger.error({ err: error }, 'Captcha solving failed');
       return null;
     }
   }
@@ -111,7 +111,7 @@ export class CaptchaService {
   /**
    * Captcha rasmini yuklash
    */
-  private async loadCaptcha(session: SessionData): Promise<Buffer> {
+  private async loadCaptcha(session: SessionData, signal: AbortSignal): Promise<Buffer> {
     const captchaPath = session.captchaSrc.replace(this.BASE_URL, '');
     // Faqat e-ikamet domenidagi nisbiy yo'l (session cookie'lari boshqa hostga ketmasin).
     if (!captchaPath.startsWith('/') || captchaPath.startsWith('//') || captchaPath.includes('@')) {
@@ -124,7 +124,8 @@ export class CaptchaService {
         'User-Agent': this.USER_AGENT,
         'Cookie': this.getCookieString(session.cookies),
         'Referer': `${this.BASE_URL}/Ikamet/DevamEdenBasvuruGiris`
-      }
+      },
+      signal
     });
 
     return Buffer.from(await response.body.arrayBuffer());
@@ -133,7 +134,7 @@ export class CaptchaService {
   /**
    * AI bilan captcha yechish - barcha API key'larni ketma-ket sinab ko'radi
    */
-  private async solveCaptchaWithAI(gifBuffer: Buffer): Promise<string | null> {
+  private async solveCaptchaWithAI(gifBuffer: Buffer, signal: AbortSignal): Promise<string | null> {
     const pngBuffer = await sharp(gifBuffer).png().toBuffer();
     const base64Image = pngBuffer.toString('base64');
 
@@ -181,7 +182,8 @@ export class CaptchaService {
             'HTTP-Referer': process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000',
             'X-Title': 'CRMFY Captcha Solver'
           },
-          body: JSON.stringify(requestBody)
+          body: JSON.stringify(requestBody),
+          signal
         });
 
         const data = await response.json() as OpenRouterResponse;

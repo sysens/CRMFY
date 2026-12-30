@@ -2281,6 +2281,7 @@ async function handleSendTelegramToEmployeeAction(
           headers: { "Content-Type": "application/json" },
           // Oddiy matn: Markdown'da mijoz ismidagi "_" yoki "*" xabarni butunlay rad ettiradi.
           body: JSON.stringify({ chat_id: chatId, text }),
+          signal: AbortSignal.timeout(10_000),
         })
         if (res.ok) {
           deliveredUserIds.add(user.id)

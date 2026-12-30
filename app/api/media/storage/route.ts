@@ -26,7 +26,16 @@ export const GET = withAuth(async (req: NextRequest, auth) => {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const buffer = await downloadFile(key)
+  let buffer: Buffer
+  try {
+    buffer = await downloadFile(key)
+  } catch (error) {
+    if (error instanceof Error && error.name === "NoSuchKey") {
+      return NextResponse.json({ error: "Fayl topilmadi. U o'chirilgan bo'lishi mumkin." }, { status: 404 })
+    }
+    throw error
+  }
+
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Cache-Control": "private, max-age=300",

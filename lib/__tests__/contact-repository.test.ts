@@ -3,7 +3,6 @@ import { prisma } from '@/lib/server/db'
 import {
   findContacts,
   findCustomFieldValues,
-  findContactById,
   findContactByEmail,
   findContactByPhone,
   createContact,
@@ -249,38 +248,6 @@ describe('Contact Repository', () => {
       })
 
       expect(result).toEqual([])
-    })
-  })
-
-  describe('findContactById', () => {
-    it('should find contact by ID and workspace', async () => {
-      const mockContact = {
-        id: 'contact-1',
-        name: 'John Doe',
-        workspaceId: 'ws-1',
-        owner: { id: 'user-1', name: 'Owner' },
-        leadSource: { id: 'ls-1', name: 'Website' },
-        identities: [],
-      }
-
-      mockPrismaContactFindFirst.mockResolvedValue(mockContact)
-
-      const result = await findContactById('contact-1', 'ws-1')
-
-      expect(prisma.contact.findFirst).toHaveBeenCalledWith({
-        where: { id: 'contact-1', workspaceId: 'ws-1', deletedAt: null },
-        include: expect.any(Object),
-      })
-
-      expect(result).toEqual(mockContact)
-    })
-
-    it('should return null for non-existent contact', async () => {
-      mockPrismaContactFindFirst.mockResolvedValue(null)
-
-      const result = await findContactById('non-existent', 'ws-1')
-
-      expect(result).toBeNull()
     })
   })
 

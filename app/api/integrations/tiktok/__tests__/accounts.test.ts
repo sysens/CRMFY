@@ -4,7 +4,13 @@ import { NextRequest } from "next/server"
 type Row = { id: string; workspaceId: string; userId: string; externalId: string; status: string }
 type Where = Record<string, unknown>
 
-const mocks = vi.hoisted(() => ({ rows: [] as Row[], upsert: vi.fn(), update: vi.fn(), findMember: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  rows: [] as Row[],
+  upsert: vi.fn(),
+  update: vi.fn(),
+  findMember: vi.fn(),
+  exchangeCode: vi.fn(),
+}))
 
 // Just enough of the Prisma filter language for these routes.
 const matches = (row: Row, where: Where) =>
@@ -42,7 +48,7 @@ vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth
 vi.mock("@/lib/server/app-url", () => ({ getAppUrlBase: () => "https://crm.test" }))
 vi.mock("@/lib/server/tiktok-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/server/tiktok-client")>()),
-  exchangeTikTokAuthCode: async () => ({ open_id: "tt-1" }),
+  exchangeTikTokAuthCode: mocks.exchangeCode,
   isTikTokReconnectRequired: () => false,
   toTikTokTokenColumns: () => ({ status: "connected" }),
 }))
@@ -50,6 +56,7 @@ vi.mock("@/lib/server/tiktok-client", async (importOriginal) => ({
 import { GET as callback } from "@/app/api/integrations/tiktok/callback/route"
 import { GET as start } from "@/app/api/integrations/tiktok/connect/route"
 import { DELETE, GET as status } from "@/app/api/integrations/tiktok/status/route"
+import { logger } from "@/lib/server/logger"
 
 const row = (over: Partial<Row>): Row => ({
   id: "ca-1",
@@ -88,6 +95,7 @@ beforeEach(() => {
   vi.stubEnv("TIKTOK_BUSINESS_APP_SECRET", "secret-1")
   mocks.rows = []
   mocks.findMember.mockResolvedValue({ userId: "admin-2" })
+  mocks.exchangeCode.mockResolvedValue({ open_id: "tt-1" })
   mocks.upsert.mockResolvedValue({ id: "ca-new", status: "connected" })
 })
 
@@ -124,6 +132,27 @@ it("is refused while another workspace still uses it, even if this one has an ol
   expect(result.get("tiktok")).toBe("error")
   expect(result.get("message")).toContain("boshqa workspace'ga ulangan")
   expect(mocks.upsert).not.toHaveBeenCalled()
+})
+
+it("says that permission was not given when the person cancels in TikTok", async () => {
+  const response = await callback(
+    new NextRequest("https://crm.test/api/integrations/tiktok/callback/?error=access_denied&error_description=denied")
+  )
+
+  const result = new URL(response.headers.get("location") ?? "").searchParams
+  expect(result.get("tiktok")).toBe("error")
+  expect(result.get("message")).toContain("ruxsat berilmadi")
+  expect(mocks.exchangeCode).not.toHaveBeenCalled()
+})
+
+it("keeps TikTok's own error text in the log only", async () => {
+  const failure = new Error("Auth_code is expired or invalid")
+  mocks.exchangeCode.mockRejectedValue(failure)
+
+  expect((await connect()).get("message")).toBe("TikTok'ni ulab bo'lmadi. Qaytadan urinib ko'ring")
+  expect(logger.error).toHaveBeenCalledWith({ err: failure }, "[tiktok callback error]")
+
+  expect((await finish("not-a-state")).get("message")).toBe("TikTok'ni ulab bo'lmadi. Qaytadan urinib ko'ring")
 })
 
 it("sends the browser that opened the link a cookie that survives the way back from TikTok", async () => {

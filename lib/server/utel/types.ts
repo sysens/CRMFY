@@ -286,3 +286,8 @@ export class UtelApiError extends Error {
     this.name = "UtelApiError"
   }
 }
+
+/** Login/parol rad etilgandagina akkaunt "error" bo'ladi; tarmoq xatosi yoki limit vaqtinchalik. */
+export function isRejectedUtelLogin(error: unknown): boolean {
+  return error instanceof UtelApiError && [400, 401, 403, 422].includes(error.statusCode)
+}

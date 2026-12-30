@@ -165,6 +165,19 @@ describe("UTEL payload normalizer", () => {
     expect(normalizeUtelWebhookPayload(attended).transferType).toBe("attended")
     expect(normalizeUtelWebhookPayload(attended).transferredFrom).toBe("100")
     expect(normalizeUtelWebhookPayload(attended).transferredTo).toBe("102")
+
+    const documented = {
+      time: "12:00:00",
+      data: {
+        name: "call_attended_transferred",
+        domain: "api.cc999.utel.uz",
+        call_first: { id: "call-transfer-3" },
+        call_second: { id: "call-transfer-3b" },
+        transferee: { caller: { number: "100" } },
+        target: { caller: { number: "103" } },
+      },
+    } as UtelWebhookPayload
+    expect(normalizeUtelWebhookPayload(documented)).toMatchObject({ transferredFrom: "100", transferredTo: "103" })
   })
 
   it("normalizes UTEL API domains before comparison", () => {

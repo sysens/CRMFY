@@ -1,6 +1,7 @@
 import { JsonNull, type InputJsonValue } from "@prisma/client/runtime/client"
 import { redis } from "@/lib/server/redis"
 import { prisma } from "@/lib/server/db"
+import { callTelegramAuthService } from "@/lib/server/telegram/auth/client-creator"
 import { encryptTelegramSession } from "@/lib/server/telegram/crypto"
 import { logger } from "@/lib/server/logger"
 
@@ -110,8 +111,16 @@ export async function abandonPendingTelegramLogin(channelAccountId: string): Pro
     where: { channelAccountId, status: { in: PENDING_LOGIN_STATUSES } },
     data: { status: "disconnected" },
   })
+  const sessionId = await getRedisValue<string>(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
   await deleteRedisValue(`${REDIS_KEY_PREFIX}${channelAccountId}`)
   await deleteRedisValue(`${REDIS_SESSION_ID_PREFIX}${channelAccountId}`)
+
+  if (sessionId) {
+    // Not awaited: telegram-service may be down, and it drops the half-open client later by itself.
+    void callTelegramAuthService({ action: "cancel", sessionId }).catch((error: unknown) => {
+      logger.warn({ err: error, channelAccountId }, "telegram-service did not close the cancelled login")
+    })
+  }
 }
 
 export async function resetTelegramAuthState(channelAccountId: string) {

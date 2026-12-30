@@ -25,6 +25,8 @@ const TOKEN_REFRESH_MARGIN_MS = 5 * 60_000
 const TIKTOK_REQUEST_TIMEOUT_MS = 10_000
 // Refresh token muddati o'tgan (40103), noto'g'ri (40107) yoki TikTok akkaunt autentifikatsiyasi rad etilgan (40131).
 const TOKEN_REFUSED_CODES = new Set([40103, 40107, 40131])
+// Access token muddati o'tgan yoki bekor qilingan.
+const ACCESS_TOKEN_REFUSED_CODES = new Set([40102, 40105])
 
 interface TikTokAccountTokenData {
   access_token?: string
@@ -62,11 +64,11 @@ interface TikTokBusinessSendData {
   message_id?: string
 }
 
-/** TikTok faqat "/" bilan tugaydigan redirect URL'ni qabul qiladi; Next uni query bilan birga slashsiz route'ga o'tkazadi. */
 /** Ulash havolasini uni ochgan brauzerga bog'laydi: qiymati — state imzosi. */
 export const TIKTOK_OAUTH_COOKIE = { name: "tiktok_oauth", path: "/api/integrations/tiktok/callback" }
 export const TIKTOK_OAUTH_TTL_SECONDS = 10 * 60
 
+/** TikTok faqat "/" bilan tugaydigan redirect URL'ni qabul qiladi; Next uni query bilan birga slashsiz route'ga o'tkazadi. */
 export function getTikTokRedirectUri(appUrl: string): string {
   return `${appUrl}/api/integrations/tiktok/callback/`
 }
@@ -151,6 +153,10 @@ export function toTikTokTokenColumns(token: TikTokAccountToken) {
   }
 }
 
+export function isTikTokTokenRefused(error: unknown): boolean {
+  return error instanceof Error && ACCESS_TOKEN_REFUSED_CODES.has((error as { code?: unknown }).code as number)
+}
+
 export async function sendTikTokMessage(
   accessToken: string,
   businessId: string,
@@ -181,12 +187,11 @@ export async function sendTikTokMessage(
   })
 
   const data = (await response.json().catch(() => ({}))) as TikTokBusinessApiResponse<TikTokBusinessSendData>
-  if (!response.ok) {
-    throw new Error(data.message || "TikTok xabar yuborishda xatolik")
-  }
-
-  if (data.code !== 0) {
-    throw new Error(data.message || "TikTok API xatoligi")
+  if (!response.ok || data.code !== 0) {
+    throw Object.assign(new Error(data.message || "TikTok xabar yuborishda xatolik"), {
+      code: data.code,
+      status: response.status,
+    })
   }
 
   return {
@@ -260,15 +265,20 @@ export function isTikTokReconnectRequired(account: {
 /**
  * Amaldagi access tokenni qaytaradi; muddati (24 soat) tugayotgan bo'lsa yangilaydi.
  * `null` — akkauntni qayta ulash kerak. Vaqtinchalik xatolar (tarmoq, limit) throw bo'ladi.
+ * `refusedToken` — TikTok rad etgan token: muddati tugamagan bo'lsa ham u qaytarilmaydi.
  */
-export async function getTikTokAccessToken(channelAccountId: string): Promise<string | null> {
+export async function getTikTokAccessToken(
+  channelAccountId: string,
+  refusedToken: string | null = null
+): Promise<string | null> {
   const query = {
     where: { id: channelAccountId },
     select: { accessTokenEncrypted: true, credentials: true },
   }
   const readFreshToken = (account: { accessTokenEncrypted: string; credentials: Prisma.JsonValue | null }) => {
     const expiresAt = Date.parse(String(asObject(account.credentials)?.expiresAt))
-    return expiresAt - TOKEN_REFRESH_MARGIN_MS > Date.now() ? decryptOrNull(account.accessTokenEncrypted) : null
+    const token = expiresAt - TOKEN_REFRESH_MARGIN_MS > Date.now() ? decryptOrNull(account.accessTokenEncrypted) : null
+    return token === refusedToken ? null : token
   }
 
   const account = await prisma.channelAccount.findUnique(query)

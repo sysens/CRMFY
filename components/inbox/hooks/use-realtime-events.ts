@@ -6,6 +6,7 @@ interface RealtimeEventPayload {
   messageId?: string
   messageIds?: string[]
   status?: Message['status']
+  failureReason?: string | null
   conversationId?: string
   muted?: boolean
   message?: {
@@ -41,7 +42,7 @@ interface RealtimeMessageEvent {
 
 interface UseRealtimeEventsOptions {
   onMessageReceived: (event: RealtimeMessageEvent) => void
-  onMessageSent: (messageId: string, status: Message['status']) => void
+  onMessageSent: (messageId: string, status: Message['status'], failureReason?: string | null) => void
   onConversationUpdated?: (event: ConversationUpdatedEvent) => void
   onUserStatus?: (data: UserStatusEvent) => void
   workspaceId: string | null
@@ -80,7 +81,7 @@ export function useRealtimeEvents({
         return
       }
       if (messageId && status) {
-        onMessageSent(messageId, status)
+        onMessageSent(messageId, status, payload?.failureReason)
       }
       return
     }

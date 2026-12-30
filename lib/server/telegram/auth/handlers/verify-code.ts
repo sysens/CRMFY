@@ -178,7 +178,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
         }
       })
       .catch((activateError) => {
-        logger.warn({ error: activateError, channelAccountId }, "Background activation failed (non-blocking)")
+        logger.warn({ err: activateError, channelAccountId }, "Background activation failed (non-blocking)")
       })
 
     return {
@@ -220,7 +220,7 @@ export async function handleVerifyCode(input: VerifyCodeInput): Promise<VerifyCo
       }
     }
 
-    logger.error({ error, channelAccountId }, "Telegram verify code error")
+    logger.error({ err: error, channelAccountId }, "Telegram verify code error")
 
     let errorMessage = errorObj?.message || "Kodni tekshirishda xatolik"
     if (errorObj?.message?.includes("PHONE_CODE_EXPIRED")) {

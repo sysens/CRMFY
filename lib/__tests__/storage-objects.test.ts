@@ -175,6 +175,24 @@ describe('retries', () => {
     await outcome
     expect(sendMock).toHaveBeenCalledTimes(3)
   })
+
+  it.each([
+    { status: 403, attempts: 1 },
+    { status: 404, attempts: 1 },
+    { status: 408, attempts: 3 },
+    { status: 429, attempts: 3 },
+    { status: 503, attempts: 3 },
+  ])('tries $attempts time(s) when storage answers $status', async ({ status, attempts }) => {
+    vi.useFakeTimers()
+    const error = Object.assign(new Error('storage'), { $metadata: { httpStatusCode: status } })
+    sendMock.mockRejectedValue(error)
+    const { downloadFile } = await loadStorage()
+
+    const outcome = expect(downloadFile('uploads/ws-1/a.pdf')).rejects.toBe(error)
+    await vi.runAllTimersAsync()
+    await outcome
+    expect(sendMock).toHaveBeenCalledTimes(attempts)
+  })
 })
 
 describe('uploadFile, deleteFile and getPresignedUrl', () => {

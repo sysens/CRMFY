@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   create: vi.fn(),
   listAccounts: vi.fn(),
+  deleteAccount: vi.fn(),
 }))
 
 vi.mock("@/lib/server/auth", () => ({
@@ -23,10 +24,11 @@ vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth
 vi.mock("@/lib/server/zernio-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/server/zernio-client")>()),
   listAccounts: mocks.listAccounts,
+  deleteAccount: mocks.deleteAccount,
 }))
 
 import { finalizeZernioConnection } from "@/app/api/integrations/_lib/zernio-account"
-import { GET } from "@/app/api/integrations/zernio/status/route"
+import { DELETE, GET } from "@/app/api/integrations/zernio/status/route"
 import { ZernioApiError } from "@/lib/server/zernio-client"
 
 const row = {
@@ -74,6 +76,35 @@ describe("GET /api/integrations/zernio/status", () => {
     mocks.listAccounts.mockRejectedValue(new ZernioApiError(503, {}, "down"))
 
     expect(await getStatus()).toEqual({ status: "connected", hasApiKey: true })
+  })
+})
+
+describe("DELETE /api/integrations/zernio/status", () => {
+  it.each([
+    ["keeps the Zernio account that another workspace still uses", { id: "ca-other" }, 0],
+    ["removes the account from Zernio when nobody else uses it", null, 1],
+  ])("%s", async (_name, otherRow, deletions) => {
+    mocks.findFirst.mockImplementation(async ({ where }: { where: { workspaceId: unknown } }) =>
+      where.workspaceId === "ws-1" ? row : otherRow
+    )
+
+    const response = await DELETE(
+      new NextRequest("http://localhost/api/integrations/zernio/status?platform=instagram", { method: "DELETE" })
+    )
+
+    expect(response.status).toBe(200)
+    expect(mocks.deleteAccount).toHaveBeenCalledTimes(deletions)
+    expect(mocks.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: { not: "ws-1" },
+          credentials: { path: ["zernioAccountId"], equals: "z-1" },
+        }),
+      })
+    )
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "ca-1" }, data: expect.objectContaining({ status: "disconnected" }) })
+    )
   })
 })
 

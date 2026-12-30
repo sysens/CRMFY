@@ -87,12 +87,9 @@ function parseSecrets(account: WorkspaceEmailAccount): WorkspaceEmailSecrets | n
   }
 }
 
-function formatFromAddress(credentials: WorkspaceEmailCredentials): string {
-  if (!credentials.fromName) {
-    return credentials.fromEmail
-  }
-  return `"${credentials.fromName.replaceAll('"', '\\"')}" <${credentials.fromEmail}>`
-}
+const SMTP_CONNECT_TIMEOUT_MS = 10_000
+/** Silence allowed while a letter is being sent: one dead server must not hold up everybody's automations. */
+const SMTP_SEND_TIMEOUT_MS = 30_000
 
 function smtpTransportOptions(
   server: Pick<WorkspaceEmailCredentials, "smtpHost" | "smtpPort" | "secure">,
@@ -102,6 +99,12 @@ function smtpTransportOptions(
     host: server.smtpHost,
     port: server.smtpPort,
     secure: server.secure,
+    // Without SSL the password goes out only after the connection is encrypted with STARTTLS.
+    requireTLS: !server.secure,
+    dnsTimeout: SMTP_CONNECT_TIMEOUT_MS,
+    connectionTimeout: SMTP_CONNECT_TIMEOUT_MS,
+    greetingTimeout: SMTP_CONNECT_TIMEOUT_MS,
+    socketTimeout: SMTP_SEND_TIMEOUT_MS,
     auth: {
       user: secrets.username,
       pass: secrets.password,
@@ -109,8 +112,9 @@ function smtpTransportOptions(
   }
 }
 
-const SMTP_CHECK_TIMEOUT_MS = 10_000
 const SMTP_UNREACHABLE = "SMTP serverga ulanib bo'lmadi. Host, port va SSL/TLS sozlamasini tekshiring."
+const SMTP_NOT_ENCRYPTED =
+  "Bu port shifrlangan ulanishni qo'llamaydi, parol ochiq ketib qolardi. SSL/TLS'ni yoqib, 465-portni kiriting."
 const SMTP_INTERNAL_HOST =
   "Bu SMTP host lokal yoki ichki tarmoq manzili, bunday manzillarga ruxsat berilmaydi. Internetdagi SMTP server nomini kiriting, masalan: smtp.gmail.com"
 
@@ -135,10 +139,7 @@ export async function checkSmtpAccount(
 
   const transporter = nodemailer.createTransport({
     ...smtpTransportOptions(server, secrets),
-    dnsTimeout: SMTP_CHECK_TIMEOUT_MS,
-    connectionTimeout: SMTP_CHECK_TIMEOUT_MS,
-    greetingTimeout: SMTP_CHECK_TIMEOUT_MS,
-    socketTimeout: SMTP_CHECK_TIMEOUT_MS,
+    socketTimeout: SMTP_CONNECT_TIMEOUT_MS,
   })
   try {
     await transporter.verify()
@@ -147,9 +148,10 @@ export async function checkSmtpAccount(
     const code = (error as { code?: string }).code
     logger.warn({ code }, "[workspace-email] smtp check failed")
     // Server javobi mijozga qaytarilmaydi: host ixtiyoriy, u orqali ichki tarmoqni tekshirib bo'lmasin.
-    return code === "EAUTH"
-      ? "SMTP username yoki parol noto'g'ri. Gmail kabi xizmatlarda app password kerak bo'ladi."
-      : SMTP_UNREACHABLE
+    if (code === "EAUTH") {
+      return "SMTP username yoki parol noto'g'ri. Gmail kabi xizmatlarda app password kerak bo'ladi."
+    }
+    return code === "ETLS" && !server.secure ? SMTP_NOT_ENCRYPTED : SMTP_UNREACHABLE
   } finally {
     transporter.close()
   }
@@ -197,15 +199,20 @@ export async function sendWorkspaceEmail(input: WorkspaceSendEmailInput): Promis
 
   try {
     await transporter.sendMail({
-      from: formatFromAddress(credentials),
+      from: credentials.fromName
+        ? { name: credentials.fromName, address: credentials.fromEmail }
+        : credentials.fromEmail,
       to: input.to,
       subject: input.subject ?? "",
-      text: input.text ?? input.html ?? "",
+      text: input.text,
       html: input.html ?? input.text ?? "",
       replyTo: credentials.replyTo ?? undefined,
     })
     return { success: true, accountId: account.id }
   } catch (error) {
+    if ((error as { code?: string }).code === "ETLS" && !credentials.secure) {
+      return { success: false, accountId: account.id, error: SMTP_NOT_ENCRYPTED }
+    }
     return {
       success: false,
       accountId: account.id,

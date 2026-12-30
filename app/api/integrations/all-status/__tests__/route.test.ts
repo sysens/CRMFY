@@ -29,6 +29,16 @@ it("reports every failed channel to somebody who may fix integrations", async ()
   expect(mocks.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "ws-1", disconnectedAt: null })
 })
 
+it("reports a Utel channel whose saved login was rejected although the channel itself stays connected", async () => {
+  mocks.canManage.mockResolvedValue(true)
+  mocks.findMany.mockResolvedValue([
+    { id: "pbx-bad", name: "Utel", provider: "utel", status: "connected", utelAccount: { status: "error" } },
+    { id: "pbx-ok", name: "Utel 2", provider: "utel", status: "connected", utelAccount: { status: "connected" } },
+  ])
+
+  expect(await failedAccounts()).toEqual([{ id: "pbx-bad", name: "Utel", provider: "utel", status: "error" }])
+})
+
 it("limits other employees to the accounts they own or are linked to", async () => {
   mocks.canManage.mockResolvedValue(false)
 

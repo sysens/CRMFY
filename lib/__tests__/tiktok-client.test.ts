@@ -40,7 +40,9 @@ import {
   buildTikTokBusinessOAuthUrl,
   getTikTokAccessToken,
   isTikTokReconnectRequired,
+  isTikTokTokenRefused,
   processTikTokWebhook,
+  sendTikTokMessage,
 } from "@/lib/server/tiktok-client"
 
 const reply = (body: unknown) => ({ ok: true, json: async () => body })
@@ -222,6 +224,16 @@ describe("TikTok access token", () => {
       .mockResolvedValueOnce({ ...account(inHours(24)), accessTokenEncrypted: encryptSecret("other-access") })
     await expect(getTikTokAccessToken("acc-1")).resolves.toBe("other-access")
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it("is replaced before its time when TikTok says it was revoked", async () => {
+    fetchMock.mockResolvedValueOnce(reply({ code: 40105, message: "revoked" }))
+    const error = await sendTikTokMessage("old-access", "business", "chat-1", "Salom").catch((caught: unknown) => caught)
+    expect(isTikTokTokenRefused(error)).toBe(true)
+
+    tx.channelAccount.findUnique.mockResolvedValue(account(inHours(20)))
+    fetchMock.mockResolvedValueOnce(reply({ code: 0, data: newToken }))
+    await expect(getTikTokAccessToken("acc-1", "old-access")).resolves.toBe("new-access")
   })
 
   it("marks the account as broken only when TikTok definitively refuses", async () => {

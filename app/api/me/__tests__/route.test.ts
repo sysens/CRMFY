@@ -50,6 +50,7 @@ vi.mock('@/lib/server/rate-limit', () => ({
   rateLimit,
   resolveRateLimitOnError: vi.fn((strategy: string) => strategy),
 }))
+vi.mock('@/lib/server/contacts', () => ({ getWorkspacePhoneCountry: vi.fn(async () => 'UZ') }))
 vi.mock('@/lib/server/email', () => ({ sendEmail: vi.fn(async () => ({ success: true })) }))
 vi.mock('@/lib/server/workspace-settings', () => ({ getWorkspaceSettings: vi.fn(async () => null) }))
 vi.mock('@/lib/server/storage', () => ({ normalizePublicFileUrl: vi.fn((value: string | null) => value) }))
@@ -209,6 +210,19 @@ describe('PATCH /api/me password change', () => {
     const invalid = await PATCH(buildPatch({ telegramChatId: '@operator' }))
     expect(invalid.status).toBe(400)
     expect(JSON.stringify(await invalid.json())).toContain('Telegram chat ID')
+  })
+
+  it('saves, clears and validates the phone that receives the robot SMS', async () => {
+    const update = vi.fn(async (_args: { data: Record<string, unknown> }) => ({ ...AUTH.user, dashboardConfig: null }))
+    transactionMock.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({ user: { update } }))
+
+    expect((await PATCH(buildPatch({ phone: '90 123 45 67' }))).status).toBe(200)
+    expect((await PATCH(buildPatch({ phone: null }))).status).toBe(200)
+    expect(update.mock.calls.map(([args]) => args.data)).toEqual([{ phone: '+998901234567' }, { phone: null }])
+
+    const invalid = await PATCH(buildPatch({ phone: 'abc' }))
+    expect(invalid.status).toBe(400)
+    expect(JSON.stringify(await invalid.json())).toContain('Telefon raqamini')
   })
 
   it('rejects an empty name', async () => {

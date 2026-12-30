@@ -13,8 +13,26 @@ export enum TelegramErrorCode {
   FLOOD_WAIT = 'FLOOD_WAIT',
   NETWORK_ERROR = 'NETWORK_ERROR',
   CLIENT_NOT_FOUND = 'CLIENT_NOT_FOUND',
+  USER_IS_BLOCKED = 'USER_IS_BLOCKED',
+  YOU_BLOCKED_USER = 'YOU_BLOCKED_USER',
+  INPUT_USER_DEACTIVATED = 'INPUT_USER_DEACTIVATED',
+  PEER_FLOOD = 'PEER_FLOOD',
+  USER_PRIVACY_RESTRICTED = 'USER_PRIVACY_RESTRICTED',
+  PRIVACY_PREMIUM_REQUIRED = 'PRIVACY_PREMIUM_REQUIRED',
+  CHAT_WRITE_FORBIDDEN = 'CHAT_WRITE_FORBIDDEN',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
+
+/** Telegram's refusals of a message that no repeat can change. */
+const SEND_REFUSALS: ReadonlyArray<[TelegramErrorCode, string]> = [
+  [TelegramErrorCode.USER_IS_BLOCKED, 'Mijoz bu Telegram akkauntni bloklagan. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.YOU_BLOCKED_USER, 'Bu mijoz Telegramda siz tomondan bloklangan. Avval uni blokdan chiqaring.'],
+  [TelegramErrorCode.INPUT_USER_DEACTIVATED, 'Mijozning Telegram akkaunti o\'chirilgan. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.PEER_FLOOD, 'Telegram bu akkauntga yangi odamlarga yozishni cheklagan. Holatni @SpamBot orqali tekshiring.'],
+  [TelegramErrorCode.USER_PRIVACY_RESTRICTED, 'Mijozning maxfiylik sozlamalari xabarni qabul qilmaydi. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.PRIVACY_PREMIUM_REQUIRED, 'Mijoz faqat Telegram Premium egalaridan xabar oladi. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.CHAT_WRITE_FORBIDDEN, 'Telegram bu chatga yozishga ruxsat bermadi. Boshqa kanal orqali bog\'laning.'],
+]
 
 export interface SafeError {
   code: TelegramErrorCode
@@ -37,7 +55,7 @@ export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): S
   let safeError: SafeError
   
   // Auth errors
-  if (errorMessage.includes('AUTH_KEY_UNREGISTERED')) {
+  if (isDeadSessionError(errorMessage)) {
     safeError = {
       code: TelegramErrorCode.AUTH_KEY_UNREGISTERED,
       message: 'Telegram sessiyasi yaroqsiz. Qaytadan ulanish kerak.',
@@ -130,6 +148,13 @@ export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): S
     return safeError
   }
 
+  const refusal = SEND_REFUSALS.find(([code]) => errorMessage.includes(code))
+  if (refusal) {
+    safeError = { code: refusal[0], message: refusal[1], retryable: false }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
   // Rate limiting. GramJS words a flood wait as "A wait of N seconds is required" and keeps N in `seconds`.
   const waitSeconds =
     error instanceof Error && 'seconds' in error && typeof error.seconds === 'number' ? error.seconds : undefined
@@ -210,18 +235,18 @@ export function isRetryableError(error: unknown): boolean {
   return safeError.retryable
 }
 
+function isDeadSessionError(errorMessage: string): boolean {
+  // \b: INPUT_USER_DEACTIVATED is about the recipient, not about this account.
+  return /AUTH_KEY|Session not authorized|SESSION_REVOKED|SESSION_EXPIRED|\bUSER_DEACTIVATED/.test(errorMessage)
+}
+
 /**
  * Check if error is auth-related
  */
 export function isAuthError(error: unknown): boolean {
   const errorMessage = error instanceof Error ? error.message : String(error)
   return (
-    errorMessage.includes('AUTH_KEY') ||
-    errorMessage.includes('Session not authorized') ||
-    errorMessage.includes('SESSION_REVOKED') ||
-    errorMessage.includes('SESSION_EXPIRED') ||
-    // \b: INPUT_USER_DEACTIVATED is about the recipient, not about this account.
-    /\bUSER_DEACTIVATED/.test(errorMessage) ||
+    isDeadSessionError(errorMessage) ||
     errorMessage.includes('SESSION_PASSWORD') ||
     errorMessage.includes('PHONE_CODE') ||
     errorMessage.includes('PASSWORD_HASH')

@@ -25,6 +25,7 @@ import {
   resolveWebformDealStageId,
   resolveWebformLeadTarget,
   runWithUniqueConstraintRetry,
+  stripNulCharacters,
 } from "@/lib/server/webforms/lead-intake"
 import {
   getWebformSubmissionCookieName,
@@ -133,7 +134,7 @@ export async function POST(
       )
     }
 
-    const payload = body as Record<string, string | number | boolean | null | undefined>
+    const payload = stripNulCharacters(body as Record<string, string | number | boolean | null | undefined>)
     // Captcha tokeni bir martalik xizmat qiymati — ariza bilan birga saqlanmaydi
     const sanitizedPayload = Object.fromEntries(
       Object.entries(payload).filter(([key, value]) => value !== undefined && key !== "turnstileToken")

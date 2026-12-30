@@ -4,7 +4,7 @@ export interface TelegramError extends Error {
 }
 
 export interface AuthRequestData {
-  action: 'create-client' | 'send-code' | 'sign-in' | 'sign-in-2fa'
+  action: 'create-client' | 'send-code' | 'sign-in' | 'sign-in-2fa' | 'cancel'
   sessionId: string
   phone?: string
   code?: string

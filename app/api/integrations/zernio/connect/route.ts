@@ -14,7 +14,7 @@ import {
   listAccounts,
   deleteAccount,
   validateApiKey,
-  ZernioApiError,
+  zernioUserErrorMessage,
   type ZernioPlatform,
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
@@ -182,9 +182,7 @@ export async function POST(req: NextRequest) {
       })
     } catch (error) {
       logger.error({ err: error }, `Zernio ${platform} API key save error`)
-      const message =
-        error instanceof Error ? error.message : "API kalit saqlashda xatolik"
-      return NextResponse.json({ error: message }, { status: 400 })
+      return NextResponse.json({ error: zernioUserErrorMessage(error) }, { status: 400 })
     }
   }
 
@@ -255,19 +253,7 @@ export async function POST(req: NextRequest) {
       })
     } catch (error) {
       logger.error({ err: error }, `Zernio ${platform} connect error`)
-      let message = "Ulash boshlashda xatolik"
-      if (error instanceof ZernioApiError) {
-        if (error.status === 402 && error.data?.code === "PAYMENT_REQUIRED") {
-          message = "2 tadan ortiq akkaunt ulash uchun Zernio'da to'lov usulini qo'shishingiz kerak (bepul limit tugagan)."
-        } else if (error.data?.error) {
-          message = typeof error.data.error === 'string' ? error.data.error : error.message
-        } else {
-          message = error.message
-        }
-      } else if (error instanceof Error) {
-        message = error.message
-      }
-      return NextResponse.json({ error: message }, { status: 400 })
+      return NextResponse.json({ error: zernioUserErrorMessage(error) }, { status: 400 })
     }
   }
 
@@ -383,9 +369,7 @@ export async function POST(req: NextRequest) {
       })
     } catch (error) {
       logger.error({ err: error }, `Zernio ${platform} callback error`)
-      const message =
-        error instanceof Error ? error.message : "Callback xatoligi"
-      return NextResponse.json({ error: message }, { status: 400 })
+      return NextResponse.json({ error: zernioUserErrorMessage(error) }, { status: 400 })
     }
   }
 

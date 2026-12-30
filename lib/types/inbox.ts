@@ -74,6 +74,8 @@ export interface Message {
   mediaType: string | null;
   mediaGroupId: string | null;
   status: 'pending' | 'sent' | 'read' | 'failed';
+  /** Nega yuborilmagani (faqat `failed` xabarda, sababi ma'lum bo'lsa) */
+  failureReason?: string | null;
   createdAt: string;
   externalMessageId: string | null;
   /** Qo'ng'iroq xabari turi (Telegram) */

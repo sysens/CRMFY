@@ -72,10 +72,8 @@ const INVITE_TOKEN_TTL_MINUTES = 24 * 60
 const INVITE_EMAIL_FAILED_MESSAGES = {
   notConfigured:
     "Taklif yuborilmadi: email yuborish sozlanmagan. Sozlamalar → Messengerlar → Email SMTP bo'limida email ulang yoki serverda RESEND_API_KEY va RESEND_FROM ni kiriting.",
-  smtp:
-    "Taklif emailini yuborib bo'lmadi. Sozlamalar → Messengerlar → Email SMTP bo'limidagi ma'lumotlarni tekshirib, qayta urinib ko'ring.",
-  resend:
-    "Taklif emailini yuborib bo'lmadi. Serverdagi RESEND_API_KEY va RESEND_FROM sozlamalarini tekshirib, qayta urinib ko'ring.",
+  notSent:
+    "Taklif emailini yuborib bo'lmadi. Avval email manzili to'g'ri yozilganini, keyin pochta sozlamalarini tekshirib, qayta urinib ko'ring.",
 }
 
 const memberInclude = {
@@ -455,7 +453,7 @@ async function deliverEmail(workspaceId: string, input: SendEmailInput, devOnlyL
     const result = await sendEmail(input)
     if (result.success) return
     reason = result.error
-    message = INVITE_EMAIL_FAILED_MESSAGES.resend
+    message = INVITE_EMAIL_FAILED_MESSAGES.notSent
   } else {
     const result = await sendWorkspaceEmail({ workspaceId, ...input })
     if (result.success) return
@@ -467,7 +465,7 @@ async function deliverEmail(workspaceId: string, input: SendEmailInput, devOnlyL
       return
     }
     reason = result.error
-    message = result.accountId ? INVITE_EMAIL_FAILED_MESSAGES.smtp : INVITE_EMAIL_FAILED_MESSAGES.notConfigured
+    message = result.accountId ? INVITE_EMAIL_FAILED_MESSAGES.notSent : INVITE_EMAIL_FAILED_MESSAGES.notConfigured
   }
 
   logger.warn({ to: input.to, reason }, "Failed to send workspace invite email")

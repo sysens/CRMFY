@@ -32,6 +32,7 @@ type SelectedMessage = {
   mediaType: string | null
   mediaGroupId: string | null
   status: string
+  failureReason: string | null
   createdAt: Date
   externalMessageId: string | null
   callType: string | null

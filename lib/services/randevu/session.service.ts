@@ -44,14 +44,15 @@ export class SessionService {
   /**
    * Session yaratish
    */
-  async createSession(): Promise<SessionData> {
+  async createSession(signal: AbortSignal): Promise<SessionData> {
     const startTime = performance.now();
 
     const response = await request(`${this.BASE_URL}${RANDEVU_ENDPOINTS.LOGIN}`, {
       method: 'GET',
       headers: {
         'User-Agent': this.USER_AGENT
-      }
+      },
+      signal
     }).catch((error: unknown) => {
       logger.error({ err: error }, 'e-ikamet login page request failed');
       throw new Error(RANDEVU_MESSAGES.SITE_UNAVAILABLE);
@@ -90,7 +91,8 @@ export class SessionService {
   async login(
     session: SessionData,
     captchaText: string,
-    data: RandevuCheckData
+    data: RandevuCheckData,
+    signal: AbortSignal
   ): Promise<LoginResponse> {
     const formData = JSON.stringify({
       'basvuruNo': data.basvuruNo,
@@ -116,7 +118,8 @@ export class SessionService {
         '__requestverificationtoken': session.csrfToken,
         'Accept': '*/*'
       },
-      body: formData
+      body: formData,
+      signal
     });
 
     // Yangi cookie'larni yangilash
@@ -130,7 +133,7 @@ export class SessionService {
   /**
    * Status olish
    */
-  async getStatus(session: SessionData): Promise<{
+  async getStatus(session: SessionData, signal: AbortSignal): Promise<{
     status?: string;
     permitType?: string;
     dates?: string;
@@ -142,7 +145,8 @@ export class SessionService {
         'User-Agent': this.USER_AGENT,
         'Cookie': this.getCookieString(session.cookies),
         'Referer': `${this.BASE_URL}/Ikamet/DevamEdenBasvuruGiris`
-      }
+      },
+      signal
     });
 
     const optionsHtml = await optionsRes.body.text();
@@ -164,7 +168,8 @@ export class SessionService {
           'User-Agent': this.USER_AGENT,
           'Cookie': this.getCookieString(session.cookies),
           'Referer': `${this.BASE_URL}/Ikamet/DevamEdenBasvuruSecenekler`
-        }
+        },
+        signal
       });
 
       const statusHtml = await statusRes.body.text();

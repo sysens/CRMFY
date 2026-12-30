@@ -231,7 +231,8 @@ async function handleMessage(config: TelegramMonitoringBotConfig, update: Telegr
     return
   }
 
-  const normalizedText = message.text.trim().toLowerCase()
+  // In a group Telegram adds the bot's name to the command: /start@crmfy_bot.
+  const normalizedText = message.text.trim().toLowerCase().replace(/@\w+$/, "")
   if (normalizedText === "/start" || normalizedText === "/status" || normalizedText === "status") {
     await showHome(config, chatId)
   }

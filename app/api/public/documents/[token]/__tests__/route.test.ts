@@ -1,16 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const { findFirst, docUpdate, emitEvent } = vi.hoisted(() => ({
+const { findFirst, docUpdate, emitEvent, recordTimelineEvent } = vi.hoisted(() => ({
   findFirst: vi.fn(),
   docUpdate: vi.fn(async () => ({ count: 1 })),
   emitEvent: vi.fn(async () => undefined),
+  recordTimelineEvent: vi.fn(async () => null),
 }))
 
 vi.mock('@/lib/server/db', () => ({
   prisma: { crmDocument: { findFirst, updateMany: docUpdate } },
 }))
-vi.mock('@/lib/server/events', () => ({ emitEvent }))
+vi.mock('@/lib/server/events', () => ({ emitEvent, recordTimelineEvent }))
 vi.mock('@/lib/server/services/analytics/workspace-time-zone', () => ({
   getWorkspaceTimeZone: async () => 'Asia/Tashkent',
 }))
@@ -64,6 +65,9 @@ describe('public document signing', () => {
     expect(data.status).toBe('recipient_signed')
     expect(docUpdate).toHaveBeenCalledOnce()
     expect(emitEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'document.recipient_signed' }))
+    expect(recordTimelineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'ws-1', entityType: 'deal', entityId: 'deal-1', type: 'document.recipient_signed' })
+    )
   })
 
   it('is idempotent for an already signed recipient (no duplicate events)', async () => {

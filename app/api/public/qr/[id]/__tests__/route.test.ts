@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const { findFirst, updateMany, emitEvent } = vi.hoisted(() => ({
+const { findFirst, updateMany, emitEvent, recordTimelineEvent } = vi.hoisted(() => ({
   findFirst: vi.fn(),
   updateMany: vi.fn(),
   emitEvent: vi.fn(async () => undefined),
+  recordTimelineEvent: vi.fn(async () => null),
 }))
 
 vi.mock('@/lib/server/db', () => ({ prisma: { crmEntityDetails: { findFirst, updateMany } } }))
-vi.mock('@/lib/server/events', () => ({ emitEvent }))
+vi.mock('@/lib/server/events', () => ({ emitEvent, recordTimelineEvent }))
 
 import { GET } from '../route'
 
@@ -39,6 +40,9 @@ describe('public QR code', () => {
       entityId: 'deal-1',
       payload: { dealId: 'deal-1', qrCodeId: 'CRM-1', purpose: 'checkin' },
     })
+    expect(recordTimelineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'ws-1', entityType: 'deal', entityId: 'deal-1', type: 'qr_code.used' })
+    )
   })
 
   it('does not repeat the event for a used code or a parallel scan', async () => {

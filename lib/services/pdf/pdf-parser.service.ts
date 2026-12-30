@@ -137,10 +137,8 @@ export class PDFParserService {
 
       return result;
     } catch (error) {
-      logger.error({ error }, 'PDF parse error');
-      Sentry.captureException(error, {
-        tags: { service: 'pdf-parser' }
-      });
+      // Shikastlangan fayl foydalanuvchining xatosi: u tushunarli javob oladi, egaga ogohlantirish kerak emas
+      logger.warn({ err: error }, 'PDF parse error');
       throw error;
     }
   }

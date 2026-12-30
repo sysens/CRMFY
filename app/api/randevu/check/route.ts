@@ -11,9 +11,11 @@ import { withAuth } from '@/lib/server/api-handler';
 import { container } from '@/lib/server/di/container';
 import { RandevuService, formatRandevuPhone, type RandevuCheckData } from '@/lib/services/randevu/randevu.service';
 import { RandevuRepository } from '@/lib/server/repositories/randevu.repository';
+import { hasAnyResourceActionForAuth } from '@/lib/server/permissions';
 import { rateLimit, getIP } from '@/lib/server/rate-limit';
+import { forbidden } from '@/lib/server/responses';
 import { logger } from '@/lib/server/logger';
-import { RANDEVU_CONFIG, RANDEVU_MESSAGES } from '@/lib/services/randevu/constants';
+import { RANDEVU_CONFIG, RANDEVU_MESSAGES, RANDEVU_PERMISSIONS } from '@/lib/services/randevu/constants';
 
 const checkSchema = z.object({
   registrationNumber: z.string().min(1),
@@ -24,6 +26,10 @@ const checkSchema = z.object({
 });
 
 export const POST = withAuth(async (req, auth) => {
+  if (!(await hasAnyResourceActionForAuth(auth, RANDEVU_PERMISSIONS))) {
+    return forbidden('Missing permission: applications:view');
+  }
+
   const ip = getIP(req);
   const limiter = await rateLimit({
     key: `randevu-check:${auth.user.id}:${ip}`,
@@ -115,7 +121,7 @@ export const POST = withAuth(async (req, auth) => {
           attempts: result.attempts || 1,
         });
       } catch (dbError) {
-        logger.error({ error: dbError }, 'Failed to save randevu check to database');
+        logger.error({ err: dbError }, 'Failed to save randevu check to database');
       }
     }
 
@@ -132,7 +138,6 @@ export const POST = withAuth(async (req, auth) => {
     });
   } catch (error: unknown) {
     logger.error({ err: error }, 'Randevu check error');
-    const errorMessage = error instanceof Error ? error.message : 'Xatolik yuz berdi';
-    return NextResponse.json({ error: errorMessage }, { status: 500 });
+    return NextResponse.json({ error: RANDEVU_MESSAGES.CHECK_FAILED }, { status: 500 });
   }
 }, { requiredModule: "tr_residence" });

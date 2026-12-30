@@ -6,6 +6,8 @@ const conversationUpsert = vi.fn()
 const conversationUpdate = vi.fn()
 const messageCreate = vi.fn()
 const messageFindFirst = vi.fn()
+const contactFindFirst = vi.fn()
+const contactUpdateMany = vi.fn()
 const ensureLeadForConversation = vi.fn()
 const recordTimelineEvent = vi.fn()
 const emitEvent = vi.fn()
@@ -16,6 +18,7 @@ vi.mock("@/lib/server/db", () => ({
     workspace: { findUnique: workspaceFindUnique },
     conversation: { upsert: conversationUpsert, update: conversationUpdate },
     message: { create: messageCreate, findFirst: messageFindFirst },
+    contact: { findFirst: contactFindFirst, updateMany: contactUpdateMany },
   },
 }))
 
@@ -95,6 +98,58 @@ describe("telegram webhook saveIncomingMessage unread counter", () => {
     } as never)
 
     expect(messageCreate.mock.calls[0]?.[0].data).toMatchObject({ mediaUrl: null, mediaType: "image/jpeg" })
+  })
+
+  const point = { latitude: 41.31, longitude: 69.24 }
+  it.each([
+    {
+      shared: { contact: { phone_number: "998901110707", first_name: "Ali", user_id: 7 } },
+      text: "Kontakt: Ali +998901110707",
+    },
+    { shared: { location: point }, text: "Joylashuv: https://www.google.com/maps?q=41.31,69.24" },
+    {
+      shared: { location: point, venue: { location: point, title: "Ofis", address: "Navoiy 1" } },
+      text: "Joylashuv: Ofis, Navoiy 1\nhttps://www.google.com/maps?q=41.31,69.24",
+    },
+  ])("shows the operator what was shared: $text", async ({ shared, text }) => {
+    const { telegramUpdateSchema } = await import("@/lib/server/services/telegram/types")
+    const { saveIncomingMessage } = await import("@/lib/server/services/telegram/messaging")
+    const { message } = telegramUpdateSchema.parse({
+      update_id: 1,
+      message: { ...baseParams.message, text: undefined, ...shared },
+    })
+
+    await saveIncomingMessage({ ...baseParams, message } as never)
+
+    expect(messageCreate.mock.calls[0]?.[0].data.text).toBe(text)
+  })
+
+  it.each([
+    { name: "saves the customer's own number", cardOf: 7, owner: null, saved: true },
+    { name: "does not save the number of somebody else", cardOf: 8, owner: null, saved: false },
+    { name: "leaves a number that another contact has", cardOf: 7, owner: { id: "contact-2" }, saved: false },
+  ])("$name", async ({ cardOf, owner, saved }) => {
+    contactFindFirst.mockResolvedValue(owner)
+    const { saveIncomingMessage } = await import("@/lib/server/services/telegram/messaging")
+
+    await saveIncomingMessage({
+      ...baseParams,
+      message: {
+        ...baseParams.message,
+        text: undefined,
+        from: { id: 7 },
+        contact: { phone_number: "998901110707", first_name: "Ali", user_id: cardOf },
+      },
+    } as never)
+
+    expect(contactUpdateMany.mock.calls).toEqual(
+      saved
+        ? [[{
+            where: { id: "contact-1", workspaceId: "ws-1", OR: [{ phone: null }, { phone: "" }] },
+            data: { phone: "+998901110707" },
+          }]]
+        : []
+    )
   })
 
   it("does not increment unread when the insert fails", async () => {

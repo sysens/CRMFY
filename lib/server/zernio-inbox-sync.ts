@@ -61,6 +61,9 @@ const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
 // shortcut: bitta sync'da chatga ko'pi bilan 5 sahifa, bundan uzoq uzilishda eng eski xabarlar
 // tushib qoladi; shunday holat uchrasa limitni oshiring.
 const ZERNIO_MAX_MESSAGE_PAGES = 5
+// shortcut: bitta sync'da ko'pi bilan 5 sahifa chat, bundan ko'pi o'zgargan bo'lsa eng eskilari
+// keyingi xabarigacha ko'rinmaydi; shunday holat uchrasa limitni oshiring.
+const ZERNIO_MAX_CONVERSATION_PAGES = 5
 /** Operator javobi lastMessageAt'ni hali sync qilinmagan mijoz xabaridan oldinga surishi mumkin. */
 const ZERNIO_LIVE_MESSAGE_GRACE_MS = 15 * 60_000
 /** Birinchi marta ko'rilgan chatda faqat shu davrdagi xabarlar yangi, qolgani import qilingan tarix. */
@@ -247,7 +250,7 @@ async function listInboxConversationsWithAccountFallback(params: {
   conversationLimit: number
   attempts: string[]
   profileId: string | null | undefined
-}): Promise<{ data: ZernioInboxConversation[]; inboxSocialAccountId: string }> {
+}): Promise<{ firstPage: Awaited<ReturnType<typeof listInboxConversations>>; inboxSocialAccountId: string }> {
   const attempts = params.attempts
   let inboxSocialAccountId = attempts[0]
   let conversations = await listInboxConversations(params.apiKey, {
@@ -269,7 +272,7 @@ async function listInboxConversationsWithAccountFallback(params: {
     })
   }
 
-  return { data: conversations.data, inboxSocialAccountId }
+  return { firstPage: conversations, inboxSocialAccountId }
 }
 
 function logZernioInboxConversationsSnapshot(params: {
@@ -489,14 +492,13 @@ async function syncAccountConversations(
   const attempts = uniqueSocialAccountAttempts(account)
   if (attempts.length === 0) return
 
-  const { data: conversationRows, inboxSocialAccountId } =
-    await listInboxConversationsWithAccountFallback({
-      apiKey: config.apiKey,
-      platform: config.platform,
-      conversationLimit: input.conversationLimit,
-      attempts,
-      profileId: config.profileId ?? undefined,
-    })
+  const { firstPage, inboxSocialAccountId } = await listInboxConversationsWithAccountFallback({
+    apiKey: config.apiKey,
+    platform: config.platform,
+    conversationLimit: input.conversationLimit,
+    attempts,
+    profileId: config.profileId ?? undefined,
+  })
 
   logZernioInboxConversationsSnapshot({
     workspaceId: account.workspaceId,
@@ -504,36 +506,72 @@ async function syncAccountConversations(
     provider: account.provider,
     platform: config.platform,
     inboxSocialAccountId,
-    conversations: conversationRows,
+    conversations: firstPage.data,
     limit: 20,
   })
 
   // Rate limit'ni kamaytirish uchun avval qaysi conversation'lar yangilangani
   // aniqlaymiz — agar local lastMessageAt >= zernio updatedTime bo'lsa,
   // shu suhbat uchun message API'siga so'rov yubormaymiz.
-  const externalIds = conversationRows.map((row) => row.id)
-  const localConversations = await prisma.conversation.findMany({
-    where: {
-      workspaceId: account.workspaceId,
-      channelAccountId: account.id,
-      externalChatId: { in: externalIds },
-    },
-    select: {
-      externalChatId: true,
-      lastMessageAt: true,
-      contact: { select: { name: true } },
-    },
-  })
   const localConversationMap = new Map<
     string,
     { lastMessageAt: Date | null; contactName: string | null }
   >()
-  for (const row of localConversations) {
-    localConversationMap.set(row.externalChatId, {
-      lastMessageAt: row.lastMessageAt ?? null,
-      contactName: row.contact?.name ?? null,
-    })
+  const isUnchanged = (row: ZernioInboxConversation): boolean => {
+    const remoteUpdatedAt = row.updatedTime ?? row.lastMessageAt
+    const localUpdatedAt = localConversationMap.get(row.id)?.lastMessageAt
+    return Boolean(
+      remoteUpdatedAt && localUpdatedAt && new Date(remoteUpdatedAt).getTime() <= localUpdatedAt.getTime()
+    )
   }
+
+  const pages: ZernioInboxConversation[][] = []
+  let page = firstPage
+  for (;;) {
+    pages.push(page.data)
+    const localConversations = await prisma.conversation.findMany({
+      where: {
+        workspaceId: account.workspaceId,
+        channelAccountId: account.id,
+        externalChatId: { in: page.data.map((row) => row.id) },
+      },
+      select: {
+        externalChatId: true,
+        lastMessageAt: true,
+        contact: { select: { name: true } },
+      },
+    })
+    for (const row of localConversations) {
+      localConversationMap.set(row.externalChatId, {
+        lastMessageAt: row.lastMessageAt ?? null,
+        contactName: row.contact?.name ?? null,
+      })
+    }
+
+    // Ro'yxat yangisidan eskisiga tartiblangan: sahifaning oxirgi chati o'zgarmagan bo'lsa, keyingilari ham ma'lum.
+    const oldest = page.data[page.data.length - 1]
+    const cursor = page.pagination?.nextCursor
+    if (!cursor || !oldest || isUnchanged(oldest) || pages.length >= ZERNIO_MAX_CONVERSATION_PAGES) break
+    await input.heartbeat?.()
+    try {
+      page = await listInboxConversations(config.apiKey, {
+        platform: config.platform,
+        accountId: inboxSocialAccountId,
+        limit: input.conversationLimit,
+        sortOrder: "desc",
+        cursor,
+        ...(config.profileId ? { profileId: config.profileId } : {}),
+      })
+    } catch (error) {
+      // O'qilgan sahifalardagi yangi xabarlar kutib qolmasin. Oxirgi chat keyingi sync'ga qoldiriladi:
+      // u hali "o'zgargan" bo'lib turgani uchun keyingi sync bu sahifani yana so'raydi.
+      logger.warn({ err: error, channelAccountId: account.id }, "Zernio inbox sync: next conversation page failed")
+      pages[pages.length - 1] = page.data.slice(0, -1)
+      break
+    }
+  }
+  // Eski sahifadan boshlanadi: sync yarmida to'xtasa birinchi sahifa yangiligicha qoladi va keyingi sync davom etadi.
+  const conversationRows = pages.reverse().flat()
 
   const syncConversation = async (zernioConversation: ZernioInboxConversation): Promise<void> => {
     // Uzoq davom etadigan sync (429 backoff) paytida lock muddati tugab
@@ -548,22 +586,13 @@ async function syncAccountConversations(
       providerName
     )
 
-    const remoteUpdatedAt = zernioConversation.updatedTime
-      ? new Date(zernioConversation.updatedTime)
-      : zernioConversation.lastMessageAt
-      ? new Date(zernioConversation.lastMessageAt)
-      : null
     const localConversation = localConversationMap.get(zernioConversation.id) ?? null
     const localUpdatedAt = localConversation?.lastMessageAt ?? null
-    const isUnchanged =
-      remoteUpdatedAt &&
-      localUpdatedAt &&
-      remoteUpdatedAt.getTime() <= localUpdatedAt.getTime()
     const needsSenderNameBackfill =
       !hasUsableZernioParticipantIdentity(zernioConversation) &&
       isZernioPlaceholderName(localConversation?.contactName)
 
-    if (isUnchanged) {
+    if (isUnchanged(zernioConversation)) {
       // Yangi xabar yo'q — message API'ga kirmaymiz, ammo contact'da
       // mavjud bo'lishi mumkin bo'lgan participantName/avatar backfill'ini
       // yana ham bir martalik update qilamiz (engil tx).

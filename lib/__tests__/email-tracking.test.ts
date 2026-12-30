@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/lib/server/redis", () => ({ redis: {} }))
@@ -5,7 +6,10 @@ vi.mock("@/lib/server/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
 vi.mock("@/lib/server/app-url", () => ({ getAppUrlBase: () => "https://crm.test" }))
+vi.mock("@/lib/server/events", () => ({ emitEvent: vi.fn(), recordTimelineEvent: vi.fn() }))
 
+import { GET as openClick } from "@/app/api/public/email/click/[token]/route"
+import { GET as openPixel } from "@/app/api/public/email/open/[token]/route"
 import { textToEmailHtml } from "@/lib/server/automations/templates"
 import { buildTrackedEmailHtml, verifyEmailTrackingToken } from "@/lib/server/email-tracking"
 
@@ -30,6 +34,14 @@ describe("robot xatlaridagi havolalar", () => {
     expect(verifyEmailTrackingToken(decodeURIComponent(token))).toMatchObject({
       payload: { kind: "click", targetUrl: "https://pay.test/?id=7&lang=uz" },
     })
+  })
+
+  it("buzilgan havola server xatosi emas, odatdagi javobni oladi", async () => {
+    const request = new NextRequest("https://crm.test/api/public/email/x/abc%25")
+    const context = { params: Promise.resolve({ token: "abc%" }) }
+
+    expect((await openClick(request, context)).status).toBe(400)
+    expect((await openPixel(request, context)).status).toBe(200)
   })
 
   it("tayyor HTML shablon va mavjud havolalarga tegmaydi", () => {

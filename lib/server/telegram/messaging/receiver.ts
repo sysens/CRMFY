@@ -132,7 +132,7 @@ export async function handleIncomingTelegramMessage(
     callDurationSeconds,
   } = data
   const phone = toCrmPhone(data.phone)
-  // Before the log line below: it would write the login code to the logs.
+  // Telegram's own chat brings login codes: they must not reach the inbox.
   if (String(chatId) === TELEGRAM_SERVICE_USER_ID) return
 
   const processingStartedAt = Date.now()
@@ -141,11 +141,7 @@ export async function handleIncomingTelegramMessage(
     {
       chatId,
       messageId,
-      text: text?.substring(0, 50),
       fromId,
-      firstName,
-      lastName,
-      username,
       phone,
       avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
     },

@@ -13,6 +13,8 @@ import { getAppUrlBase } from "@/lib/server/app-url"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
 
+const CONNECT_FAILED = "TikTok'ni ulab bo'lmadi. Qaytadan urinib ko'ring"
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url)
   const code = searchParams.get("auth_code") || searchParams.get("code")
@@ -31,8 +33,22 @@ export async function GET(req: NextRequest) {
   const redirectWithError = (message: string) =>
     redirectToSettings(`tiktok=error&message=${encodeURIComponent(message)}`)
 
+  const refuse = (reason: string) => {
+    logger.warn({ reason }, "[tiktok callback] refused")
+    return redirectWithError(CONNECT_FAILED)
+  }
+
+  const oauthError = searchParams.get("error")
+  if (oauthError) {
+    logger.warn(
+      { oauthError: oauthError.slice(0, 200), description: searchParams.get("error_description")?.slice(0, 500) },
+      "[tiktok callback] TikTok returned an error"
+    )
+    return redirectWithError("TikTok'da ruxsat berilmadi. Qaytadan urinib, so'ralgan ruxsatlarni tasdiqlang")
+  }
+
   if (!code || !stateB64) {
-    return redirectWithError("Kod yoki state topilmadi")
+    return refuse("code or state is missing")
   }
 
     try {
@@ -48,16 +64,16 @@ export async function GET(req: NextRequest) {
       }
 
       if (!decoded.payload || !decoded.sig) {
-        return redirectWithError("State format invalid")
+        return refuse("state format is invalid")
       }
 
       const payloadJson = JSON.stringify(decoded.payload)
       const expectedSig = crypto.createHmac("sha256", stateSecret).update(payloadJson).digest("hex")
       if (expectedSig.length !== decoded.sig.length) {
-        return redirectWithError("State signature invalid")
+        return refuse("state signature is invalid")
       }
       if (!crypto.timingSafeEqual(Buffer.from(expectedSig), Buffer.from(decoded.sig))) {
-        return redirectWithError("State signature invalid")
+        return refuse("state signature is invalid")
       }
 
       const { workspaceId, userId, ts = 0 } = decoded.payload
@@ -93,7 +109,7 @@ export async function GET(req: NextRequest) {
       })
 
       if (otherWorkspaceAccount) {
-        throw new Error("Bu TikTok Business akkaunt boshqa workspace'ga ulangan")
+        return redirectWithError("Bu TikTok Business akkaunt boshqa workspace'ga ulangan")
       }
 
       const accountData = {
@@ -152,6 +168,6 @@ export async function GET(req: NextRequest) {
       return redirectToSettings("tiktok=success")
   } catch (error) {
     logger.error({ err: error }, "[tiktok callback error]")
-    return redirectWithError(error instanceof Error ? error.message : "Xatolik yuz berdi")
+    return redirectWithError(CONNECT_FAILED)
   }
 }

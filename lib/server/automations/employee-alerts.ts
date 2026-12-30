@@ -1,5 +1,5 @@
 import { decryptSecret } from "@/lib/server/crypto"
-import { normalizePhone } from "@/lib/server/contacts"
+import { getWorkspacePhoneCountry, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
 import { createNotifications } from "@/lib/server/notifications"
@@ -720,10 +720,11 @@ export async function sendEmployeeSms(input: {
     throw new Error("employee_sms_provider_invalid")
   }
 
+  const phoneCountry = await getWorkspacePhoneCountry(input.workspaceId)
   const recipientsWithPhone = recipients
     .map((recipient) => ({
       ...recipient,
-      phone: normalizePhone(recipient.phone),
+      phone: normalizePhone(recipient.phone, phoneCountry),
     }))
     .filter((recipient): recipient is EmployeeRecipient & { phone: string } => Boolean(recipient.phone))
   if (recipientsWithPhone.length === 0) {

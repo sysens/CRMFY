@@ -23,6 +23,16 @@ const UNSUPPORTED_TRIGGER_TYPES: ReadonlyMap<string, string> = new Map([
     "deal_value_changed",
     "\"Bitim summasi o'zgardi\" triggeri hozircha qo'llab-quvvatlanmaydi (summa o'zgarishi eventi chiqarilmaydi).",
   ],
+  ...[
+    "document_sender_signed",
+    "order_delivery_delivered",
+    "crm_form_submitted",
+    "customer_meeting_recorded",
+    "returning_customer",
+  ].map((type): [string, string] => [
+    type,
+    "Bu trigger hozircha qo'llab-quvvatlanmaydi. Boshqa trigger bilan yangi qoida yarating.",
+  ]),
 ])
 
 /** Lid runner bajaradigan triggerlar (lead-runner.ts) */

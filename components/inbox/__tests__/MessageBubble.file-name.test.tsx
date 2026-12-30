@@ -35,6 +35,27 @@ describe("MessageBubble joylashuv", () => {
   })
 })
 
+describe("MessageBubble yuborilmagan xabar", () => {
+  it.each([
+    ["failed" as const, 1],
+    ["sent" as const, 0],
+  ])("sababini ko'rsatadi: %s", (status, count) => {
+    render(
+      <MessageBubble
+        message={{
+          id: "m-1",
+          direction: "out",
+          text: "Salom",
+          status,
+          failureReason: "Mijoz bloklagan",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        } as Message}
+      />
+    )
+    expect(screen.queryAllByText(/Mijoz bloklagan/)).toHaveLength(count)
+  })
+})
+
 describe("MessageBubble qo'ng'iroq", () => {
   it.each([
     ["missed" as const, null],

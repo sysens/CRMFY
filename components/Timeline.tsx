@@ -31,6 +31,13 @@ const EVENT_LABELS: Record<string, string> = {
   'message.received.telegram': 'Telegram xabari keldi',
   'email.opened': 'Mijoz emailni ochdi',
   'email.link_clicked': 'Mijoz emaildagi havolani ochdi',
+  'document.viewed': 'Mijoz hujjatni ochdi',
+  'document.recipient_signed': 'Mijoz hujjatni imzoladi',
+  'document.all_signed': 'Hujjat barcha tomonlar tomonidan imzolandi',
+  'payment.link_paid': "Mijoz havola orqali to'lov qildi",
+  'payment.invoice_paid': "Mijoz hisobni to'ladi",
+  'payment.order_paid': "Mijoz buyurtmani to'ladi",
+  'qr_code.used': 'Mijoz QR kodni skanerladi',
   utel_call: "Telefon qo'ng'irog'i",
   deleted: "Savatchaga o'tkazildi",
 };

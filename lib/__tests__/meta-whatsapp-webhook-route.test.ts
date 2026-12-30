@@ -434,7 +434,19 @@ describe("WhatsApp Cloud webhook route", () => {
     )
     expect(prismaMock.message.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ["m-1"] }, status: { in: previous } },
-      data: { status },
+      data: { status, failureReason: null },
+    })
+  })
+
+  it("keeps the reason of a message that Meta could not deliver", async () => {
+    prismaMock.message.findMany.mockResolvedValue([{ id: "m-1", conversationId: "conv-1" }])
+    const statuses = [{ id: "wamid.9", status: "failed", errors: [{ code: 131047, title: "Re-engagement message" }] }]
+
+    await POST(signedRequest({ entry: [{ changes: [{ value: { statuses } }] }] }))
+
+    expect(prismaMock.message.updateMany.mock.calls[0][0].data).toEqual({
+      status: "failed",
+      failureReason: expect.stringContaining("24 soatda"),
     })
   })
 

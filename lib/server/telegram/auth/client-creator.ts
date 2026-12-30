@@ -4,6 +4,7 @@
  * Yangi Telegram client yaratish uchun Redis bridge
  */
 
+import { logger } from '../../logger'
 import { TelegramConnectionError, TelegramAuthError } from '../errors/telegram-errors'
 import type { TelegramClientStub, TelegramUserInfo } from '../types'
 
@@ -31,6 +32,13 @@ interface TelegramServiceAuthResponse {
   waitSeconds?: number
 }
 
+export const TELEGRAM_SERVICE_DOWN =
+  "Telegram servisi javob bermadi. Iltimos, keyinroq qayta urinib ko'ring yoki administrator bilan bog'laning."
+
+// Connecting takes up to 30 seconds in the service, and GramJS sits out flood waits of up to a minute.
+// A code request makes two calls, and the settings page gives up after 120 seconds.
+const AUTH_SERVICE_TIMEOUT_MS = 75_000
+
 function getTelegramServiceUrl() {
   return process.env.TELEGRAM_SERVICE_URL || "http://127.0.0.1:3002"
 }
@@ -48,23 +56,18 @@ export async function callTelegramAuthService(
   }
 
   let response: Response
+  let data: TelegramServiceAuthResponse
   try {
     response = await fetch(`${baseUrl}/auth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Telegram-Service-Key': serviceKey },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(AUTH_SERVICE_TIMEOUT_MS),
     })
-  } catch (error) {
-    throw new TelegramConnectionError(
-      error instanceof Error ? error.message : 'Failed to reach Telegram service'
-    )
-  }
-
-  let data: TelegramServiceAuthResponse
-  try {
     data = (await response.json()) as TelegramServiceAuthResponse
-  } catch {
-    throw new TelegramConnectionError('Invalid response from Telegram service')
+  } catch (error) {
+    logger.warn({ err: error, action: payload.action }, 'telegram-service gave no usable answer')
+    throw new TelegramConnectionError(TELEGRAM_SERVICE_DOWN)
   }
 
   if (!response.ok) {

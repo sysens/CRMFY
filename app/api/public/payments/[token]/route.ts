@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
-import { emitEvent } from "@/lib/server/events"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 
 type RouteParams = {
   params: Promise<{ token: string }>
@@ -145,6 +145,18 @@ async function emitPaymentPaidEvents(input: {
     provider: input.provider ?? undefined,
   }
 
+  const sourceEventName =
+    input.sourceType === "invoice" ? "payment.invoice_paid" : input.sourceType === "order" ? "payment.order_paid" : null
+
+  // Bitta to'lov tarixda bitta qator: robotlarga esa ikkala hodisa ham yuboriladi.
+  await recordTimelineEvent({
+    workspaceId: input.workspaceId,
+    entityType: "deal",
+    entityId: input.dealId,
+    type: sourceEventName ?? "payment.link_paid",
+    payload,
+  })
+
   await emitEvent({
     name: "payment.link_paid",
     workspaceId: input.workspaceId,
@@ -153,9 +165,9 @@ async function emitPaymentPaidEvents(input: {
     payload,
   })
 
-  if (input.sourceType === "invoice" || input.sourceType === "order") {
+  if (sourceEventName) {
     await emitEvent({
-      name: input.sourceType === "invoice" ? "payment.invoice_paid" : "payment.order_paid",
+      name: sourceEventName,
       workspaceId: input.workspaceId,
       entityType: "deal",
       entityId: input.dealId,
@@ -187,6 +199,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const externalPaymentId = body.externalPaymentId || `manual-${paymentLink.id}`
 
   const payment = await prisma.$transaction(async (tx) => {
+    // Tugma bir necha marta bosilsa ham to'lov bitta: havolani faqat birinchi so'rov band qiladi.
+    const { count } = await tx.crmPaymentLink.updateMany({
+      where: { id: paymentLink.id, workspaceId: paymentLink.workspaceId, status: { not: "paid" } },
+      data: { status: "paid", paidAt },
+    })
+    if (count === 0) return null
+
     const existingPayment = await tx.crmPayment.findFirst({
       where: {
         workspaceId: paymentLink.workspaceId,
@@ -195,7 +214,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
       orderBy: { createdAt: "desc" },
     })
-    const paidPayment = existingPayment ?? await tx.crmPayment.create({
+    return existingPayment ?? await tx.crmPayment.create({
       data: {
         workspaceId: paymentLink.workspaceId,
         dealId: paymentLink.dealId,
@@ -212,14 +231,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         createdByUserId: paymentLink.createdByUserId ?? undefined,
       },
     })
-
-    await tx.crmPaymentLink.update({
-      where: { id: paymentLink.id, workspaceId: paymentLink.workspaceId },
-      data: { status: "paid", paidAt },
-    })
-
-    return paidPayment
   })
+  if (!payment) return NextResponse.json({ ok: true, status: "paid" })
 
   await emitPaymentPaidEvents({
     workspaceId: paymentLink.workspaceId,

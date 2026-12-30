@@ -74,6 +74,7 @@ const context = (attempt: number, jobId = "job-1") => ({
   attempt,
   maxAttempts: 8,
   isFinalAttempt: false,
+  queuedAt: Date.now(),
   isStepCompleted: () => false,
   markStepCompleted: async () => {},
 })

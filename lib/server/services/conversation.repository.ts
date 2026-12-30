@@ -14,6 +14,7 @@ export const messageSelect = {
   mediaType: true,
   mediaGroupId: true,
   status: true,
+  failureReason: true,
   createdAt: true,
   externalMessageId: true,
   callType: true,
@@ -404,7 +405,7 @@ export async function markFailedMessagePending(
 ): Promise<boolean> {
   const { count } = await prisma.message.updateMany({
     where: { id: messageId, workspaceId, conversationId, direction: "out", status: "failed", deletedAt: null },
-    data: { status: "pending" },
+    data: { status: "pending", failureReason: null },
   })
   return count > 0
 }

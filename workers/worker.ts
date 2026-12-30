@@ -197,7 +197,7 @@ const whatsAppIncomingRetryWorker = createWorker<WhatsAppWebMessageInput>(
   }
 )
 
-const webhookWorker = createWorker<WebhookDeliveryPayload & { [key: string]: unknown }>(WEBHOOK_DELIVERY_QUEUE, async (data) => {
+async function processWebhookDelivery(data: WebhookDeliveryPayload) {
   const delivery = data as WebhookDeliveryPayload
   logger.info({ url: delivery.url, attempt: delivery.attempt, maxAttempts: delivery.maxAttempts }, "[webhooks] delivering")
 
@@ -210,7 +210,15 @@ const webhookWorker = createWorker<WebhookDeliveryPayload & { [key: string]: unk
 
   logger.warn({ url: delivery.url, error: result.error }, "[webhooks] delivery failed")
   await scheduleRetry(delivery)
-})
+}
+
+// Bitta kompaniyaning javob bermayotgan serveri qolganlarning webhook'larini to'xtatib qo'ymasligi uchun.
+// shortcut: bir vaqtda shuncha server javob bermasa navbat baribir kutadi, unda har kompaniyaga alohida chegara kerak.
+const WEBHOOK_WORKER_COUNT = 4
+
+const webhookWorkers = Array.from({ length: WEBHOOK_WORKER_COUNT }, () =>
+  createWorker<WebhookDeliveryPayload>(WEBHOOK_DELIVERY_QUEUE, processWebhookDelivery)
+)
 
 const timeBasedWorker = createWorker<TimeBasedAutomationJob>(TIME_BASED_AUTOMATION_QUEUE, async (data) => {
   await processTimeBasedAutomation(data)
@@ -256,7 +264,7 @@ worker.start()
 inboundWorker.start()
 telegramIncomingRetryWorker.start()
 whatsAppIncomingRetryWorker.start()
-webhookWorker.start()
+webhookWorkers.forEach((webhookWorker) => webhookWorker.start())
 timeBasedWorker.start()
 delayedAutomationWorker.start()
 workflowExecutionWorker.start()
@@ -561,7 +569,7 @@ async function shutdown() {
     inboundWorker.close(),
     telegramIncomingRetryWorker.close(),
     whatsAppIncomingRetryWorker.close(),
-    webhookWorker.close(),
+    ...webhookWorkers.map((webhookWorker) => webhookWorker.close()),
     timeBasedWorker.close(),
     delayedAutomationWorker.close(),
     workflowExecutionWorker.close(),

@@ -79,6 +79,7 @@ describe("SIP telephony", () => {
     const result = await originateSipCall({
       workspaceId: "ws-1",
       phone: "+90 530 123 45 67",
+      dealId: "deal-1",
     })
 
     expect(result).toEqual({
@@ -91,6 +92,11 @@ describe("SIP telephony", () => {
     const requestUrl = String(mocks.fetch.mock.calls[0]?.[0])
     expect(requestUrl).toContain("https://pbx.tr/ari/channels")
     expect(decodeURIComponent(requestUrl)).toContain("endpoint=PJSIP/905301234567@turktelekom-trunk")
+    // ARI kanal o'zgaruvchilarini URL'dan emas, JSON tanadan oladi.
+    expect(requestUrl).not.toContain("variables")
+    const init = mocks.fetch.mock.calls[0]?.[1]
+    expect(init.headers).toMatchObject({ "Content-Type": "application/json" })
+    expect(JSON.parse(init.body).variables).toMatchObject({ CRMFY_WORKSPACE_ID: "ws-1", CRMFY_DEAL_ID: "deal-1" })
   }, 30_000) // first test pays the cold dynamic-import cost of sip.service
 
   it("originates a Sipuni call with MD5 signature", async () => {

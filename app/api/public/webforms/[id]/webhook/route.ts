@@ -23,6 +23,7 @@ import {
   resolveWebformDealStageId,
   resolveWebformLeadTarget,
   runWithUniqueConstraintRetry,
+  stripNulCharacters,
 } from "@/lib/server/webforms/lead-intake"
 import {
   WEBFORM_WEBHOOK_ID_HEADER,
@@ -332,10 +333,11 @@ export async function POST(
       )
     }
 
-    const payload = await parseWebhookPayload(rawBody, req.headers.get("content-type"))
-    if (!payload) {
+    const parsedPayload = await parseWebhookPayload(rawBody, req.headers.get("content-type"))
+    if (!parsedPayload) {
       return NextResponse.json({ error: "Invalid payload. Send flat JSON or form-data values." }, { status: 400, headers: CORS_HEADERS })
     }
+    const payload = stripNulCharacters(parsedPayload)
 
     if (typeof payload["_hp_"] === "string" && payload["_hp_"].trim().length > 0) {
       logger.warn({ webformId: id }, "Spam webhook submission detected")

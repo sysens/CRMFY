@@ -65,6 +65,12 @@ describe('CRON Auth', () => {
       expect(result?.status).toBe(401)
     })
 
+    it('should return 401 for a non-ASCII secret with the same number of characters', () => {
+      process.env.CRON_SECRET = 'test-secret'
+
+      expect(verifyCronAuth(createRequest('Bearer test-secr\u00e9t'))?.status).toBe(401)
+    })
+
     it('should return null for valid secret', () => {
       process.env.CRON_SECRET = 'correct-secret'
       

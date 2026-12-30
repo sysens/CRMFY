@@ -87,7 +87,7 @@ async function sendPasswordResetEmail(email: string, token: string, req: NextReq
   })
 
   if (!result.success) {
-    logger.warn({ reason: result.error }, "Password reset email was not sent")
+    logger.error({ reason: result.error }, "Password reset email was not sent")
   }
 }
 

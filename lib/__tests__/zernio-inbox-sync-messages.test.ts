@@ -329,6 +329,58 @@ describe("Zernio message sync", () => {
     expect(syncedIds()).toEqual(["z1"])
   })
 
+  describe("list of chats", () => {
+    // Newest first, as Zernio answers; every page holds one chat and leads to the next one.
+    const pageOf = (id: string, updatedTime: string) => ({
+      data: [{ id, status: "active", updatedTime }],
+      pagination: { hasMore: true, nextCursor: `after-${id}` },
+    })
+    const askedCursors = () => mocks.listConversations.mock.calls.map((call) => call[1].cursor)
+    const syncedChats = () => mocks.listMessages.mock.calls.map((call) => call[1])
+
+    beforeEach(() => {
+      mocks.listMessages.mockResolvedValue({ messages: [message("z1", "2026-12-29T10:00:00.000Z")] })
+      mocks.conversationFindMany.mockImplementation(async (args: { where: { externalChatId: { in: string[] } } }) =>
+        [knownChat].filter((chat) => args.where.externalChatId.in.includes(chat.externalChatId))
+      )
+    })
+
+    it("is read page by page until a chat that has not changed, older pages first", async () => {
+      mocks.listConversations
+        .mockResolvedValueOnce(pageOf("zc-3", "2026-12-29T10:00:00.000Z"))
+        .mockResolvedValueOnce(pageOf("zc-2", "2026-12-29T09:30:00.000Z"))
+        .mockResolvedValueOnce(pageOf("zc-1", "2026-12-29T09:00:00.000Z"))
+
+      await sync()
+
+      expect(askedCursors()).toEqual([undefined, "after-zc-3", "after-zc-2"])
+      expect(syncedChats()).toEqual(["zc-2", "zc-3"])
+    })
+
+    it("saves the pages it has read when the next one fails, and asks for that page again later", async () => {
+      const firstPage = {
+        data: ["zc-4", "zc-3"].map((id) => ({ id, status: "active", updatedTime: "2026-12-29T10:00:00.000Z" })),
+        pagination: { hasMore: true, nextCursor: "after-zc-3" },
+      }
+      mocks.listConversations.mockResolvedValueOnce(firstPage).mockRejectedValueOnce(new Error("Zernio 502"))
+
+      await sync()
+
+      // zc-3 stays "changed", so the next sync goes on to the page behind it
+      expect(syncedChats()).toEqual(["zc-4"])
+    })
+
+    it("stops at the page limit on the first import", async () => {
+      let page = 0
+      mocks.listConversations.mockImplementation(async () => pageOf(`new-${(page += 1)}`, "2026-12-29T10:00:00.000Z"))
+
+      await sync()
+
+      expect(askedCursors()).toHaveLength(5)
+      expect(syncedChats()).toHaveLength(5)
+    })
+  })
+
   it("refreshes only the stored messages after a read, edit or delete event", async () => {
     storedIds = ["z1", "z2"]
     mocks.conversationFindFirst.mockResolvedValue({ id: "conv-1", externalChatId: "zc-1" })

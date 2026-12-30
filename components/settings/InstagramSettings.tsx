@@ -243,7 +243,7 @@ export function InstagramSettings() {
           <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
             <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
             <span>
-              Zernio orqali Instagram xabarlari va izohlarini ulash mumkin.
+              Zernio orqali Instagram xabarlarini ulash mumkin.
             </span>
           </div>
         ) : null}

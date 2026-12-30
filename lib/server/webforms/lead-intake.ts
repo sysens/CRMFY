@@ -50,6 +50,12 @@ export function parseWebformPhone(value: string | null, defaultCountry: string |
   return value && isValidPhoneInput(value, { defaultCountry }) ? normalizePhoneNumber(value, { defaultCountry }) : null
 }
 
+/** Postgres matn va jsonb ichida NUL belgisini qabul qilmaydi — u bilan kelgan ariza butunlay yo'qolardi. */
+export function stripNulCharacters<T>(payload: Record<string, T>): Record<string, T> {
+  const strip = <V>(value: V): V => (typeof value === "string" ? (value.replaceAll("\0", "") as V) : value)
+  return Object.fromEntries(Object.entries(payload).map(([key, value]) => [strip(key), strip(value)]))
+}
+
 /** fieldsJson (Json) ni xavfsiz parse qiladi — noto'g'ri elementlar tashlab yuboriladi. */
 export function parseWebformFields(fieldsJson: unknown): WebformFieldDefinition[] {
   if (!Array.isArray(fieldsJson)) return []

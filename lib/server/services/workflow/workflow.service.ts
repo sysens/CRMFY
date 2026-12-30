@@ -9,6 +9,7 @@ import { sendEmail } from "@/lib/server/email"
 import { logger } from "@/lib/server/logger"
 import { emitStatusChanged } from "@/lib/server/status-events"
 import { enqueueWebhookDelivery, validateWebhookTargetUrl } from "@/lib/server/webhooks"
+import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
@@ -593,12 +594,15 @@ async function continueFromNode(
 
       if (node.type === "send_email") {
         const to = await resolveEmailRecipient(snapshot, node.config)
-        // sendEmail xato otmaydi — natijasi tekshirilmasa yuborilmagan xat "completed" bo'lib qoladi.
-        const sent = await sendEmail({
+        // Yuborish funksiyalari xato otmaydi — natijasi tekshirilmasa yuborilmagan xat "completed" bo'lib qoladi.
+        const letter = {
           to,
           subject: typeof node.config.subject === "string" ? node.config.subject : "Workflow xabari",
           html: textToEmailHtml(escapeHtml(typeof node.config.message === "string" ? node.config.message : "")),
-        })
+        }
+        // Kompaniya o'z pochtasini ulagan bo'lsa xat undan ketadi, ulamagan bo'lsa tizim pochtasidan.
+        const own = await sendWorkspaceEmail({ workspaceId: execution.workspaceId, ...letter })
+        const sent = own.success || own.accountId ? own : await sendEmail(letter)
         if (!sent.success) {
           throw new Error(`Email yuborilmadi: ${sent.error}`)
         }
@@ -791,6 +795,18 @@ async function runFromNode(...args: Parameters<typeof continueFromNode>): Promis
     logger.error({ err: error, workflowId: workflow.id, executionId: execution.id }, "[workflow] execution interrupted")
     await finalizeExecution(execution.id, EXECUTION_INTERRUPTED_MESSAGE)
   }
+}
+
+/** Majburiylik qoidasi PendingWorkflowRequests.tsx bilan bir xil: `required: false` bo'lmagan maydon to'ldirilishi shart. */
+function findMissingFormField(schema: JsonValue, submission: JsonObject): string | null {
+  const fields = schema && typeof schema === "object" && !Array.isArray(schema) ? schema.fields : null
+  for (const field of Array.isArray(fields) ? fields : []) {
+    if (!field || typeof field !== "object" || Array.isArray(field) || field.required === false) continue
+    const key = field.key ?? field.id
+    if (typeof key !== "string" || !key) continue
+    if (String(submission[key] ?? "").trim() === "") return typeof field.label === "string" ? field.label : key
+  }
+  return null
 }
 
 export class WorkflowService {
@@ -1059,6 +1075,10 @@ export class WorkflowService {
     }
     if (formRequest.status !== "pending") {
       throw new WorkflowServiceError(409, DECISION_ALREADY_RESOLVED_MESSAGE)
+    }
+    const missingField = findMissingFormField(formRequest.formSchema, submission)
+    if (missingField) {
+      throw new WorkflowServiceError(400, `"${missingField}" maydonini to'ldiring`)
     }
 
     const submittedAt = new Date()

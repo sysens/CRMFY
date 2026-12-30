@@ -43,14 +43,18 @@ export async function sendHttpsmsMessage(params: HttpSmsSendParams): Promise<Htt
       (body as { error?: string }).error ||
       "httpsms_send_failed"
     logger.error({ status: res.status, message }, "[httpsms] send failed")
-    throw new Error(message)
+    throw Object.assign(new Error(message), { status: res.status })
   }
 
-  const data = (body as { data?: { id?: string; request_id?: string } }).data
+  const data = (body as { data?: { id?: string; request_id?: string } } | null)?.data
+  if (!data?.id) {
+    logger.error({ status: res.status }, "[httpsms] unexpected answer")
+    throw Object.assign(new Error("httpSMS SMS'ni qabul qilganini tasdiqlamadi"), { status: res.status })
+  }
 
   return {
-    id: data?.id,
-    requestId: data?.request_id ?? params.requestId,
+    id: data.id,
+    requestId: data.request_id ?? params.requestId,
   }
 }
 

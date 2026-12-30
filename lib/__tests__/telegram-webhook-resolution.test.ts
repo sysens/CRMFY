@@ -142,6 +142,22 @@ describe("telegram webhook resolution", () => {
     expect(saveIncomingMessage).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { type: "supergroup", saved: 0 },
+    { type: "private", saved: 1 },
+  ])("saves $saved messages from a $type chat", async ({ type, saved }) => {
+    const { message } = updatePayload
+    safeParse.mockReturnValue({ success: true, data: { ...updatePayload, message: { ...message, chat: { ...message.chat, type } } } })
+    findConversations.mockResolvedValue([{ workspaceId: "ws-1", channelAccountId: "account-1" }])
+    findFirstChannelAccount.mockResolvedValue({ id: "account-1", workspaceId: "ws-1", userId: "user-1", members: [] })
+
+    const response = await callWebhook()
+
+    expect(response.status).toBe(200)
+    expect(findOrCreateContact).toHaveBeenCalledTimes(saved)
+    expect(saveIncomingMessage).toHaveBeenCalledTimes(saved)
+  })
+
   it("resolves only bot accounts through an existing conversation", async () => {
     findConversations.mockResolvedValueOnce([{ workspaceId: "ws-1", channelAccountId: "account-1" }])
     findFirstChannelAccount

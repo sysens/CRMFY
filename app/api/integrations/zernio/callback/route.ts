@@ -6,6 +6,7 @@ import { logger } from "@/lib/server/logger"
 import { getAppUrlBase } from "@/lib/server/app-url"
 import {
   listAccounts,
+  zernioUserErrorMessage,
   type ZernioPlatform,
 } from "@/lib/server/zernio-client"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
@@ -161,10 +162,8 @@ export async function GET(req: NextRequest) {
     )
   } catch (error) {
     logger.error({ err: error }, `Zernio ${platform} callback error`)
-    const message =
-      error instanceof Error ? error.message : "Callback xatoligi"
     return NextResponse.redirect(
-      `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent(message)}`
+      `${settingsUrl}&zernio=error&platform=${platform}&message=${encodeURIComponent(zernioUserErrorMessage(error))}`
     )
   }
 }

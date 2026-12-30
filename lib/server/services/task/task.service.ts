@@ -275,7 +275,7 @@ export class TaskService {
       const rows = await repo.createTaskAssignmentNotifications({ ...input, userIds })
       await pushStoredNotifications(rows)
     } catch (error) {
-      logger.warn({ error, taskId: input.taskId }, "[tasks] Failed to notify task assignees")
+      logger.warn({ err: error, taskId: input.taskId }, "[tasks] Failed to notify task assignees")
     }
   }
 }

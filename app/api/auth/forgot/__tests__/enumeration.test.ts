@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   tokenUpdateMany: vi.fn(),
   tokenCreate: vi.fn(),
   sendEmail: vi.fn(),
-  loggerWarn: vi.fn(),
+  loggerError: vi.fn(),
 }))
 
 vi.mock('@/lib/server/csrf', () => ({
@@ -35,7 +35,7 @@ vi.mock('@/lib/server/auth', () => ({
 }))
 vi.mock('@/lib/server/email', () => ({ sendEmail: mocks.sendEmail }))
 vi.mock('@/lib/server/app-url', () => ({ resolveAppUrl: vi.fn(() => 'http://localhost:3000') }))
-vi.mock('@/lib/server/logger', () => ({ logger: { warn: mocks.loggerWarn, error: vi.fn() } }))
+vi.mock('@/lib/server/logger', () => ({ logger: { warn: vi.fn(), error: mocks.loggerError } }))
 
 import { POST } from '../route'
 
@@ -164,13 +164,13 @@ describe('POST /api/auth/forgot response', () => {
     )
   })
 
-  it('logs a refused email but does not show it to the visitor', async () => {
+  it('alerts the owner about a refused email but does not show it to the visitor', async () => {
     mocks.sendEmail.mockResolvedValue({ success: false, error: 'SMTP is not configured' })
 
     const res = await send(forgotRequest())
 
     expect(await res.json()).toEqual(GENERIC_RESPONSE)
-    expect(mocks.loggerWarn).toHaveBeenCalledWith(
+    expect(mocks.loggerError).toHaveBeenCalledWith(
       { reason: 'SMTP is not configured' },
       'Password reset email was not sent'
     )

@@ -53,12 +53,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Pusher not configured" }, { status: 500 })
   }
 
-  const formData = await req.formData()
-  const socketId = formData.get("socket_id") as string
-  const channelName = formData.get("channel_name") as string
+  const formData = await req.formData().catch(() => null)
+  const socketId = formData?.get("socket_id")
+  const channelName = formData?.get("channel_name")
 
-  if (!socketId || !channelName) {
-    return NextResponse.json({ error: "Missing socket_id or channel_name" }, { status: 400 })
+  // pusher kutubxonasi boshqa ko'rinishdagi socket_id'da xato otadi
+  if (typeof socketId !== "string" || !/^\d+\.\d+$/.test(socketId) || typeof channelName !== "string" || !channelName) {
+    return NextResponse.json({ error: "Invalid socket_id or channel_name" }, { status: 400 })
   }
 
   const workspaceId = auth.workspace?.id ?? null

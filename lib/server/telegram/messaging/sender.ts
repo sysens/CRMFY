@@ -63,7 +63,8 @@ export async function sendTelegramMessage(
     if (!account || account.status === 'disconnected') {
       throw new TelegramMessageError(
         'Telegram akkaunt uzilgan yoki topilmadi',
-        { channelAccountId, status: account?.status ?? null }
+        { channelAccountId, status: account?.status ?? null },
+        { retryable: false }
       )
     }
 
@@ -106,7 +107,8 @@ export async function sendTelegramMessage(
       if (!response.success) {
         throw new TelegramMessageError(
           response.error || 'Failed to send message',
-          { channelAccountId, chatId, messageId }
+          { channelAccountId, chatId, messageId, code: response.code },
+          response
         )
       }
 

@@ -51,6 +51,9 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: {
     agentUpgrade: false,
+    // Next cuts a longer body (default 10 MB). An upload is a 10 MB file plus the form around it;
+    // the upload routes refuse anything above 11 MB by its Content-Length.
+    proxyClientMaxBodySize: 12 * 1024 * 1024,
   },
   // Baileys: its core reads a .wasm file next to its own module at import, which bundling would move.
   serverExternalPackages: ['pdf-parse', 'pdf2json', '@whiskeysockets/baileys'],

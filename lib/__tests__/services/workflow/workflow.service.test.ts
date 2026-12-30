@@ -48,6 +48,7 @@ const findExecutionByEvent = vi.fn()
 const resolveResponsibleUserId = vi.fn()
 
 const sendEmail = vi.fn()
+const sendWorkspaceEmail = vi.fn()
 const enqueueWebhookDelivery = vi.fn()
 const validateWebhookTargetUrl = vi.fn()
 const emitEvent = vi.fn()
@@ -99,6 +100,10 @@ vi.mock("@/lib/server/services/workflow/workflow.repository", () => ({
 
 vi.mock("@/lib/server/email", () => ({
   sendEmail,
+}))
+
+vi.mock("@/lib/server/workspace-email", () => ({
+  sendWorkspaceEmail,
 }))
 
 vi.mock("@/lib/server/webhooks", () => ({
@@ -300,6 +305,7 @@ describe("WorkflowService runtime", () => {
     resolveResponsibleUserId.mockImplementation(async (_workspaceId: string, userId: string | null) => userId ?? "admin-1")
     validateWebhookTargetUrl.mockReturnValue({ ok: true, url: new URL("https://example.com") })
     sendEmail.mockResolvedValue({ success: true })
+    sendWorkspaceEmail.mockResolvedValue({ success: false, error: "not configured" })
     enqueueWebhookDelivery.mockResolvedValue(undefined)
     emitEvent.mockResolvedValue(undefined)
     resolveManagerUserId.mockResolvedValue("manager-1")
@@ -860,6 +866,25 @@ describe("WorkflowService runtime", () => {
       expect(submitFormRequest).not.toHaveBeenCalled()
     })
 
+    it("names the required field that was left empty and keeps the form open", async () => {
+      findFormRequestForWorkflow.mockResolvedValue(
+        createFormRequestRecord({
+          id: "form-1",
+          executionId: "exec-form",
+          formSchema: { fields: [{ key: "note", label: "Izoh", required: false }, { key: "sum", label: "Summa" }] },
+        })
+      )
+
+      const { WorkflowService } = await import("@/lib/server/services/workflow")
+      const service = new WorkflowService()
+
+      await expect(service.submitForm("ws-1", "wf-1", "form-1", { sum: " " }, OWNER_ACTOR)).rejects.toMatchObject({
+        status: 400,
+        message: expect.stringContaining("Summa"),
+      })
+      expect(submitFormRequest).not.toHaveBeenCalled()
+    })
+
     it("returns 409 for a double form submission", async () => {
       findFormRequestForWorkflow.mockResolvedValue(
         createFormRequestRecord({ id: "form-1", executionId: "exec-form" })
@@ -1308,6 +1333,19 @@ describe("WorkflowService runtime", () => {
         "exec-1",
         expect.objectContaining({ status: "failed", error: expect.stringContaining("Resend not configured") })
       )
+    })
+
+    it.each([
+      [{ success: true, accountId: "ca-1" }, "completed"],
+      [{ success: false, accountId: "ca-1", error: "mailbox full" }, "failed"],
+    ])("uses only the company's own mailbox when there is one: %j", async (answer, status) => {
+      sendWorkspaceEmail.mockResolvedValue(answer)
+
+      await runWorkflow([createNode({ id: "mail", type: "send_email", config: { subject: "S", message: "M" } })])
+
+      expect(sendWorkspaceEmail).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "ws-1", subject: "S" }))
+      expect(sendEmail).not.toHaveBeenCalled()
+      expect(updateExecution).toHaveBeenLastCalledWith("exec-1", expect.objectContaining({ status }))
     })
 
     it("sends the email to the chosen recipient and keeps its line breaks", async () => {

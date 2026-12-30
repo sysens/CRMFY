@@ -4,13 +4,14 @@ import { decryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { logger } from "@/lib/server/logger"
-import { normalizePhone } from "@/lib/server/contacts"
+import { getWorkspacePhoneCountry, normalizePhone } from "@/lib/server/contacts"
 import { broadcastConversationUpdated, broadcastRealtime } from "@/lib/server/realtime"
 import { describeUtelCallMessage } from "@/lib/server/utel/payload"
+import { resolveOrCreateContact } from "@/lib/server/utel/projection"
 import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
-import { normalizePhoneNumber as normalizePhoneE164, phoneLookupCandidates } from "@/lib/shared/phone"
+import { isValidPhoneInput, normalizePhoneNumber as normalizePhoneE164 } from "@/lib/shared/phone"
 import { CallDirection, CallStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
-import { enqueueSipRecording } from "./sip-recording"
+import { enqueueSipRecording, scheduleSipMissedCall } from "./sip-recording"
 import { assertSafeOutboundUrl, OutboundUrlBlockedError } from "./ssrf-guard"
 import {
   normalizeSipuniWebhook,
@@ -35,6 +36,10 @@ const CALL_DIRECTION_IN = "in"
 const CALL_MESSAGE_STATUS = "sent"
 const PBX_REQUEST_TIMEOUT_MS = 15_000
 const UZ_NATIONAL_NUMBER_LENGTH = 9
+const NATIONAL_NUMBER_LENGTHS: Record<string, number> = { UZ: UZ_NATIONAL_NUMBER_LENGTH, TR: 10 }
+// Sipuni navbatida keyingi operator telefoni darhol jiringlaydi; jiringlash uzoqroq davom etishi mumkin.
+const MISSED_CALL_DELAY_MS = 60_000
+const NEXT_OPERATOR_RING_MS = 3 * 60_000
 
 type SipChannelAccountRecord = {
   id: string
@@ -338,7 +343,6 @@ async function originateAsteriskCall(input: {
   if (input.contactId) {
     ariVariables.CRMFY_CONTACT_ID = input.contactId
   }
-  url.searchParams.set("variables", JSON.stringify(ariVariables))
 
   // SSRF: PBX manzili har chaqiruvdan oldin qayta tekshiriladi (DNS -> faqat public IP).
   let safeUrl: URL
@@ -362,7 +366,10 @@ async function originateAsteriskCall(input: {
       headers: {
         Authorization: `Basic ${authHeader}`,
         Accept: "application/json",
+        "Content-Type": "application/json",
       },
+      // Asterisk kanal o'zgaruvchilarini faqat so'rov tanasidan o'qiydi.
+      body: JSON.stringify({ variables: ariVariables }),
       redirect: "manual",
       signal: AbortSignal.timeout(PBX_REQUEST_TIMEOUT_MS),
     })
@@ -543,6 +550,14 @@ function resolveTalkSeconds(payload: SipWebhookPayload): number | null {
   return payload.durationSeconds || (answered ? 0 : null)
 }
 
+/** PBX mijoz raqamini davlat kodisiz yuborishi mumkin; kod faqat to'liq raqamga qo'shiladi, ichki 101 o'zgarmaydi. */
+async function resolveCustomerNumber(account: SipChannelAccountRecord, rawPhone: string): Promise<string> {
+  const country = resolveAccountCountry(account.credentials) ?? (await getWorkspacePhoneCountry(account.workspaceId))
+  const national = rawPhone.replace(/\D/g, "").replace(/^0+/, "")
+  const isNational = !rawPhone.trim().startsWith("+") && national.length === NATIONAL_NUMBER_LENGTHS[country]
+  return normalizePhone(rawPhone, isNational ? country : null) ?? rawPhone
+}
+
 export async function processSipWebhookEvent(input: {
   account: SipChannelAccountRecord
   payload: SipWebhookPayload
@@ -551,51 +566,46 @@ export async function processSipWebhookEvent(input: {
   if (input.payload.type === "call.missed" && input.payload.direction === CALL_DIRECTION_OUT) {
     input = { ...input, payload: { ...input.payload, type: "call.outbound" } }
   }
-  const phoneNumber = normalizePhone(input.payload.phoneNumber) ?? input.payload.phoneNumber
+  const phoneNumber = await resolveCustomerNumber(input.account, input.payload.phoneNumber)
   const direction = resolveWebhookDirection(input.payload)
-  const phoneCandidates = phoneLookupCandidates(phoneNumber)
   const occurredAt = new Date(input.payload.occurredAt ?? Date.now())
   const talkSeconds = resolveTalkSeconds(input.payload)
   // Payload'dagi dealId faqat shu workspace'ga tegishli bo'lsa bog'lanadi (cross-tenant linkni oldini olish).
   const dealId = await resolveWorkspaceDealId(input.account.workspaceId, input.payload.dealId)
-  const existingContact = await prisma.contact.findFirst({
-    where: {
+  const chatKey = {
+    workspaceId_channelAccountId_externalChatId: {
       workspaceId: input.account.workspaceId,
-      deletedAt: null,
-      OR: [
-        { phone: { in: phoneCandidates } },
-        {
-          identities: {
-            some: {
-              provider: Provider.sip,
-              phone: { in: phoneCandidates },
-            },
-          },
-        },
-      ],
+      channelAccountId: input.account.id,
+      externalChatId: phoneNumber,
     },
-    select: { id: true },
+  }
+  const existingChat = await prisma.conversation.findUnique({
+    where: chatKey,
+    select: { contact: { select: { id: true, deletedAt: true } } },
+  })
+  const contactId = await resolveOrCreateContact({
+    workspaceId: input.account.workspaceId,
+    provider: Provider.sip,
+    customerNumber: phoneNumber,
+    ownerUserId: null,
+    historical: false,
+    lookupOnly: !isValidPhoneInput(phoneNumber),
+    linkedContact: existingChat?.contact,
   })
 
   const conversation = await prisma.conversation.upsert({
-    where: {
-      workspaceId_channelAccountId_externalChatId: {
-        workspaceId: input.account.workspaceId,
-        channelAccountId: input.account.id,
-        externalChatId: phoneNumber,
-      },
-    },
+    where: chatKey,
     update: {
       lastMessageAt: occurredAt,
       ...(dealId ? { dealId } : {}),
-      ...(existingContact?.id ? { contactId: existingContact.id } : {}),
+      ...(contactId ? { contactId } : {}),
       ...(direction === CALL_DIRECTION_IN ? { archivedAt: null, deletedAt: null } : {}),
     },
     create: {
       workspaceId: input.account.workspaceId,
       channelAccountId: input.account.id,
       externalChatId: phoneNumber,
-      contactId: existingContact?.id,
+      contactId,
       dealId: dealId ?? undefined,
       lastMessageAt: occurredAt,
     },
@@ -696,44 +706,59 @@ export async function processSipWebhookEvent(input: {
   }
 
   const result = { conversationId: conversation.id, messageId: message.id }
-  const isRepeated =
-    !isNewCall && (isStartEvent || (input.payload.type === "call.missed" && !isRinging))
-  if (isRepeated) return result
-
-  await recordTimelineEvent({
-    workspaceId: input.account.workspaceId,
-    entityType: TimelineEntityType.conversation,
-    entityId: conversation.id,
-    type: input.payload.type,
-    payload: {
-      provider: Provider.sip,
+  const eventsFor = (type: SipWebhookPayload["type"]) => {
+    const target = {
+      workspaceId: input.account.workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+    }
+    const details = {
       accountId: input.account.id,
       messageId: message.id,
       externalCallId: input.payload.externalCallId,
       phoneNumber,
       durationSeconds: input.payload.durationSeconds ?? null,
       recordingUrl: input.payload.recordingUrl ?? null,
-    },
-  })
-
-  if (isStartEvent || input.payload.type === "call.missed") {
-    await emitEvent({
-      name: input.payload.type,
-      workspaceId: input.account.workspaceId,
-      entityType: TimelineEntityType.conversation,
-      entityId: conversation.id,
-      payload: {
-        conversationId: conversation.id,
-        dealId: conversation.dealId,
-        accountId: input.account.id,
-        messageId: message.id,
-        externalCallId: input.payload.externalCallId,
-        phoneNumber,
-        durationSeconds: input.payload.durationSeconds ?? null,
-        recordingUrl: input.payload.recordingUrl ?? null,
-        channel: Provider.sip,
+    }
+    return {
+      timeline: { ...target, type, payload: { provider: Provider.sip, ...details } },
+      event: {
+        ...target,
+        name: type,
+        payload: { conversationId: conversation.id, dealId: conversation.dealId, ...details, channel: Provider.sip },
       },
-    })
+    }
+  }
+
+  // Sipuni navbati javob bermagan har bir operator uchun "missed" yuboradi, keyin qo'ng'iroqni keyingisiga beradi.
+  // Shuning uchun xabar kechiktiriladi; keyingi bosqich (yangi jiringlash yoki "missed") uni yangidan boshlaydi.
+  const isMissed = message.callType === "missed" || (input.payload.type === "call.missed" && isRinging)
+  if (
+    resolvePbxType(input.account.credentials) === "sipuni" &&
+    isMissed &&
+    (isStartEvent || input.payload.type === "call.missed")
+  ) {
+    const scheduled = await scheduleSipMissedCall(
+      { workspaceId: input.account.workspaceId, messageId: message.id, ...eventsFor("call.missed") },
+      isStartEvent ? NEXT_OPERATOR_RING_MS : MISSED_CALL_DELAY_MS,
+    ).then(
+      () => true,
+      (error) => {
+        logger.error({ err: error, messageId: message.id }, "[sip] missed call not queued; reporting it now")
+        return false
+      },
+    )
+    if (scheduled) return result
+  }
+
+  const isRepeated =
+    !isNewCall && (isStartEvent || (input.payload.type === "call.missed" && !isRinging))
+  if (isRepeated) return result
+
+  const { timeline, event } = eventsFor(input.payload.type)
+  await recordTimelineEvent(timeline)
+  if (isStartEvent || input.payload.type === "call.missed") {
+    await emitEvent(event)
   }
 
   return result

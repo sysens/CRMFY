@@ -39,11 +39,17 @@ const DEFAULT_MIN_INTERVAL_MS = 5 * 60 * 1000
 const DEFAULT_MAX_PER_MINUTE = 10
 const DEFAULT_CONTEXT_LIMIT = 1800
 const TELEGRAM_API_BASE = "https://api.telegram.org"
-const BOT_TOKEN_PATTERN = /\b\d{6,12}:[A-Za-z0-9_-]{20,}\b/g
+// No \b in front: in https://api.telegram.org/bot<token> the token follows a letter.
+const BOT_TOKEN_PATTERN = /(?<!\d)\d{6,12}:[A-Za-z0-9_-]{20,}/g
 const BEARER_TOKEN_PATTERN = /\b(Bearer\s+)[A-Za-z0-9._~+/=-]{16,}/gi
+const JSON_SECRET_PATTERN = /("[^"]*(?:token|secret|password|api[_-]?key)[^"]*"\s*:\s*")[^"]+"/gi
 const KEY_VALUE_SECRET_PATTERN = /\b(token|secret|password|api[_-]?key)=([^&\s]+)/gi
-const URL_CREDENTIAL_PATTERN = /\b((?:postgresql?|redis|rediss):\/\/[^:\s/@]+:)([^@\s]+)(@)/gi
+const URL_CREDENTIAL_PATTERN = /\b((?:postgresql?|redis|rediss):\/\/[^:\s/@]*:)([^@\s]+)(@)/gi
 const SESSION_VALUE_PATTERN = /\b(session(?:Id)?|sid|cookie)=([A-Za-z0-9._~+/=-]{16,})/gi
+
+/** Fields that never leave the server in an alert; covers the redact list of logger.ts at any depth. */
+const SENSITIVE_KEY_PATTERN =
+  /password|passphrase|secret|token|api_?key|authorization|cookie|credential|session_?(id|string)|^sid$|email$|phone(number)?$|^ip$|ip_?address$|^address$|credit_?card|^ssn$|dateofbirth/i
 
 const lastSentBySignature = new Map<string, number>()
 const suppressedBySignature = new Map<string, number>()
@@ -353,13 +359,19 @@ function stripPinoBaseFields(record: JsonObject): JsonObject {
     if (key === "level" || key === "time" || key === "env" || key === "service" || key === "msg") {
       continue
     }
-    context[key] = sanitizeAlertValue(value)
+    context[key] = sanitizeAlertField(key, value)
   }
   return context
 }
 
 function sanitizeAlertObject(value: AlertInputObject): JsonObject {
   return sanitizeAlertValue(value) as JsonObject
+}
+
+function sanitizeAlertField(key: string, value: AlertInputValue, seen?: WeakSet<object>): JsonValue | undefined {
+  // An empty value stays visible: it explains many failures and gives nothing away.
+  if (value !== null && value !== undefined && value !== "" && SENSITIVE_KEY_PATTERN.test(key)) return "[REDACTED]"
+  return sanitizeAlertValue(value, seen)
 }
 
 function sanitizeAlertValue(
@@ -389,7 +401,7 @@ function sanitizeAlertValue(
     seen.add(value)
     const output: JsonObject = {}
     for (const [key, childValue] of Object.entries(value)) {
-      output[key] = sanitizeAlertValue(childValue, seen)
+      output[key] = sanitizeAlertField(key, childValue, seen)
     }
     seen.delete(value)
     return output
@@ -408,7 +420,7 @@ function serializeError(error: Error, seen: WeakSet<object> = new WeakSet<object
   const enriched = error as Error & AlertInputObject
   for (const [key, value] of Object.entries(enriched)) {
     if (key === "name" || key === "message" || key === "stack") continue
-    base[key] = sanitizeAlertValue(value, seen)
+    base[key] = sanitizeAlertField(key, value, seen)
   }
 
   return base
@@ -420,11 +432,12 @@ function mergeContext(target: JsonObject, source: JsonObject): void {
   }
 }
 
-function sanitizeText(value: string): string {
+export function sanitizeText(value: string): string {
   return value
     .replace(BOT_TOKEN_PATTERN, "[REDACTED_BOT_TOKEN]")
     .replace(BEARER_TOKEN_PATTERN, "$1[REDACTED]")
     .replace(KEY_VALUE_SECRET_PATTERN, "$1=[REDACTED]")
+    .replace(JSON_SECRET_PATTERN, '$1[REDACTED]"')
     .replace(URL_CREDENTIAL_PATTERN, "$1[REDACTED]$3")
     .replace(SESSION_VALUE_PATTERN, "$1=[REDACTED_SESSION]")
 }

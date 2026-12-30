@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   queueAdd: vi.fn().mockResolvedValue(undefined),
+  queueOptions: {} as { onAbandoned?: (delivery: unknown) => Promise<void> },
   webhookSubscriptionFindFirst: vi.fn(),
   webhookSubscriptionFindMany: vi.fn(),
   automationActionFindFirst: vi.fn(),
@@ -17,7 +18,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/server/cache", () => ({ setCache: mocks.setCache }))
 
 vi.mock("@/lib/server/queue", () => ({
-  createQueue: vi.fn(() => ({ add: mocks.queueAdd })),
+  createQueue: (_name: string, options?: typeof mocks.queueOptions) => {
+    Object.assign(mocks.queueOptions, options)
+    return { add: mocks.queueAdd }
+  },
 }))
 
 vi.mock("@/lib/server/db", () => ({
@@ -351,6 +355,16 @@ describe("deliverWebhook / dispatch", () => {
     const queued = mocks.queueAdd.mock.calls[0][1] as WebhookDeliveryPayload
     expect(queued.attempt).toBe(2)
     expect(queued.secret).toBeUndefined()
+  })
+
+  it("plans the next attempt of a delivery whose worker was killed", async () => {
+    await mocks.queueOptions.onAbandoned?.(buildDelivery())
+
+    expect(mocks.queueAdd).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ attempt: 2 }),
+      expect.objectContaining({ delay: 60_000 })
+    )
   })
 
   it("waits longer before every retry and remembers the failure after the last one", async () => {

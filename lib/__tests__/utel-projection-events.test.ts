@@ -16,6 +16,7 @@ type StoredCall = {
 
 const state = vi.hoisted(() => ({
   call: null as StoredCall | null,
+  messageSaved: false,
   redisKeys: new Set<string>(),
 }))
 
@@ -37,10 +38,15 @@ vi.mock("@/lib/server/db", () => ({
     conversation: {
       findUnique: vi.fn(async () => ({ id: "conv-1" })),
       upsert: vi.fn(async () => ({ id: "conv-1" })),
+      update: vi.fn(async () => ({})),
     },
     message: {
-      findUnique: vi.fn(async () => (state.call ? { id: "msg-1" } : null)),
-      upsert: vi.fn(async () => ({ id: "msg-1" })),
+      createManyAndReturn: vi.fn(async () => {
+        if (state.messageSaved) return []
+        state.messageSaved = true
+        return [{ id: "msg-1" }]
+      }),
+      update: vi.fn(async () => ({ id: "msg-1" })),
     },
     call: {
       findUnique: vi.fn(async () => (state.call ? { ...state.call } : null)),
@@ -96,6 +102,9 @@ function liveEvent(name: UtelWebhookData["name"], extra: Record<string, unknown>
   })
 }
 
+const insertedMessage = () => vi.mocked(prisma.message.createManyAndReturn).mock.calls[0]?.[0].data
+const messageUpdate = () => vi.mocked(prisma.message.update).mock.lastCall?.[0].data
+
 function historyRecord() {
   return normalizeUtelCallHistoryRecord({
     domain: "cc999.utel.uz",
@@ -141,6 +150,7 @@ describe("Utel projection events", () => {
     vi.clearAllMocks()
     mapExtensions({})
     state.call = null
+    state.messageSaved = false
     state.redisKeys.clear()
     mocks.callUpsert.mockImplementation(
       async (args: { create: Record<string, unknown>; update: Record<string, unknown> }) => {
@@ -212,10 +222,27 @@ describe("Utel projection events", () => {
     expect(state.call?.status).toBe("missed")
     expect(mocks.emitEvent).toHaveBeenCalledTimes(1)
     expect(mocks.emitEvent).toHaveBeenCalledWith(expect.objectContaining({ name: "call.outbound" }))
-    expect(vi.mocked(prisma.message.upsert).mock.lastCall?.[0].update).toMatchObject({
-      direction: "out",
-      callType: "outgoing",
+    expect(messageUpdate()).toMatchObject({ direction: "out", callType: "outgoing" })
+    expect(prisma.conversation.update).not.toHaveBeenCalled()
+  })
+
+  it("counts one unread message for a call whose events arrive at the same time", async () => {
+    await Promise.all([
+      persist(liveEvent("call_started")),
+      persist(liveEvent("dial_started")),
+      persist(liveEvent("dial_started", { dst: "101" })),
+    ])
+
+    expect(prisma.conversation.update).toHaveBeenCalledTimes(1)
+    expect(prisma.conversation.update).toHaveBeenCalledWith({
+      where: { id: "conv-1", workspaceId: "ws-1" },
+      data: { unreadCount: { increment: 1 }, archivedAt: null, deletedAt: null },
     })
+    for (const [args] of vi.mocked(prisma.conversation.upsert).mock.calls) {
+      expect(args.create.unreadCount ?? 0).toBe(0)
+      expect(args.update).not.toHaveProperty("unreadCount")
+    }
+    expect(broadcastRealtime).toHaveBeenCalledTimes(1)
   })
 
   it("imports history without touching unread, assignee, order or automations", async () => {
@@ -227,9 +254,8 @@ describe("Utel projection events", () => {
 
     await expect(persist(historyRecord(), true)).resolves.toMatchObject({ messageId: "msg-1" })
 
-    const upsert = vi.mocked(prisma.conversation.upsert).mock.lastCall?.[0]
-    expect(upsert?.create.unreadCount).toBe(0)
-    expect(upsert?.update).toEqual({ contactId: "contact-1" })
+    expect(vi.mocked(prisma.conversation.upsert).mock.lastCall?.[0].update).toEqual({ contactId: "contact-1" })
+    expect(prisma.conversation.update).not.toHaveBeenCalled()
     expect(mocks.emitEvent).not.toHaveBeenCalled()
     expect(mocks.recordTimelineEvent).not.toHaveBeenCalled()
     expect(broadcastRealtime).not.toHaveBeenCalled()
@@ -249,6 +275,13 @@ describe("Utel projection events", () => {
       await persist(liveEvent("dial_answered", answered))
       expect(assignedTo()).toBe("user-1")
       expect(state.call?.ownerUserId).toBe("user-1")
+    })
+
+    it("keeps the contact the operator linked to the chat", async () => {
+      vi.mocked(prisma.conversation.findUnique).mockResolvedValueOnce({ contact: { id: "contact-a", deletedAt: null } } as never)
+      await persist(liveEvent("dial_started"))
+
+      expect(vi.mocked(prisma.conversation.upsert).mock.calls[0]?.[0].update.contactId).toBe("contact-a")
     })
 
     it("never takes a chat away from the employee who already works on it", async () => {
@@ -301,22 +334,19 @@ describe("Utel projection events", () => {
   })
 
   it("stores no talk time for a call nobody answered", async () => {
-    await persist(liveEvent("call_ended", { connected: false, cdr: { duration: 20, conversation: 0 } }))
+    const unanswered = liveEvent("call_ended", { connected: false, cdr: { duration: 20, conversation: 0 } })
+    await persist(unanswered)
+    await persist(unanswered)
 
-    expect(vi.mocked(prisma.message.upsert).mock.lastCall?.[0]).toMatchObject({
-      create: { callType: "missed", callDurationSeconds: null },
-      update: { callDurationSeconds: null },
-    })
+    expect(insertedMessage()).toMatchObject([{ callType: "missed", callDurationSeconds: null }])
+    expect(messageUpdate()).toMatchObject({ callDurationSeconds: null })
   })
 
   it("treats a finished conversation as ended although call_ended says connected: false", async () => {
     await persist(liveEvent("call_ended", { connected: false, cdr: { duration: 110, conversation: 95 } }))
 
     expect(state.call?.status).toBe("ended")
-    expect(vi.mocked(prisma.message.upsert).mock.lastCall?.[0].create).toMatchObject({
-      callType: "incoming",
-      callDurationSeconds: 95,
-    })
+    expect(insertedMessage()).toMatchObject([{ callType: "incoming", callDurationSeconds: 95 }])
   })
 
   describe("when the number belongs to a trashed contact", () => {

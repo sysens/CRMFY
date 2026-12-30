@@ -3,7 +3,7 @@ import { prisma } from "@/lib/server/db"
 import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { Provider } from "@/lib/shared/prisma-enums"
-import { requireRole } from "@/lib/server/tenant"
+import { hasRole } from "@/lib/server/tenant"
 import { Role } from "@/lib/shared/workspace-role"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
@@ -51,7 +51,9 @@ export async function DELETE(req: NextRequest) {
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  requireRole(auth, Role.admin)
+  if (!hasRole(auth, Role.admin)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  }
 
   const workspaceId = auth.workspace.id
   const userId = auth.session.userId

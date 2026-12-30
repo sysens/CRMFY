@@ -14,7 +14,10 @@ vi.mock("@/lib/server/logger", () => ({
   logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
 }))
 vi.mock("@/lib/server/app-url", () => ({ getAppUrlBase: () => "https://crm.test" }))
-vi.mock("@/lib/server/zernio-client", () => ({ listAccounts: mocks.listAccounts }))
+vi.mock("@/lib/server/zernio-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/server/zernio-client")>()),
+  listAccounts: mocks.listAccounts,
+}))
 vi.mock("@/lib/server/monitoring/activity-alerts", () => ({ notifyIntegrationActivity: vi.fn(async () => {}) }))
 vi.mock("@/lib/server/zernio-connect-token", () => ({
   consumeZernioConnectToken: vi.fn(async () => ({
@@ -31,6 +34,7 @@ vi.mock("@/app/api/integrations/_lib/zernio-account", async (importOriginal) => 
 }))
 
 import { GET } from "@/app/api/integrations/zernio/callback/route"
+import { ZernioApiError } from "@/lib/server/zernio-client"
 
 const other = { _id: "z-other", username: "other_shop" }
 const mine = { _id: "z-mine", accountId: "ig-1", username: "my_shop" }
@@ -57,6 +61,18 @@ describe("Zernio connect callback", () => {
     expect(result.get("zernio")).toBe("error")
     expect(result.get("message")).toBe("Ulash bekor qilindi yoki kerakli ruxsat berilmadi")
     expect(mocks.finalize).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["one neutral text", 500, {}, "Zernio'ga ulanib bo'lmadi"],
+    ["how to pay when the free limit is used up", 402, { code: "PAYMENT_REQUIRED" }, "to'lov usulini qo'shishingiz kerak"],
+  ])("shows %s instead of Zernio's own answer", async (_case, status, data, expected) => {
+    mocks.listAccounts.mockRejectedValue(new ZernioApiError(status, data, "Zernio API error: raw provider text"))
+
+    const message = (await callback("accountId=z-mine")).get("message")
+
+    expect(message).toContain(expected)
+    expect(message).not.toContain("raw provider text")
   })
 
   it("refuses to guess when the connected account is not in the list", async () => {

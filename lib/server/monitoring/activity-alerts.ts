@@ -169,7 +169,6 @@ export async function notifyAuthActivity(input: AuthActivityInput): Promise<void
     `Workspace: ${workspace?.name ?? "Workspace yo'q"}${workspace ? ` (${workspace.id})` : ""}`,
     `Akkaunt: ${resolveUserLabel(user)}`,
     `User ID: ${input.userId}`,
-    `Session ID: ${input.sessionId ?? "Noma'lum"}`,
     `IP: ${input.ipAddress?.trim() ? input.ipAddress : "Noma'lum"}`,
     `Sabab: ${formatReason(input.reason)}`,
   ].join("\n")

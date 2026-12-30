@@ -20,6 +20,7 @@ import {
 } from "./whatsapp-service"
 import { resolveAllowedOutboundAttachmentUrl } from "./inbox/attachment-url"
 import { getWhatsAppCloudPhoneNumberId, WHATSAPP_CLOUD_GRAPH_VERSION } from "./whatsapp-accounts"
+import { describeWhatsAppCloudError } from "./whatsapp-cloud-errors"
 import { decryptSecret, SecretDecryptionError } from "./crypto"
 import { sendHttpsmsMessage } from "./httpsms-client"
 import { redis } from "./redis"
@@ -45,6 +46,8 @@ const OUTBOUND_ORDER_RECHECK_MS = 5_000
 /** Messages written in a row usually wait only for a send that is running right now. */
 const OUTBOUND_ORDER_FRESH_MS = 30_000
 const OUTBOUND_ORDER_FRESH_RECHECK_MS = 1_000
+/** A longer pause than this is reported to the operator: the message would arrive out of context. */
+const TELEGRAM_FLOOD_MAX_WAIT_MS = 60 * 60_000
 /** Connection never opened. The last two are the names older Bun versions use. */
 const UNREACHABLE_ERROR_CODES = new Set([
   "ECONNREFUSED",
@@ -66,7 +69,11 @@ export type OutboundMessageJob = {
  * disconnected account, provider 4xx). The message is marked failed immediately.
  */
 export class OutboundPermanentError extends Error {
-  constructor(message: string) {
+  /** `reason` is shown to the operator; pass it when the message is a raw provider text. */
+  constructor(
+    message: string,
+    readonly reason: string | null = message
+  ) {
     super(message)
     this.name = "OutboundPermanentError"
   }
@@ -171,7 +178,7 @@ export async function enqueueOutboundMessage(job: OutboundMessageJob) {
     })
   } catch (error) {
     // Without a job nothing would ever send it, and a pending row holds back newer messages.
-    await markMessageFailed(job, job.messageId, job.conversationId).catch((markError: unknown) => {
+    await markMessageFailed(job, job.messageId, job.conversationId, "Xabar navbatga qo'yilmadi. Qayta yuboring").catch((markError: unknown) => {
       logger.error({ err: markError, job }, "[outbound] failed to mark unqueued message as failed")
     })
     throw error
@@ -225,6 +232,22 @@ function isKnownUndelivered(error: unknown): boolean {
     status === 503 ||
     (typeof networkCode === "string" && UNREACHABLE_ERROR_CODES.has(networkCode))
   )
+}
+
+/** The text next to the red cross in the chat. Raw provider texts stay in the log. */
+function describeFailure(error: unknown): string | null {
+  if (!(error instanceof Error)) return null
+  const { reason, status } = error as Error & { reason?: unknown; status?: unknown }
+  if (typeof reason === "string") return reason
+  if (status === 401 || status === 403) return "Kanal ruxsati tugagan yoki noto'g'ri. Sozlamalarda uni qayta ulang"
+  if (status === 429) return "Kanal yuborish limitiga yetdi. Birozdan keyin qayta yuboring"
+  if (isKnownUndelivered(error)) return "Kanalga ulanib bo'lmadi. Birozdan keyin qayta yuboring"
+  if (error.name === "TimeoutError") return noAnswerReason("Kanal")
+  return null
+}
+
+function noAnswerReason(channel: string): string {
+  return `${channel} javob bermadi. Qayta yuborishdan oldin xabar yetib bormaganini tekshiring`
 }
 
 type OutboundConversation = OutboundMessageRecord["conversation"]
@@ -351,14 +374,14 @@ async function postWhatsAppCloudMessage(
     const message = payload.error?.message || `WhatsApp Cloud API send failed (${res.status})`
     const isRateLimited = res.status === 429 || WHATSAPP_RATE_LIMIT_CODES.has(payload.error?.code ?? 0)
     if (res.status >= 400 && res.status < 500 && !isRateLimited) {
-      throw new OutboundPermanentError(message)
+      throw new OutboundPermanentError(message, describeWhatsAppCloudError(payload.error?.code))
     }
     throw Object.assign(new Error(message), { status: isRateLimited ? 429 : res.status })
   }
 
   const id = payload.messages?.[0]?.id
   if (!id) {
-    throw new OutboundPermanentError("WhatsApp Cloud API returned no message id")
+    throw new OutboundPermanentError(noAnswerReason("WhatsApp"))
   }
   return id
 }
@@ -370,12 +393,12 @@ async function sendWhatsAppCloudApiMessage(
 ): Promise<string> {
   const { phoneNumberId, accessToken } = resolveWhatsAppCloudCredentials(account)
   if (!phoneNumberId || !accessToken) {
-    throw new OutboundPermanentError("WhatsApp Cloud API credentials missing")
+    throw new OutboundPermanentError("WhatsApp kaliti topilmadi. Sozlamalarda WhatsApp'ni qayta ulang")
   }
 
   const recipient = toWhatsAppCloudRecipient(externalChatId)
   if (!recipient) {
-    throw new OutboundPermanentError("WhatsApp Cloud API recipient missing")
+    throw new OutboundPermanentError("Mijozning WhatsApp raqami noto'g'ri")
   }
 
   const text = message.text ?? ""
@@ -421,7 +444,7 @@ async function sendWhatsAppCloudApiMessage(
   }
 
   if (text.trim().length === 0) {
-    throw new OutboundPermanentError("WhatsApp Cloud API: empty message")
+    throw new OutboundPermanentError("Xabar bo'sh")
   }
 
   return postWhatsAppCloudMessage(phoneNumberId, accessToken, {
@@ -440,6 +463,38 @@ function isFinalZernioError(error: unknown): error is Error & { status: number }
   return typeof status === "number" && status >= 400 && ![408, 409, 429, 503].includes(status)
 }
 
+function describeZernioRefusal(error: Error & { status: number; data?: { code?: unknown } }): string | null {
+  if (error.status === 402) return "Zernio hisobi to'xtatilgan. Zernio'da to'lov holatini tekshiring"
+  if (error.data?.code === "platform_api_error") {
+    return "Ijtimoiy tarmoq xabarni qabul qilmadi. Mijoz oxirgi 24 soatda yozmagan bo'lsa, u yozgach qayta yuboring"
+  }
+  return describeFailure(error)
+}
+
+/**
+ * Telegram's refusals are final, and a flood limit names the pause after which it accepts messages
+ * again. TelegramMessageError carries a text that was written for the operator.
+ */
+function toTelegramSendError(error: unknown, queuedAt: number): unknown {
+  if (!(error instanceof Error) || error.name !== "TelegramMessageError") return error
+  const { retryable, waitSeconds, details } = error as Error & {
+    retryable?: boolean
+    waitSeconds?: number
+    details?: { code?: unknown }
+  }
+  // The account is still connecting after a restart of telegram-service: nothing was sent, so every attempt is safe.
+  if (details?.code === "CLIENT_NOT_FOUND") return Object.assign(error, { status: 503 })
+  if (waitSeconds) {
+    const waitMs = waitSeconds * 1000
+    return Date.now() + waitMs - queuedAt <= TELEGRAM_FLOOD_MAX_WAIT_MS
+      ? new JobDeferredError("telegram_flood_wait", waitMs)
+      : new OutboundPermanentError(error.message)
+  }
+  return retryable === false
+    ? new OutboundPermanentError(error.message)
+    : Object.assign(error, { reason: error.message })
+}
+
 /**
  * Sends the message through the provider. Throws OutboundPermanentError for
  * non-retryable problems; any other error is treated as transient (retried).
@@ -448,13 +503,13 @@ async function sendViaProvider(
   job: OutboundMessageJob,
   message: OutboundMessageRecord,
   conversation: OutboundConversation,
-  jobId: string | undefined
+  context: JobContext | undefined
 ): Promise<OutboundSendResult> {
   const account = conversation.channelAccount
   const provider = account.provider
 
   if (account.status === "disconnected") {
-    throw new OutboundPermanentError("channel_account_disconnected")
+    throw new OutboundPermanentError("Kanal uzilgan. Sozlamalarda uni qayta ulang")
   }
 
   if (
@@ -468,9 +523,9 @@ async function sendViaProvider(
       mediaUrl: message.mediaUrl,
       mediaType: message.mediaType,
       // The job id is stable across retries and new for a manual resend, which must really send again.
-      idempotencyKey: jobId ? `${message.id}:${jobId}` : message.id,
+      idempotencyKey: context ? `${message.id}:${context.jobId}` : message.id,
     }).catch((error: unknown) => {
-      throw isFinalZernioError(error) ? new OutboundPermanentError(error.message) : error
+      throw isFinalZernioError(error) ? new OutboundPermanentError(error.message, describeZernioRefusal(error)) : error
     })
     return {
       externalMessageId: result?.data?.messageId ?? message.id,
@@ -479,6 +534,10 @@ async function sendViaProvider(
   }
 
   if (provider === Provider.telegram) {
+    if ((account.credentials as { accountType?: string } | null)?.accountType === "bot") {
+      throw new OutboundPermanentError("Mijoz botga yozgan, bot orqali CRM'dan javob yuborib bo'lmaydi")
+    }
+
     const MAX_TELEGRAM_MESSAGE_LENGTH = 4096
     const textToSend = message.text.length > MAX_TELEGRAM_MESSAGE_LENGTH
       ? message.text.slice(0, MAX_TELEGRAM_MESSAGE_LENGTH - 3) + '...'
@@ -490,11 +549,13 @@ async function sendViaProvider(
       textToSend,
       message.id,
       message.mediaUrl ? { url: message.mediaUrl } : undefined
-    )
+    ).catch((error: unknown) => {
+      throw toTelegramSendError(error, context?.queuedAt ?? message.createdAt.getTime())
+    })
 
     if (!result || !result.id) {
       // Unknown delivery state: do not retry (could duplicate), surface as failed.
-      throw new OutboundPermanentError("Failed to send telegram message: no result")
+      throw new OutboundPermanentError(noAnswerReason("Telegram"))
     }
 
     return {
@@ -525,7 +586,7 @@ async function sendViaProvider(
       ).catch((error: unknown) => {
         // The service may still be delivering it, so a retry could send the message twice.
         if (error instanceof Error && error.name === "TimeoutError") {
-          throw new OutboundPermanentError("whatsapp_send_timeout")
+          throw new OutboundPermanentError(noAnswerReason("WhatsApp"))
         }
         throw error
       })
@@ -554,7 +615,7 @@ async function sendViaProvider(
 
     if (!externalMessageId) {
       // Provider accepted the call but returned no id: delivery state unknown, don't re-send.
-      throw new OutboundPermanentError("whatsapp_send_failed")
+      throw new OutboundPermanentError(noAnswerReason("WhatsApp"))
     }
 
     return { externalMessageId, timelineProvider: "whatsapp" }
@@ -562,14 +623,14 @@ async function sendViaProvider(
 
   if (provider === Provider.httpsms) {
     if (!account.accessTokenEncrypted) {
-      throw new OutboundPermanentError("httpsms api key missing")
+      throw new OutboundPermanentError("httpSMS kaliti topilmadi. Sozlamalarda httpSMS'ni qayta ulang")
     }
     const apiKey = decryptOrRaw(account.accessTokenEncrypted)
 
     const creds = account.credentials as { phoneNumber?: string } | null
     const from = account.externalId || creds?.phoneNumber
     if (!from) {
-      throw new OutboundPermanentError("httpsms phone number missing")
+      throw new OutboundPermanentError("httpSMS raqami topilmadi. Sozlamalarda httpSMS'ni qayta ulang")
     }
 
     const requestId = message.id
@@ -579,6 +640,16 @@ async function sendViaProvider(
       to: conversation.externalChatId,
       content: message.text,
       requestId,
+    }).catch((error: unknown) => {
+      const status = (error as { status?: number }).status ?? 0
+      // The customer may already have the SMS: a repeat could deliver it twice.
+      if (error instanceof Error && (error.name === "TimeoutError" || (status >= 200 && status < 300))) {
+        throw new OutboundPermanentError(error.message, noAnswerReason("httpSMS"))
+      }
+      if (error instanceof Error && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+        throw new OutboundPermanentError(error.message, describeFailure(error))
+      }
+      throw error
     })
 
     return {
@@ -598,7 +669,7 @@ async function sendViaProvider(
       account.externalId ||
       undefined
     if (!igUserId || !account.accessTokenEncrypted) {
-      throw new OutboundPermanentError("Instagram credentials missing")
+      throw new OutboundPermanentError("Instagram kaliti topilmadi. Sozlamalarda Instagram'ni qayta ulang")
     }
 
     const accessToken = decryptOrRaw(account.accessTokenEncrypted)
@@ -624,10 +695,11 @@ async function sendViaProvider(
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}))
       const errMsg = (errBody as { error?: { message?: string } }).error?.message || "Instagram send failed"
+      const error = Object.assign(new Error(errMsg), { status: res.status })
       if (res.status >= 400 && res.status < 500 && res.status !== 429) {
-        throw new OutboundPermanentError(errMsg)
+        throw new OutboundPermanentError(errMsg, describeFailure(error))
       }
-      throw Object.assign(new Error(errMsg), { status: res.status })
+      throw error
     }
 
     const resData = await res.json().catch(() => ({})) as { message_id?: string }
@@ -650,26 +722,34 @@ async function sendViaProvider(
 
   if (provider === Provider.tiktok) {
     if (message.mediaUrl) {
-      throw new OutboundPermanentError("TikTok media outbound is not supported yet")
+      throw new OutboundPermanentError("TikTok'ga fayl yuborib bo'lmaydi, faqat matn yuboring")
     }
-    if (!account.accessTokenEncrypted) {
-      throw new OutboundPermanentError("TikTok access token missing")
-    }
-    if (!account.externalId) {
-      throw new OutboundPermanentError("TikTok Business ID missing")
+    const businessId = account.externalId
+    if (!account.accessTokenEncrypted || !businessId) {
+      throw new OutboundPermanentError("TikTok kaliti topilmadi. Sozlamalarda TikTok'ni qayta ulang")
     }
 
-    const { getTikTokAccessToken, sendTikTokMessage } = await import("./tiktok-client")
-    const accessToken = await getTikTokAccessToken(account.id)
-    if (!accessToken) {
-      throw new OutboundPermanentError("TikTok ruxsati tugagan — sozlamalarda TikTok'ni qayta ulang")
+    const { getTikTokAccessToken, isTikTokTokenRefused, sendTikTokMessage } = await import("./tiktok-client")
+    const sendWithToken = async (accessToken: string | null) => {
+      if (!accessToken) {
+        throw new OutboundPermanentError("TikTok ruxsati tugagan. Sozlamalarda TikTok'ni qayta ulang")
+      }
+      try {
+        return await sendTikTokMessage(accessToken, businessId, conversation.externalChatId, message.text)
+      } catch (error) {
+        // TikTok may still be delivering it, so a retry could send the message twice.
+        if (error instanceof Error && error.name === "TimeoutError") {
+          throw new OutboundPermanentError(noAnswerReason("TikTok"))
+        }
+        throw error
+      }
     }
-    const result = await sendTikTokMessage(
-      accessToken,
-      account.externalId,
-      conversation.externalChatId,
-      message.text
-    )
+    const accessToken = await getTikTokAccessToken(account.id)
+    const result = await sendWithToken(accessToken).catch(async (error: unknown) => {
+      if (!isTikTokTokenRefused(error)) throw error
+      // Revoked before its time: one refresh either repairs the connection or marks it as broken.
+      return sendWithToken(await getTikTokAccessToken(account.id, accessToken))
+    })
 
     return {
       externalMessageId: result?.message_id?.toString() ?? null,
@@ -677,7 +757,11 @@ async function sendViaProvider(
     }
   }
 
-  throw new OutboundPermanentError("unsupported provider")
+  throw new OutboundPermanentError(
+    provider === Provider.facebook
+      ? "Bu sahifa eski usulda ulangan, undan javob yuborib bo'lmaydi. Sozlamalarda Facebook'ni qayta ulang"
+      : "Bu kanaldan xabar yuborib bo'lmaydi"
+  )
 }
 
 async function markMessageSent(message: OutboundMessageRecord, externalMessageId: string | null): Promise<void> {
@@ -788,11 +872,16 @@ async function finalizeSentMessage(
   await deleteSentMarker(message.id)
 }
 
-async function markMessageFailed(job: OutboundMessageJob, messageId: string, conversationId: string) {
+async function markMessageFailed(
+  job: OutboundMessageJob,
+  messageId: string,
+  conversationId: string,
+  failureReason: string | null
+) {
   // Conditional update: never downgrade a message that was concurrently marked sent.
   await prisma.message.updateMany({
     where: { id: messageId, workspaceId: job.workspaceId, status: "pending" },
-    data: { status: "failed" },
+    data: { status: "failed", failureReason },
   })
   void broadcastRealtime(job.workspaceId, {
     type: "message.sent",
@@ -800,6 +889,7 @@ async function markMessageFailed(job: OutboundMessageJob, messageId: string, con
       conversationId,
       messageId,
       status: "failed",
+      failureReason,
     },
   }).catch((error: unknown) => {
     logger.warn({ err: error, messageId }, "[outbound] realtime broadcast failed")
@@ -813,7 +903,12 @@ async function settleAbandonedMessage(job: OutboundMessageJob): Promise<void> {
 
   const marker = await readSentMarker(message.id)
   if (!marker) {
-    await markMessageFailed(job, message.id, message.conversationId)
+    await markMessageFailed(
+      job,
+      message.id,
+      message.conversationId,
+      "Yuborish paytida tizim uzilib qoldi. Qayta yuborishdan oldin xabar yetib bormaganini tekshiring"
+    )
     return
   }
   // The provider had already taken it, so only the result is recorded.
@@ -862,8 +957,9 @@ export async function processOutboundMessage(job: OutboundMessageJob, context?: 
       }
 
       try {
-        result = await sendViaProvider(job, message, conversation, context?.jobId)
+        result = await sendViaProvider(job, message, conversation, context)
       } catch (err) {
+        if (err instanceof JobDeferredError) throw err
         const retry = context && !context.isFinalAttempt ? context : null
         const permanent =
           err instanceof OutboundPermanentError ||
@@ -881,7 +977,7 @@ export async function processOutboundMessage(job: OutboundMessageJob, context?: 
         }
 
         logger.error({ job, err, provider, permanent }, "[outbound] send failed")
-        await markMessageFailed(job, message.id, conversation.id)
+        await markMessageFailed(job, message.id, conversation.id, describeFailure(err))
         if (permanent) {
           return
         }

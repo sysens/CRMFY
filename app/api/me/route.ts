@@ -26,7 +26,9 @@ import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE, isAllowedEmailDomain } from "@/lib/em
 import { sendEmail } from "@/lib/server/email"
 import { handleApiError, unauthorized, badRequest, jsonSuccess } from "@/lib/server/responses"
 import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
+import { getWorkspacePhoneCountry } from "@/lib/server/contacts"
 import { logger } from "@/lib/server/logger"
+import { isValidPhoneInput, normalizePhoneNumber } from "@/lib/shared/phone"
 
 const dashboardLayoutItemSchema = z.object({
   id: z.string().min(1).max(100),
@@ -57,6 +59,7 @@ const updateMeSchema = z.object({
   currentPassword: z.string().min(1).max(128).optional(),
   avatarUrl: z.string().url().max(500).optional().nullable(),
   telegramChatId: z.string().trim().regex(/^\d{5,20}$/, "Telegram chat ID faqat raqamlardan iborat bo'lishi kerak").nullable().optional(),
+  phone: z.string().trim().max(32, "Telefon raqami noto'g'ri").nullable().optional(),
   kanbanSettings: z.record(z.string(), z.unknown()).optional(),
   dashboardConfig: userDashboardConfigPatchSchema.optional(),
 })
@@ -74,7 +77,7 @@ export async function GET(req: NextRequest) {
     const [user, workspaceSettings] = await Promise.all([
       prisma.user.findUnique({
         where: { id: auth.user.id },
-        select: { dashboardConfig: true, telegramChatId: true },
+        select: { dashboardConfig: true, telegramChatId: true, phone: true },
       }),
       workspaceId
         ? getWorkspaceSettings(workspaceId).catch((error) => {
@@ -91,6 +94,7 @@ export async function GET(req: NextRequest) {
       user: {
         ...sanitized.user,
         telegramChatId: user?.telegramChatId ?? null,
+        phone: user?.phone ?? null,
         dashboardConfig: readUserDashboardConfig(user?.dashboardConfig),
       },
     })
@@ -116,12 +120,12 @@ export async function PATCH(req: NextRequest) {
 
     if (!parsed.success) {
       const issue = parsed.error.issues.find(
-        ({ path }) => path[0] === "name" || path[0] === "email" || path[0] === "telegramChatId"
+        ({ path }) => ["name", "email", "telegramChatId", "phone"].includes(String(path[0]))
       )
       return badRequest(issue?.message ?? "Yuborilgan ma'lumotlar noto'g'ri")
     }
 
-    const { name, email, password, currentPassword, avatarUrl, telegramChatId, kanbanSettings } = parsed.data
+    const { name, email, password, currentPassword, avatarUrl, telegramChatId, phone, kanbanSettings } = parsed.data
     const dashboardConfig = parsed.data.dashboardConfig
       ? {
           ...parsed.data.dashboardConfig,
@@ -147,6 +151,13 @@ export async function PATCH(req: NextRequest) {
     if (avatarUrl !== undefined) data.avatarUrl = avatarUrl
     if (telegramChatId !== undefined) data.telegramChatId = telegramChatId
     if (kanbanSettings !== undefined) data.kanbanSettings = kanbanSettings
+    if (phone !== undefined) {
+      const defaultCountry = auth.workspace ? await getWorkspacePhoneCountry(auth.workspace.id) : "UZ"
+      if (phone && !isValidPhoneInput(phone, { defaultCountry })) {
+        return badRequest("Telefon raqamini to'g'ri kiriting, masalan: +998 90 123 45 67")
+      }
+      data.phone = normalizePhoneNumber(phone, { defaultCountry })
+    }
 
     const normalizedEmail = email?.toLowerCase()
     const emailChanged = normalizedEmail !== undefined && normalizedEmail !== auth.user.email.toLowerCase()

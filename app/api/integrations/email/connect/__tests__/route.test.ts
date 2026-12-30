@@ -4,9 +4,9 @@ import { NextRequest } from "next/server"
 const mocks = vi.hoisted(() => ({
   createTransport: vi.fn(),
   verify: vi.fn(),
-  findMany: vi.fn(),
-  create: vi.fn(),
+  disconnect: vi.fn(async () => true),
   lookup: vi.fn(),
+  tx: { channelAccount: { findMany: vi.fn(), create: vi.fn() } },
 }))
 
 vi.mock("node:dns/promises", () => ({ default: { lookup: mocks.lookup }, lookup: mocks.lookup }))
@@ -17,8 +17,12 @@ vi.mock("@/lib/server/auth", () => ({
 vi.mock("@/lib/server/csrf", () => ({ validateCsrfToken: async () => ({ valid: true }) }))
 vi.mock("@/lib/server/crypto", () => ({ encryptSecret: (value: string) => `enc:${value}`, decryptSecret: vi.fn() }))
 vi.mock("@/lib/server/db", () => ({
-  prisma: { channelAccount: { findFirst: vi.fn(async () => null), findMany: mocks.findMany, create: mocks.create } },
+  prisma: {
+    channelAccount: { findFirst: vi.fn(async () => null), findMany: mocks.tx.channelAccount.findMany },
+    $transaction: async (run: (tx: object) => unknown) => run(mocks.tx),
+  },
 }))
+vi.mock("@/app/api/integrations/_lib/channel-account-lifecycle", () => ({ softDisconnectChannelAccount: mocks.disconnect }))
 vi.mock("@/lib/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth: async () => true }))
 
@@ -48,9 +52,10 @@ async function connect(body: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.verify.mockResolvedValue(true)
+  mocks.tx.channelAccount.findMany.mockResolvedValue([])
   mocks.lookup.mockResolvedValue([{ address: "8.8.8.8", family: 4 }])
   mocks.createTransport.mockReturnValue({ verify: mocks.verify, close: vi.fn() })
-  mocks.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "ca-1", ...data }))
+  mocks.tx.channelAccount.create.mockImplementation(async ({ data }: { data: object }) => ({ id: "ca-1", ...data }))
 })
 
 it("saves the account only after a successful SMTP login", async () => {
@@ -65,7 +70,23 @@ it("saves the account only after a successful SMTP login", async () => {
       connectionTimeout: 10_000,
     })
   )
-  expect(mocks.create).toHaveBeenCalledTimes(1)
+  expect(mocks.tx.channelAccount.create).toHaveBeenCalledTimes(1)
+})
+
+it("keeps one sending address: the new one replaces the old one", async () => {
+  mocks.tx.channelAccount.findMany.mockResolvedValue([{ id: "ca-old" }])
+
+  await connect()
+
+  expect(mocks.tx.channelAccount.findMany.mock.calls[0][0].where).toMatchObject({ workspaceId: "ws-1", id: { not: "ca-1" } })
+  expect(mocks.disconnect.mock.calls).toEqual([[{ workspaceId: "ws-1", channelAccountId: "ca-old" }, mocks.tx]])
+})
+
+it("explains that a port without encryption is refused", async () => {
+  mocks.verify.mockRejectedValue(Object.assign(new Error("STARTTLS"), { code: "ETLS" }))
+
+  expect((await connect({ smtpPort: 25, secure: false })).error).toMatch(/shifrlangan ulanishni qo'llamaydi/)
+  expect(mocks.tx.channelAccount.create).not.toHaveBeenCalled()
 })
 
 it.each([
@@ -79,7 +100,7 @@ it.each([
   expect(result.status).toBe(400)
   expect(result.error).toMatch(message)
   expect(result.error).not.toContain("internal server text")
-  expect(mocks.create).not.toHaveBeenCalled()
+  expect(mocks.tx.channelAccount.create).not.toHaveBeenCalled()
 })
 
 it.each(["localhost", "127.0.0.1", "2130706433", "::1", "10.0.0.5", "rebind.markaz.uz"])(
@@ -92,7 +113,7 @@ it.each(["localhost", "127.0.0.1", "2130706433", "::1", "10.0.0.5", "rebind.mark
     expect(result.status).toBe(400)
     expect(result.error).toMatch(/lokal yoki ichki tarmoq manzili/)
     expect(mocks.createTransport).not.toHaveBeenCalled()
-    expect(mocks.create).not.toHaveBeenCalled()
+    expect(mocks.tx.channelAccount.create).not.toHaveBeenCalled()
   }
 )
 
@@ -115,9 +136,9 @@ it.each([
 })
 
 it("leaves disconnected accounts out of the list", async () => {
-  mocks.findMany.mockResolvedValue([])
+  mocks.tx.channelAccount.findMany.mockResolvedValue([])
 
   await GET(new NextRequest("http://localhost/api/integrations/email/status"))
 
-  expect(mocks.findMany.mock.calls[0][0].where).toMatchObject({ workspaceId: "ws-1", status: { not: "disconnected" } })
+  expect(mocks.tx.channelAccount.findMany.mock.calls[0][0].where).toMatchObject({ workspaceId: "ws-1", status: { not: "disconnected" } })
 })

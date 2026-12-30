@@ -125,6 +125,9 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
         success: false,
         error: safeError.message,
         code: safeError.code,
+        // The CRM sends only from connected accounts: a missing client is still starting, so a repeat helps.
+        retryable: !client || safeError.retryable,
+        waitSeconds: safeError.waitSeconds,
         timestamp: Date.now(),
       })
     )

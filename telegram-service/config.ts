@@ -3,7 +3,6 @@ import { resolve } from 'node:path'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '@prisma/client'
 import { config as loadDotenv } from 'dotenv'
-import { logger } from './utils/logger'
 
 // Imports run before server.ts code, and the Prisma client no longer reads .env by itself.
 function loadEnvironment(): void {
@@ -59,9 +58,9 @@ function createDatabaseAdapter(databaseUrl: string): PrismaPg {
   })
 }
 
+// A failed check throws: utils/crash-handler.ts reports it and ends the process.
 if (!process.env.DATABASE_URL) {
-  logger.error('DATABASE_URL not set in environment variables')
-  process.exit(1)
+  throw new Error('DATABASE_URL not set in environment variables')
 }
 
 export const prisma = new PrismaClient({
@@ -72,14 +71,12 @@ const API_ID_STR = process.env.TELEGRAM_API_ID
 const API_HASH_ENV = process.env.TELEGRAM_API_HASH
 
 if (!API_ID_STR || !API_HASH_ENV) {
-  logger.error('TELEGRAM_API_ID or TELEGRAM_API_HASH not set in environment variables')
-  process.exit(1)
+  throw new Error('TELEGRAM_API_ID or TELEGRAM_API_HASH not set in environment variables')
 }
 
 const parsedApiId = parseInt(API_ID_STR, 10)
 if (isNaN(parsedApiId)) {
-  logger.error(`Invalid TELEGRAM_API_ID: ${API_ID_STR}`)
-  process.exit(1)
+  throw new Error(`Invalid TELEGRAM_API_ID: ${API_ID_STR}`)
 }
 
 export const API_ID = parsedApiId

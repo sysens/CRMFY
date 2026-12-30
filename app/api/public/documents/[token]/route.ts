@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import type { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
-import { emitEvent } from "@/lib/server/events"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { zonedDayKey } from "@/lib/server/services/analytics/time-zone"
 import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 
@@ -60,17 +60,25 @@ async function emitDocumentEvent(input: {
   templateId: string | null
   createdByUserId: string | null
 }) {
+  const payload = {
+    dealId: input.dealId,
+    documentId: input.documentId,
+    templateId: input.templateId,
+    createdByUserId: input.createdByUserId,
+  }
+  await recordTimelineEvent({
+    workspaceId: input.workspaceId,
+    entityType: "deal",
+    entityId: input.dealId,
+    type: input.name,
+    payload,
+  })
   await emitEvent({
     name: input.name,
     workspaceId: input.workspaceId,
     entityType: "deal",
     entityId: input.dealId,
-    payload: {
-      dealId: input.dealId,
-      documentId: input.documentId,
-      templateId: input.templateId,
-      createdByUserId: input.createdByUserId,
-    },
+    payload,
   })
 }
 

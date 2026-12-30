@@ -14,6 +14,9 @@ export interface TelegramResponse {
   action?: string
   success?: boolean
   error?: string
+  code?: string
+  retryable?: boolean
+  waitSeconds?: number
   sessionString?: string
   phoneCodeHash?: string
   isCodeViaApp?: boolean

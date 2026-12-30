@@ -23,6 +23,10 @@ describe("Utel phone matching", () => {
     expect(phoneSearchCandidates("79161234567")).toEqual(expect.arrayContaining(["79161234567", "+79161234567"]))
   })
 
+  it("matches Turkish contacts saved without the country code", () => {
+    expect(phoneSearchCandidates("+905321234567")).toEqual(expect.arrayContaining(["5321234567", "+5321234567"]))
+  })
+
   it("canonicalizes 9-digit customer numbers to 998XXXXXXXXX", () => {
     expect(canonicalUtelCustomerNumber("901112233")).toBe("998901112233")
     expect(canonicalUtelCustomerNumber("998901112233")).toBe("998901112233")

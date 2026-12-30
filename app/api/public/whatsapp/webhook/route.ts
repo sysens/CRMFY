@@ -30,6 +30,7 @@ import {
   findContactByPhoneCandidates,
   restoreContactOnInbound,
 } from "@/lib/server/services/contact/contact.repository"
+import { describeWhatsAppCloudError } from "@/lib/server/whatsapp-cloud-errors"
 import { normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 import {
   Direction,
@@ -93,6 +94,7 @@ const statusSchema = z.object({
   status: z.string(),
   timestamp: z.string().optional(),
   recipient_id: z.string().optional(),
+  errors: z.array(z.object({ code: z.coerce.number().optional() })).optional().catch(undefined),
 })
 
 const changeSchema = z.object({
@@ -440,6 +442,12 @@ export async function POST(req: NextRequest) {
           })) as MatchedOutgoingMessageRow[]
           if (matchedMessages.length === 0) continue
 
+          const failureReason =
+            mappedStatus === MessageStatus.failed ? describeWhatsAppCloudError(statusEvent.errors?.[0]?.code) : null
+          if (mappedStatus === MessageStatus.failed) {
+            logger.warn({ workspaceId, codes: statusEvent.errors }, "[whatsapp webhook] message was not delivered")
+          }
+
           await prisma.message.updateMany({
             where: {
               id: { in: matchedMessages.map((item: MatchedOutgoingMessageRow) => item.id) },
@@ -447,6 +455,7 @@ export async function POST(req: NextRequest) {
             },
             data: {
               status: mappedStatus,
+              failureReason,
             },
           })
 
@@ -457,6 +466,7 @@ export async function POST(req: NextRequest) {
                 conversationId: message.conversationId,
                 messageId: message.id,
                 status: mappedStatus,
+                failureReason,
               },
             })
           }

@@ -10,8 +10,10 @@ interface ProfileAccountFieldsProps {
   setCurrentPassword: (value: string) => void
   currentPasswordRequired: boolean
   password: string
+  phone: string
   roleLabel: string
   setPassword: (value: string) => void
+  setPhone: (value: string) => void
   setUserEmail: (value: string) => void
   setUserName: (value: string) => void
   setTelegramChatId: (value: string) => void
@@ -25,8 +27,10 @@ export function ProfileAccountFields({
   setCurrentPassword,
   currentPasswordRequired,
   password,
+  phone,
   roleLabel,
   setPassword,
+  setPhone,
   setUserEmail,
   setUserName,
   setTelegramChatId,
@@ -67,6 +71,21 @@ export function ProfileAccountFields({
           />
           <p id="user-telegram-chat-id-hint" className="text-xs text-neutral-500 dark:text-neutral-400">
             Robot xabarlari shu Telegram hisobingizga keladi. Avval kompaniyaning xabarnoma botiga /start yuboring.
+          </p>
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="user-phone">Telefon raqami</Label>
+          <Input
+            id="user-phone"
+            type="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="+998 90 123 45 67"
+            aria-describedby="user-phone-hint"
+          />
+          <p id="user-phone-hint" className="text-xs text-neutral-500 dark:text-neutral-400">
+            Robotning xodimga yuboradigan SMS xabarlari shu raqamga keladi.
           </p>
         </div>
       </div>

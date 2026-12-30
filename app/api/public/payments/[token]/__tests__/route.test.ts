@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const { findFirst, linkUpdate, transactionMock, emitEvent } = vi.hoisted(() => ({
+const { findFirst, linkUpdate, claimLink, createPayment, transactionMock, emitEvent, recordTimelineEvent } = vi.hoisted(() => ({
   findFirst: vi.fn(),
   linkUpdate: vi.fn(async () => ({})),
+  claimLink: vi.fn(),
+  createPayment: vi.fn(async () => ({ id: 'payment-1' })),
   transactionMock: vi.fn(),
   emitEvent: vi.fn(async () => undefined),
+  recordTimelineEvent: vi.fn(async () => null),
 }))
 
 vi.mock('@/lib/server/db', () => ({
@@ -14,7 +17,7 @@ vi.mock('@/lib/server/db', () => ({
     $transaction: transactionMock,
   },
 }))
-vi.mock('@/lib/server/events', () => ({ emitEvent }))
+vi.mock('@/lib/server/events', () => ({ emitEvent, recordTimelineEvent }))
 
 import { GET, POST } from '../route'
 
@@ -43,13 +46,14 @@ describe('public payment link', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     findFirst.mockResolvedValue(LINK)
+    claimLink.mockResolvedValue({ count: 1 })
     transactionMock.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
         crmPayment: {
           findFirst: vi.fn(async () => null),
-          create: vi.fn(async () => ({ id: 'payment-1' })),
+          create: createPayment,
         },
-        crmPaymentLink: { update: vi.fn(async () => ({})) },
+        crmPaymentLink: { updateMany: claimLink },
       })
     )
   })
@@ -97,5 +101,27 @@ describe('public payment link', () => {
     expect(res.status).toBe(200)
     expect(transactionMock).toHaveBeenCalledOnce()
     expect(emitEvent).toHaveBeenCalled()
+  })
+
+  it('records one payment and one history row however often the button is pressed', async () => {
+    vi.stubEnv('PUBLIC_PAYMENT_TEST_MODE', 'true')
+    claimLink.mockResolvedValueOnce({ count: 1 }).mockResolvedValue({ count: 0 })
+
+    const pay = () => POST(new NextRequest('https://crmfy.test/api/public/payments/tok', { method: 'POST' }), params)
+    const answers = await Promise.all([pay(), pay(), pay()])
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(200)
+      expect(await answer.json()).toMatchObject({ ok: true, status: 'paid' })
+    }
+    expect(claimLink).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: 'link-1', workspaceId: 'ws-1', status: { not: 'paid' } } })
+    )
+    expect(createPayment).toHaveBeenCalledTimes(1)
+    expect(emitEvent).toHaveBeenCalledTimes(2)
+    expect(recordTimelineEvent).toHaveBeenCalledTimes(1)
+    expect(recordTimelineEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceId: 'ws-1', entityType: 'deal', entityId: 'deal-1', type: 'payment.invoice_paid' })
+    )
   })
 })

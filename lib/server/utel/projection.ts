@@ -15,7 +15,10 @@ import type { UtelWebhookEvent } from "./types"
 
 /** call.* automation eventlari va timeline yozuvi har bir qo'ng'iroq uchun bir marta chiqariladi. */
 const CALL_EVENT_ONCE_TTL_SECONDS = 7 * 24 * 60 * 60
-const UTEL_LEAD_SOURCE_SLUG = "utel"
+/** Lead manbasi: slug — provider nomi. */
+const CALL_LEAD_SOURCE_NAMES = { [Provider.utel]: "Utel", [Provider.sip]: "SIP" } as const
+
+type CallProvider = keyof typeof CALL_LEAD_SOURCE_NAMES
 
 interface UtelProjectionAccount {
   workspaceId: string
@@ -170,8 +173,9 @@ async function resolveOperator(input: {
   return { extension, ownerUserId: mapped ?? (await fallbackOwner()) ?? lastRungOwner }
 }
 
-async function findUtelContact(input: {
+async function findCallContact(input: {
   workspaceId: string
+  provider: CallProvider
   candidates: string[]
   /** true: savatchadagi kontaktlar orasidan qidiradi */
   trashed?: boolean
@@ -185,7 +189,7 @@ async function findUtelContact(input: {
         {
           identities: {
             some: {
-              provider: Provider.utel,
+              provider: input.provider,
               OR: [{ externalId: { in: input.candidates } }, { phone: { in: input.candidates } }],
             },
           },
@@ -197,8 +201,9 @@ async function findUtelContact(input: {
   return contact?.id ?? null
 }
 
-async function attachUtelIdentity(input: {
+async function attachCallIdentity(input: {
   workspaceId: string
+  provider: CallProvider
   contactId: string
   externalId: string
 }): Promise<void> {
@@ -207,14 +212,14 @@ async function attachUtelIdentity(input: {
       where: {
         workspaceId_provider_externalId: {
           workspaceId: input.workspaceId,
-          provider: Provider.utel,
+          provider: input.provider,
           externalId: input.externalId,
         },
       },
       create: {
         workspaceId: input.workspaceId,
         contactId: input.contactId,
-        provider: Provider.utel,
+        provider: input.provider,
         externalId: input.externalId,
         phone: input.externalId,
       },
@@ -229,7 +234,7 @@ async function attachUtelIdentity(input: {
     await prisma.contactIdentity.updateMany({
       where: {
         workspaceId: input.workspaceId,
-        provider: Provider.utel,
+        provider: input.provider,
         OR: [{ externalId: input.externalId }, { phone: input.externalId }],
       },
       data: {
@@ -240,12 +245,13 @@ async function attachUtelIdentity(input: {
   }
 }
 
-async function createUtelContact(input: {
+async function createCallContact(input: {
   workspaceId: string
+  provider: CallProvider
   phone: string
   ownerUserId: string | null
 }): Promise<string> {
-  const leadSource = await ensureLeadSource(input.workspaceId, UTEL_LEAD_SOURCE_SLUG, "Utel")
+  const leadSource = await ensureLeadSource(input.workspaceId, input.provider, CALL_LEAD_SOURCE_NAMES[input.provider])
   const created = await prisma.contact.create({
     data: {
       workspaceId: input.workspaceId,
@@ -259,38 +265,49 @@ async function createUtelContact(input: {
   return created.id
 }
 
-async function resolveOrCreateContact(input: {
+/** Qo'ng'iroq qilgan mijozning kontakti; topilmasa yaratiladi (Utel, SIP va Sipuni uchun bitta qoida). */
+export async function resolveOrCreateContact(input: {
   workspaceId: string
+  provider: CallProvider
   customerNumber: string | null
   ownerUserId: string | null
   historical: boolean
+  /** true: raqam mijozniki emas (masalan ichki 101) — topilmasa kontakt yaratilmaydi */
+  lookupOnly?: boolean
+  /** Chatga bog'langan kontakt: operator uni qo'lda tanlagan bo'lishi mumkin, qo'ng'iroq buni o'zgartirmasin. */
+  linkedContact?: { id: string; deletedAt: Date | null } | null
 }): Promise<string | null> {
+  const { workspaceId, provider, linkedContact } = input
+  if (linkedContact && !linkedContact.deletedAt) return linkedContact.id
   const candidates = phoneSearchCandidates(input.customerNumber)
   if (candidates.length === 0) return null
-  const lookup = { workspaceId: input.workspaceId, candidates }
+  const lookup = { workspaceId, provider, candidates }
 
-  let contactId = await findUtelContact(lookup)
+  let contactId = await findCallContact(lookup)
   if (!contactId) {
+    if (input.lookupOnly) return null
     // O'chirilgan kontaktning eski qo'ng'iroqlari uni qaytadan yaratmasin.
-    if (input.historical && (await findUtelContact({ ...lookup, trashed: true }))) return null
+    if (input.historical && (await findCallContact({ ...lookup, trashed: true }))) return null
 
     try {
-      contactId = await createUtelContact({
-        workspaceId: input.workspaceId,
+      contactId = await createCallContact({
+        workspaceId,
+        provider,
         phone: candidates[0],
         ownerUserId: input.ownerUserId,
       })
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error
-      contactId = await findUtelContact(lookup)
+      contactId = await findCallContact(lookup)
       // Raqamni faol bo'lmagan kontakt band qilgan: qo'ng'iroq yo'qolmasin, kontaktsiz saqlanadi.
       if (!contactId) return null
     }
   }
 
   // Raqam identity'si savatchadagi kontaktda qolgan bo'lsa, shu yerda faol kontaktga o'tadi.
-  await attachUtelIdentity({
-    workspaceId: input.workspaceId,
+  await attachCallIdentity({
+    workspaceId,
+    provider,
     contactId,
     externalId: candidates[0],
   })
@@ -304,14 +321,12 @@ async function upsertConversation(input: {
   /** Faqat qo'ng'iroqni haqiqatda olgan operator (jiringlagan telefon egasi emas). */
   assigneeUserId: string | null
   alreadyAssigned: boolean
-  messageAlreadyExists: boolean
   previousLastMessageAt: Date | null
   historical: boolean
 }): Promise<string | null> {
   const externalChatId = input.normalized.customerNumber
   if (!externalChatId) return null
 
-  const countsAsUnread = input.normalized.direction === CallDirection.incoming && !input.historical
   const isLatest = !input.previousLastMessageAt || input.previousLastMessageAt < input.normalized.startedAt
   const conversation = await prisma.conversation.upsert({
     where: {
@@ -328,7 +343,6 @@ async function upsertConversation(input: {
       contactId: input.contactId,
       assignedUserId: input.assigneeUserId,
       lastMessageAt: input.normalized.startedAt,
-      unreadCount: countsAsUnread ? 1 : 0,
     },
     update: {
       ...(isLatest ? { lastMessageAt: input.normalized.startedAt } : {}),
@@ -336,40 +350,19 @@ async function upsertConversation(input: {
       ...(input.assigneeUserId && !input.alreadyAssigned && !input.historical
         ? { assignedUserId: input.assigneeUserId }
         : {}),
-      ...(!input.messageAlreadyExists && countsAsUnread
-        ? { unreadCount: { increment: 1 }, archivedAt: null, deletedAt: null }
-        : {}),
     },
     select: { id: true },
   })
   return conversation.id
 }
 
-async function existingMessageId(input: {
-  workspaceId: string
-  conversationId: string | null
-  callId: string
-}): Promise<string | null> {
-  if (!input.conversationId) return null
-  const existing = await prisma.message.findUnique({
-    where: {
-      workspaceId_conversationId_externalMessageId: {
-        workspaceId: input.workspaceId,
-        conversationId: input.conversationId,
-        externalMessageId: `utel:${input.callId}`,
-      },
-    },
-    select: { id: true },
-  })
-  return existing?.id ?? null
-}
-
+/** created: shu event xabarni birinchi bo'lib yozdi — bitta qo'ng'iroqning eventlari parallel kelishi mumkin. */
 async function upsertCallMessage(input: {
   account: UtelProjectionAccount
   normalized: NormalizedUtelCall
   conversationId: string | null
   recordingUrl: string | null
-}): Promise<string | null> {
+}): Promise<{ id: string; created: boolean } | null> {
   if (!input.conversationId || !input.normalized.callId) return null
   const externalMessageId = `utel:${input.normalized.callId}`
   const mediaUrl = input.recordingUrl ?? null
@@ -377,7 +370,28 @@ async function upsertCallMessage(input: {
   const callDurationSeconds = callTalkSeconds(input.normalized)
   const unanswered =
     isTerminalCallStatus(input.normalized.status) && input.normalized.status !== CallStatus.ended
-  const message = await prisma.message.upsert({
+  const [created] = await prisma.message.createManyAndReturn({
+    data: [
+      {
+        workspaceId: input.account.workspaceId,
+        conversationId: input.conversationId,
+        direction: messageDirection(input.normalized.direction),
+        externalMessageId,
+        text: input.normalized.messageText,
+        status: MessageStatus.sent,
+        callType: input.normalized.messageCallType,
+        callDurationSeconds,
+        mediaUrl,
+        mediaType,
+        createdAt: input.normalized.startedAt,
+      },
+    ],
+    skipDuplicates: true,
+    select: { id: true },
+  })
+  if (created) return { id: created.id, created: true }
+
+  const message = await prisma.message.update({
     where: {
       workspaceId_conversationId_externalMessageId: {
         workspaceId: input.account.workspaceId,
@@ -385,20 +399,7 @@ async function upsertCallMessage(input: {
         externalMessageId,
       },
     },
-    create: {
-      workspaceId: input.account.workspaceId,
-      conversationId: input.conversationId,
-      direction: messageDirection(input.normalized.direction),
-      externalMessageId,
-      text: input.normalized.messageText,
-      status: MessageStatus.sent,
-      callType: input.normalized.messageCallType,
-      callDurationSeconds,
-      mediaUrl,
-      mediaType,
-      createdAt: input.normalized.startedAt,
-    },
-    update: {
+    data: {
       direction: messageDirection(input.normalized.direction),
       text: input.normalized.messageText,
       status: MessageStatus.sent,
@@ -409,7 +410,7 @@ async function upsertCallMessage(input: {
     },
     select: { id: true },
   })
-  return message.id
+  return { id: message.id, created: false }
 }
 
 function emitProjectionEvents(input: {
@@ -543,26 +544,6 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
     finalEvent || normalized.eventName === "dial_answered" || normalized.direction === CallDirection.outgoing
       ? ownerUserId
       : null
-  const contactId = knownCall
-    ? knownCall.contactId
-    : await resolveOrCreateContact({
-        workspaceId: input.account.workspaceId,
-        customerNumber: normalized.customerNumber,
-        ownerUserId: assigneeUserId,
-        historical,
-      })
-  if (contactId && assigneeUserId && !historical) {
-    // Jiringlash paytida yaratilgan kontakt mas'ulsiz edi; endi uni qo'ng'iroqni olgan operator oladi.
-    await prisma.contact.updateMany({
-      where: {
-        id: contactId,
-        workspaceId: input.account.workspaceId,
-        ownerId: null,
-        leadSource: { slug: UTEL_LEAD_SOURCE_SLUG },
-      },
-      data: { ownerId: assigneeUserId },
-    })
-  }
   const existingConversation =
     !knownCall && normalized.customerNumber
       ? await prisma.conversation.findUnique({
@@ -573,14 +554,31 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
               externalChatId: normalized.customerNumber,
             },
           },
-          select: { id: true, lastMessageAt: true, assignedUserId: true },
+          select: { lastMessageAt: true, assignedUserId: true, contact: { select: { id: true, deletedAt: true } } },
         })
       : null
-  const existingMessage = await existingMessageId({
-    workspaceId: input.account.workspaceId,
-    conversationId: knownCall ? knownCall.conversationId : (existingConversation?.id ?? null),
-    callId,
-  })
+  const contactId = knownCall
+    ? knownCall.contactId
+    : await resolveOrCreateContact({
+        workspaceId: input.account.workspaceId,
+        provider: Provider.utel,
+        customerNumber: normalized.customerNumber,
+        ownerUserId: assigneeUserId,
+        historical,
+        linkedContact: existingConversation?.contact,
+      })
+  if (contactId && assigneeUserId && !historical) {
+    // Jiringlash paytida yaratilgan kontakt mas'ulsiz edi; endi uni qo'ng'iroqni olgan operator oladi.
+    await prisma.contact.updateMany({
+      where: {
+        id: contactId,
+        workspaceId: input.account.workspaceId,
+        ownerId: null,
+        leadSource: { slug: Provider.utel },
+      },
+      data: { ownerId: assigneeUserId },
+    })
+  }
   const conversationId = knownCall
     ? knownCall.conversationId
     : await upsertConversation({
@@ -589,7 +587,6 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
         contactId,
         assigneeUserId,
         alreadyAssigned: Boolean(existingConversation?.assignedUserId),
-        messageAlreadyExists: Boolean(existingMessage),
         previousLastMessageAt: existingConversation?.lastMessageAt ?? null,
         historical,
       })
@@ -684,14 +681,23 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
   })
 
   const finalNormalized = withFinalCallStatus({ ...normalized, extension: operator.extension }, finalStatus)
-  const messageId = await upsertCallMessage({
+  const message = await upsertCallMessage({
     account: input.account,
     normalized: finalNormalized,
     conversationId,
     recordingUrl: call.recordingUrl ?? previousCall?.recordingUrl ?? null,
   })
 
+  const messageId = message?.id ?? null
+
   if (historical) return { callId: call.id, conversationId, messageId }
+
+  if (conversationId && message?.created && normalized.direction === CallDirection.incoming) {
+    await prisma.conversation.update({
+      where: { id: conversationId, workspaceId: input.account.workspaceId },
+      data: { unreadCount: { increment: 1 }, archivedAt: null, deletedAt: null },
+    })
+  }
 
   emitProjectionEvents({
     account: input.account,
@@ -701,7 +707,7 @@ export async function persistUtelCallProjection(input: PersistUtelCallInput): Pr
     contactId,
     ownerUserId,
     messageId,
-    messageAlreadyExists: Boolean(existingMessage),
+    messageAlreadyExists: !message?.created,
     // Outcome faqat qo'ng'iroqni yakunlagan event'da (call_ended / call_saved) va
     // qo'ng'iroq avval yakunlanmagan bo'lsa chiqariladi; Redis NX takroriy/parallel holatlarni to'sadi.
     emitCallOutcome: finalEvent && !previouslyFinalized,

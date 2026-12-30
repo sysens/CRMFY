@@ -1,6 +1,7 @@
 import bigInt from "big-integer"
 import type { Redis } from "ioredis"
 import { Api, type TelegramClient } from "telegram"
+import { FloodWaitError } from "telegram/errors"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const prismaMock = vi.hoisted(() => ({
@@ -114,6 +115,37 @@ describe("telegram-service sends a CRM message once", () => {
     await useClient(sendMessage)
     await handleSendMessage(publisher, request)
     expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { reason: "400: USER_IS_BLOCKED (caused by messages.SendMessage)", answer: { code: "USER_IS_BLOCKED", retryable: false } },
+    { reason: "400: INPUT_USER_DEACTIVATED (caused by messages.SendMessage)", answer: { code: "INPUT_USER_DEACTIVATED", retryable: false } },
+    { reason: "400: PEER_FLOOD (caused by messages.SendMessage)", answer: { code: "PEER_FLOOD", retryable: false } },
+    { reason: "ETIMEDOUT", answer: { retryable: true } },
+  ])("tells the CRM whether $reason is worth another attempt", async ({ reason, answer }) => {
+    const { handleSendMessage } = await import("../../telegram-service/handlers/send")
+    const { activeClients } = await import("../../telegram-service/state")
+    await useClient(async () => { throw new Error(reason) })
+
+    await handleSendMessage(publisher, request)
+
+    expect(sentResults()).toMatchObject([{ messageId: "m-1", success: false, ...answer }])
+    // The recipient's account is gone, not this one.
+    expect(activeClients.has("acc-1")).toBe(true)
+  })
+
+  it("passes the length of a flood wait on, and lets an account that is still starting try again", async () => {
+    const { handleSendMessage } = await import("../../telegram-service/handlers/send")
+    const { activeClients } = await import("../../telegram-service/state")
+    await useClient(async () => { throw new FloodWaitError({ request: new Api.auth.LogOut(), capture: 75 }) })
+    await handleSendMessage(publisher, request)
+    activeClients.delete("acc-1")
+    await handleSendMessage(publisher, request)
+
+    expect(sentResults()).toMatchObject([
+      { success: false, retryable: true, waitSeconds: 75 },
+      { success: false, retryable: true },
+    ])
   })
 
   it("sends again on the same client when the first request was lost", async () => {

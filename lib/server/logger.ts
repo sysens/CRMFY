@@ -3,6 +3,7 @@ import {
   type ErrorAlertLogArg,
   flushErrorAlerts,
   notifyTelegramErrorAlertFromLoggerArgs,
+  sanitizeText,
 } from "./error-alerts";
 
 type LogContextValue =
@@ -45,8 +46,18 @@ const loggerOptions: pino.LoggerOptions = {
   formatters: {
     level: (label: string) => ({ level: label }),
   },
+  serializers: {
+    err: (error: Error) => {
+      const serialized = pino.stdSerializers.err(error) as pino.SerializedError & { path?: unknown };
+      // A failed fetch keeps the whole address here, and Telegram's contains the bot token.
+      if (typeof serialized?.path === "string") serialized.path = sanitizeText(serialized.path);
+      return serialized;
+    },
+  },
   redact: {
     paths: [
+      "sessionId",
+      "*.sessionId",
       "password",
       "accessToken",
       "refreshToken",

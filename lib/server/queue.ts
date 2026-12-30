@@ -10,6 +10,8 @@ type JobData = Record<string, unknown>
  */
 export type JobContext = {
   jobId: string
+  /** When the job was added (ms); retries and deferrals keep it. */
+  queuedAt: number
   /** 1-based attempt number of the current execution. */
   attempt: number
   maxAttempts: number
@@ -494,6 +496,7 @@ async function claimAndProcessJob<T extends JobData>(
   const completedSteps = new Set<string>(Array.isArray(job.completedSteps) ? job.completedSteps : [])
   const context: JobContext = {
     jobId: processingJob.id,
+    queuedAt: processingJob.createdAt,
     attempt: processingJob.attempts,
     maxAttempts: processingJob.maxAttempts,
     isFinalAttempt: processingJob.attempts >= processingJob.maxAttempts,

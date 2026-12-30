@@ -492,6 +492,16 @@ describe('POST /api/public/webforms/[id]/submit persistence', () => {
     })
   })
 
+  it('saves the lead without the characters the database cannot store', async () => {
+    const response = await POST(submitRequest({ name: 'A\u0000li', shahar: '\u0000' }), {
+      params: Promise.resolve({ id: 'wf_1' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(tx.lead.create.mock.calls[0]?.[0].data.name).toBe('Ali')
+    expect(tx.webformSubmission.create.mock.calls[0]?.[0].data.payloadJson).toEqual({ name: 'Ali', shahar: '' })
+  })
+
   it('stores the answers without the one-time captcha token', async () => {
     const response = await POST(submitRequest({ name: 'Ali' }), { params: Promise.resolve({ id: 'wf_1' }) })
 

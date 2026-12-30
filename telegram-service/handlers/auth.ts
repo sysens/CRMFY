@@ -395,13 +395,22 @@ export async function performAuthAction(data: AuthRequestData): Promise<AuthResp
       return handleCreateClient(sessionId)
 
     case 'send-code':
-      return handleSendCode(sessionId, phone!)
+      // The CRM starts every code request with a new client. After a wrong code or password the
+      // client stays: the next try needs it.
+      return handleSendCode(sessionId, phone!).catch(async (error: unknown) => {
+        await cleanupClient(sessionId)
+        throw error
+      })
 
     case 'sign-in':
       return handleSignIn(sessionId, phone!, code!, data.phoneCodeHash!)
 
     case 'sign-in-2fa':
       return handleSignIn2FA(sessionId, password!, data.sessionString)
+
+    case 'cancel':
+      await cleanupClient(sessionId)
+      return { sessionId, success: true, action: 'cancelled' }
 
     default:
       throw new Error(`Unknown action: ${action}`)
@@ -426,8 +435,6 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
     await publishAuthResponse(publisher, response)
   } catch (error) {
     logger.error(`Auth request error for ${sessionId} (${action}):`, error)
-
-    await cleanupClient(sessionId)
 
     const safeError = toSafeError(error)
 

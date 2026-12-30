@@ -475,6 +475,17 @@ describe("POST /api/public/webforms/[id]/webhook public path security", () => {
     )
   })
 
+  it.each([
+    { name: "JSON", body: JSON.stringify({ name: "A\u0000li", "sha\u0000har": "Buxoro" }), type: "application/json" },
+    { name: "a form", body: "name=A%00li&sha%00har=Buxoro", type: "application/x-www-form-urlencoded" },
+  ])("saves the lead from $name without the characters the database cannot store", async ({ body, type }) => {
+    const response = await POST(webhookRequest(body, { "x-crmfy-signature": sign(body) }, type), routeContext)
+
+    expect(response.status).toBe(200)
+    expect(mocks.tx.lead.create.mock.calls[0]?.[0].data.name).toBe("Ali")
+    expect(mocks.tx.webformSubmission.create.mock.calls[0]?.[0].data.payloadJson).toEqual({ name: "Ali", shahar: "Buxoro" })
+  })
+
   it("applies the strict anti-spam limit only to unsigned requests", async () => {
     mocks.rateLimit.mockImplementation(async ({ limit }: { limit: number }) =>
       limit > 30 ? { isAllowed: true } : { isAllowed: false, retryAfter: 120 }

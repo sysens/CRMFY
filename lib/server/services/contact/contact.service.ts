@@ -62,13 +62,13 @@ export function normalizePhone(phone?: string | null, defaultCountry?: string | 
   return normalizePhoneNumber(phone, { defaultCountry })
 }
 
-/** Workspace mamlakati (telefon normalizatsiyasi uchun); o'qib bo'lmasa — null */
-export async function getWorkspacePhoneCountry(workspaceId: string): Promise<string | null> {
+/** Workspace mamlakati (telefon normalizatsiyasi uchun); tanlanmagan yoki o'qib bo'lmasa — O'zbekiston */
+export async function getWorkspacePhoneCountry(workspaceId: string): Promise<string> {
   try {
     const settings = await getWorkspaceSettings(workspaceId)
-    return settings.country ?? null
+    return settings.country ?? "UZ"
   } catch {
-    return null
+    return "UZ"
   }
 }
 

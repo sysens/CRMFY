@@ -218,6 +218,7 @@ export function EmailSmtpSettings() {
                 <DialogTitle>Workspace emailini ulash</DialogTitle>
                 <DialogDescription>
                   Robotlar emailni shu kompaniyaning SMTP akkaunti orqali yuboradi.
+                  {accounts.length > 0 ? " Yangi manzil ulansa, hozirgisi uziladi." : null}
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleConnect} className="space-y-4">
@@ -261,7 +262,7 @@ export function EmailSmtpSettings() {
                 <div className="flex items-center justify-between rounded-md border border-border p-3">
                   <div>
                     <p className="text-sm font-medium">SSL/TLS</p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">465 uchun odatda yoqilgan, 587 uchun odatda o‘chirilgan bo‘ladi.</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400">465 uchun odatda yoqilgan, 587 uchun odatda o‘chirilgan bo‘ladi. Ikkalasida ham parol shifrlab yuboriladi.</p>
                   </div>
                   <Switch checked={secure} onCheckedChange={setSecure} aria-label="SSL/TLS" />
                 </div>

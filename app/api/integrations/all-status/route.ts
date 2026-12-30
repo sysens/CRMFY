@@ -17,12 +17,15 @@ type ChannelAccountStatusRow = {
   name: string
   provider: Provider
   status: string
+  utelAccount: { status: string } | null
 }
 
 async function resolveFailedAccount(
   account: ChannelAccountStatusRow
 ): Promise<FailedAccount | null> {
-  if (!(account.status === "error" || account.status === "disconnected")) {
+  // Utel login'ni rad etganda kanalning o'zi "connected" qoladi: aks holda webhook qo'ng'iroqlarni tashlab yuborardi.
+  const status = account.utelAccount?.status === "error" ? "error" : account.status
+  if (!(status === "error" || status === "disconnected")) {
     return null
   }
 
@@ -30,7 +33,7 @@ async function resolveFailedAccount(
     id: account.id,
     name: account.name,
     provider: account.provider.toLowerCase(),
-    status: account.status,
+    status,
   }
 }
 
@@ -54,6 +57,7 @@ export async function GET(req: NextRequest) {
       name: true,
       provider: true,
       status: true,
+      utelAccount: { select: { status: true } },
     },
   })) as ChannelAccountStatusRow[]
 

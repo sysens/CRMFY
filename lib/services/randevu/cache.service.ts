@@ -27,7 +27,7 @@ export class RandevuCacheService {
       await redis.setex(key, this.RESULT_TTL, JSON.stringify(result));
       logger.debug({ basvuruNo, checkType }, 'Result cached');
     } catch (error) {
-      logger.error({ error, basvuruNo }, 'Failed to cache result');
+      logger.error({ err: error, basvuruNo }, 'Failed to cache result');
     }
   }
 
@@ -50,7 +50,7 @@ export class RandevuCacheService {
       logger.debug({ basvuruNo, checkType }, 'Result retrieved from cache');
       return cached;
     } catch (error) {
-      logger.error({ error, basvuruNo }, 'Failed to get result from cache');
+      logger.error({ err: error, basvuruNo }, 'Failed to get result from cache');
       return null;
     }
   }
@@ -64,7 +64,7 @@ export class RandevuCacheService {
       await redis.del(key);
       logger.debug({ basvuruNo, checkType }, 'Result deleted from cache');
     } catch (error) {
-      logger.error({ error, basvuruNo }, 'Failed to delete result from cache');
+      logger.error({ err: error, basvuruNo }, 'Failed to delete result from cache');
     }
   }
 
@@ -80,7 +80,7 @@ export class RandevuCacheService {
         logger.info({ count: allKeys.length }, 'All randevu cache cleared');
       }
     } catch (error) {
-      logger.error({ error }, 'Failed to clear all cache');
+      logger.error({ err: error }, 'Failed to clear all cache');
     }
   }
 }

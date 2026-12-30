@@ -697,8 +697,8 @@ export function InboxPage() {
   )
 
   const handleMessageSent = useCallback(
-    (messageId: string, status: Message['status']) => {
-      updateMessage(messageId, { status })
+    (messageId: string, status: Message['status'], failureReason: string | null = null) => {
+      updateMessage(messageId, { status, failureReason })
       if (status) updateLastMessageStatus(messageId, status)
     },
     [updateLastMessageStatus, updateMessage]

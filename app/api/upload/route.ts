@@ -30,6 +30,11 @@ export const POST = withAuth(async (req, auth) => {
     )
   }
 
+  // Bundan katta so'rovni Next qirqib qo'yadi va forma o'qilmaydi; 1 MB — fayl atrofidagi forma uchun
+  if (Number(req.headers.get("content-length")) > MAX_UPLOAD_FILE_SIZE_BYTES + 1024 * 1024) {
+    return NextResponse.json({ error: "Fayl hajmi juda katta (maksimum 10MB)" }, { status: 400 })
+  }
+
   try {
     const requestStartedAt = Date.now()
     const formData = await req.formData()

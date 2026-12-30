@@ -1,6 +1,6 @@
 import { z } from "zod"
-import { isIP } from "net"
 import { DEAL_STATUS_LABELS } from "@/lib/constants"
+import { validateWebhookTargetUrl } from "@/lib/server/webhook-url"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 const TASK_TYPES = ["call", "meet", "message", "email"] as const
@@ -257,38 +257,10 @@ export const sendEmailActionSchema = z.object({
   body: z.string().min(1),
 })
 
-function isPrivateOrRestrictedUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    const hostname = parsed.hostname.toLowerCase()
-    
-    const blockedHostnames = [
-      "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]",
-      "metadata.google.internal", "metadata.gcp.internal",
-      "169.254.169.254",
-    ]
-    if (blockedHostnames.includes(hostname)) return true
-    if (hostname.endsWith(".internal") || hostname.endsWith(".local")) return true
-
-    if (isIP(parsed.hostname)) {
-      const ip = parsed.hostname
-      if (ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("127.") || ip.startsWith("0.")) return true
-      if (ip.startsWith("172.")) {
-        const secondOctet = Number.parseInt(ip.split(".")[1])
-        if (secondOctet >= 16 && secondOctet <= 31) return true
-      }
-      if (ip.startsWith("169.254.") || ip === "255.255.255.255") return true
-    }
-
-    return false
-  } catch {
-    return true
-  }
-}
-
 export const sendWebhookActionSchema = z.object({
-  url: z.string().url().refine((url) => !isPrivateOrRestrictedUrl(url), {
-    message: "Bu manzilga so'rov yuborib bo'lmaydi: lokal yoki ichki tarmoq manzillariga ruxsat berilmaydi"
+  url: z.string().url().superRefine((url, ctx) => {
+    const validation = validateWebhookTargetUrl(url)
+    if (!validation.ok) ctx.addIssue({ code: "custom", message: validation.error })
   }),
   secret: z.string().optional(),
 })

@@ -4,7 +4,7 @@ import QRCode from "qrcode"
 
 import { publicQrCodeUrl, QR_ENTITY_TYPE } from "@/lib/server/automations/qr-code"
 import { prisma } from "@/lib/server/db"
-import { emitEvent } from "@/lib/server/events"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 
 type RouteParams = {
   params: Promise<{ id: string }>
@@ -56,12 +56,20 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       data: { valuesJson: { ...values, usedAt: new Date().toISOString() } as Prisma.InputJsonObject },
     })
     if (count > 0) {
+      const payload = { dealId: values.dealId, qrCodeId: values.qrCodeId ?? null, purpose: values.purpose ?? null }
+      await recordTimelineEvent({
+        workspaceId: row.workspaceId,
+        entityType: "deal",
+        entityId: values.dealId,
+        type: "qr_code.used",
+        payload,
+      })
       await emitEvent({
         name: "qr_code.used",
         workspaceId: row.workspaceId,
         entityType: "deal",
         entityId: values.dealId,
-        payload: { dealId: values.dealId, qrCodeId: values.qrCodeId ?? null, purpose: values.purpose ?? null },
+        payload,
       })
     }
   }

@@ -16,12 +16,13 @@ const mocks = vi.hoisted(() => ({
   sessionUpdate: vi.fn(),
   sessionUpsert: vi.fn(),
   conversationCount: vi.fn(),
+  redisGet: vi.fn(async (): Promise<string | null> => null),
 }))
 
 vi.mock("@/lib/server/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
-vi.mock("@/lib/server/redis", () => ({ redis: { get: async () => null, set: vi.fn(), del: vi.fn() } }))
+vi.mock("@/lib/server/redis", () => ({ redis: { get: mocks.redisGet, set: vi.fn(), del: vi.fn() } }))
 vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime: vi.fn() }))
 vi.mock("@/lib/server/crypto", () => ({ encryptSecret: (value: string) => value }))
 vi.mock("@/lib/server/telegram/crypto", () => ({
@@ -194,6 +195,20 @@ describe("telegram cancel login", () => {
     })
     expect(mocks.sessionUpdate).toHaveBeenCalledTimes(sessionUpdates)
   })
+
+  it("asks telegram-service to close the connection and does not mind when it is down", async () => {
+    vi.stubEnv("TELEGRAM_SERVICE_API_KEY", "key")
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => { throw new TypeError("fetch failed") })
+    vi.stubGlobal("fetch", fetchMock)
+    mocks.accountUpdateMany.mockResolvedValue({ count: 1 })
+    mocks.redisGet.mockResolvedValueOnce("auth-1")
+    const { abandonPendingTelegramLogin } = await import("@/lib/server/telegram/auth/handlers/utils")
+
+    await expect(abandonPendingTelegramLogin("mine")).resolves.toBeUndefined()
+    vi.unstubAllGlobals()
+
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1].body))).toEqual({ action: "cancel", sessionId: "auth-1" })
+  })
 })
 
 describe("telegram auth service call", () => {
@@ -212,6 +227,29 @@ describe("telegram auth service call", () => {
     vi.unstubAllGlobals()
 
     expect(result).toMatchObject({ success: false, error, waitSeconds: 40 })
+  })
+
+  it.each([
+    { name: "is down", answer: async () => { throw new TypeError("fetch failed") } },
+    { name: "does not answer in time", answer: async () => { throw new DOMException("The operation timed out", "TimeoutError") } },
+    { name: "answers with something else", answer: async () => new Response("<html>", { status: 502 }) },
+  ])("explains what to do when telegram-service $name", async ({ answer }) => {
+    vi.stubEnv("TELEGRAM_SERVICE_API_KEY", "key")
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit): Promise<Response> => answer())
+    vi.stubGlobal("fetch", fetchMock)
+    const real = await vi.importActual<typeof import("@/lib/server/telegram/auth/phone-auth")>(
+      "@/lib/server/telegram/auth/phone-auth"
+    )
+    mocks.sendPhoneCode.mockImplementation(real.sendPhoneCode)
+
+    const result = await sendCode()
+    vi.unstubAllGlobals()
+
+    expect(result).toMatchObject({ success: false, status: 503 })
+    expect(result.error).toContain("Telegram servisi javob bermadi")
+    // The code and password steps show the text of this error as it is.
+    await expect(mocks.sendPhoneCode.mock.results[0]?.value).rejects.toThrow("Telegram servisi javob bermadi")
+    expect(fetchMock.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal)
   })
 
   it("sends the 2FA session encrypted and keeps the error code of the service", async () => {

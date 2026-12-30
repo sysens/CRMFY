@@ -75,7 +75,7 @@ describe("resend message route", () => {
         status: "failed",
         deletedAt: null,
       },
-      data: { status: "pending" },
+      data: { status: "pending", failureReason: null },
     })
     expect(mocks.enqueueOutboundMessage).toHaveBeenCalledWith({
       workspaceId: "ws-1",

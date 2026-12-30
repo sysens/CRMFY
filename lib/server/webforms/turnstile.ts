@@ -1,3 +1,5 @@
+import { logger } from "@/lib/server/logger"
+
 interface TurnstileSiteConfig {
   required: boolean
   siteKey: string | null
@@ -96,20 +98,28 @@ export async function verifyTurnstileToken(
     formData.set("remoteip", remoteIp)
   }
 
-  const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    body: formData.toString(),
-    cache: "no-store",
-  })
+  let payload: TurnstileVerifyResponse
+  try {
+    const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+      body: formData.toString(),
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    })
 
-  if (!response.ok) {
-    return { success: false, errorCodes: [`turnstile-http-${response.status}`] }
+    if (!response.ok) {
+      return { success: false, errorCodes: [`turnstile-http-${response.status}`] }
+    }
+
+    payload = (await response.json()) as TurnstileVerifyResponse
+  } catch (error) {
+    logger.warn({ err: error }, "[turnstile] verification request failed")
+    return { success: false, errorCodes: ["turnstile-unavailable"] }
   }
 
-  const payload = (await response.json()) as TurnstileVerifyResponse
   if (payload.success) {
     const expectedHostname = options?.expectedHostname?.trim().toLowerCase() || null
     const actualHostname = payload.hostname?.trim().toLowerCase() || null

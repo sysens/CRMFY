@@ -168,7 +168,7 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
         }
       })
       .catch((activateError) => {
-        logger.warn({ error: activateError, channelAccountId }, "Background activation failed (non-blocking)")
+        logger.warn({ err: activateError, channelAccountId }, "Background activation failed (non-blocking)")
       })
 
     return {
@@ -180,7 +180,7 @@ export async function handleVerify2FA(input: Verify2FAInput): Promise<Verify2FAR
     const connectedUser = await findFinishedTelegramLogin(channelAccountId)
     if (connectedUser) return { success: true, step: "connected", user: connectedUser }
 
-    logger.error({ error, channelAccountId }, "Telegram 2FA error")
+    logger.error({ err: error, channelAccountId }, "Telegram 2FA error")
 
     const errorObj = error as TelegramError
     let errorMessage = errorObj?.message || "2FA parolida xatolik"

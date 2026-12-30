@@ -32,6 +32,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const [currentPassword, setCurrentPassword] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
   const [telegramChatId, setTelegramChatId] = useState('')
+  const [phone, setPhone] = useState('')
   const [backgroundImageUrl, setBackgroundImageUrl] = useState('')
   const [accentColor, setAccentColor] = useState(DEFAULT_ACCENT_COLOR)
   const [uploading, setUploading] = useState(false)
@@ -76,6 +77,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       setSavedEmail(meData.user.email || '')
       setAvatarUrl(meData.user.avatarUrl || '')
       setTelegramChatId(meData.user.telegramChatId || '')
+      setPhone(meData.user.phone || '')
       setBackgroundImageUrl(meData.user.dashboardConfig?.backgroundImageUrl || '')
       setAccentColor(normalizeAccentColor(meData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
       setLoadFailed(false)
@@ -177,6 +179,7 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
         password: password || undefined,
         currentPassword: currentPasswordRequired ? currentPassword : undefined,
         telegramChatId: telegramChatId.trim() || null,
+        phone: phone.trim() || null,
         dashboardConfig: { accentColor },
       }
 
@@ -312,8 +315,10 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
             setCurrentPassword={setCurrentPassword}
             currentPasswordRequired={currentPasswordRequired}
             password={password}
+            phone={phone}
             roleLabel={roleLabel}
             setPassword={setPassword}
+            setPhone={setPhone}
             setUserEmail={setUserEmail}
             setUserName={setUserName}
             setTelegramChatId={setTelegramChatId}

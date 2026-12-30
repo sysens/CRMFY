@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, type GetObjectCommandOutput, type S3ServiceException } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomBytes } from "crypto";
 import { logger } from "./logger";
@@ -19,6 +19,9 @@ async function withRetry<T>(fn: () => Promise<T>, operation: string): Promise<T>
       return await fn();
     } catch (error) {
       lastError = error as Error;
+      // 4xx javob qayta so'ralganda ham o'zgarmaydi; 408 va 429 esa vaqtinchalik
+      const status = (error as Partial<S3ServiceException>).$metadata?.httpStatusCode ?? 0;
+      if (status >= 400 && status < 500 && status !== 408 && status !== 429) break;
         if (attempt < MAX_RETRIES) {
           const delay = RETRY_DELAY_MS * Math.pow(2, attempt - 1);
           logger.warn({ operation, attempt, maxRetries: MAX_RETRIES, delay }, `[Storage] ${operation} failed, retrying...`);

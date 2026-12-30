@@ -11,6 +11,7 @@ import {
   normalizeTelegramPhone,
 } from "@/lib/server/telegram-accounts"
 import { createTelegramClient, sendPhoneCode, getSessionString } from "@/lib/server/telegram"
+import { TELEGRAM_SERVICE_DOWN } from "@/lib/server/telegram/auth/client-creator"
 import {
   setRedisValue,
   REDIS_KEY_PREFIX,
@@ -215,19 +216,21 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
         : "Tasdiqlash kodi yuborildi.",
     }
   } catch (error) {
-    logger.error({ error, phone }, "Telegram send code error")
+    logger.error({ err: error }, "Telegram send code error")
     const rawMessage = error instanceof Error ? error.message : "Kod yuborishda xatolik"
     const waitSeconds = (error as TelegramError)?.details?.waitSeconds ?? null
 
-    const isTimeoutError =
+    const errorCode = (error as { code?: string })?.code
+    const isServiceDown =
       rawMessage.includes("TELEGRAM_TIMEOUT") ||
       rawMessage.includes("Timeout") ||
-      (error as { code?: string })?.code === "TELEGRAM_TIMEOUT"
+      errorCode === "TELEGRAM_TIMEOUT" ||
+      errorCode === "TELEGRAM_CONNECTION_ERROR"
 
     let message: string
-    if (isTimeoutError) {
-      message = "Telegram servisi javob bermadi. Iltimos, keyinroq qayta urinib ko'ring yoki administrator bilan bog'laning."
-      logger.error({ phone }, "Telegram service timeout - service may not be running")
+    if (isServiceDown) {
+      message = TELEGRAM_SERVICE_DOWN
+      logger.error("Telegram service timeout - service may not be running")
     } else {
       message = rawMessage
     }
@@ -236,7 +239,7 @@ export async function handleSendCode(input: SendCodeInput): Promise<SendCodeResu
       success: false,
       error: message,
       waitSeconds,
-      status: isTimeoutError ? 503 : 400,
+      status: isServiceDown ? 503 : 400,
     }
   }
 }

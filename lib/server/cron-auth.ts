@@ -3,12 +3,13 @@ import crypto from "crypto"
 import { logger } from "./logger"
 
 function timingSafeCompare(a: string, b: string): boolean {
-  if (a.length !== b.length) {
-    const dummy = Buffer.from(a)
-    crypto.timingSafeEqual(dummy, dummy)
+  const left = Buffer.from(a)
+  const right = Buffer.from(b)
+  if (left.length !== right.length) {
+    crypto.timingSafeEqual(left, left)
     return false
   }
-  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
+  return crypto.timingSafeEqual(left, right)
 }
 
 /**

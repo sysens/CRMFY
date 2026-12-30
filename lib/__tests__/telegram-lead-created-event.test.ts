@@ -1,3 +1,4 @@
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const { emitEvent, prismaMock } = vi.hoisted(() => ({
@@ -5,7 +6,7 @@ const { emitEvent, prismaMock } = vi.hoisted(() => ({
   prismaMock: {
     workspace: { findUnique: vi.fn(async () => ({ inboxRoutingMode: "per_user" })) },
     channelAccount: { findUnique: vi.fn() },
-    contactIdentity: { findUnique: vi.fn(async () => null), findFirst: vi.fn(async () => null), create: vi.fn() },
+    contactIdentity: { findUnique: vi.fn(async (): Promise<{ contactId: string } | null> => null), findFirst: vi.fn(async () => null), create: vi.fn() },
     contact: { create: vi.fn(async () => ({ id: "contact-1" })) },
     lead: { create: vi.fn(async () => ({ id: "lead-1", status: "NEW" })) },
     // Suhbat bosqichi bu test uchun kerak emas — lid undan oldin yaratiladi
@@ -57,6 +58,21 @@ describe("lead.created event for new Telegram chats (per_user routing)", () => {
     await findOrCreateContact("ws-1", "42", "Ali", undefined, "user-1")
 
     expect(emitEvent).toHaveBeenCalledWith(leadCreated)
+  })
+
+  it("belongs to one contact when the bot gets two first messages at once", async () => {
+    const { findOrCreateContact } = await import("@/lib/server/services/telegram/messaging")
+    prismaMock.contactIdentity.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ contactId: "contact-0" })
+    prismaMock.contactIdentity.create.mockRejectedValueOnce(
+      new PrismaClientKnownRequestError("Unique constraint failed", { code: "P2002", clientVersion: "test" })
+    )
+
+    await expect(findOrCreateContact("ws-1", "42", "Ali", undefined, "user-1")).resolves.toBe("contact-0")
+
+    // The contact of the late request goes away with its transaction.
+    expect(prismaMock.$transaction).toHaveBeenCalledTimes(1)
+    expect(prismaMock.lead.create).not.toHaveBeenCalled()
+    expect(emitEvent).not.toHaveBeenCalled()
   })
 
   it("is emitted by the user-account receiver", async () => {

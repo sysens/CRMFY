@@ -82,7 +82,12 @@ function isAllowedHost(hostname: string): boolean {
   if (ALLOWED_HOSTS.includes(hostname)) {
     return true
   }
-  
+
+  // R2_PUBLIC_DOMAIN bo'lmasa, r2.dev manzili o'zimizniki ekanini bilib bo'lmaydi
+  if (isR2PublicHost(hostname) && !process.env.R2_PUBLIC_DOMAIN) {
+    return false
+  }
+
   return ALLOWED_HOST_PATTERNS.some(pattern => pattern.test(hostname))
 }
 

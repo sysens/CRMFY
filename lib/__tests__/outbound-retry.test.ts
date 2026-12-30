@@ -18,6 +18,9 @@ const mocks = vi.hoisted(() => ({
   redisDel: vi.fn(),
   redisEval: vi.fn(),
   sendTelegramMessage: vi.fn(),
+  sendHttpsmsMessage: vi.fn(),
+  sendTikTokMessage: vi.fn(),
+  getTikTokAccessToken: vi.fn(),
   emitEvent: vi.fn(),
   recordTimelineEvent: vi.fn(),
   broadcastRealtime: vi.fn(),
@@ -102,7 +105,13 @@ vi.mock("@/lib/server/crypto", () => ({
 }))
 
 vi.mock("@/lib/server/httpsms-client", () => ({
-  sendHttpsmsMessage: vi.fn(),
+  sendHttpsmsMessage: mocks.sendHttpsmsMessage,
+}))
+
+vi.mock("@/lib/server/tiktok-client", () => ({
+  getTikTokAccessToken: mocks.getTikTokAccessToken,
+  sendTikTokMessage: mocks.sendTikTokMessage,
+  isTikTokTokenRefused: (error: { code?: number }) => error.code === 40105,
 }))
 
 vi.mock("@/lib/server/zernio-inbox-actions", () => ({
@@ -140,6 +149,7 @@ function buildMessage(overrides: { status?: string; accountStatus?: string } = {
 function context(attempt: number, maxAttempts = 3) {
   return {
     jobId: "job-1",
+    queuedAt: Date.now(),
     attempt,
     maxAttempts,
     isFinalAttempt: attempt >= maxAttempts,
@@ -184,7 +194,7 @@ describe("processOutboundMessage retries", () => {
 
     expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
       where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
-      data: { status: "failed" },
+      data: { status: "failed", failureReason: null },
     })
   })
 
@@ -212,7 +222,7 @@ describe("processOutboundMessage retries", () => {
 
     await expect(processOutboundMessage(job, context(3, 8))).resolves.toBeUndefined()
     expect(mocks.messageUpdateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } })
+      expect.objectContaining({ data: { status: "failed", failureReason: null } })
     )
   })
 
@@ -266,7 +276,7 @@ describe("processOutboundMessage retries", () => {
 
     expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
       where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
-      data: { status: "failed" },
+      data: { status: "failed", failureReason: expect.stringContaining("WhatsApp javob bermadi") },
     })
   })
 
@@ -301,7 +311,7 @@ describe("processOutboundMessage retries", () => {
 
     expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
       where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
-      data: { status: "failed" },
+      data: { status: "failed", failureReason: expect.stringContaining("navbatga") },
     })
   })
 
@@ -314,7 +324,7 @@ describe("processOutboundMessage retries", () => {
 
       expect(mocks.messageUpdateMany).toHaveBeenCalledWith({
         where: { id: "msg-1", workspaceId: "ws-1", status: "pending" },
-        data: { status: "failed" },
+        data: { status: "failed", failureReason: expect.stringContaining("uzilib qoldi") },
       })
     })
 
@@ -442,6 +452,143 @@ describe("processOutboundMessage retries", () => {
     })
   })
 
+  describe("tells the operator why a message was not sent", () => {
+    const send = async (account: Record<string, unknown> = {}, attempt = 1, createdAt = new Date()) => {
+      const message = buildMessage()
+      Object.assign(message, { createdAt })
+      Object.assign(message.conversation.channelAccount, account)
+      mocks.messageFindFirst.mockResolvedValue(message)
+      const { processOutboundMessage } = await import("@/lib/server/outbound")
+      await processOutboundMessage(job, context(attempt))
+    }
+    const savedReason = () => mocks.messageUpdateMany.mock.calls[0]?.[0].data.failureReason
+    const telegramError = (text: string, extra: object) =>
+      Object.assign(new Error(text), { name: "TelegramMessageError", ...extra })
+
+    it("stops at once when Telegram refuses for good", async () => {
+      mocks.sendTelegramMessage.mockRejectedValue(telegramError("Mijoz bloklagan", { retryable: false }))
+
+      await send()
+
+      expect(savedReason()).toBe("Mijoz bloklagan")
+      expect(mocks.broadcastRealtime).toHaveBeenCalledWith(
+        "ws-1",
+        expect.objectContaining({ payload: expect.objectContaining({ status: "failed", failureReason: "Mijoz bloklagan" }) })
+      )
+    })
+
+    it("waits as long as Telegram asks, but not longer than an hour", async () => {
+      const flood = (waitSeconds: number) => telegramError(`${waitSeconds} soniya kuting`, { retryable: true, waitSeconds })
+
+      mocks.sendTelegramMessage.mockRejectedValue(flood(300))
+      await expect(send()).rejects.toMatchObject({ name: "JobDeferredError", delayMs: 300_000 })
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+
+      mocks.sendTelegramMessage.mockRejectedValue(flood(7200))
+      await send()
+      expect(savedReason()).toBe("7200 soniya kuting")
+    })
+
+    it("keeps trying while the Telegram account is still connecting", async () => {
+      const connecting = () => telegramError("Qaytadan ulanish kerak", { retryable: true, details: { code: "CLIENT_NOT_FOUND" } })
+      mocks.sendTelegramMessage.mockRejectedValue(connecting())
+      const { processOutboundMessage } = await import("@/lib/server/outbound")
+      mocks.messageFindFirst.mockResolvedValue(buildMessage())
+
+      await expect(processOutboundMessage(job, context(5, 8))).rejects.toThrow()
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+
+      await expect(processOutboundMessage(job, context(8, 8))).rejects.toThrow()
+      expect(savedReason()).toMatch(/Birozdan keyin qayta yuboring/)
+    })
+
+    it("counts the hour from the resend of an old message", async () => {
+      const threeHoursAgo = new Date(Date.now() - 3 * 60 * 60_000)
+      mocks.sendTelegramMessage.mockRejectedValue(telegramError("5 soniya kuting", { retryable: true, waitSeconds: 5 }))
+
+      await expect(send({}, 1, threeHoursAgo)).rejects.toMatchObject({ name: "JobDeferredError", delayMs: 5_000 })
+    })
+
+    it("does not try to answer through a bot or an old Facebook connection", async () => {
+      await send({ credentials: { accountType: "bot" } })
+      expect(savedReason()).toMatch(/botga yozgan/)
+      expect(mocks.sendTelegramMessage).not.toHaveBeenCalled()
+
+      mocks.messageUpdateMany.mockClear()
+      await send({ provider: "facebook" })
+      expect(savedReason()).toMatch(/eski usulda ulangan/)
+    })
+
+    it.each([
+      [401, 1, /ruxsati tugagan/],
+      [422, 1, null],
+    ])("does not repeat an SMS refused with %i", async (status, attempt, reason) => {
+      mocks.sendHttpsmsMessage.mockRejectedValue(Object.assign(new Error("raw provider text"), { status }))
+
+      await send({ provider: "httpsms", externalId: "+998900000001", accessTokenEncrypted: "key" }, attempt)
+
+      if (reason) expect(savedReason()).toMatch(reason)
+      else expect(savedReason()).toBeNull()
+    })
+
+    it.each([
+      Object.assign(new Error("no id in the answer"), { status: 200 }),
+      Object.assign(new Error("timed out"), { name: "TimeoutError" }),
+    ])("does not repeat an SMS the customer may already have: $message", async (error) => {
+      mocks.sendHttpsmsMessage.mockRejectedValue(error)
+
+      await send({ provider: "httpsms", externalId: "+998900000001", accessTokenEncrypted: "key" })
+
+      expect(savedReason()).toMatch(/httpSMS/)
+    })
+
+    it("repeats an SMS stopped by a limit", async () => {
+      mocks.sendHttpsmsMessage.mockRejectedValue(Object.assign(new Error("slow down"), { status: 429 }))
+
+      await expect(
+        send({ provider: "httpsms", externalId: "+998900000001", accessTokenEncrypted: "key" })
+      ).rejects.toThrow("slow down")
+      expect(mocks.messageUpdateMany).not.toHaveBeenCalled()
+    })
+
+    describe("on TikTok", () => {
+      const tiktok = { provider: "tiktok", externalId: "business", accessTokenEncrypted: "key" }
+      const refused = Object.assign(new Error("revoked"), { code: 40105 })
+
+      it("sends once more with a new token when the old one was revoked", async () => {
+        mocks.getTikTokAccessToken.mockResolvedValueOnce("old").mockResolvedValueOnce("new")
+        mocks.sendTikTokMessage.mockRejectedValueOnce(refused).mockResolvedValueOnce({ message_id: "tt-1" })
+
+        await send(tiktok)
+
+        expect(mocks.getTikTokAccessToken).toHaveBeenLastCalledWith("acc-1", "old")
+        expect(mocks.sendTikTokMessage.mock.calls.map(([token]) => token)).toEqual(["old", "new"])
+        expect(mocks.messageUpdate).toHaveBeenCalledWith({
+          where: { id: "msg-1" },
+          data: { status: "sent", externalMessageId: "tt-1" },
+        })
+      })
+
+      it("asks to connect again when TikTok gives no new token", async () => {
+        mocks.getTikTokAccessToken.mockResolvedValueOnce("old").mockResolvedValueOnce(null)
+        mocks.sendTikTokMessage.mockRejectedValueOnce(refused)
+
+        await send(tiktok)
+
+        expect(savedReason()).toMatch(/TikTok'ni qayta ulang/)
+      })
+
+      it("does not send the same message again after a slow answer", async () => {
+        mocks.getTikTokAccessToken.mockResolvedValueOnce("old")
+        mocks.sendTikTokMessage.mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"))
+
+        await send(tiktok)
+
+        expect(savedReason()).toMatch(/TikTok javob bermadi/)
+      })
+    })
+  })
+
   it("fails a disconnected account permanently without retrying", async () => {
     mocks.messageFindFirst.mockResolvedValue(buildMessage({ accountStatus: "disconnected" }))
 
@@ -450,7 +597,7 @@ describe("processOutboundMessage retries", () => {
 
     expect(mocks.sendTelegramMessage).not.toHaveBeenCalled()
     expect(mocks.messageUpdateMany).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { status: "failed" } })
+      expect.objectContaining({ data: { status: "failed", failureReason: expect.stringContaining("Kanal uzilgan") } })
     )
   })
 

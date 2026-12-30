@@ -9,6 +9,7 @@ import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { checkSmtpAccount } from "@/lib/server/workspace-email"
 import { isWorkspaceRootAdmin } from "@/lib/server/workspace-root-admin"
 import { Provider } from "@/lib/shared/prisma-enums"
+import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 const INVALID_FROM = "From email noto'g'ri"
 const INVALID_REPLY_TO = "Reply-to email noto'g'ri"
@@ -80,29 +81,41 @@ export async function POST(req: NextRequest) {
     },
   })
 
-  const account = existing
-    ? await prisma.channelAccount.update({
-        where: { id: existing.id },
-        data: {
-          name: data.name ?? existing.name ?? data.fromEmail,
-          accessTokenEncrypted,
-          status: "active",
-          disconnectedAt: null,
-          credentials,
-        },
-      })
-    : await prisma.channelAccount.create({
-        data: {
-          workspaceId,
-          userId: auth.user.id,
-          provider: Provider.email,
-          name: data.name ?? data.fromEmail,
-          externalId: data.fromEmail,
-          accessTokenEncrypted,
-          status: "active",
-          credentials,
-        },
-      })
+  // Xatlar bitta manzildan ketadi: oxirgi ulangani qoladi, avvalgisi uziladi. Yarmida to'xtasa ikkalasi ham o'zgarmaydi.
+  const account = await prisma.$transaction(async (tx) => {
+    const saved = existing
+      ? await tx.channelAccount.update({
+          where: { id: existing.id },
+          data: {
+            name: data.name ?? existing.name ?? data.fromEmail,
+            accessTokenEncrypted,
+            status: "active",
+            disconnectedAt: null,
+            credentials,
+          },
+        })
+      : await tx.channelAccount.create({
+          data: {
+            workspaceId,
+            userId: auth.user.id,
+            provider: Provider.email,
+            name: data.name ?? data.fromEmail,
+            externalId: data.fromEmail,
+            accessTokenEncrypted,
+            status: "active",
+            credentials,
+          },
+        })
+
+    const others = await tx.channelAccount.findMany({
+      where: { workspaceId, provider: Provider.email, id: { not: saved.id }, status: { not: "disconnected" } },
+      select: { id: true },
+    })
+    for (const other of others) {
+      await softDisconnectChannelAccount({ workspaceId, channelAccountId: other.id }, tx)
+    }
+    return saved
+  })
 
   return NextResponse.json({
     account: {

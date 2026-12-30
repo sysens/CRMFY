@@ -12,17 +12,25 @@ const mocks = vi.hoisted(() => ({
   mappingDeleteMany: vi.fn(),
   memberFindUnique: vi.fn(),
   testConnection: vi.fn(),
+  channelFindFirst: vi.fn(),
+  listWebhooks: vi.fn(),
+  setWebhooks: vi.fn(),
 }))
 
-vi.mock("@/lib/server/db", () => ({
-  prisma: {
-    utelAccount: { findFirst: mocks.findFirst, update: mocks.accountUpdate },
+vi.mock("@/lib/server/db", () => {
+  const prisma = {
+    utelAccount: {
+      findFirst: mocks.findFirst,
+      update: mocks.accountUpdate,
+      findUniqueOrThrow: vi.fn(async () => ({ id: "utel-1" })),
+    },
     utelExtensionMapping: { upsert: mocks.mappingUpsert, deleteMany: mocks.mappingDeleteMany },
-    channelAccount: { update: mocks.channelUpdate },
+    channelAccount: { findFirst: mocks.channelFindFirst, update: mocks.channelUpdate },
     workspaceMember: { findUnique: mocks.memberFindUnique },
-    $transaction: vi.fn(async (steps: unknown[]) => steps),
-  },
-}))
+    $transaction: vi.fn(async (steps: unknown) => (typeof steps === "function" ? steps(prisma) : steps)),
+  }
+  return { prisma }
+})
 vi.mock("@/lib/server/crypto", () => ({
   decryptSecret: (value: string) => value,
   encryptSecret: (value: string) => value,
@@ -38,8 +46,9 @@ vi.mock("@/lib/server/utel/client", () => ({
   utelLogin: mocks.login,
   utelListPsUsers: mocks.psUsers,
   utelTestConnection: mocks.testConnection,
-  utelListWebhooks: vi.fn(async () => []),
-  utelSetWebhooks: vi.fn(async () => {}),
+  utelListWebhooks: mocks.listWebhooks,
+  utelSetWebhooks: mocks.setWebhooks,
+  buildWebhookConfig: ({ url }: { url: string }) => ({ url }),
 }))
 
 import {
@@ -50,11 +59,17 @@ import {
 } from "@/lib/server/utel/service"
 import { UtelApiError } from "@/lib/server/utel/types"
 
+const webhookUrl = (secret: string) => `https://crm.test/api/public/utel/webhook/${secret}`
+
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
+  vi.stubEnv("PUBLIC_BASE_URL", "https://crm.test")
+  mocks.listWebhooks.mockResolvedValue([])
   mocks.findFirst.mockImplementation(async () => ({
     id: "utel-1",
     accessTokenEncrypted: "encrypted",
+    passwordEncrypted: "saved-password",
+    webhookSecret: "own-secret",
     apiBaseUrl: "https://api.cc999.utel.uz",
     domain: "cc999.utel.uz",
     channelAccountId: "channel-1",
@@ -131,12 +146,78 @@ it("refuses a default owner from another workspace before logging in to Utel", a
   expect(mocks.testConnection).toHaveBeenCalledTimes(1)
 })
 
-it("marks an intentionally disconnected channel so it is not reported as broken", async () => {
+it("shows the reason of a failed login as it is", async () => {
+  mocks.testConnection.mockResolvedValue({ ok: false, error: "Utel login yoki parolni qabul qilmadi." })
+
+  await expect(
+    connectUtelAccount({ workspaceId: "ws-1", subdomain: "cc999", email: "pbx@example.com", password: "wrong" }),
+  ).resolves.toEqual({ success: false, error: "Utel login yoki parolni qabul qilmadi." })
+})
+
+it("keeps the webhook address when the same Utel server is connected again", async () => {
+  const connect = (domain: string) => {
+    mocks.testConnection.mockResolvedValue({ ok: true, accessToken: "t", apiBaseUrl: "https://api.test", domain })
+    return connectUtelAccount({ workspaceId: "ws-1", subdomain: "cc999", email: "pbx@example.com", password: "secret" })
+  }
+  mocks.channelFindFirst.mockResolvedValue({
+    id: "channel-1",
+    name: "Utel",
+    utelAccount: { id: "utel-1", domain: "cc999.utel.uz", webhookSecret: "own-secret" },
+  })
+  const others = [{ url: webhookUrl("another-workspace") }, { url: "https://other.example/hook" }]
+  mocks.listWebhooks.mockResolvedValue([{ url: webhookUrl("own-secret") }, ...others])
+
+  // Eski manzil almashadi, shu ATS'ga ulangan boshqa workspace va boshqa tizimlarniki qoladi.
+  await expect(connect("cc999.utel.uz")).resolves.toMatchObject({ webhookUrl: webhookUrl("own-secret") })
+  expect(mocks.setWebhooks.mock.lastCall![0].webhooks).toEqual([...others, { url: webhookUrl("own-secret") }])
+
+  // Utel ro'yxatini yangilab bo'lmasa ham u yerdagi manzil bazadagi secret bilan mos qoladi.
+  mocks.listWebhooks.mockRejectedValue(new Error("timeout"))
+  await expect(connect("cc999.utel.uz")).resolves.toMatchObject({ webhookUrl: webhookUrl("own-secret") })
+  expect(mocks.accountUpdate).toHaveBeenCalledWith(
+    expect.objectContaining({ data: expect.objectContaining({ webhookSecret: "own-secret" }) }),
+  )
+
+  const moved = await connect("cc111.utel.uz")
+  expect(moved.webhookUrl).not.toContain("own-secret")
+})
+
+it("removes the webhook with a fresh login on disconnect and forgets the credentials", async () => {
+  const other = { url: webhookUrl("another-workspace") }
+  mocks.login.mockResolvedValue({ accessToken: "fresh" })
+  mocks.listWebhooks.mockImplementation(async ({ token }: { token: string }) => {
+    if (token !== "fresh") throw new UtelApiError(401, "Unauthorized")
+    return [{ url: webhookUrl("own-secret") }, other]
+  })
+
   await expect(disconnectUtelAccount({ workspaceId: "ws-1", channelAccountId: "channel-1" })).resolves.toEqual({
     success: true,
   })
+  expect(mocks.setWebhooks).toHaveBeenCalledWith(expect.objectContaining({ token: "fresh", webhooks: [other] }))
+  expect(mocks.accountUpdate).toHaveBeenLastCalledWith({
+    where: { id: "utel-1" },
+    data: {
+      status: "disconnected",
+      webhookUrlConfigured: false,
+      accessTokenEncrypted: null,
+      passwordEncrypted: "",
+      lastError: null,
+    },
+  })
+  // disconnectedAt: ataylab uzilgan kanal "xato" bo'lib ko'rinmaydi.
   expect(mocks.channelUpdate).toHaveBeenCalledWith({
     where: { id: "channel-1" },
-    data: { status: "disconnected", disconnectedAt: expect.any(Date) },
+    data: { status: "disconnected", disconnectedAt: expect.any(Date), accessTokenEncrypted: "" },
   })
+})
+
+it("asks to connect again when the saved password was already removed", async () => {
+  mocks.findFirst.mockResolvedValue({ id: "utel-1", accessTokenEncrypted: "revoked", passwordEncrypted: "" })
+  mocks.history.mockRejectedValue(new UtelApiError(401, "Unauthorized"))
+
+  await expect(syncUtelCallHistory({ workspaceId: "ws-1" })).resolves.toMatchObject({
+    success: false,
+    error: expect.stringContaining("Avval qaytadan ulang"),
+  })
+  expect(mocks.login).not.toHaveBeenCalled()
 })

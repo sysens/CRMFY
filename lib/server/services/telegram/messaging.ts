@@ -1,4 +1,5 @@
 import { PrismaClientKnownRequestError, type JsonObject } from "@prisma/client/runtime/client"
+import { normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
@@ -55,7 +56,7 @@ export async function findOrCreateContact(
   username?: string,
   ownerId?: string | null
 ): Promise<string> {
-  const existingIdentity = await prisma.contactIdentity.findUnique({
+  const identityOfChat = {
     where: {
       workspaceId_provider_externalId: {
         workspaceId,
@@ -63,7 +64,8 @@ export async function findOrCreateContact(
         externalId: chatId,
       },
     },
-  })
+  }
+  const existingIdentity = await prisma.contactIdentity.findUnique(identityOfChat)
 
   if (existingIdentity?.contactId) {
     return existingIdentity.contactId
@@ -75,25 +77,36 @@ export async function findOrCreateContact(
   })
   const isCentralizedRouting = workspace?.inboxRoutingMode === "centralized"
   const leadSource = await ensureLeadSource(workspaceId, "telegram", "Telegram")
-  const contact = await prisma.contact.create({
-    data: {
-      workspaceId,
-      ownerId: isCentralizedRouting ? undefined : ownerId ?? undefined,
-      name: contactName,
-      leadSourceId: leadSource.id,
-      utmSource: "telegram",
-    },
-  })
-
-  await prisma.contactIdentity.create({
-    data: {
-      workspaceId,
-      contactId: contact.id,
-      provider: Provider.telegram,
-      externalId: chatId,
-      username,
-    },
-  })
+  let contact: { id: string }
+  try {
+    contact = await prisma.$transaction(async (tx) => {
+      const createdContact = await tx.contact.create({
+        data: {
+          workspaceId,
+          ownerId: isCentralizedRouting ? undefined : ownerId ?? undefined,
+          name: contactName,
+          leadSourceId: leadSource.id,
+          utmSource: "telegram",
+        },
+        select: { id: true },
+      })
+      await tx.contactIdentity.create({
+        data: {
+          workspaceId,
+          contactId: createdContact.id,
+          provider: Provider.telegram,
+          externalId: chatId,
+          username,
+        },
+      })
+      return createdContact
+    })
+  } catch (error) {
+    // Two first messages at once: the other request has already made the contact and its lead.
+    const identity = isDuplicateError(error) ? await prisma.contactIdentity.findUnique(identityOfChat) : null
+    if (!identity) throw error
+    return identity.contactId
+  }
 
   if (!isCentralizedRouting) {
     const lead = await prisma.lead.create({
@@ -125,6 +138,37 @@ export async function findOrCreateContact(
   return contact.id
 }
 
+/** Same wording as telegram-service/utils/utils.ts uses for connected user accounts. */
+function describeSharedData({ contact, venue, location }: TelegramMessage): string {
+  if (contact) {
+    const phone = /^998\d{9}$/.test(contact.phone_number) ? `+${contact.phone_number}` : contact.phone_number
+    return `Kontakt: ${[contact.first_name, contact.last_name, phone].filter(Boolean).join(" ")}`
+  }
+  // Telegram repeats the point of a venue in `location`.
+  const point = venue?.location ?? location
+  if (!point) return ""
+  const place = [venue?.title, venue?.address].filter(Boolean).join(", ")
+  const mapUrl = `https://www.google.com/maps?q=${point.latitude},${point.longitude}`
+  return `Joylashuv: ${[place, mapUrl].filter(Boolean).join("\n")}`
+}
+
+/** Fills an empty phone when the customer shares their own number; a card of someone else is only text. */
+async function saveSharedPhone(workspaceId: string, contactId: string, message: TelegramMessage): Promise<void> {
+  if (!message.contact?.user_id || message.contact.user_id !== message.from?.id) return
+  const phone = normalizePhoneNumber(`+${message.contact.phone_number}`)
+  if (!phone) return
+
+  const phoneOwner = await prisma.contact.findFirst({
+    where: { workspaceId, phone: { in: phoneLookupCandidates(phone) }, deletedAt: null },
+    select: { id: true },
+  })
+  if (phoneOwner) return
+  await prisma.contact.updateMany({
+    where: { id: contactId, workspaceId, OR: [{ phone: null }, { phone: "" }] },
+    data: { phone },
+  })
+}
+
 export async function saveIncomingMessage(params: {
   workspaceId: string
   accountId: string
@@ -135,7 +179,7 @@ export async function saveIncomingMessage(params: {
 }): Promise<{ conversationId: string; messageId: string; duplicate?: boolean }> {
   const { workspaceId, accountId, ownerId, chatId, contactId, message } = params
   const messageAt = new Date(message.date * 1000)
-  const text = message.text ?? message.caption ?? ""
+  const text = message.text ?? message.caption ?? describeSharedData(message)
   const mediaInfo = getMediaInfo(message)
   const slaBreachAt = new Date(Date.now() + 60 * 60 * 1000)
   const workspace = await prisma.workspace.findUnique({
@@ -175,6 +219,8 @@ export async function saveIncomingMessage(params: {
     },
     select: { id: true },
   })
+
+  await saveSharedPhone(workspaceId, contactId, message)
 
   const externalMessageId = String(message.message_id)
   let savedMessage: Awaited<ReturnType<typeof prisma.message.create>>

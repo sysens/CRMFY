@@ -218,6 +218,27 @@ describe("turnstile", () => {
       vi.unstubAllGlobals()
     })
 
+    it.each([
+      ["is unreachable or too slow", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+      ["answers with a page instead of JSON", async () => new Response("<html></html>")],
+    ])("does not let the visitor through when Cloudflare %s", async (_name, answer) => {
+      process.env.WEBFORM_REQUIRE_TURNSTILE = "true"
+      process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "site-key"
+      process.env.TURNSTILE_SECRET_KEY = "secret-key"
+      const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(answer)
+      vi.stubGlobal("fetch", fetchMock)
+
+      const { verifyTurnstileToken } = await loadModule()
+
+      expect(await verifyTurnstileToken("token", "127.0.0.1")).toEqual({
+        success: false,
+        errorCodes: ["turnstile-unavailable"],
+      })
+      expect(fetchMock.mock.calls[0]?.[1].signal).toBeInstanceOf(AbortSignal)
+
+      vi.unstubAllGlobals()
+    })
+
     it("returns success on valid Cloudflare response", async () => {
       process.env.WEBFORM_REQUIRE_TURNSTILE = "true"
       process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = "site-key"

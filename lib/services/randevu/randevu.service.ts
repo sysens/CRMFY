@@ -86,6 +86,9 @@ export class RandevuService {
       };
     }
 
+    // Sayt javob bermay osilib qolsa ham foydalanuvchi shu vaqt ichida javob oladi
+    const signal = AbortSignal.timeout(RANDEVU_CONFIG.CHECK_TIMEOUT_MS);
+
     try {
       // 1. Cache'dan tekshirish
       const checkType = data.cepTelefonu ? 'phone' : 'email';
@@ -114,10 +117,10 @@ export class RandevuService {
         try {
           // 2. Har urinishga yangi session: captcha bir martalik, umumiy session esa
           // parallel tekshiruvda boshqa ariza egasining natijasini qaytarishi mumkin
-          const session = await this.sessionService.createSession();
+          const session = await this.sessionService.createSession(signal);
 
           // 3. Captcha yechish
-          const captchaText = await this.captchaService.solveCaptcha(session);
+          const captchaText = await this.captchaService.solveCaptcha(session, signal);
           
           if (!captchaText) {
             logger.warn('Captcha solving failed');
@@ -129,7 +132,7 @@ export class RandevuService {
           }
 
           // 4. Login qilish
-          const loginResult = await this.sessionService.login(session, captchaText, data);
+          const loginResult = await this.sessionService.login(session, captchaText, data, signal);
 
           // Captcha xato bo'lsa, qayta urinish
           if (loginResult.errors?.captchaInputText) {
@@ -143,7 +146,7 @@ export class RandevuService {
 
           if (devamEdebilir) {
             // 5. Status olish
-            const status = await this.sessionService.getStatus(session);
+            const status = await this.sessionService.getStatus(session, signal);
             
             const result: RandevuStatus = {
               success: true,
@@ -177,9 +180,9 @@ export class RandevuService {
             };
           }
         } catch (error) {
-          logger.error({ error, attempt }, 'Attempt failed');
+          logger.error({ err: error, attempt }, 'Attempt failed');
           
-          if (attempt >= maxAttempts) {
+          if (signal.aborted || attempt >= maxAttempts) {
             throw error;
           }
           
@@ -198,11 +201,11 @@ export class RandevuService {
         tags: { service: 'randevu' }
       });
       
-      logger.error({ error }, 'Randevu check failed');
+      logger.error({ err: error }, 'Randevu check failed');
       
       return {
         success: false,
-        error: error instanceof Error ? error.message : RANDEVU_MESSAGES.UNKNOWN_ERROR,
+        error: RANDEVU_MESSAGES.SITE_UNAVAILABLE,
         attempts: attempt
       };
     }

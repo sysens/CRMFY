@@ -135,6 +135,13 @@ export function phoneSearchCandidates(value: string | null): string[] {
   const candidates = new Set<string>([normalized, digits])
   if (digits.length >= 9) {
     candidates.add(digits.slice(-9))
+    // Davlat kodi aniqlanmay "+901112233" bo'lib saqlangan eski kontaktlar.
+    candidates.add(`+${digits.slice(-9)}`)
+  }
+  if (/^90\d{10}$/.test(digits)) {
+    // Turkiya raqamining milliy qismi 10 xonali.
+    candidates.add(digits.slice(-10))
+    candidates.add(`+${digits.slice(-10)}`)
   }
   if (digits.length > UZ_NATIONAL_NUMBER_LENGTH) {
     candidates.add(`+${digits}`)
@@ -268,8 +275,18 @@ function transferFields(data: UtelWebhookData): {
   }
   if (data.name === "call_attended_transferred") {
     return {
-      transferredFrom: pickFirst(data.call_first?.exten, data.call_first?.extension, data.call_first?.cdr?.last_answered),
-      transferredTo: pickFirst(data.call_second?.exten, data.call_second?.extension, data.call_second?.cdr?.last_answered),
+      transferredFrom: pickFirst(
+        data.call_first?.exten,
+        data.call_first?.extension,
+        data.call_first?.cdr?.last_answered,
+        channelCallerNumber(data.transferee),
+      ),
+      transferredTo: pickFirst(
+        data.call_second?.exten,
+        data.call_second?.extension,
+        data.call_second?.cdr?.last_answered,
+        channelCallerNumber(data.target),
+      ),
       transferType: "attended",
     }
   }

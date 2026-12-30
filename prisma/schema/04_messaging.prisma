@@ -14,6 +14,8 @@ model Message {
   mediaUrl          String?
   mediaType         String?
   status            MessageStatus @default(pending)
+  /** Nega yuborilmagani: operatorga ko'rsatiladigan matn (faqat status failed bo'lganda) */
+  failureReason     String?
   /** Telegram qo'ng'iroq turi: outgoing, incoming, missed, declined, canceled */
   callType          String?
   /** Qo'ng'iroq davomiyligi (sekund) */
