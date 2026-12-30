@@ -42,16 +42,17 @@ describe("salary configuration", () => {
     })
   })
 
-  it("shows the dashboard salary card only to employees with a salary", async () => {
-    const snapshot = { currency: "UZS", baseMonthlyCents: 0, netCurrentCents: 0, todayAdjustments: [], recentAdjustments: [] }
-    respondWith({ ...snapshot, configured: false })
+  it("always shows the dashboard salary card and says when no salary is set", async () => {
+    const snapshot = { currency: "UZS", baseMonthlyCents: 500_000_000, netCurrentCents: 120_000_000, todayAdjustments: [], recentAdjustments: [] }
+    respondWith({ ...snapshot, baseMonthlyCents: 0, netCurrentCents: 0, configured: false })
     renderFresh(<DashboardSalaryCard userDisplayName="Aziza" />)
-    await waitFor(() => expect(fetch).toHaveBeenCalled())
-    expect(screen.queryByText("Oylik maosh")).not.toBeInTheDocument()
+    expect(screen.getByText("Oylik maosh")).toBeInTheDocument()
+    expect(await screen.findByText("Belgilanmagan")).toBeInTheDocument()
     cleanup()
 
     respondWith({ ...snapshot, configured: true })
     renderFresh(<DashboardSalaryCard userDisplayName="Aziza" />)
-    expect(await screen.findByText("Oylik maosh")).toBeInTheDocument()
+    expect(await screen.findByText(/1\D200\D000 so'm/)).toBeInTheDocument()
+    expect(screen.queryByText("Belgilanmagan")).not.toBeInTheDocument()
   })
 })

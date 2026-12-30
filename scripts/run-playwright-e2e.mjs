@@ -1,3 +1,4 @@
+import "dotenv/config"
 import { spawn } from "node:child_process"
 import { resolve } from "node:path"
 import { cleanupGeneratedNextFiles } from "./cleanup-next-generated-files.mjs"

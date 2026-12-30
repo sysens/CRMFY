@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 
+import { getAppUrlBase } from '@/lib/server/app-url'
+import { logger } from '@/lib/server/logger'
 import { normalizePhoneNumber } from '@/lib/shared/phone'
 
-import { POST } from '../route'
+import { OPTIONS, POST } from '../route'
 
 type TurnstileMockResult =
   | { success: true }
@@ -29,8 +31,8 @@ const {
   findFirst: vi.fn(),
   legacyRateLimit: vi.fn(),
   validateToken: vi.fn(),
-  getTurnstileConfigErrorMock: vi.fn(() => null),
-  verifyTurnstileTokenMock: vi.fn<() => Promise<TurnstileMockResult>>(async () => ({ success: true })),
+  getTurnstileConfigErrorMock: vi.fn<() => string | null>(() => null),
+  verifyTurnstileTokenMock: vi.fn<(token: string, ip: string, options: unknown) => Promise<TurnstileMockResult>>(async () => ({ success: true })),
   enqueueWebformSideEffectsOutboxMock: vi.fn(),
   transactionMock: vi.fn(),
   customFieldDefinitionFindMany: vi.fn(),
@@ -566,5 +568,170 @@ describe('POST /api/public/webforms/[id]/submit persistence', () => {
 
     expect(response.status).toBe(200)
     expect(transactionMock).toHaveBeenCalledTimes(2)
+  })
+
+  const context = { params: Promise.resolve({ id: 'wf_1' }) }
+
+  function rawRequest(body: string, headers: Record<string, string> = {}) {
+    return new NextRequest('http://localhost:3000/api/public/webforms/wf_1/submit', {
+      method: 'POST',
+      headers: { ...trustedHeaders, ...headers },
+      body,
+    })
+  }
+
+  it.each([
+    ['the app URL is not configured', 500, () => vi.mocked(getAppUrlBase).mockReturnValueOnce('')],
+    ['the visitor sent too many answers', 429, () => legacyRateLimit.mockResolvedValue({ isAllowed: false })],
+    ['the captcha is not configured', 503, () => getTurnstileConfigErrorMock.mockReturnValue('captcha sozlanmagan')],
+    ['the form is missing or disabled', 404, () => findFirst.mockResolvedValue(null)],
+  ])('stores nothing when %s', async (_label, status, arrange) => {
+    arrange()
+
+    const response = await POST(submitRequest({ name: 'Ali' }), context)
+
+    expect(response.status).toBe(status)
+    expect(validateToken).not.toHaveBeenCalled()
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it('limits answers per form and IP, and denies them while the limiter is down', async () => {
+    await POST(submitRequest({ name: 'Ali' }), context)
+
+    expect(legacyRateLimit).toHaveBeenCalledWith({
+      key: 'webform:wf_1:127.0.0.1',
+      limit: 5,
+      windowSeconds: 600,
+      onError: 'deny',
+    })
+    expect(findFirst.mock.calls[0]?.[0].where).toEqual({ id: 'wf_1', enabled: true, deletedAt: null })
+  })
+
+  it.each([
+    ['broken JSON', '{', 400],
+    ['a JSON string', '"salom"', 400],
+    ['JSON null', 'null', 400],
+    ['a body over 256 KB', JSON.stringify({ name: 'a'.repeat(256 * 1024) }), 413],
+  ])('rejects %s before the token is spent', async (_label, body, status) => {
+    const response = await POST(rawRequest(body), context)
+
+    expect(response.status).toBe(status)
+    expect(validateToken).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['no cookie', { cookie: 'other=1' }],
+    ['no token header', { 'x-webform-submit-token': '' }],
+  ])('rejects an answer with %s', async (_label, headers) => {
+    const response = await POST(rawRequest('{"name":"Ali"}', headers as Record<string, string>), context)
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({ error: 'Invalid submission token' })
+    expect(verifyTurnstileTokenMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects an answer whose token does not match this visitor', async () => {
+    validateToken.mockResolvedValue(false)
+
+    const response = await POST(rawRequest('{"name":"Ali"}', { 'user-agent': 'vitest-agent' }), context)
+
+    expect(response.status).toBe(403)
+    expect(validateToken).toHaveBeenCalledWith({
+      token: 'token',
+      webformId: 'wf_1',
+      origin: 'http://localhost:3000',
+      userAgent: 'vitest-agent',
+      cookieValue: 'cookie-value',
+      ipAddress: '127.0.0.1',
+    })
+    expect(verifyTurnstileTokenMock).not.toHaveBeenCalled()
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it.each([[undefined], [42]])('checks the captcha with an empty token when the visitor sent %s', async (turnstileToken) => {
+    verifyTurnstileTokenMock.mockResolvedValue({ success: false, errorCodes: ['missing-input-response'] })
+
+    const response = await POST(submitRequest({ name: 'Ali', turnstileToken }), context)
+
+    expect(response.status).toBe(403)
+    expect(await response.json()).toEqual({
+      error: 'Human verification failed',
+      details: ['missing-input-response'],
+    })
+    expect(verifyTurnstileTokenMock.mock.calls[0]?.[0]).toBe('')
+  })
+
+  it('answers a honeypot bot with success but stores nothing', async () => {
+    const response = await POST(submitRequest({ name: 'Bot', _hp_: 'x' }), context)
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ success: true, message: 'Submission received' })
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it('accepts a person who left the honeypot empty', async () => {
+    const response = await POST(submitRequest({ name: 'Ali', _hp_: '' }), context)
+
+    expect(await response.json()).toMatchObject({ success: true, leadId: 'lead_1' })
+  })
+
+  it.each([
+    [{ name: '  ', full_name: ' Ali Valiyev ', firstName: 'Ali' }, 'Ali Valiyev'],
+    [{ name: 5, full_name: '', firstName: ' Ali ' }, 'Ali'],
+    [{ name: null, full_name: 1, firstName: ' ' }, 'Webform lid'],
+  ])('derives the lead name from %o', async (body, expected) => {
+    const webform = await findFirst()
+    findFirst.mockResolvedValue({ ...webform, fieldsJson: null })
+
+    await POST(submitRequest(body), context)
+
+    expect(tx.lead.create.mock.calls[0]?.[0].data).toMatchObject({ name: expected, title: `Web-form: ${expected}` })
+  })
+
+  it.each([
+    [{ tel: '90 123 45 67' }, '+998901234567'],
+    [{ phone: '+998901234567', tel: '91 000 00 00' }, '+998901234567'],
+    [{ phone: 901234567, tel: 901234567 }, null],
+  ])('reads the phone from %o', async (body, expected) => {
+    const response = await POST(submitRequest({ name: 'Ali', ...body }), context)
+
+    expect(response.status).toBe(200)
+    expect(tx.lead.create.mock.calls[0]?.[0].data).toMatchObject({ phone: expected })
+  })
+
+  it('hides the reason of a failed save', async () => {
+    const failure = new Error('relation secret_table does not exist')
+    transactionMock.mockRejectedValue(failure)
+
+    const response = await POST(submitRequest({ name: 'Ali' }), context)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: 'Submission failed. Please try again.' })
+    expect(response.headers.get('access-control-allow-origin')).toBe('http://localhost:3000')
+    expect(logger.error).toHaveBeenCalledWith({ err: failure, webformId: 'wf_1' }, 'Webform submission error')
+  })
+})
+
+describe('OPTIONS /api/public/webforms/[id]/submit', () => {
+  const preflight = (origin: string) =>
+    OPTIONS(
+      new NextRequest('http://localhost:3000/api/public/webforms/wf_1/submit', { method: 'OPTIONS', headers: { origin } })
+    )
+
+  it('allows only the app origin', async () => {
+    const trusted = await preflight('http://localhost:3000')
+    expect(trusted.status).toBe(200)
+    expect(trusted.headers.get('access-control-allow-origin')).toBe('http://localhost:3000')
+    expect(trusted.headers.get('access-control-allow-headers')).toBe('Content-Type, X-Webform-Submit-Token')
+
+    const foreign = await preflight('https://evil.example')
+    expect(foreign.status).toBe(403)
+    expect(foreign.headers.get('access-control-allow-origin')).toBeNull()
+  })
+
+  it('reports a missing app URL', async () => {
+    vi.mocked(getAppUrlBase).mockReturnValueOnce('')
+
+    expect((await preflight('http://localhost:3000')).status).toBe(500)
   })
 })

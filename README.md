@@ -123,7 +123,7 @@ bun run type-check
 bun run lint
 bun run test            # vitest
 bun run test:coverage
-bun run e2e             # Playwright (local DB'da `e2e` schema)
+bun run e2e             # Playwright (alohida `<baza>_e2e` bazasida)
 ```
 
 ## Deployment

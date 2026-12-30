@@ -267,4 +267,151 @@ describe('POST /api/auth/setup-password', () => {
     expect(createSession).toHaveBeenCalledWith('user-1', 'workspace-1', req, { invalidateExisting: true })
     expect(setSessionCookie).toHaveBeenCalledWith(expect.anything(), 'session-1', expect.any(Date), req)
   })
+
+  const validBody = { token: VALID_SETUP_TOKEN, password: 'StrongPass!123' }
+  const send = (body: unknown = validBody) =>
+    POST(
+      new NextRequest('http://localhost:3000/api/auth/setup-password', {
+        method: 'POST',
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+      })
+    )
+
+  it('spends only an unused invitation that has not expired, and resets only its owner', async () => {
+    const { hashPassword, hashToken } = await import('@/lib/server/auth')
+    const before = Date.now()
+
+    await send()
+
+    expect(hashToken).toHaveBeenCalledWith(VALID_SETUP_TOKEN)
+    expect(hashPassword).toHaveBeenCalledWith('StrongPass!123')
+    const claim = txOnboardingUpdateMany.mock.calls[0]?.[0]
+    expect(claim).toEqual({
+      where: { tokenHash: 'hashed-token', usedAt: null, expiresAt: { gt: expect.any(Date) } },
+      data: { usedAt: claim.where.expiresAt.gt },
+    })
+    expect(claim.data.usedAt.getTime()).toBeGreaterThanOrEqual(before)
+    expect(txUserUpdate).toHaveBeenCalledWith({ where: { id: 'user-1' }, data: { passwordHash: 'hashed-password' } })
+    expect(txSessionDeleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+  })
+
+  it('limits attempts to 10 per IP in 15 minutes', async () => {
+    const { rateLimit } = await import('@/lib/server/rate-limit')
+
+    await send()
+
+    expect(rateLimit).toHaveBeenCalledWith({
+      key: 'setup-password:127.0.0.1',
+      limit: 10,
+      windowSeconds: 900,
+      onError: 'memory-fallback',
+    })
+  })
+
+  it.each([
+    ['a broken token', { ...validBody, token: 'abc' }, "Kirish uchun havola noto'g'ri yoki yo'q."],
+    ['an empty password', { ...validBody, password: '' }, 'Parol majburiy'],
+    ['a password over 128 characters', { ...validBody, password: 'a'.repeat(129) }, 'Parol 128 ta belgidan oshmasligi kerak'],
+  ])('explains what is wrong with %s', async (_label, body, message) => {
+    const res = await send(body)
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: message })
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it('rejects a body that is not JSON', async () => {
+    expect((await send('{')).status).toBe(400)
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a weak password without spending the invitation', async () => {
+    const { validatePassword } = await import('@/lib/server/password-policy')
+    vi.mocked(validatePassword).mockReturnValueOnce({ valid: false, error: 'Parol juda oddiy' })
+
+    const res = await send()
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'Parol juda oddiy' })
+    expect(transactionMock).not.toHaveBeenCalled()
+  })
+
+  it('never tells a blocked visitor to wait 0 seconds', async () => {
+    const { rateLimit } = await import('@/lib/server/rate-limit')
+    vi.mocked(rateLimit).mockResolvedValueOnce({ isAllowed: false, remaining: 0, resetAt: new Date(), reset: 0 })
+
+    const res = await send()
+
+    expect(res.headers.get('Retry-After')).toBe('1')
+    expect(await res.json()).toEqual({
+      error: "Juda ko'p urinish. 1 soniyadan keyin qayta urinib ko'ring.",
+      retryAfter: 1,
+    })
+  })
+
+  it.each([
+    ['is already used or expired', () => txOnboardingUpdateMany.mockResolvedValue({ count: 0 })],
+    ['disappears after the claim', () => txOnboardingFindUnique.mockResolvedValue(null)],
+  ])('does not change the password when the invitation %s', async (_label, arrange) => {
+    arrange()
+
+    const res = await send()
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: "Havola yaroqsiz yoki muddati o'tgan" })
+    expect(txUserUpdate).not.toHaveBeenCalled()
+    expect(createSession).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['joins a team', { workspaceId: 'workspace-1' }, 2, { isInvited: true, requiresWorkspace: false }],
+    ['is alone in the workspace', { workspaceId: 'workspace-1' }, 1, { isInvited: false, requiresWorkspace: false }],
+    ['has no workspace yet', null, 5, { isInvited: false, requiresWorkspace: true }],
+  ])('tells the client that the user %s', async (_label, membership, members, expected) => {
+    txWorkspaceMemberFindFirst.mockResolvedValue(membership)
+    txWorkspaceMemberCount.mockResolvedValue(members)
+
+    const res = await send()
+
+    expect(await res.json()).toEqual({ success: true, userId: 'user-1', ...expected })
+    expect(createSession).toHaveBeenCalledWith('user-1', membership?.workspaceId ?? null, expect.anything(), {
+      invalidateExisting: true,
+    })
+  })
+
+  it.each([new Error('relation secret_table does not exist'), 'connection lost'])(
+    'hides the reason of a failed save (%s)',
+    async (failure) => {
+      transactionMock.mockRejectedValue(failure)
+
+      const res = await send()
+
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ error: "Parolni o'rnatishda xatolik yuz berdi" })
+      expect(createSession).not.toHaveBeenCalled()
+      expect(setSessionCookie).not.toHaveBeenCalled()
+    }
+  )
+
+  it('says that the password is set when only the session could not be created', async () => {
+    createSession.mockRejectedValue(new Error('redis down'))
+
+    const res = await send()
+
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({
+      error: "Parol o'rnatildi, lekin sessiya yaratilmadi. Iltimos, tizimga qayta kiring.",
+    })
+    expect(setSessionCookie).not.toHaveBeenCalled()
+  })
+
+  it('signs the user in even if the old refresh token cannot be revoked', async () => {
+    revokeRefreshTokenValue.mockRejectedValueOnce(new Error('redis down'))
+
+    const res = await send()
+
+    expect(res.status).toBe(200)
+    expect(setSessionCookie).toHaveBeenCalledTimes(1)
+    expect(clearRefreshCookie).toHaveBeenCalledTimes(1)
+  })
 })

@@ -88,9 +88,6 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
     )
   }
 
-  // Oylik belgilanmagan xodimga doimiy "0 so'm" ko'rsatilmaydi
-  if (!data?.configured) return null
-
   return (
     <>
       <section className="flex h-65 w-full flex-col rounded-[28px] border border-border/70 xl:w-105 xl:shrink-0 bg-neutral-50/85 dark:bg-neutral-900/65 p-4 shadow-sm">
@@ -119,7 +116,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
               <div className="flex items-center gap-4">
                 <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-linear-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
                 <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
-                  {isLoading ? '...' : formatAmount(displayAmountCents, currency)}
+                  {isLoading ? '...' : data?.configured ? formatAmount(displayAmountCents, currency) : 'Belgilanmagan'}
                 </p>
               </div>
 
@@ -135,7 +132,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
                 <div className="text-right">
                   <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Asosiy</p>
                   <p className="font-mono text-sm font-semibold tabular-nums">
-                    {data ? formatAmount(data.baseMonthlyCents, currency) : '—'}
+                    {data?.configured ? formatAmount(data.baseMonthlyCents, currency) : '—'}
                   </p>
                 </div>
               </div>

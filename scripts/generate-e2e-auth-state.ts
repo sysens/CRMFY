@@ -215,7 +215,8 @@ function isExecutedDirectly(): boolean {
 }
 
 if (isExecutedDirectly()) {
-  void main().catch((error: unknown) => {
+  // lib/server/db ulanishi va taymeri jarayonni ochiq ushlab turadi, shuning uchun aniq chiqiladi.
+  void main().then(() => process.exit(0)).catch((error: unknown) => {
     console.error(error)
     process.exit(1)
   })

@@ -1,14 +1,15 @@
 import { createHmac } from "node:crypto"
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { NextRequest } from "next/server"
 
 import type { WebhookIngestionWebform } from "@/lib/server/webforms/webhook-ingestion"
 import { encryptWebformWebhookSecret } from "@/lib/server/webforms/webhook-auth"
 
-import { POST } from "../route"
+import { OPTIONS, POST } from "../route"
 
 const mocks = vi.hoisted(() => ({
+  workspaceFindUnique: vi.fn(async () => ({ inboxRoutingMode: "per_user" })),
   findWebhookIngestionWebform: vi.fn(),
   getIP: vi.fn(() => "127.0.0.1"),
   insertAuthorizedLoadTestWebhookSubmission: vi.fn(),
@@ -50,7 +51,7 @@ vi.mock("@/lib/server/db", () => ({
     customFieldDefinition: {
       findMany: mocks.customFieldDefinitionFindMany,
     },
-    workspace: { findUnique: vi.fn(async () => ({ inboxRoutingMode: "per_user" })) },
+    workspace: { findUnique: mocks.workspaceFindUnique },
     stage: {
       findMany: vi.fn(async () => [{ id: "stage_1", name: "Yangi", color: "#111", order: 1, stageType: "normal" }]),
       findFirst: vi.fn(async () => ({ id: "stage_live" })),
@@ -253,6 +254,61 @@ describe("POST /api/public/webforms/[id]/webhook load-test path", () => {
     expect(mocks.loggerWarn).toHaveBeenCalledWith({ webformId: "wf_1" }, "Spam webhook submission detected")
     expect(mocks.insertAuthorizedLoadTestWebhookSubmission).not.toHaveBeenCalled()
   })
+
+  it("leaves the event id out when the header is missing", async () => {
+    const response = await POST(loadTestRequest({ "x-k6-run": " run_1 ", "x-k6-event-id": " " }), routeContext)
+
+    expect(response.status).toBe(202)
+    expect(mocks.insertAuthorizedLoadTestWebhookSubmission.mock.calls[0]?.[0].payloadJson).toEqual({
+      k6RunId: "run_1",
+      source: "k6_webform",
+      transport: "header",
+      webformId: "wf_1",
+    })
+  })
+
+  it("stores flat JSON values as they are", async () => {
+    process.env.LOAD_TEST_WEBFORM_PAYLOAD_MODE = "json"
+    const payload = { name: "Ali", age: 20, agreed: true, note: null, _hp_: " " }
+
+    const response = await POST(loadTestRequest({}, payload), routeContext)
+
+    expect(response.status).toBe(202)
+    expect(mocks.insertAuthorizedLoadTestWebhookSubmission).toHaveBeenCalledWith({ payloadJson: payload, webform })
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it.each(["{", "null", "[1]", '"text"', '{"nested":{"a":1}}', '{"list":["a"]}', '{"huge":1e999}'])(
+    "rejects the load-test body %s",
+    async (body) => {
+      process.env.LOAD_TEST_WEBFORM_PAYLOAD_MODE = "json"
+
+      const response = await POST(webhookRequest(body, { "x-load-test-secret": "secret_1" }), routeContext)
+
+      expect(response.status).toBe(400)
+      expect(mocks.insertAuthorizedLoadTestWebhookSubmission).not.toHaveBeenCalled()
+    }
+  )
+
+  it("reports a full load-test queue", async () => {
+    mocks.insertAuthorizedLoadTestWebhookSubmission.mockRejectedValue(new Error("queue is full"))
+
+    const response = await POST(loadTestRequest({ "x-k6-run": "run_1" }), routeContext)
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: "Submission failed" })
+  })
+})
+
+describe("OPTIONS /api/public/webforms/[id]/webhook", () => {
+  it("never allows credentials or secret headers from a browser", () => {
+    const response = OPTIONS()
+
+    expect(response.status).toBe(204)
+    expect(response.headers.get("access-control-allow-origin")).toBe("*")
+    expect(response.headers.get("access-control-allow-headers")).toBe("Content-Type, X-CRMFY-Webhook-Id")
+    expect(response.headers.get("access-control-allow-credentials")).toBeNull()
+  })
 })
 
 describe("POST /api/public/webforms/[id]/webhook public path security", () => {
@@ -261,6 +317,7 @@ describe("POST /api/public/webforms/[id]/webhook public path security", () => {
     vi.clearAllMocks()
     delete process.env.LOAD_TEST_ENABLED
 
+    mocks.workspaceFindUnique.mockResolvedValue({ inboxRoutingMode: "per_user" })
     mocks.rateLimit.mockResolvedValue({ isAllowed: true })
     mocks.findWebhookIngestionWebform.mockResolvedValue({
       ...webform,
@@ -280,6 +337,10 @@ describe("POST /api/public/webforms/[id]/webhook public path security", () => {
     mocks.tx.webformSubmission.create.mockResolvedValue({ id: "sub_1" })
     mocks.tx.timelineEvent.create.mockResolvedValue({ id: "tl_1" })
     mocks.transaction.mockImplementation(async (fn: (tx: typeof mocks.tx) => Promise<unknown>) => fn(mocks.tx))
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
   })
 
   it("returns 404 and writes nothing when the webhook is disabled", async () => {
@@ -633,5 +694,166 @@ describe("POST /api/public/webforms/[id]/webhook public path security", () => {
 
     expect(response.status).toBe(200)
     expect(mocks.transaction).toHaveBeenCalledTimes(2)
+  })
+
+  const signedPost = (body: string, headers: Record<string, string> = {}, contentType?: string) =>
+    POST(webhookRequest(body, { "x-crmfy-signature": sign(body), ...headers }, contentType), routeContext)
+
+  it("returns 404 for a form that is missing or disabled", async () => {
+    mocks.findWebhookIngestionWebform.mockResolvedValue(null)
+
+    const response = await signedPost("{}")
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: "Webhook not found or disabled" })
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it("tells a blocked sender to wait a minute when the limiter does not know the wait", async () => {
+    mocks.rateLimit.mockResolvedValue({ isAllowed: false })
+
+    const response = await signedPost("{}")
+
+    expect(response.headers.get("retry-after")).toBe("60")
+    expect(mocks.rateLimit).toHaveBeenCalledWith({
+      key: "webform-webhook:wf_1:127.0.0.1",
+      limit: 600,
+      windowSeconds: 600,
+      onError: "deny",
+    })
+  })
+
+  it("rejects a body over 256 KB before it checks the signature", async () => {
+    const response = await signedPost(JSON.stringify({ name: "a".repeat(256 * 1024) }))
+
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({ error: "Payload too large" })
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  // Kalit almashsa secret ochilmaydi: imzosiz rejimga tushib qolmasligi shart
+  it("accepts nothing when the stored secret cannot be decrypted", async () => {
+    const stored = encryptWebformWebhookSecret(WEBHOOK_SECRET)
+    vi.stubEnv("SESSION_SECRET", "another-test-session-secret")
+    vi.stubEnv("CHANNEL_ENCRYPTION_KEY", "")
+    mocks.findWebhookIngestionWebform.mockResolvedValue({ ...webform, webhookSecret: stored })
+
+    const response = await signedPost(JSON.stringify({ name: "Ali" }))
+
+    expect(response.status).toBe(500)
+    expect(await response.json()).toEqual({ error: "Submission failed" })
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["broken JSON", "{", "application/json"],
+    ["a JSON array", "[]", "application/json"],
+    ["nested values", '{"client":{"name":"Ali"}}', "application/json"],
+    ["a broken multipart body", "not multipart", "multipart/form-data; boundary=x"],
+  ])("rejects %s", async (_label, body, contentType) => {
+    const response = await signedPost(body, {}, contentType)
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: "Invalid payload. Send flat JSON or form-data values." })
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it("reads multipart text values and ignores files", async () => {
+    const form = new FormData()
+    form.set("name", "Ali")
+    form.set("telefon", "+998901234567")
+    form.set("cv", new File(["data"], "cv.txt", { type: "text/plain" }))
+    const encoded = new Response(form)
+    const body = await encoded.text()
+
+    const response = await signedPost(body, {}, encoded.headers.get("content-type") ?? "")
+
+    expect(response.status).toBe(200)
+    expect(mocks.tx.lead.create.mock.calls[0]?.[0].data).toMatchObject({ name: "Ali", phone: "+998901234567" })
+    expect(mocks.tx.webformSubmission.create.mock.calls[0]?.[0].data.payloadJson).toEqual({
+      name: "Ali",
+      telefon: "+998901234567",
+    })
+  })
+
+  it("reads a body without a content type as JSON", async () => {
+    const body = JSON.stringify({ name: "Ali" })
+    const request = webhookRequest(body, { "x-crmfy-signature": sign(body) })
+    request.headers.delete("content-type")
+
+    expect((await POST(request, routeContext)).status).toBe(200)
+  })
+
+  it("answers a honeypot bot with success but stores nothing", async () => {
+    const response = await signedPost(JSON.stringify({ name: "Bot", _hp_: "x" }), { "x-crmfy-webhook-id": "delivery-3" })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ success: true })
+    expect(mocks.redisSet).not.toHaveBeenCalled()
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it.each(["a b", "a".repeat(201)])("rejects the delivery id %j", async (deliveryId) => {
+    const response = await signedPost(JSON.stringify({ name: "Ali" }), { "x-crmfy-webhook-id": deliveryId })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toEqual({ error: "Invalid X-CRMFY-Webhook-Id header" })
+    expect(mocks.transaction).not.toHaveBeenCalled()
+  })
+
+  it("keeps the delivery id after the lead is saved", async () => {
+    const response = await signedPost(JSON.stringify({ name: "Ali" }), { "x-crmfy-webhook-id": "delivery-4" })
+
+    expect(response.status).toBe(200)
+    expect(mocks.redisSet).toHaveBeenCalledTimes(1)
+    expect(mocks.redisDel).not.toHaveBeenCalled()
+  })
+
+  it("still saves the lead when Redis is down, and frees nothing it did not claim", async () => {
+    mocks.redisSet.mockRejectedValue(new Error("redis down"))
+    const headers = { "x-crmfy-webhook-id": "delivery-5" }
+
+    expect((await signedPost(JSON.stringify({ name: "Ali" }), headers)).status).toBe(200)
+
+    mocks.transaction.mockRejectedValue(new Error("db down"))
+    expect((await signedPost(JSON.stringify({ name: "Ali" }), headers)).status).toBe(500)
+    expect(mocks.redisDel).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [{ telefon: 998901234567 }, { name: "Webhook lid", phone: "+998901234567" }],
+    [{ name: " ", first_name: "Ali", tel: "" }, { name: "Ali", phone: null }],
+    [{ last_name: "Valiyev", mail: " Ali@Example.com " }, { name: "Valiyev", email: "ali@example.com" }],
+    [{ name: true, email: null }, { name: "Webhook lid", email: null }],
+  ])("maps %o to lead fields", async (payload, expected) => {
+    await signedPost(JSON.stringify(payload))
+
+    expect(mocks.tx.lead.create.mock.calls[0]?.[0].data).toMatchObject(expected)
+  })
+
+  it("creates the lead without an owner when the workspace has no admin", async () => {
+    mocks.tx.workspaceMember.findFirst.mockResolvedValue(null)
+
+    expect((await signedPost(JSON.stringify({ name: "Ali" }))).status).toBe(200)
+    expect(mocks.tx.lead.create.mock.calls[0]?.[0].data).not.toHaveProperty("ownerId")
+  })
+
+  it("leaves a first-column lead to the round-robin in centralized mode", async () => {
+    mocks.workspaceFindUnique.mockResolvedValue({ inboxRoutingMode: "centralized" })
+    mocks.findWebhookIngestionWebform.mockResolvedValue({
+      ...webform,
+      pipeline: { entityType: "leads", deletedAt: null },
+      stage: null,
+      webhookSecret: encryptWebformWebhookSecret(WEBHOOK_SECRET),
+    })
+
+    await signedPost(JSON.stringify({ name: "Ali" }))
+
+    expect(mocks.tx.workspaceMember.findFirst).not.toHaveBeenCalled()
+    expect(mocks.tx.lead.create.mock.calls[0]?.[0].data).toMatchObject({ status: "UNASSIGNED" })
+    expect(mocks.enqueueWebformSideEffectsOutbox).toHaveBeenCalledWith(
+      mocks.tx,
+      expect.objectContaining({ leadStatus: "UNASSIGNED", dealId: null, source: "webhook" })
+    )
   })
 })

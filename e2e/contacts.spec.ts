@@ -45,9 +45,9 @@ test.describe('Contacts Authenticated Flow', () => {
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText('Yangi kontakt')).toBeVisible()
-    await expect(dialog.getByPlaceholder(/^John$/)).toBeVisible()
-    await expect(dialog.getByPlaceholder(/^Doe$/)).toBeVisible()
-    await expect(dialog.getByPlaceholder(/^\+1234567890$/)).toBeVisible()
+    await expect(dialog.getByLabel('Ism', { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('Familya', { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('Telefon', { exact: true })).toBeVisible()
   })
 
   test('should create a new contact', async ({ page }) => {
@@ -61,10 +61,10 @@ test.describe('Contacts Authenticated Flow', () => {
     const email = `playwright-${uniqueSuffix}@example.com`
     const dialog = page.getByRole('dialog')
 
-    await dialog.getByPlaceholder(/^John$/).fill(firstName)
-    await dialog.getByPlaceholder(/^Doe$/).fill(lastName)
-    await dialog.getByPlaceholder(/^john@example\.com$/).fill(email)
-    await dialog.getByPlaceholder(/^\+1234567890$/).fill(`+99890${uniqueSuffix.slice(-7)}`)
+    await dialog.getByLabel('Ism', { exact: true }).fill(firstName)
+    await dialog.getByLabel('Familya', { exact: true }).fill(lastName)
+    await dialog.getByLabel('Elektron pochta', { exact: true }).fill(email)
+    await dialog.getByLabel('Telefon', { exact: true }).fill(`+99890${uniqueSuffix.slice(-7)}`)
 
     const createResponsePromise = page.waitForResponse((response) => {
       return response.url().includes('/api/contacts') && response.request().method() === 'POST'
@@ -97,8 +97,8 @@ test.describe('Contacts Authenticated Flow', () => {
     const lastName = 'Contact'
     const dialog = page.getByRole('dialog')
 
-    await dialog.getByPlaceholder(/^John$/).fill(firstName)
-    await dialog.getByPlaceholder(/^Doe$/).fill(lastName)
+    await dialog.getByLabel('Ism', { exact: true }).fill(firstName)
+    await dialog.getByLabel('Familya', { exact: true }).fill(lastName)
     const createResponsePromise = page.waitForResponse((response) => {
       return response.url().includes('/api/contacts') && response.request().method() === 'POST'
     })
