@@ -3,15 +3,25 @@ import path from 'path'
 
 export default defineConfig({
   test: {
-    environment: 'node',
     globals: true,
     setupFiles: ['./vitest.setup.ts'],
-    environmentMatchGlobs: [
-      ['components/**/*.test.ts', 'jsdom'],
-      ['components/**/*.test.tsx', 'jsdom'],
-      ['app/**/*.test.tsx', 'jsdom'],
+    // Keep `include` only here: a root `include` is merged into every project and would run files twice.
+    projects: [
+      {
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['lib/**/*.test.ts', 'app/**/*.test.ts', 'scripts/**/*.test.ts'],
+        },
+      },
+      {
+        test: {
+          name: 'jsdom',
+          environment: 'jsdom',
+          include: ['components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.tsx'],
+        },
+      },
     ],
-    include: ['lib/**/*.test.ts', 'components/**/*.test.ts', 'components/**/*.test.tsx', 'app/**/*.test.ts', 'app/**/*.test.tsx', 'scripts/**/*.test.ts'],
     exclude: [
       'node_modules/**',
       '.next/**',
@@ -77,10 +87,10 @@ export default defineConfig({
     },
   },
   resolve: {
-    // telegram-service o'z node_modules'iga ega bo'lsa ham testlar bitta `telegram` nusxasini ishlatsin.
-    dedupe: ['telegram', 'big-integer'],
+    // telegram-service o'z node_modules'iga ega bo'lsa ham testlar bitta nusxani ishlatsin (vi.mock ham shunga tayanadi).
+    dedupe: ['telegram', 'big-integer', '@aws-sdk/client-s3'],
     alias: {
-      '@': path.resolve(__dirname, './'),
+      '@': path.resolve(import.meta.dirname, './'),
     },
   },
 })

@@ -64,6 +64,8 @@ export interface DelayedResumeContext {
   dealId: string
   stageId: string
   event: AppEvent
+  /** Kutishdan oldin robotni ishga tushirgan suhbat */
+  conversationId?: string
 }
 
 export type AutomationContext =
@@ -88,22 +90,34 @@ export interface AutomationRuleRecord {
   enabled: boolean
 }
 
-export interface TimeBasedAutomationJob {
+export interface StageTimerJob {
+  kind?: undefined
   workspaceId: string
   dealId: string
   ruleId: string
   stageId: string
   afterMinutes: number
   /**
-   * Job rejalashtirilgandagi Deal.stageChangedAt (ISO) va AutomationRule.updatedAt (ISO).
+   * Job rejalashtirilgandagi Deal.stageChangedAt (ISO).
    * Eski (maydonsiz) joblar navbatda qolgan bo'lishi mumkin — runtime'da tekshiriladi.
    */
   stageChangedAt?: string
-  ruleUpdatedAt?: string
   /** Rejalashtirgan eventning avtomatlashtirish zanjiri chuqurligi */
   automationDepth?: number
   [key: string]: string | number | undefined
 }
+
+export interface ChatTimeoutJob {
+  kind: "chat_timeout"
+  workspaceId: string
+  ruleId: string
+  conversationId: string
+  /** Navbatga qo'yilgandagi Conversation.slaBreachAt (ISO): javob berilsa yoki yangi xabar kelsa o'zgaradi */
+  slaBreachAt: string
+  [key: string]: string
+}
+
+export type TimeBasedAutomationJob = StageTimerJob | ChatTimeoutJob
 
 export interface DelayedAutomationJob {
   workspaceId: string
@@ -116,6 +130,8 @@ export interface DelayedAutomationJob {
   idempotencyKey: string
   /** Rejalashtirilgandagi Deal.stageChangedAt (ISO); eski joblarda bo'lmasligi mumkin */
   expectedStageChangedAt?: string
+  /** Robotni ishga tushirgan suhbat (xabar/qo'ng'iroq/chat triggerlarida) */
+  conversationId?: string
   /** Kechiktirilgan davom ettirish uchun zanjir metama'lumoti (rekursiya himoyasi) */
   automationDepth?: number
   originRuleId?: string

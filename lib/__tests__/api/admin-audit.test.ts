@@ -95,4 +95,26 @@ describe('Admin audit route', () => {
     expect(data.total).toBe(1)
     expect(data.logs[0].payload.secret).toBe('[REDACTED]')
   }, 15_000)
+
+  it('matches dotted action names and exports that were stored as READ', async () => {
+    const { prisma } = await import('@/lib/server/db')
+    const { GET } = await import('@/app/api/admin/audit/route')
+
+    await GET(new NextRequest('http://localhost:3000/api/admin/audit?action=CREATE'))
+    expect(prisma.auditLog.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: 'ws-1',
+          OR: [{ action: 'CREATE' }, { action: { endsWith: '.CREATE', mode: 'insensitive' } }],
+        },
+      })
+    )
+
+    await GET(new NextRequest('http://localhost:3000/api/admin/audit?action=EXPORT'))
+    expect(prisma.auditLog.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: expect.arrayContaining([{ action: 'EXPORT' }, { action: 'READ' }]) }),
+      })
+    )
+  })
 })

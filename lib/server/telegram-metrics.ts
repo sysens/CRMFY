@@ -6,10 +6,13 @@
  * - Media download counts
  * - Auth success/failure rates
  * - Response times
- * - Active connections
+ *
+ * The worker sends and receives, the web process serves the endpoint: the numbers live in Redis.
  */
 
 import { logger } from "./logger"
+import { redis } from "./redis"
+import { withTelegramPrefix } from "./telegram/config/channels"
 
 interface Histogram {
   sum: number
@@ -17,93 +20,75 @@ interface Histogram {
   buckets: Map<number, number>
 }
 
+/** Hash of "<counter|sum|count|bucket limit>|<metric name>|<labels>" -> number */
+const METRICS_KEY = withTelegramPrefix("telegram:metrics")
+const HISTOGRAM_BUCKETS = [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, Infinity]
+const ADD_SCRIPT =
+  "for i = 1, #ARGV, 2 do redis.call('hincrbyfloat', KEYS[1], ARGV[i], ARGV[i + 1]) end"
+const READ_SCRIPT = "return redis.call('hgetall', KEYS[1])"
+
 class TelegramMetrics {
-  private counters: Map<string, Map<string, number>> = new Map()
-  private histograms: Map<string, Map<string, Histogram>> = new Map()
-  private gauges: Map<string, Map<string, number>> = new Map()
-  private metricTouchedAt: Map<string, number> = new Map()
-  private cleanupInterval: NodeJS.Timeout | null = null
-
-  private readonly METRIC_TTL_MS = 24 * 60 * 60 * 1000
-  private readonly METRIC_CLEANUP_INTERVAL_MS = 10 * 60 * 1000
-  private readonly MAX_METRIC_KEYS = 5000
-
-  constructor() {
-    this.cleanupInterval = setInterval(() => this.cleanupStale(), this.METRIC_CLEANUP_INTERVAL_MS)
-    this.cleanupInterval.unref?.()
-  }
-
   // Counter: Increment only
   incrementCounter(name: string, labels: Record<string, string> = {}, value: number = 1) {
-    const safeName = this.sanitizeMetricName(name)
-    const key = this.getLabelKey(labels)
-    
-    if (!this.counters.has(safeName)) {
-      this.counters.set(safeName, new Map())
-    }
-    
-    const counter = this.counters.get(safeName)!
-    const current = counter.get(key) || 0
-    counter.set(key, current + value)
-    this.touchMetric(safeName, key)
-  }
-
-  // Gauge: Set to specific value
-  setGauge(name: string, value: number, labels: Record<string, string> = {}) {
-    const safeName = this.sanitizeMetricName(name)
-    const key = this.getLabelKey(labels)
-    
-    if (!this.gauges.has(safeName)) {
-      this.gauges.set(safeName, new Map())
-    }
-    
-    this.gauges.get(safeName)!.set(key, value)
-    this.touchMetric(safeName, key)
+    void this.add([[`counter|${this.getSeriesKey(name, labels)}`, value]])
   }
 
   // Histogram: Track distribution of values
   observeHistogram(name: string, value: number, labels: Record<string, string> = {}) {
-    const safeName = this.sanitizeMetricName(name)
-    const key = this.getLabelKey(labels)
-    
-    if (!this.histograms.has(safeName)) {
-      this.histograms.set(safeName, new Map())
+    const series = this.getSeriesKey(name, labels)
+    void this.add([
+      [`sum|${series}`, value],
+      [`count|${series}`, 1],
+      ...HISTOGRAM_BUCKETS.filter((bucket) => value <= bucket).map(
+        (bucket): [string, number] => [`${bucket}|${series}`, 1]
+      ),
+    ])
+  }
+
+  private async add(increments: Array<[field: string, value: number]>) {
+    try {
+      await redis.eval(ADD_SCRIPT, [METRICS_KEY], increments.flat().map(String))
+    } catch (error) {
+      logger.warn({ err: error }, 'Telegram metrics were not saved')
     }
-    
-    const histograms = this.histograms.get(safeName)!
-    let histogram = histograms.get(key)
-    
-    if (!histogram) {
-      histogram = {
+  }
+
+  private async load() {
+    const counters = new Map<string, Map<string, number>>()
+    const histograms = new Map<string, Map<string, Histogram>>()
+    const entries = (await redis.eval(READ_SCRIPT, [METRICS_KEY], [])) as string[]
+
+    for (let i = 0; i < entries.length; i += 2) {
+      const [kind, name, labels] = entries[i].split('|')
+      const value = Number(entries[i + 1])
+
+      if (kind === 'counter') {
+        const series = counters.get(name) ?? new Map<string, number>()
+        counters.set(name, series.set(labels, value))
+        continue
+      }
+
+      const series = histograms.get(name) ?? new Map<string, Histogram>()
+      const histogram: Histogram = series.get(labels) ?? {
         sum: 0,
         count: 0,
-        buckets: new Map([
-          [0.005, 0], [0.01, 0], [0.025, 0], [0.05, 0],
-          [0.1, 0], [0.25, 0], [0.5, 0], [1, 0],
-          [2.5, 0], [5, 0], [10, 0], [Infinity, 0]
-        ])
+        buckets: new Map(HISTOGRAM_BUCKETS.map((bucket): [number, number] => [bucket, 0])),
       }
-      histograms.set(key, histogram)
+      if (kind === 'sum' || kind === 'count') histogram[kind] = value
+      else histogram.buckets.set(Number(kind), value)
+      histograms.set(name, series.set(labels, histogram))
     }
-    
-    histogram.sum += value
-    histogram.count++
-    
-    // Update buckets
-    for (const [bucket] of histogram.buckets) {
-      if (value <= bucket) {
-        histogram.buckets.set(bucket, (histogram.buckets.get(bucket) || 0) + 1)
-      }
-    }
-    this.touchMetric(safeName, key)
+
+    return { counters, histograms }
   }
 
   // Get metrics in Prometheus format
-  getMetrics(): string {
+  async getMetrics(): Promise<string> {
+    const { counters, histograms } = await this.load()
     const lines: string[] = []
-    
+
     // Counters
-    for (const [name, labelMap] of this.counters) {
+    for (const [name, labelMap] of counters) {
       lines.push(`# HELP ${name} Total count`)
       lines.push(`# TYPE ${name} counter`)
       for (const [labels, value] of labelMap) {
@@ -111,17 +96,8 @@ class TelegramMetrics {
       }
     }
     
-    // Gauges
-    for (const [name, labelMap] of this.gauges) {
-      lines.push(`# HELP ${name} Current value`)
-      lines.push(`# TYPE ${name} gauge`)
-      for (const [labels, value] of labelMap) {
-        lines.push(`${name}${labels} ${value}`)
-      }
-    }
-    
     // Histograms
-    for (const [name, labelMap] of this.histograms) {
+    for (const [name, labelMap] of histograms) {
       lines.push(`# HELP ${name} Response time distribution`)
       lines.push(`# TYPE ${name} histogram`)
       
@@ -142,22 +118,17 @@ class TelegramMetrics {
   }
 
   // Get metrics as JSON (for debugging)
-  getMetricsJSON() {
+  async getMetricsJSON() {
+    const { counters, histograms } = await this.load()
     return {
       counters: Object.fromEntries(
-        Array.from(this.counters.entries()).map(([name, map]) => [
-          name,
-          Object.fromEntries(map)
-        ])
-      ),
-      gauges: Object.fromEntries(
-        Array.from(this.gauges.entries()).map(([name, map]) => [
+        Array.from(counters.entries()).map(([name, map]) => [
           name,
           Object.fromEntries(map)
         ])
       ),
       histograms: Object.fromEntries(
-        Array.from(this.histograms.entries()).map(([name, map]) => [
+        Array.from(histograms.entries()).map(([name, map]) => [
           name,
           Object.fromEntries(
             Array.from(map.entries()).map(([key, hist]) => [
@@ -175,12 +146,8 @@ class TelegramMetrics {
     }
   }
 
-  // Reset all metrics (for testing)
-  reset() {
-    this.counters.clear()
-    this.gauges.clear()
-    this.histograms.clear()
-    this.metricTouchedAt.clear()
+  private getSeriesKey(name: string, labels: Record<string, string>): string {
+    return `${this.sanitizeMetricName(name)}|${this.getLabelKey(labels)}`
   }
 
   private getLabelKey(labels: Record<string, string>): string {
@@ -223,41 +190,6 @@ class TelegramMetrics {
     return Object.fromEntries(
       Object.entries(labels).map(([k, v]) => [this.sanitizeLabelKey(k), this.sanitizeLabelValue(v)])
     )
-  }
-
-  private touchMetric(name: string, labelKey: string) {
-    const key = `${name}|${labelKey}`
-    this.metricTouchedAt.set(key, Date.now())
-    if (this.metricTouchedAt.size > this.MAX_METRIC_KEYS) {
-      this.cleanupStale(true)
-    }
-  }
-
-  private cleanupStale(force: boolean = false) {
-    const now = Date.now()
-    for (const [key, touchedAt] of this.metricTouchedAt.entries()) {
-      if (force || now - touchedAt > this.METRIC_TTL_MS) {
-        this.metricTouchedAt.delete(key)
-        const [name, labelKey] = key.split('|')
-        this.counters.get(name)?.delete(labelKey)
-        this.gauges.get(name)?.delete(labelKey)
-        this.histograms.get(name)?.delete(labelKey)
-      }
-    }
-    if (this.metricTouchedAt.size > this.MAX_METRIC_KEYS) {
-      const entries = Array.from(this.metricTouchedAt.entries()).sort((a, b) => a[1] - b[1])
-      const toRemove = this.metricTouchedAt.size - this.MAX_METRIC_KEYS
-      for (let i = 0; i < toRemove; i++) {
-        const key = entries[i]?.[0]
-        if (key) {
-          this.metricTouchedAt.delete(key)
-          const [name, labelKey] = key.split('|')
-          this.counters.get(name)?.delete(labelKey)
-          this.gauges.get(name)?.delete(labelKey)
-          this.histograms.get(name)?.delete(labelKey)
-        }
-      }
-    }
   }
 }
 
@@ -303,14 +235,6 @@ export function trackResponseTime(operation: string, durationSeconds: number, su
     operation,
     status: success ? 'success' : 'failed'
   })
-}
-
-export function setActiveConnections(count: number) {
-  telegramMetrics.setGauge('telegram_active_connections', count)
-}
-
-export function setIdleConnections(count: number) {
-  telegramMetrics.setGauge('telegram_idle_connections', count)
 }
 
 // Middleware for tracking request duration

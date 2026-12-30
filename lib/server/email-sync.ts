@@ -1,3 +1,4 @@
+import type { Readable } from "node:stream"
 import Imap from "imap"
 import { simpleParser } from "mailparser"
 import { prisma } from "./db"
@@ -75,7 +76,7 @@ export async function syncEmail(channelAccountId: string) {
             })
 
             msg.on("body", (stream) => {
-              simpleParser(stream, async (err, parsed) => {
+              simpleParser(stream as Readable, async (err, parsed) => {
                 if (err) return
                 
                 const fromAddress = parsed.from?.value[0].address

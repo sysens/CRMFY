@@ -41,6 +41,15 @@ describe("mergeRefreshedFirstPage", () => {
     expect(merged.map((item) => item.id)).toEqual(["a", "b", "realtime", "older-page"])
   })
 
+  it("keeps the known online status when the background refresh does not ask for it", () => {
+    const online = { ...conversation("a", "2026-10-02T10:05:00.000Z"), contactStatus: { online: true } } as unknown as Conversation
+
+    const [merged] = mergeRefreshedFirstPage([online], [conversation("a", "2026-10-02T10:06:00.000Z")], false)
+
+    expect(merged.contactStatus).toEqual({ online: true })
+    expect(merged.lastMessageAt).toBe("2026-10-02T10:06:00.000Z")
+  })
+
   it("drops everything missing when the refreshed page is the complete result", () => {
     const refreshed = [conversation("a", "2026-10-02T10:05:00.000Z")]
 

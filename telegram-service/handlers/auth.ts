@@ -9,6 +9,7 @@ import { toSafeError } from '../utils/error-handler'
 import { encrypt, decrypt } from '../utils/crypto'
 import { trackAuthAttempt } from '../utils/metrics'
 import { getTelegramClientOptions } from '../utils/client-options'
+import { connectClient } from '../utils/client-connection'
 import type { Redis } from 'ioredis'
 
 const ongoingAuthRequests = new Set<string>()
@@ -62,16 +63,27 @@ async function publishAuthResponse(publisher: Redis | null, data: AuthResponse) 
   await safeRedisPublish(publisher, telegramChannels.authResponse, JSON.stringify(data))
 }
 
+/** Also ends a successful login: the account's real client uses the same key and must be the only one online. */
 async function cleanupClient(sessionId: string) {
   const client = tempClients.get(sessionId)
   if (client) {
-    try {
-      await client.disconnect()
-    } catch {
-      logger.warn(`Failed to disconnect temp client for session ${sessionId}`)
-    }
     tempClients.delete(sessionId)
     tempClientTimestamps.delete(sessionId)
+    try {
+      await client.destroy()
+    } catch {
+      logger.warn(`Failed to close temp client for session ${sessionId}`)
+    }
+  }
+}
+
+/** For clients nobody else holds yet: a failed one would otherwise keep running unreferenced. */
+async function connectOrDiscard(client: TelegramClient): Promise<void> {
+  try {
+    await connectClient(client)
+  } catch (error) {
+    await client.destroy().catch(() => {})
+    throw error
   }
 }
 
@@ -90,7 +102,7 @@ async function handleCreateClient(sessionId: string): Promise<AuthResponse> {
   const session = new StringSession('')
   const client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
 
-  await client.connect()
+  await connectOrDiscard(client)
   tempClients.set(sessionId, client)
   tempClientTimestamps.set(sessionId, Date.now())
 
@@ -116,12 +128,13 @@ async function handleSendCode(sessionId: string, phone: string): Promise<AuthRes
   const timestamps = phoneSendCodeTimestamps.get(phone) || []
   const recent = timestamps.filter((ts) => now - ts <= PHONE_CODE_WINDOW_MS)
 
-  if (recent.length > 0 && now - recent[recent.length - 1] < MIN_CODE_INTERVAL_MS) {
-    throw new Error('TOO_MANY_REQUESTS_WAIT')
-  }
-
-  if (recent.length >= MAX_CODES_PER_WINDOW) {
-    throw new Error('TOO_MANY_REQUESTS')
+  // The CRM counts `seconds` down on the button, as it does for Telegram's own flood waits.
+  const nextCodeAt = Math.max(
+    recent.length > 0 ? recent[recent.length - 1] + MIN_CODE_INTERVAL_MS : 0,
+    recent.length >= MAX_CODES_PER_WINDOW ? recent[0] + PHONE_CODE_WINDOW_MS : 0
+  )
+  if (nextCodeAt > now) {
+    throw Object.assign(new Error('TOO_MANY_REQUESTS'), { seconds: Math.ceil((nextCodeAt - now) / 1000) })
   }
 
   recent.push(now)
@@ -186,8 +199,7 @@ async function handleSignIn(
     const encryptedSession = encrypt(sessionString)
     trackAuthAttempt(true)
 
-    tempClients.delete(sessionId)
-    tempClientTimestamps.delete(sessionId)
+    await cleanupClient(sessionId)
 
     return {
       sessionId,
@@ -235,7 +247,7 @@ async function handleSignIn2FA(
     const decryptedSession = decrypt(sessionString)
     const session = new StringSession(decryptedSession)
     client = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
-    await client.connect()
+    await connectOrDiscard(client)
     tempClients.set(sessionId, client)
     tempClientTimestamps.set(sessionId, Date.now())
   }
@@ -245,7 +257,7 @@ async function handleSignIn2FA(
   }
 
   if (!client.connected) {
-    await client.connect()
+    await connectClient(client)
   }
 
   const isAuthorized = await checkAuthorization(client)
@@ -256,8 +268,7 @@ async function handleSignIn2FA(
     const me = await client.getMe()
     trackAuthAttempt(true)
 
-    tempClients.delete(sessionId)
-    tempClientTimestamps.delete(sessionId)
+    await cleanupClient(sessionId)
 
     return {
       sessionId,
@@ -297,8 +308,7 @@ async function handleSignIn2FA(
     const me = await client.getMe()
     trackAuthAttempt(true)
 
-    tempClients.delete(sessionId)
-    tempClientTimestamps.delete(sessionId)
+    await cleanupClient(sessionId)
 
     return {
       sessionId,
@@ -320,7 +330,7 @@ async function handleSignIn2FA(
       const decryptedSession = decrypt(sessionString)
       const session = new StringSession(decryptedSession)
       const retryClient = new TelegramClient(session, API_ID, API_HASH, getTelegramClientOptions())
-      await retryClient.connect()
+      await connectOrDiscard(retryClient)
 
       try {
         const retryAuthorized = await retryClient.isUserAuthorized().catch(() => false)
@@ -330,8 +340,7 @@ async function handleSignIn2FA(
           const me = await retryClient.getMe()
           trackAuthAttempt(true)
 
-          tempClients.delete(sessionId)
-          tempClientTimestamps.delete(sessionId)
+          await cleanupClient(sessionId)
 
           return {
             sessionId,
@@ -352,8 +361,7 @@ async function handleSignIn2FA(
         const me = await retryClient.getMe()
         trackAuthAttempt(true)
 
-        tempClients.delete(sessionId)
-        tempClientTimestamps.delete(sessionId)
+        await cleanupClient(sessionId)
 
         return {
           sessionId,
@@ -371,7 +379,7 @@ async function handleSignIn2FA(
         logger.error(`Retry 2FA sign in failed for ${sessionId}`)
         throw retryError
       } finally {
-        await retryClient.disconnect().catch(() => {})
+        await retryClient.destroy().catch(() => {})
       }
     }
 
@@ -387,13 +395,22 @@ export async function performAuthAction(data: AuthRequestData): Promise<AuthResp
       return handleCreateClient(sessionId)
 
     case 'send-code':
-      return handleSendCode(sessionId, phone!)
+      // The CRM starts every code request with a new client. After a wrong code or password the
+      // client stays: the next try needs it.
+      return handleSendCode(sessionId, phone!).catch(async (error: unknown) => {
+        await cleanupClient(sessionId)
+        throw error
+      })
 
     case 'sign-in':
       return handleSignIn(sessionId, phone!, code!, data.phoneCodeHash!)
 
     case 'sign-in-2fa':
       return handleSignIn2FA(sessionId, password!, data.sessionString)
+
+    case 'cancel':
+      await cleanupClient(sessionId)
+      return { sessionId, success: true, action: 'cancelled' }
 
     default:
       throw new Error(`Unknown action: ${action}`)
@@ -418,8 +435,6 @@ export async function handleAuthRequest(publisher: Redis | null, data: AuthReque
     await publishAuthResponse(publisher, response)
   } catch (error) {
     logger.error(`Auth request error for ${sessionId} (${action}):`, error)
-
-    await cleanupClient(sessionId)
 
     const safeError = toSafeError(error)
 

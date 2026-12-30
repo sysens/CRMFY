@@ -123,6 +123,8 @@ function createPusher(): Pusher | null {
     secret,
     cluster,
     useTLS: true,
+    // Broadcasts are awaited inside user requests; without an answer the page falls back to polling.
+    timeout: 3_000,
   })
 }
 

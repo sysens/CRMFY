@@ -4,7 +4,7 @@
  * Qayta urinish taymerini boshqarish uchun custom hook
  */
 
-import { useState, useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 interface UseRetryTimerReturn {
   retryAfter: number
@@ -12,30 +12,24 @@ interface UseRetryTimerReturn {
 }
 
 export function useRetryTimer(): UseRetryTimerReturn {
-  const [retryAfter, setRetryAfter] = useState(0)
+  // Hisoblagich emas, tugash vaqti saqlanadi: fon tabida brauzer taymerni sekinlatsa ham qolgan vaqt to'g'ri chiqadi.
+  const [deadline, setDeadline] = useState(0)
+  const [now, setNow] = useState(0)
+  const retryAfter = Math.max(0, Math.ceil((deadline - now) / 1000))
+  const isWaiting = retryAfter > 0
+
+  const setRetryAfter = useCallback((seconds: number) => {
+    const current = Date.now()
+    setNow(current)
+    setDeadline(current + seconds * 1000)
+  }, [])
 
   useEffect(() => {
-    if (retryAfter <= 0 || typeof document === 'undefined') return
-    
-    let isPaused = false
-    
-    const handleVisibilityChange = () => {
-      isPaused = document.hidden
-    }
-    
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    
-    const timer = setInterval(() => {
-      if (!isPaused) {
-        setRetryAfter(prev => Math.max(0, prev - 1))
-      }
-    }, 1000)
-    
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [retryAfter])
+    if (!isWaiting) return
+
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [isWaiting])
 
   return {
     retryAfter,

@@ -5,9 +5,11 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateWorkspaceCache } from "@/lib/server/cache"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
-import { badRequest, conflict, forbidden, jsonSuccess } from "@/lib/server/responses"
+import { badRequest, conflict, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
 import { buildCurrencyWhere, buildWonDealWhere } from "@/lib/server/services/analytics/deal-outcome"
-import { getWorkspaceDefaultCurrency } from "@/lib/server/services/analytics/workspace-time-zone"
+import { storedDateRangeToUtc, toZonedWallClock } from "@/lib/server/services/analytics/time-zone"
+import { getWorkspaceDefaultCurrency, getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
+import { buildTargetChartData } from "@/lib/server/services/dashboard/target-stats"
 
 export const dynamic = "force-dynamic"
 
@@ -17,13 +19,17 @@ const upsertSalesTargetSchema = z.object({
   period: z.enum(PERIODS),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  targetAmount: z.number().positive().max(10_000_000_000),
+  /** Sentda saqlanadi: undan kichik summa 0 ga yaxlitlanib qolardi */
+  targetAmount: z.number().min(0.01).max(10_000_000_000),
+  /** Xodimning shaxsiy rejasi; berilmasa — butun kompaniya rejasi */
+  userId: z.string().trim().min(1).max(64).nullish(),
 })
 
 type SalesTargetPeriod = (typeof PERIODS)[number]
 
 type SalesTargetDto = {
   id: string
+  userId: string | null
   period: SalesTargetPeriod | string
   targetCents: number
   targetAmount: number
@@ -31,12 +37,6 @@ type SalesTargetDto = {
   endDate: string
   createdAt: string
   updatedAt: string
-}
-
-type SalesTargetChartPoint = {
-  date: string
-  actual: number
-  target: number
 }
 
 type SalesTargetPerformer = {
@@ -54,7 +54,7 @@ type SalesTargetOverview = {
   target: SalesTargetDto | null
   actualCents: number
   fulfillment: number
-  chartData: SalesTargetChartPoint[]
+  chartData: ReturnType<typeof buildTargetChartData>
   performers: SalesTargetPerformer[]
 }
 
@@ -100,6 +100,7 @@ function toDateInputValue(date: Date): string {
 
 function toDto(target: {
   id: string
+  userId: string | null
   period: string
   targetCents: number
   startDate: Date
@@ -109,6 +110,7 @@ function toDto(target: {
 }): SalesTargetDto {
   return {
     id: target.id,
+    userId: target.userId,
     period: target.period,
     targetCents: target.targetCents,
     targetAmount: target.targetCents / 100,
@@ -124,49 +126,19 @@ function formatRoleLabel(role: string, customRoleName?: string | null): string {
   return role === "admin" ? "Admin" : "Xodim"
 }
 
-function buildChartData(
-  target: { targetCents: number; startDate: Date; endDate: Date },
-  deals: { valueCents: number; closedAt: Date | null }[]
-): SalesTargetChartPoint[] {
-  const sortedDeals = [...deals]
-    .filter((deal): deal is { valueCents: number; closedAt: Date } => deal.closedAt instanceof Date)
-    .sort((a, b) => a.closedAt.getTime() - b.closedAt.getTime())
-
-  const pointCount = 6
-  const startTime = target.startDate.getTime()
-  const endTime = target.endDate.getTime()
-  const duration = Math.max(1, endTime - startTime)
-  let dealIndex = 0
-  let runningActualCents = 0
-
-  return Array.from({ length: pointCount }, (_, index) => {
-    const ratio = index / (pointCount - 1)
-    const pointTime = startTime + duration * ratio
-
-    while (dealIndex < sortedDeals.length && sortedDeals[dealIndex].closedAt.getTime() <= pointTime) {
-      runningActualCents += sortedDeals[dealIndex].valueCents
-      dealIndex += 1
-    }
-
-    return {
-      date: new Date(pointTime).toISOString(),
-      actual: Math.round(runningActualCents / 100),
-      target: Math.round((target.targetCents * ratio) / 100),
-    }
-  })
-}
-
 async function buildOverview(
   workspaceId: string,
   target: {
     id: string
+    userId: string | null
     period: string
     targetCents: number
     startDate: Date
     endDate: Date
     createdAt: Date
     updatedAt: Date
-  } | null
+  } | null,
+  timeZone: string
 ): Promise<SalesTargetOverview> {
   if (!target) {
     return { target: null, actualCents: 0, fulfillment: 0, chartData: [], performers: [] }
@@ -174,6 +146,7 @@ async function buildOverview(
 
   // Reja summasi workspace asosiy valyutasida — faqat shu valyutadagi bitimlar qo'shiladi
   const currency = await getWorkspaceDefaultCurrency(workspaceId)
+  const targetWindow = storedDateRangeToUtc(target.startDate, target.endDate, timeZone)
   const [members, deals, userTargets] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
@@ -189,7 +162,7 @@ async function buildOverview(
       where: {
         workspaceId,
         deletedAt: null,
-        closedAt: { gte: target.startDate, lte: target.endDate },
+        closedAt: { gte: targetWindow.startDate, lte: targetWindow.endDate },
         AND: [buildWonDealWhere(), buildCurrencyWhere(currency)],
       },
       select: { ownerId: true, valueCents: true, closedAt: true },
@@ -243,7 +216,7 @@ async function buildOverview(
     target: toDto(target),
     actualCents,
     fulfillment: target.targetCents > 0 ? (actualCents / target.targetCents) * 100 : 0,
-    chartData: buildChartData(target, deals),
+    chartData: buildTargetChartData({ targetCents: target.targetCents, ...targetWindow }, deals, timeZone, new Date()),
     performers,
   }
 }
@@ -252,23 +225,44 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   const blocked = await ensureWorkspaceManager(auth)
   if (blocked) return blocked
 
-  const targets = await prisma.salesTarget.findMany({
-    where: {
-      workspaceId: auth.workspace.id,
-      userId: null,
-    },
-    orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
-    take: 24,
-  })
+  const [targets, personalTargets, members, timeZone] = await Promise.all([
+    prisma.salesTarget.findMany({
+      where: {
+        workspaceId: auth.workspace.id,
+        userId: null,
+      },
+      orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+      take: 24,
+    }),
+    prisma.salesTarget.findMany({
+      where: {
+        workspaceId: auth.workspace.id,
+        userId: { not: null },
+      },
+      orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
+      take: 200,
+    }),
+    prisma.workspaceMember.findMany({
+      where: { workspaceId: auth.workspace.id },
+      select: { userId: true, user: { select: { name: true, email: true } } },
+      orderBy: { createdAt: "asc" },
+    }),
+    getWorkspaceTimeZone(auth.workspace.id),
+  ])
 
-  const now = new Date()
+  // Reja sanalari workspace kalendar kunlari sifatida saqlanadi
+  const now = toZonedWallClock(new Date(), timeZone)
   const overviewTarget =
     targets.find((target) => target.startDate.getTime() <= now.getTime() && target.endDate.getTime() >= now.getTime()) ??
     targets[0] ??
     null
-  const overview = await buildOverview(auth.workspace.id, overviewTarget)
+  const overview = await buildOverview(auth.workspace.id, overviewTarget, timeZone)
 
-  return jsonSuccess({ targets: targets.map(toDto), overview })
+  return jsonSuccess({
+    targets: [...targets, ...personalTargets].map(toDto),
+    members: members.map((member) => ({ userId: member.userId, name: member.user.name || member.user.email })),
+    overview,
+  })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -291,11 +285,20 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Tugash sanasi boshlanish sanasidan oldin bo'lishi mumkin emas")
   }
 
+  const userId = parsed.data.userId ?? null
+  if (userId) {
+    const member = await prisma.workspaceMember.findUnique({
+      where: { workspaceId_userId: { workspaceId: auth.workspace.id, userId } },
+      select: { id: true },
+    })
+    if (!member) return badRequest("Xodim ushbu workspace a'zosi emas")
+  }
+
   const targetCents = Math.round(parsed.data.targetAmount * 100)
   const exactTarget = await prisma.salesTarget.findFirst({
     where: {
       workspaceId: auth.workspace.id,
-      userId: null,
+      userId,
       period: parsed.data.period,
       startDate,
       endDate,
@@ -307,7 +310,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     : await prisma.salesTarget.findFirst({
         where: {
           workspaceId: auth.workspace.id,
-          userId: null,
+          userId,
           startDate: { lte: endDate },
           endDate: { gte: startDate },
         },
@@ -326,7 +329,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     : await prisma.salesTarget.create({
         data: {
           workspaceId: auth.workspace.id,
-          userId: null,
+          userId,
           period: parsed.data.period,
           startDate,
           endDate,
@@ -337,4 +340,19 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   await invalidateWorkspaceCache(auth.workspace.id)
 
   return jsonSuccess({ target: toDto(target) }, exactTarget ? 200 : 201)
+})
+
+export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
+  const blocked = await ensureWorkspaceManager(auth)
+  if (blocked) return blocked
+
+  const id = req.nextUrl.searchParams.get("id")
+  if (!id) return badRequest("Savdo rejasi ID kiritilmagan")
+
+  const { count } = await prisma.salesTarget.deleteMany({ where: { id, workspaceId: auth.workspace.id } })
+  if (count === 0) return notFound("Savdo rejasi topilmadi")
+
+  await invalidateWorkspaceCache(auth.workspace.id)
+
+  return jsonSuccess({ success: true })
 })

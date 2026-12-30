@@ -8,11 +8,12 @@
 'use client'
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import useSWR from 'swr'
 import { Card } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { api } from '@/lib/client/api'
 import { cn } from '@/lib/utils'
-import { ME_SWR_KEY } from '@/lib/client/hooks/use-workspace-settings'
 
 // Hooks
 import { useTaskColumns } from './hooks/useTaskColumns'
@@ -22,10 +23,12 @@ import { useTaskActions } from './hooks/useTaskActions'
 import { useDoneTasks } from './hooks/useDoneTasks'
 import { useBulkActions } from './hooks/useBulkActions'
 import { useTaskCustomStages } from './hooks/useTaskCustomStages'
+import { useTaskPermissions } from './hooks/useTaskPermissions'
 import { KEYBOARD_SHORTCUTS } from './constants'
-import type { TaskView } from './types'
+import type { Task, TaskView } from './types'
 
 // Components
+import { TaskCard } from './TaskCard'
 import { TaskHeader } from './components/TaskHeader'
 import { BulkActionsBar } from './components/BulkActionsBar'
 import { TaskCreateForm } from './components/TaskCreateForm'
@@ -35,18 +38,8 @@ import { TaskErrorBoundary } from './components/TaskErrorBoundary'
 import { TaskColumnsSkeletonLoader } from './components/TaskColumnSkeleton'
 import { ConfirmDialog } from './components/ConfirmDialog'
 
-const meFetcher = (url: string) =>
-  fetch(url, { credentials: 'include' }).then((res) =>
-    res.ok ? res.json() : Promise.reject(new Error('Not ok'))
-  )
-
-/** Joriy foydalanuvchi id'si (`/api/me` SWR kaliti boshqa hook'lar bilan bo'lishiladi) */
-function useCurrentUserId(): string | null {
-  const { data } = useSWR<{ user?: { id?: string } }>(ME_SWR_KEY, meFetcher, { revalidateOnFocus: false })
-  return data?.user?.id ?? null
-}
-
 const TasksPageInner = () => {
+  const router = useRouter()
   const searchParams = useSearchParams()
   const highlightId = searchParams?.get('id') ?? null
   const tzOffsetMinutes = useMemo(() => new Date().getTimezoneOffset(), [])
@@ -62,17 +55,40 @@ const TasksPageInner = () => {
     columns,
     setColumns,
     loading,
+    firstLoading,
     error,
+    truncated,
     loadColumns,
+    loadMoreTasks,
+    loadingMoreColumnId,
     tasksById,
     findColumnId,
   } = useTaskColumns({ view, tzOffsetMinutes, customStages })
 
-  const { doneTasks, loadingDone, hasMoreDone, loadDoneTasks, loadMoreDoneTasks } = useDoneTasks(tzOffsetMinutes)
+  const { doneTasks, loadingDone, doneError, hasMoreDone, loadDoneTasks, loadMoreDoneTasks } = useDoneTasks(tzOffsetMinutes)
 
   const { form, setForm, saving, handleCreate, resetForm } = useTaskForm()
 
-  const currentUserId = useCurrentUserId()
+  const { currentUserId, canDelete, canEdit } = useTaskPermissions()
+  const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
+
+  // Havoladagi vazifa taxtada bo'lmasa (bajarilgan, uzoq muddatli yoki hali yuklanmagan) alohida olinadi
+  const linkedTaskId = highlightId && !firstLoading && !tasksById.has(highlightId) ? highlightId : null
+  // Manzildan olib tashlanadi: aks holda o'sha bildirishnoma yana bosilganda manzil o'zgarmay, vazifa ochilmasdi
+  const closeLinkedTask = () => router.replace('/tasks', { scroll: false })
+  const {
+    data: linked,
+    error: linkedError,
+    mutate: reloadLinkedTask,
+  } = useSWR<{ task: Task }, Error>(
+    linkedTaskId ? `/api/tasks/${encodeURIComponent(linkedTaskId)}` : null,
+    (url: string) => api.request<{ task: Task }>(url),
+    { revalidateOnFocus: false, shouldRetryOnError: false }
+  )
+  const reloadAfterAction = useCallback(async () => {
+    await Promise.all([loadColumns(), reloadLinkedTask()])
+  }, [loadColumns, reloadLinkedTask])
+
   const {
     filterText,
     setFilterText,
@@ -82,7 +98,7 @@ const TasksPageInner = () => {
     filteredDoneTasks,
   } = useTaskFilters(columns, doneTasks, currentUserId)
   const { handleCompleteToggle, handleDelete, handleUpdate } = useTaskActions({
-    loadColumns,
+    loadColumns: reloadAfterAction,
     loadDoneTasks,
     showDone,
   })
@@ -133,8 +149,8 @@ const TasksPageInner = () => {
         })
       }
       
-      // Escape: Formalarni yopish
-      if (e.key === KEYBOARD_SHORTCUTS.CANCEL) {
+      // Escape: Formalarni yopish (ochiq menyu yoki dialog Escape'ni o'zi ishlatgan bo'lsa — tegilmaydi)
+      if (e.key === KEYBOARD_SHORTCUTS.CANCEL && !e.defaultPrevented) {
         if (showCreate) {
           setShowCreate(false)
           resetForm()
@@ -151,27 +167,42 @@ const TasksPageInner = () => {
     }
   }, [showCreate, selectedTaskIds.length, resetForm, setSelectedTaskIds, loadDoneTasks])
 
-  // Computed values
-  const totalTasks = filteredColumns.reduce((sum, c) => sum + c.tasks.length, 0)
+  // Filtr yoqilganda faqat topilganlar, aks holda hali yuklanmaganlar ham sanaladi
+  const totalTasks = filteredColumns.reduce(
+    (sum, c) => sum + c.tasks.length + (filteredColumns === columns ? c.unloadedCount ?? 0 : 0),
+    0
+  )
 
   // Handlers
-  const handleViewChange = useCallback((nextView: TaskView) => {
+  const handleViewChange = (nextView: TaskView) => {
     setSelectedTaskIds([])
     setView(nextView)
-  }, [setSelectedTaskIds])
+  }
 
-  const handleCreateSubmit = useCallback(async (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     await handleCreate(e, async () => {
       setShowCreate(false)
       await loadColumns()
     })
-  }, [handleCreate, loadColumns])
+  }
+
+  const confirmDelete = async (task: Task) => {
+    if ((await handleDelete(task)) && task.id === highlightId) closeLinkedTask()
+  }
+
+  // Umumiy amal bitta ruxsatsiz vazifa uchun ham butunlay rad etiladi
+  const canSelected = (allowed: (task: Task) => boolean) =>
+    selectedTaskIds.every((id) => {
+      const task = tasksById.get(id)
+      return task !== undefined && allowed(task)
+    })
 
   return (
     <Card
       className={cn(
         'h-full flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-neutral-50/60 dark:bg-neutral-900/60 pt-0 shadow-sm backdrop-blur-xl',
-        showCreate ? 'overflow-visible' : 'overflow-hidden'
+        // Past ekranda taxta va bajarilganlar ro'yxati sig'masa, sahifa aylanadi
+        showCreate ? 'overflow-visible' : 'overflow-y-auto'
       )}
     >
       <TaskHeader
@@ -198,11 +229,17 @@ const TasksPageInner = () => {
         </div>
       )}
 
+      {truncated && !loading && (
+        <div role="status" className="px-4 py-2 text-xs text-neutral-500 dark:text-neutral-400 border-b border-border/70">
+          Bu oraliqda vazifalar juda ko&apos;p: faqat muddati eng erta bo&apos;lganlari ko&apos;rsatildi.
+        </div>
+      )}
+
       <BulkActionsBar
         selectedCount={selectedTaskIds.length}
         isBulkLoading={isBulkLoading}
-        onBulkComplete={handleBulkComplete}
-        onBulkDelete={handleBulkDelete}
+        onBulkComplete={canSelected(canEdit) ? handleBulkComplete : undefined}
+        onBulkDelete={canSelected(canDelete) ? handleBulkDelete : undefined}
         onClearSelection={() => setSelectedTaskIds([])}
       />
 
@@ -219,16 +256,50 @@ const TasksPageInner = () => {
         />
       )}
 
-      {loading ? (
+      {linkedTaskId && (linked || linkedError) ? (
+        <section aria-label="Havoladagi vazifa" className="shrink-0 border-b border-border/70 px-4 py-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">Havoladagi vazifa</h3>
+            <Button variant="ghost" size="sm" onClick={closeLinkedTask}>
+              Yopish
+            </Button>
+          </div>
+          {linked ? (
+            <div className="max-h-[50vh] max-w-sm overflow-y-auto">
+              <TaskCard
+                task={linked.task}
+                isHighlighted
+                onCompleteToggle={canEdit(linked.task) ? handleCompleteToggle : undefined}
+                onDelete={canDelete(linked.task) ? setTaskToDelete : undefined}
+                onUpdate={canEdit(linked.task) ? handleUpdate : undefined}
+              />
+            </div>
+          ) : (
+            <p role="alert" className="text-sm text-destructive">
+              {linkedError?.message}
+            </p>
+          )}
+        </section>
+      ) : null}
+
+      {firstLoading ? (
         <TaskColumnsSkeletonLoader view={view} />
       ) : (
         <TaskColumns
           columns={filteredColumns}
+          allColumns={columns}
+          // Yuklash xatosida ekranda oldingi ko'rinish ustunlari qolishi mumkin — ular kunlik tartib ustiga yozilmasin
+          layoutEditable={view === 'day' && !error}
+          onRenameCustomStage={addCustomStage}
+          loadingMoreColumnId={loadingMoreColumnId}
+          onLoadMore={(columnId) => void loadMoreTasks(columnId)}
           setColumns={setColumns}
           tasksById={tasksById}
           findColumnId={findColumnId}
           onCompleteToggle={handleCompleteToggle}
-          onDelete={handleDelete}
+          onDelete={setTaskToDelete}
+          canDelete={canDelete}
+          canEdit={canEdit}
           onUpdate={handleUpdate}
           selectedTaskIds={selectedTaskIds}
           onSelectToggle={toggleTaskSelection}
@@ -241,21 +312,40 @@ const TasksPageInner = () => {
         <TaskDoneList
           tasks={filteredDoneTasks}
           loading={loadingDone}
+          error={doneError}
+          onRetry={() => void loadDoneTasks()}
           hasMore={hasMoreDone}
           onLoadMore={() => void loadMoreDoneTasks()}
           onCompleteToggle={handleCompleteToggle}
-          onDelete={handleDelete}
+          onDelete={setTaskToDelete}
+          canDelete={canDelete}
+          canEdit={canEdit}
         />
       )}
+
+      {taskToDelete ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setTaskToDelete(null)}
+          title="Vazifani o'chirish"
+          description={`"${taskToDelete.title || 'Vazifa'}" vazifasini o'chirishni xohlaysizmi?`}
+          confirmText="O'chirish"
+          onConfirm={() => void confirmDelete(taskToDelete)}
+          variant="destructive"
+        />
+      ) : null}
 
       <ConfirmDialog
         open={showDeleteConfirm}
         onOpenChange={setShowDeleteConfirm}
         title="Vazifalarni o'chirish"
-        description={`${selectedTaskIds.length} ta vazifani o'chirishni xohlaysizmi? Bu amalni bekor qilib bo'lmaydi.`}
+        description={`${selectedTaskIds.length} ta vazifani o'chirishni xohlaysizmi? Ular savatchaga o'tkaziladi.`}
         confirmText="O'chirish"
         cancelText="Bekor qilish"
-        onConfirm={confirmBulkDelete}
+        onConfirm={() => {
+          if (highlightId && selectedTaskIds.includes(highlightId)) closeLinkedTask()
+          void confirmBulkDelete()
+        }}
         variant="destructive"
       />
     </Card>

@@ -60,7 +60,6 @@ CRMFY compose (`crmfy-web`, `crmfy-worker`, `crmfy-whatsapp`, `crmfy-telegram`, 
 - `DIRECT_URL`:
   direct Postgres URL (migratsiya uchun). Misol:
   `postgresql://postgres:<password>@supabase-db:5432/postgres?sslmode=disable`
-- `DATABASE_USE_PGBOUNCER=true` (agar pooler ishlatsangiz)
 - `DATABASE_SSLMODE=disable` (ichki tarmoq/TLS yo'q bo'lsa)
 
 Izoh:

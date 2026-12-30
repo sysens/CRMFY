@@ -40,7 +40,8 @@ function stringFromJson(value: JsonValue | undefined, fallback = ""): string {
 function normalizeProducts(value: JsonValue | null): ProductItem[] {
   if (!Array.isArray(value)) return []
   return value.filter(isJsonObject).map((item, index) => {
-    const priceCents = Math.max(0, Math.trunc(numberFromJson(item.priceCents, 0)))
+    // To'lov havolasi roboti mahsulotni {name, amountCents} ko'rinishida yozadi
+    const priceCents = Math.max(0, Math.trunc(numberFromJson(item.priceCents, numberFromJson(item.amountCents, 0))))
     const quantity = Math.max(0, numberFromJson(item.quantity, 1))
     const discountPercent = Math.min(100, Math.max(0, numberFromJson(item.discountPercent, 0)))
     const totalCents = Math.round(priceCents * quantity * (1 - discountPercent / 100))
@@ -61,12 +62,31 @@ function calculateAmountCents(products: ProductItem[]): number {
   return products.reduce((sum, product) => sum + product.totalCents, 0)
 }
 
-async function findLatestProductLink(workspaceId: string, dealId: string): Promise<PaymentProductLink | null> {
+/** To'langan yoki bekor qilingan havola - tugagan hujjat: summasi va mahsulotlari o'zgarmaydi. */
+const OPEN_LINK_FILTER = { status: { in: ["created", "opened"] } }
+
+async function findLatestProductLink(
+  workspaceId: string,
+  dealId: string,
+  options: { openOnly: boolean }
+): Promise<PaymentProductLink | null> {
   return prisma.crmPaymentLink.findFirst({
-    where: { workspaceId, dealId },
+    where: { workspaceId, dealId, ...(options.openOnly ? OPEN_LINK_FILTER : {}) },
     orderBy: { createdAt: "desc" },
     select: { id: true, productsJson: true, amountCents: true },
   }) as Promise<PaymentProductLink | null>
+}
+
+/** Havola summasi mahsulotlardan tashqari qismni ham (bitim summasi, avans) o'z ichiga oladi - u saqlanadi. */
+async function saveLinkProducts(link: PaymentProductLink, products: ProductItem[]) {
+  const otherCents = link.amountCents - calculateAmountCents(normalizeProducts(link.productsJson))
+  await prisma.crmPaymentLink.update({
+    where: { id: link.id, ...OPEN_LINK_FILTER },
+    data: {
+      productsJson: toPrismaJson(products),
+      amountCents: Math.max(0, otherCents) + calculateAmountCents(products),
+    },
+  })
 }
 
 async function createProductLink(workspaceId: string, dealId: string, ownerId: string | null): Promise<PaymentProductLink> {
@@ -101,7 +121,7 @@ async function getOrCreateProductLink(input: {
   ownerId: string | null
   createIfMissing: boolean
 }): Promise<PaymentProductLink | null> {
-  const link = await findLatestProductLink(input.workspaceId, input.dealId)
+  const link = await findLatestProductLink(input.workspaceId, input.dealId, { openOnly: true })
   if (link || !input.createIfMissing) return link
   return createProductLink(input.workspaceId, input.dealId, input.ownerId)
 }
@@ -126,15 +146,7 @@ export async function handleAddProductItemAction(config: AddProductItemActionCon
     totalCents,
     source: "automation",
   }
-  const products = [...normalizeProducts(link.productsJson), product]
-
-  await prisma.crmPaymentLink.update({
-    where: { id: link.id },
-    data: {
-      productsJson: toPrismaJson(products),
-      amountCents: calculateAmountCents(products),
-    },
-  })
+  await saveLinkProducts(link, [...normalizeProducts(link.productsJson), product])
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -168,7 +180,8 @@ export async function handleCopyOrMoveProductItemsAction(
     return
   }
 
-  const sourceLink = await findLatestProductLink(ctx.workspaceId, sourceDealId)
+  // Nusxalash manbani o'zgartirmaydi, shuning uchun to'langan havoladan ham olish mumkin; ko'chirish - yo'q.
+  const sourceLink = await findLatestProductLink(ctx.workspaceId, sourceDealId, { openOnly: config.mode === "move" })
   const sourceProducts = normalizeProducts(sourceLink?.productsJson ?? null)
   if (!sourceLink || sourceProducts.length === 0) return
 
@@ -186,25 +199,9 @@ export async function handleCopyOrMoveProductItemsAction(
     id: `product-${Date.now()}-${product.id}`,
     copiedFromDealId: sourceDealId,
   }))
-  const nextTargetProducts = [...targetProducts, ...copiedProducts]
 
-  await prisma.crmPaymentLink.update({
-    where: { id: targetLink.id },
-    data: {
-      productsJson: toPrismaJson(nextTargetProducts),
-      amountCents: calculateAmountCents(nextTargetProducts),
-    },
-  })
-
-  if (config.mode === "move") {
-    await prisma.crmPaymentLink.update({
-      where: { id: sourceLink.id },
-      data: {
-        productsJson: toPrismaJson([]),
-        amountCents: 0,
-      },
-    })
-  }
+  await saveLinkProducts(targetLink, [...targetProducts, ...copiedProducts])
+  if (config.mode === "move") await saveLinkProducts(sourceLink, [])
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -222,27 +219,14 @@ export async function handleCopyOrMoveProductItemsAction(
 }
 
 export async function handleDeleteProductItemsAction(config: DeleteProductItemsActionConfig, { ctx, deal }: AutomationContext) {
-  const links = config.scope === "all"
-    ? await prisma.crmPaymentLink.findMany({
-        where: { workspaceId: ctx.workspaceId, dealId: deal.id },
-        select: { id: true },
-      })
-    : await prisma.crmPaymentLink.findMany({
-        where: { workspaceId: ctx.workspaceId, dealId: deal.id },
-        orderBy: { createdAt: "desc" },
-        take: 1,
-        select: { id: true },
-      })
+  const links = (await prisma.crmPaymentLink.findMany({
+    where: { workspaceId: ctx.workspaceId, dealId: deal.id, ...OPEN_LINK_FILTER },
+    orderBy: { createdAt: "desc" },
+    ...(config.scope === "all" ? {} : { take: 1 }),
+    select: { id: true, productsJson: true, amountCents: true },
+  })) as PaymentProductLink[]
 
-  for (const link of links) {
-    await prisma.crmPaymentLink.update({
-      where: { id: link.id },
-      data: {
-        productsJson: toPrismaJson([]),
-        amountCents: 0,
-      },
-    })
-  }
+  for (const link of links) await saveLinkProducts(link, [])
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,

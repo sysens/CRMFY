@@ -1,7 +1,11 @@
+import { isIPv6 } from "node:net"
+
 import nodemailer from "nodemailer"
 
 import { decryptSecret } from "@/lib/server/crypto"
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
+import { assertSafeOutboundUrl, OutboundUrlBlockedError } from "@/lib/server/telephony/ssrf-guard"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 export type WorkspaceEmailCredentials = {
@@ -83,11 +87,74 @@ function parseSecrets(account: WorkspaceEmailAccount): WorkspaceEmailSecrets | n
   }
 }
 
-function formatFromAddress(credentials: WorkspaceEmailCredentials): string {
-  if (!credentials.fromName) {
-    return credentials.fromEmail
+const SMTP_CONNECT_TIMEOUT_MS = 10_000
+/** Silence allowed while a letter is being sent: one dead server must not hold up everybody's automations. */
+const SMTP_SEND_TIMEOUT_MS = 30_000
+
+function smtpTransportOptions(
+  server: Pick<WorkspaceEmailCredentials, "smtpHost" | "smtpPort" | "secure">,
+  secrets: WorkspaceEmailSecrets
+) {
+  return {
+    host: server.smtpHost,
+    port: server.smtpPort,
+    secure: server.secure,
+    // Without SSL the password goes out only after the connection is encrypted with STARTTLS.
+    requireTLS: !server.secure,
+    dnsTimeout: SMTP_CONNECT_TIMEOUT_MS,
+    connectionTimeout: SMTP_CONNECT_TIMEOUT_MS,
+    greetingTimeout: SMTP_CONNECT_TIMEOUT_MS,
+    socketTimeout: SMTP_SEND_TIMEOUT_MS,
+    auth: {
+      user: secrets.username,
+      pass: secrets.password,
+    },
   }
-  return `"${credentials.fromName.replaceAll('"', '\\"')}" <${credentials.fromEmail}>`
+}
+
+const SMTP_UNREACHABLE = "SMTP serverga ulanib bo'lmadi. Host, port va SSL/TLS sozlamasini tekshiring."
+const SMTP_NOT_ENCRYPTED =
+  "Bu port shifrlangan ulanishni qo'llamaydi, parol ochiq ketib qolardi. SSL/TLS'ni yoqib, 465-portni kiriting."
+const SMTP_INTERNAL_HOST =
+  "Bu SMTP host lokal yoki ichki tarmoq manzili, bunday manzillarga ruxsat berilmaydi. Internetdagi SMTP server nomini kiriting, masalan: smtp.gmail.com"
+
+/** Host ixtiyoriy kiritiladi: server ichki tarmoqdagi manzilga ulanmasin. Rad etish sababini yoki null qaytaradi. */
+async function smtpHostProblem(host: string): Promise<string | null> {
+  return assertSafeOutboundUrl(`http://${isIPv6(host) ? `[${host}]` : host}`).then(
+    () => null,
+    (error: unknown) =>
+      error instanceof OutboundUrlBlockedError && ["blocked_hostname", "blocked_ip"].includes(error.reason)
+        ? SMTP_INTERNAL_HOST
+        : SMTP_UNREACHABLE
+  )
+}
+
+/** Saqlashdan oldingi tekshiruv: SMTP serverga ulanib, login qiladi. Xato matnini yoki null qaytaradi. */
+export async function checkSmtpAccount(
+  server: Pick<WorkspaceEmailCredentials, "smtpHost" | "smtpPort" | "secure">,
+  secrets: WorkspaceEmailSecrets
+): Promise<string | null> {
+  const hostProblem = await smtpHostProblem(server.smtpHost)
+  if (hostProblem) return hostProblem
+
+  const transporter = nodemailer.createTransport({
+    ...smtpTransportOptions(server, secrets),
+    socketTimeout: SMTP_CONNECT_TIMEOUT_MS,
+  })
+  try {
+    await transporter.verify()
+    return null
+  } catch (error) {
+    const code = (error as { code?: string }).code
+    logger.warn({ code }, "[workspace-email] smtp check failed")
+    // Server javobi mijozga qaytarilmaydi: host ixtiyoriy, u orqali ichki tarmoqni tekshirib bo'lmasin.
+    if (code === "EAUTH") {
+      return "SMTP username yoki parol noto'g'ri. Gmail kabi xizmatlarda app password kerak bo'ladi."
+    }
+    return code === "ETLS" && !server.secure ? SMTP_NOT_ENCRYPTED : SMTP_UNREACHABLE
+  } finally {
+    transporter.close()
+  }
 }
 
 export async function getActiveWorkspaceEmailAccount(workspaceId: string): Promise<WorkspaceEmailAccount | null> {
@@ -122,28 +189,30 @@ export async function sendWorkspaceEmail(input: WorkspaceSendEmailInput): Promis
   if (!credentials || !secrets) {
     return { success: false, error: "Workspace email integration is invalid", accountId: account.id }
   }
+  // Ulangandan keyin DNS yozuvi ichki manzilga o'zgartirilgan bo'lishi mumkin
+  const hostProblem = await smtpHostProblem(credentials.smtpHost)
+  if (hostProblem) {
+    return { success: false, error: hostProblem, accountId: account.id }
+  }
 
-  const transporter = nodemailer.createTransport({
-    host: credentials.smtpHost,
-    port: credentials.smtpPort,
-    secure: credentials.secure,
-    auth: {
-      user: secrets.username,
-      pass: secrets.password,
-    },
-  })
+  const transporter = nodemailer.createTransport(smtpTransportOptions(credentials, secrets))
 
   try {
     await transporter.sendMail({
-      from: formatFromAddress(credentials),
+      from: credentials.fromName
+        ? { name: credentials.fromName, address: credentials.fromEmail }
+        : credentials.fromEmail,
       to: input.to,
       subject: input.subject ?? "",
-      text: input.text ?? input.html ?? "",
+      text: input.text,
       html: input.html ?? input.text ?? "",
       replyTo: credentials.replyTo ?? undefined,
     })
     return { success: true, accountId: account.id }
   } catch (error) {
+    if ((error as { code?: string }).code === "ETLS" && !credentials.secure) {
+      return { success: false, accountId: account.id, error: SMTP_NOT_ENCRYPTED }
+    }
     return {
       success: false,
       accountId: account.id,

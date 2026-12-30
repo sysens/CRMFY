@@ -104,6 +104,10 @@ export const contactCreateSchema = z.object({
   utmCampaign: z.string().optional(),
   utmTerm: z.string().optional(),
   utmContent: z.string().optional(),
+  randevuRegistrationNumber: z.string().trim().max(100).optional(),
+  randevuDocumentNumber: z.string().trim().max(100).optional(),
+  randevuPhone: z.string().trim().max(50).optional(),
+  randevuEmail: z.string().trim().max(255).optional(),
 })
 
 export const dealCreateSchema = z.object({
@@ -198,7 +202,7 @@ export function validateQuery<T>(schema: z.ZodSchema<T>, searchParams: URLSearch
 
 export const webhookPayloadSchema = z.object({
   event: z.string().min(1),
-  data: z.record(z.unknown()),
+  data: z.record(z.string(), z.unknown()),
   timestamp: z.coerce.date().optional(),
 })
 
@@ -212,7 +216,7 @@ export const automationRuleSchema = z.object({
   })).optional(),
   actions: z.array(z.object({
     type: z.string(),
-    config: z.record(z.unknown()),
+    config: z.record(z.string(), z.unknown()),
   })),
   isActive: z.boolean().default(true),
 })

@@ -4,7 +4,7 @@ export interface TelegramError extends Error {
 }
 
 export interface AuthRequestData {
-  action: 'create-client' | 'send-code' | 'sign-in' | 'sign-in-2fa'
+  action: 'create-client' | 'send-code' | 'sign-in' | 'sign-in-2fa' | 'cancel'
   sessionId: string
   phone?: string
   code?: string
@@ -35,6 +35,7 @@ export interface GetMeData {
 
 export interface DisconnectData {
   channelAccountId: string
+  requestId?: string
   logOut?: boolean
 }
 
@@ -45,6 +46,10 @@ export interface DownloadMediaData {
   workspaceId: string
   /** Optional provider file size (bytes) – lets oversized files be rejected before downloading. */
   fileSize?: number | string
+  /** Original file name chosen by the sender (untrusted). */
+  fileName?: string
+  /** Provider MIME type (untrusted) or `video_note`. */
+  mediaType?: string
 }
 
 export interface MediaInfo {

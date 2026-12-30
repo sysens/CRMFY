@@ -4,6 +4,7 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { checkExportRateLimit } from "@/lib/server/rate-limit"
 import { logger } from "@/lib/server/logger"
 import { emitEvent } from "@/lib/server/events"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 import { dealExportService } from "@/lib/server/services/deal-export.service"
 import { dealManagementService, type DealExportFilterInput } from "@/lib/server/services/deal-management.service"
 import { parseDealBoardSearchParams } from "@/lib/server/services/deal/deal-board-query"
@@ -25,7 +26,7 @@ export async function GET(req: NextRequest) {
   const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
   const { searchParams } = new URL(req.url)
   // Kanban bilan bir xil filtrlar va bir xil where-builder
-  const query = parseDealBoardSearchParams(searchParams)
+  const query = parseDealBoardSearchParams(searchParams, await getWorkspaceTimeZone(workspaceId))
 
   if (!canViewAllDeals && query.ownerId && query.ownerId !== userId) {
     return NextResponse.json({ error: "Forbidden: owner filter is not allowed" }, { status: 403 })
@@ -84,7 +85,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(
       { 
-        error: `Export limit reached. You can export up to 10 times per minute. Please try again in ${Math.ceil((rateLimitResult.retryAfter || 60) / 60)} minutes.`,
+        error: `Eksport juda ko'p so'raldi. ${Math.ceil((rateLimitResult.retryAfter || 60) / 60)} daqiqadan keyin qayta urinib ko'ring.`,
         retryAfter: rateLimitResult.retryAfter,
       },
       { status: 429 }
@@ -152,7 +153,7 @@ export async function GET(req: NextRequest) {
 
   return new NextResponse(stream, {
     headers: {
-      "Content-Type": "text/csv",
+      "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="deals-${workspaceId}-${Date.now()}.csv"`,
       "Transfer-Encoding": "chunked",
     },

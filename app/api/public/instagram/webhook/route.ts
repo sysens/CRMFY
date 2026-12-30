@@ -1,9 +1,11 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { startConversationSla } from "@/lib/server/inbox/conversation-sla"
+import { restoreContactOnInbound } from "@/lib/server/services/contact/contact.repository"
 import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { captureError } from "@/lib/server/monitoring"
@@ -44,15 +46,16 @@ const messagingSchema = z.object({
   message: messageSchema.optional(),
 })
 
+// Bitta notanish element butun yetkazishni (qolgan xabarlarni ham) yo'qotmasin.
 const entrySchema = z.object({
   id: z.string(),
   time: z.number().optional(),
-  messaging: z.array(messagingSchema).optional(),
+  messaging: z.array(messagingSchema.nullable().catch(null)).optional(),
 })
 
 const webhookSchema = z.object({
   object: z.string().optional(),
-  entry: z.array(entrySchema).optional(),
+  entry: z.array(entrySchema.nullable().catch(null)).optional(),
 })
 
 const MAX_BODY_BYTES = 192 * 1024
@@ -114,7 +117,13 @@ async function ensureInstagramContactIdentity(params: {
   })
 
   if (existingIdentity?.contactId) {
-    return { contactId: existingIdentity.contactId }
+    return {
+      contactId: await restoreContactOnInbound({
+        workspaceId: params.workspaceId,
+        contactId: existingIdentity.contactId,
+        provider: Provider.instagram,
+      }),
+    }
   }
 
   const leadSource = await ensureLeadSource(params.workspaceId, "instagram", "Instagram")
@@ -266,14 +275,17 @@ export async function POST(req: NextRequest) {
     }
     const rawBody = bodyResult.text
     const signature = req.headers.get("x-hub-signature-256") || ""
-    const appSecret = process.env.FACEBOOK_APP_SECRET || process.env.INSTAGRAM_APP_SECRET
+    // Instagram Facebook ilovasi orqali ham, o'zining alohida ilovasi orqali ham ulanishi mumkin.
+    const appSecrets = [process.env.FACEBOOK_APP_SECRET, process.env.INSTAGRAM_APP_SECRET].filter(
+      (secret): secret is string => Boolean(secret)
+    )
 
-    if (!appSecret) {
+    if (appSecrets.length === 0) {
       logger.error("[instagram webhook] FACEBOOK_APP_SECRET/INSTAGRAM_APP_SECRET is not configured")
       return NextResponse.json({ error: "Webhook not configured" }, { status: 503 })
     }
 
-    if (!verifyMetaSignature(rawBody, signature, appSecret)) {
+    if (!appSecrets.some((secret) => verifyMetaSignature(rawBody, signature, secret))) {
       logger.warn("[instagram webhook] invalid signature")
       return NextResponse.json({ error: "Invalid signature" }, { status: 401 })
     }
@@ -288,6 +300,7 @@ export async function POST(req: NextRequest) {
     }
     const parsed = webhookSchema.safeParse(body)
     if (!parsed.success) {
+      logger.warn("[instagram webhook] payload in an unknown format ignored")
       return NextResponse.json({ ok: true })
     }
 
@@ -298,6 +311,10 @@ export async function POST(req: NextRequest) {
     }
 
     for (const entry of webhookData.entry) {
+      if (!entry) {
+        logger.warn("[instagram webhook] entry in an unknown format skipped")
+        continue
+      }
       const igPageId = entry.id
       const resolution = await resolveConnectedAccountResolution({
         provider: Provider.instagram,
@@ -345,6 +362,10 @@ export async function POST(req: NextRequest) {
       const messaging = entry.messaging ?? []
 
       for (const event of messaging) {
+        if (!event) {
+          logger.warn({ workspaceId }, "[instagram webhook] message in an unknown format skipped")
+          continue
+        }
         if (!event.message) continue
         
         const senderId = event.sender.id
@@ -453,6 +474,9 @@ export async function POST(req: NextRequest) {
                 unreadCount: { increment: 1 },
                 contactId,
                 channelAccountId: account.id,
+                archivedAt: null,
+                deletedAt: null,
+                ...startConversationSla(messageAt),
               },
               create: {
                 workspaceId,
@@ -461,6 +485,7 @@ export async function POST(req: NextRequest) {
                 contactId,
                 lastMessageAt: messageAt,
                 unreadCount: 1,
+                ...startConversationSla(messageAt),
               },
               select: { id: true },
             })

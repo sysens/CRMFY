@@ -1,3 +1,4 @@
+import { buildDealBranchWhere } from "@/lib/server/services/analytics/deal-outcome"
 import {
   addZonedDays,
   startOfZonedDay,
@@ -34,6 +35,8 @@ export interface TaskCalendarItem {
   id: string
   title: string
   dueAt: string
+  /** Muddat workspace timezone'ida: "YYYY-MM-DD HH:mm" */
+  dueAtLocal: string
   isDone: boolean
   createdAt: string
 }
@@ -45,6 +48,7 @@ export interface TaskCalendarStats {
 }
 
 export interface ManagerStats {
+  /** Mas'ulsiz bitimlar qatorida — bo'sh satr */
   id: string
   name: string
   dealCount: number
@@ -52,6 +56,7 @@ export interface ManagerStats {
 }
 
 export interface SourceStats {
+  /** Manbasiz bitimlar qatorida — bo'sh satr */
   id: string
   name: string
   dealCount: number
@@ -85,6 +90,7 @@ export interface ErrorStats {
 
 export interface TopDeal {
   id: string
+  pipelineId: string
   name: string
   valueCents: number
   currency?: string
@@ -109,7 +115,11 @@ export interface TargetStats {
   actualCents: number
   fulfillment: number
   period: string
-  chartData?: { date: string; actual: number; target: number }[]
+  /** Rejaning o'z sanalari (YYYY-MM-DD) — tanlangan davrdan farq qilishi mumkin */
+  startDate: string
+  endDate: string
+  /** `actual` hali kelmagan kunlarda null */
+  chartData?: { date: string; actual: number | null; target: number }[]
   performers?: {
     userId: string
     name: string
@@ -174,15 +184,19 @@ export interface DashboardStatsResponse {
   /** Faqat workspace asosiy valyutasidagi ochiq bitimlar summasi */
   totalOpenValueCents: number
   totalOpenCount: number
-  totalOpenCountTrend: number
+  /** Davrda yaratilgan barcha bitimlar (keyin yopilganlari ham) */
+  createdCount: number
+  createdCountTrend: number
+  createdValueCents: number
   winRate: number
   avgDealDurationDays: number
   targetStats: TargetStats | null
   topDeals: TopDeal[]
   /** Pul summalari shu valyutada (workspace defaultCurrency) */
   currency: string
-  /** Summaga qo'shilmagan (boshqa valyutadagi) ochiq/yutilgan bitimlar soni */
-  otherCurrencyDealCount: number
+  /** Summaga qo'shilmagan (boshqa valyutadagi) yaratilgan/yutilgan bitimlar soni */
+  otherCurrencyCreatedCount: number
+  otherCurrencyWonCount: number
 }
 
 export interface DashboardFilters {
@@ -449,8 +463,12 @@ export function buildBaseWhere(
   userId: string,
   pipelineIdFilter?: string
 ): DealWhereClause {
-  const baseWhere: DealWhereClause = { workspaceId, deletedAt: null }
-  if (branchIdFilter) baseWhere.branchId = branchIdFilter
+  // Filial sharti `OR` kaliti bilan qo'shiladi: so'rovlar o'z shartini faqat `AND` orqali beradi
+  const baseWhere: DealWhereClause = {
+    workspaceId,
+    deletedAt: null,
+    ...(branchIdFilter ? buildDealBranchWhere(workspaceId, branchIdFilter) : {}),
+  }
   if (pipelineIdFilter) baseWhere.pipelineId = pipelineIdFilter
   if (!canViewAllDeals) baseWhere.ownerId = userId
   return baseWhere

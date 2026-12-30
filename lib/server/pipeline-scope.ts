@@ -17,8 +17,11 @@ interface ScopedStage {
 
 interface ScopeFailure {
   error: string
-  status: 403 | 404
+  status: 400 | 403 | 404
 }
+
+/** Lid yoki hujjat voronkasiga tushgan bitim hech qaysi doskada ko'rinmaydi */
+export const DEAL_STAGE_REQUIRED_ERROR = "Bitim faqat bitimlar voronkasida ochiladi"
 
 type ScopeResult<T> = { value: T; failure?: never } | { value?: never; failure: ScopeFailure }
 
@@ -158,7 +161,9 @@ export async function ensurePipelineScope(
 export async function ensureStageScope(
   auth: AuthContext,
   workspaceId: string,
-  stageId: string
+  stageId: string,
+  /** Bosqichga bitim qo'yiladigan joylarda beriladi */
+  entityType?: "deals"
 ): Promise<ScopeResult<ScopedStage>> {
   const stage = await prisma.stage.findFirst({
     where: { id: stageId, workspaceId, deletedAt: null, pipeline: { deletedAt: null } },
@@ -170,6 +175,7 @@ export async function ensureStageScope(
           id: true,
           departmentId: true,
           orgUnitId: true,
+          entityType: true,
         },
       },
     },
@@ -181,6 +187,10 @@ export async function ensureStageScope(
 
   if (!(await canAccessPipelineScope(auth, workspaceId, stage.pipeline))) {
     return { failure: { error: "Forbidden: Stage outside of your org scope", status: 403 } }
+  }
+
+  if (entityType && stage.pipeline.entityType !== entityType) {
+    return { failure: { error: DEAL_STAGE_REQUIRED_ERROR, status: 400 } }
   }
 
   return { value: stage }

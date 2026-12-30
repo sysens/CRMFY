@@ -10,71 +10,67 @@ import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 
 import { Checkbox } from "@/components/ui/checkbox"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { api } from "@/lib/client/api"
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 
 interface LeadSource {
   id: string
   name: string
   slug: string
   active: boolean
-  _count?: { contacts?: number; deals?: number }
+  _count?: { contacts?: number; deals?: number; leads?: number }
 }
 
-type NewSource = { name: string; slug: string; active: boolean }
+type SourceDraft = { name: string; active: boolean }
 
-type EditSource = { name: string; slug: string; active: boolean }
+const defaultNewSource: SourceDraft = { name: '', active: true }
 
-const defaultNewSource: NewSource = { name: '', slug: '', active: true }
-
-const LeadSourcesSettings = () => {
+const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
+  const { confirmAsync } = useConfirmDialog()
   const [sources, setSources] = useState<LeadSource[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [newSource, setNewSource] = useState<NewSource>(defaultNewSource)
+  const [newSource, setNewSource] = useState<SourceDraft>(defaultNewSource)
   const [creating, setCreating] = useState(false)
 
-  const [edits, setEdits] = useState<Record<string, EditSource>>({})
+  // Faqat foydalanuvchi o'zgartirgan qatorlar — ro'yxat yangilanganda qolgan qoralamalar yo'qolmaydi
+  const [edits, setEdits] = useState<Record<string, SourceDraft>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
   const activeCount = useMemo(() => sources.filter((s) => s.active).length, [sources])
 
-  useEffect(() => {
-    void loadSources()
-  }, [])
-
-  const loadSources = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch('/api/lead-sources?includeCounts=true')
+  const fetchSources = () =>
+    fetchWithNetworkError('/api/lead-sources?includeCounts=true').then(async (res) => {
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to load lead sources')
-      const list: LeadSource[] = body.sources || []
-      setSources(list)
-      const nextEdits: Record<string, EditSource> = {}
-      list.forEach((s) => {
-        nextEdits[s.id] = { name: s.name, slug: s.slug, active: s.active }
-      })
-      setEdits(nextEdits)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load lead sources')
-    } finally {
+      if (!res.ok) throw new Error(body.error || "Manbalarni yuklab bo'lmadi")
+      setSources(body.sources || [])
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Manbalarni yuklab bo'lmadi")
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    })
+
+  const loadSources = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchSources()
   }
 
+  useEffect(() => {
+    void fetchSources()
+  }, [])
+
     const handleCreate = async () => {
-      if (!newSource.name.trim()) return
-      
-      const generatedSlug = newSource.name
-        .trim()
-        .toLowerCase()
-        .replace(/\s+/g, '_')
-        .replace(/[^a-z0-9_]/g, '')
+      if (!newSource.name.trim()) {
+        setError('Manba nomini kiriting')
+        return
+      }
 
       setCreating(true)
       setError(null)
@@ -84,14 +80,13 @@ const LeadSourcesSettings = () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             name: newSource.name.trim(),
-            slug: generatedSlug,
             active: newSource.active,
           }),
         })
       setNewSource(defaultNewSource)
       await loadSources()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create lead source')
+      setError(err instanceof Error ? err.message : "Manbani yaratib bo'lmadi")
     } finally {
       setCreating(false)
     }
@@ -100,9 +95,8 @@ const LeadSourcesSettings = () => {
   const handleUpdate = async (source: LeadSource) => {
     const draft = edits[source.id]
     if (!draft) return
-    const payload: { name?: string; slug?: string; active?: boolean } = {}
+    const payload: Partial<SourceDraft> = {}
     if (draft.name.trim() !== source.name) payload.name = draft.name.trim()
-    if (draft.slug.trim() !== source.slug) payload.slug = draft.slug.trim()
     if (draft.active !== source.active) payload.active = draft.active
     if (Object.keys(payload).length === 0) return
 
@@ -115,21 +109,31 @@ const LeadSourcesSettings = () => {
         body: JSON.stringify(payload),
       })
       await loadSources()
+      setEdits(({ [source.id]: _saved, ...rest }) => rest)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update lead source')
+      setError(err instanceof Error ? err.message : "Manbani saqlab bo'lmadi")
     } finally {
       setSavingId(null)
     }
   }
 
-  const handleDelete = async (id: string) => {
-    setDeletingId(id)
+  const handleDelete = async (source: LeadSource) => {
+    const confirmed = await confirmAsync({
+      title: "Manbani o'chirish",
+      message: `"${source.name}" manbasini o'chirmoqchimisiz?`,
+      confirmLabel: "O'chirish",
+      cancelLabel: 'Bekor qilish',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
+
+    setDeletingId(source.id)
     setError(null)
     try {
-      await api.request(`/api/lead-sources/${id}`, { method: 'DELETE' })
+      await api.request(`/api/lead-sources/${source.id}`, { method: 'DELETE' })
       await loadSources()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete lead source')
+      setError(err instanceof Error ? err.message : "Manbani o'chirib bo'lmadi")
     } finally {
       setDeletingId(null)
     }
@@ -154,14 +158,15 @@ const LeadSourcesSettings = () => {
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        {error && <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
+        {error && <div role="alert" className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
 
+        {canEdit ? (
         <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
           <CardHeader className="pb-4">
             <div className="flex items-center justify-between gap-3">
               <div className="space-y-1">
                 <CardTitle className="text-base">Manba yaratish</CardTitle>
-                <CardDescription>Sluglar bo&apos;sh bo&apos;lganda avtomatik ravishda yaratiladi.</CardDescription>
+                <CardDescription>Texnik nom (slug) manba nomidan avtomatik yaratiladi.</CardDescription>
               </div>
               <Button onClick={handleCreate} disabled={creating} size="sm" className="gap-2">
                 {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -172,8 +177,9 @@ const LeadSourcesSettings = () => {
           <CardContent>
             <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_180px]">
               <div className="space-y-1">
-                <Label>Nomi</Label>
+                <Label htmlFor="new-source-name">Nomi</Label>
                 <Input
+                  id="new-source-name"
                   value={newSource.name}
                   onChange={(e) => setNewSource((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="LinkedIn Ads"
@@ -192,6 +198,11 @@ const LeadSourcesSettings = () => {
             </div>
           </CardContent>
         </Card>
+        ) : (
+          <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
+            Manbalarni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak.
+          </div>
+        )}
 
         <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65 shadow-none">
           <CardHeader className="pb-3">
@@ -216,6 +227,7 @@ const LeadSourcesSettings = () => {
                       <TableHead>Nomi</TableHead>
                       <TableHead>Slug</TableHead>
                       <TableHead>Holat</TableHead>
+                      <TableHead>Lidlar</TableHead>
                       <TableHead>Mijozlar</TableHead>
                       <TableHead>Bitimlar</TableHead>
                       <TableHead className="text-right">Amallar</TableHead>
@@ -226,6 +238,8 @@ const LeadSourcesSettings = () => {
                       <TableRow key={source.id}>
                         <TableCell>
                           <Input
+                            aria-label="Manba nomi"
+                            disabled={!canEdit}
                             value={edits[source.id]?.name ?? source.name}
                             onChange={(e) =>
                               setEdits((prev) => ({
@@ -241,6 +255,7 @@ const LeadSourcesSettings = () => {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <Checkbox
+                              disabled={!canEdit}
                               checked={edits[source.id]?.active ?? source.active}
                               onCheckedChange={(checked) =>
                                 setEdits((prev) => ({
@@ -253,6 +268,9 @@ const LeadSourcesSettings = () => {
                           </div>
                         </TableCell>
                         <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
+                          {source._count?.leads ?? '—'}
+                        </TableCell>
+                        <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
                           {source._count?.contacts ?? '—'}
                         </TableCell>
                         <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
@@ -263,7 +281,7 @@ const LeadSourcesSettings = () => {
                             size="sm"
                             variant="outline"
                             onClick={() => handleUpdate(source)}
-                            disabled={savingId === source.id}
+                            disabled={!canEdit || savingId === source.id}
                           >
                             {savingId === source.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                             <span className="ml-2">Saqlash</span>
@@ -272,8 +290,8 @@ const LeadSourcesSettings = () => {
                             size="sm"
                             variant="ghost"
                             className="text-destructive hover:text-destructive/90"
-                            onClick={() => handleDelete(source.id)}
-                            disabled={deletingId === source.id}
+                            onClick={() => handleDelete(source)}
+                            disabled={!canEdit || deletingId === source.id}
                           >
                             {deletingId === source.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash className="h-4 w-4" />}
                             <span className="ml-2">O'chirish</span>

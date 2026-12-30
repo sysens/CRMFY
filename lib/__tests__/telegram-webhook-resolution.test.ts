@@ -142,6 +142,22 @@ describe("telegram webhook resolution", () => {
     expect(saveIncomingMessage).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { type: "supergroup", saved: 0 },
+    { type: "private", saved: 1 },
+  ])("saves $saved messages from a $type chat", async ({ type, saved }) => {
+    const { message } = updatePayload
+    safeParse.mockReturnValue({ success: true, data: { ...updatePayload, message: { ...message, chat: { ...message.chat, type } } } })
+    findConversations.mockResolvedValue([{ workspaceId: "ws-1", channelAccountId: "account-1" }])
+    findFirstChannelAccount.mockResolvedValue({ id: "account-1", workspaceId: "ws-1", userId: "user-1", members: [] })
+
+    const response = await callWebhook()
+
+    expect(response.status).toBe(200)
+    expect(findOrCreateContact).toHaveBeenCalledTimes(saved)
+    expect(saveIncomingMessage).toHaveBeenCalledTimes(saved)
+  })
+
   it("resolves only bot accounts through an existing conversation", async () => {
     findConversations.mockResolvedValueOnce([{ workspaceId: "ws-1", channelAccountId: "account-1" }])
     findFirstChannelAccount
@@ -165,6 +181,21 @@ describe("telegram webhook resolution", () => {
     })
     expect(findOrCreateContact).toHaveBeenCalledWith("ws-1", "12345", "alice", "alice", "user-1")
     expect(saveIncomingMessage).toHaveBeenCalledWith(expect.objectContaining({ accountId: "account-1" }))
+  })
+
+  it.each([
+    [{ first_name: "Alisher", last_name: "Valiyev", username: "alice" }, "Alisher Valiyev"],
+    [{ username: "alice" }, "alice"],
+    [{}, "Telegram 12345"],
+  ])("names the contact by the real name first: %o", async (names, contactName) => {
+    process.env.TELEGRAM_WEBHOOK_CHANNEL_ACCOUNT_ID = "bot-account"
+    findFirstChannelAccount.mockResolvedValue({ id: "bot-account", workspaceId: "ws-1", userId: "user-1", members: [] })
+    const chat = { id: 12345, ...names }
+    safeParse.mockReturnValue({ success: true, data: { ...updatePayload, message: { ...updatePayload.message, chat } } })
+
+    await callWebhook()
+
+    expect(findOrCreateContact.mock.calls[0]?.[2]).toBe(contactName)
   })
 
   it("captures ambiguous multi-workspace chats instead of binding them to the wrong workspace", async () => {

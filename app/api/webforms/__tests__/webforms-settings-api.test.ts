@@ -198,6 +198,46 @@ describe("POST /api/webforms", () => {
     expect(body.webform).not.toHaveProperty("webhookSecret")
   })
 
+  it("does not accept a deleted pipeline or stage", async () => {
+    grant("settings:view", "settings:edit")
+    const { POST } = await import("../route")
+    const create = () =>
+      POST(jsonRequest("http://localhost:3000/api/webforms", "POST", { name: "A", pipelineId: "pipe_1", stageId: "stage_1" }))
+
+    await create()
+    const live = expect.objectContaining({ where: expect.objectContaining({ deletedAt: null }) })
+    expect(mocks.prisma.pipeline.findFirst).toHaveBeenCalledWith(live)
+    expect(mocks.prisma.stage.findFirst).toHaveBeenCalledWith(live)
+
+    mocks.prisma.stage.findFirst.mockResolvedValue(null)
+    expect((await create()).status).toBe(404)
+    expect(mocks.prisma.webform.create).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["a won stage", { id: "stage_won", name: "To'ladi", stageType: "won" }],
+    ["a lost stage", { id: "stage_lost", name: "Rad etdi", stageType: "lost" }],
+    // Standart ustun bazada "normal" turi bilan saqlanadi
+    ["the default converted column", { id: "__lead_stage__:ws_1:CONVERTED", name: "Bitimga o'tdi", stageType: "normal" }],
+  ])("does not let a form point at %s", async (_name, stage) => {
+    grant("settings:view", "settings:edit")
+    mocks.prisma.stage.findFirst.mockResolvedValue(stage)
+    const { POST } = await import("../route")
+    const { PUT } = await import("../[id]/route")
+
+    const created = await POST(
+      jsonRequest("http://localhost:3000/api/webforms", "POST", { name: "A", pipelineId: "pipe_1", stageId: stage.id })
+    )
+    const updated = await PUT(
+      jsonRequest("http://localhost:3000/api/webforms/wf_1", "PUT", { stageId: stage.id }),
+      idContext
+    )
+
+    expect([created.status, updated.status]).toEqual([400, 400])
+    expect(mocks.prisma.webform.create).not.toHaveBeenCalled()
+    expect(mocks.prisma.webform.update).not.toHaveBeenCalled()
+  })
+
   it("rejects non-http success redirect URLs", async () => {
     grant("settings:view", "settings:edit")
     const { POST } = await import("../route")

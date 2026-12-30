@@ -5,8 +5,9 @@ type HeaderReader = {
 }
 
 function secureCompare(left: string, right: string): boolean {
-  if (left.length !== right.length) return false
-  return timingSafeEqual(Buffer.from(left), Buffer.from(right))
+  const leftBytes = Buffer.from(left)
+  const rightBytes = Buffer.from(right)
+  return leftBytes.length === rightBytes.length && timingSafeEqual(leftBytes, rightBytes)
 }
 
 function isProduction(): boolean {

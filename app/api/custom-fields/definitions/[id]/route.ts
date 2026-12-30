@@ -23,7 +23,7 @@ interface CustomFieldUpdateData {
 }
 
 const updateSchema = z.object({
-  label: z.string().trim().min(1).optional(),
+  label: z.string().trim().min(1, "Maydon nomini kiriting").optional(),
   required: z.boolean().optional(),
   order: z.number().int().optional(),
   options: z.array(z.string()).optional(),
@@ -36,18 +36,18 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   }
 
   const id = params?.id
-  if (!id) return notFound("Custom field not found")
+  if (!id) return notFound("Maydon topilmadi")
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(parsed.error.issues[0].message,parsed.error.flatten() as Record<string, unknown>)
   }
 
   const definition = await prisma.customFieldDefinition.findUnique({
     where: { id },
     include: { serviceType: true },
   })
-  if (!definition || definition.workspaceId !== auth.workspace.id) return notFound("Custom field not found")
+  if (!definition || definition.workspaceId !== auth.workspace.id) return notFound("Maydon topilmadi")
 
   const normalizedOptions = parsed.data.options
     ? normalizeCustomFieldOptions(parsed.data.options)
@@ -58,7 +58,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     normalizedOptions.length > 0 &&
     !(definition.type === CustomFieldType.single_select || definition.type === CustomFieldType.multi_select)
   ) {
-    return badRequest("Options only valid for select fields")
+    return badRequest("Variantlar faqat tanlov maydonlariga kiritiladi")
   }
 
   if (
@@ -66,7 +66,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     normalizedOptions.length === 0 &&
     (definition.type === CustomFieldType.single_select || definition.type === CustomFieldType.multi_select)
   ) {
-    return badRequest("Options are required for select fields")
+    return badRequest("Tanlov maydonlari uchun variantlar kerak")
   }
 
   const updateData: CustomFieldUpdateData = {
@@ -95,7 +95,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       select: { id: true, key: true },
     })
     if (!serviceType) {
-      return badRequest("Service type not found")
+      return badRequest("Xizmat yo'nalishi topilmadi")
     }
     if (
       !isServiceTypeAllowedForEntity({
@@ -103,7 +103,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
         serviceTypeKey: serviceType.key,
       })
     ) {
-      return badRequest("Selected service type is not allowed for this entity")
+      return badRequest("Tanlangan xizmat yo'nalishi bu bo'lim uchun mos emas")
     }
     updateData.serviceTypeId = serviceType.id
   }
@@ -121,7 +121,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   } catch (err) {
     const prismaError = err as Error & { code?: string }
     if (prismaError.code === "P2002") {
-      return conflict("Field key already exists for this entity and service type")
+      return conflict("Bu xizmat yo'nalishida shunday nomli maydon allaqachon bor")
     }
     throw err
   }
@@ -133,13 +133,13 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   }
 
   const id = params?.id
-  if (!id) return notFound("Custom field not found")
+  if (!id) return notFound("Maydon topilmadi")
 
   const workspaceId = auth.workspace.id
   const definition = await prisma.customFieldDefinition.findUnique({
     where: { id },
   })
-  if (!definition || definition.workspaceId !== workspaceId) return notFound("Custom field not found")
+  if (!definition || definition.workspaceId !== workspaceId) return notFound("Maydon topilmadi")
 
   // Qiymatlar qaytarib bo'lmas tarzda o'chiriladi — shuning uchun audit yozuvi bilan
   // bitta tranzaksiyada (audit yozilmasa o'chirish ham bekor bo'ladi).

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { Link2, Loader2, Plus, RefreshCw, Save, Shield, Trash, Undo2 } from "lucide-react"
+import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -11,7 +12,10 @@ import { Label } from "@/components/ui/label"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 import { Checkbox } from "@/components/ui/checkbox"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { api } from "@/lib/client/api"
+import { formatUzDate } from "@/lib/shared/uz-date"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 interface WebhookSubscription {
   id: string
@@ -20,15 +24,25 @@ interface WebhookSubscription {
   enabled: boolean
   createdAt: string
   secret?: string
+  /** Barcha urinishlardan keyin ham yetkazilmagan oxirgi xabar */
+  lastFailure?: { at: string; error: string } | null
+}
+
+/** "*" barcha voqealarni o'z ichiga oladi, shuning uchun u alohida voqealar bilan birga tanlanmaydi. */
+function toggleEvent(events: string[], event: string): string[] {
+  if (events.includes(event)) return events.filter((item) => item !== event)
+  return event === "*" ? ["*"] : [...events.filter((item) => item !== "*"), event]
 }
 
 const WebhookSubscriptionsSettings = () => {
+  const { confirmAsync } = useConfirmDialog()
   const [subscriptions, setSubscriptions] = useState<WebhookSubscription[]>([])
   const [allowedEvents, setAllowedEvents] = useState<string[]>([])
   const [maxSubscriptions, setMaxSubscriptions] = useState<number | null>(null)
 
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [newSub, setNewSub] = useState<{ url: string; events: string[]; enabled: boolean }>({ url: "", events: ["*"], enabled: true })
@@ -48,31 +62,33 @@ const WebhookSubscriptionsSettings = () => {
     [allowedEventSet, allowedEvents.length, detail]
   )
 
-  useEffect(() => {
-    void loadSubscriptions()
-  }, [])
-
-  const loadSubscriptions = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch("/api/webhook-subscriptions")
+  const fetchSubscriptions = () =>
+    fetchWithNetworkError("/api/webhook-subscriptions").then(async (res) => {
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load webhook subscriptions")
+      if (!res.ok) throw new Error(body.error || "Webhook obunalarini yuklab bo'lmadi")
       setSubscriptions(body.webhookSubscriptions || [])
       setAllowedEvents(body.availableEvents || body.allowedEvents || [])
       setMaxSubscriptions(typeof body.maxSubscriptions === "number" ? body.maxSubscriptions : null)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load webhook subscriptions")
-    } finally {
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Webhook obunalarini yuklab bo'lmadi")
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    })
+
+  const loadSubscriptions = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchSubscriptions()
   }
+
+  useEffect(() => {
+    void fetchSubscriptions()
+  }, [])
 
   const handleCreate = async () => {
     if (!newSub.url.trim() || newSub.events.length === 0) {
-      setError("URL va voqealar kiritilishi shart")
+      toast.error("URL va voqealar kiritilishi shart")
       return
     }
     setCreating(true)
@@ -89,7 +105,7 @@ const WebhookSubscriptionsSettings = () => {
       setNewSub({ url: "", events: ["*"], enabled: true })
       await loadSubscriptions()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create webhook subscription")
+      toast.error(err instanceof Error ? err.message : "Webhook obunasini yaratib bo'lmadi")
     } finally {
       setCreating(false)
     }
@@ -99,24 +115,16 @@ const WebhookSubscriptionsSettings = () => {
     setSavingDetail(true)
     setError(null)
     try {
-      const res = await fetch(`/api/webhook-subscriptions/${id}`)
+      const res = await fetchWithNetworkError(`/api/webhook-subscriptions/${id}`)
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load subscription")
+      if (!res.ok) throw new Error(body.error || "Obuna ma'lumotlarini yuklab bo'lmadi")
       setDetail(body.webhookSubscription as WebhookSubscription)
       setSelectedId(id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load subscription")
+      setError(err instanceof Error ? err.message : "Obuna ma'lumotlarini yuklab bo'lmadi")
     } finally {
       setSavingDetail(false)
     }
-  }
-
-  const toggleEvent = (event: string) => {
-    if (!detail) return
-    const next = selectedEvents.has(event)
-      ? detail.events.filter((e) => e !== event)
-      : [...detail.events.filter((e) => e !== "*"), event]
-    setDetail({ ...detail, events: next })
   }
 
   const handleSaveDetail = async () => {
@@ -125,7 +133,7 @@ const WebhookSubscriptionsSettings = () => {
     const eventsToSave =
       allowedEvents.length > 0 ? detail.events.filter((event) => allowedEventSet.has(event)) : detail.events
     if (!detail.url.trim() || eventsToSave.length === 0) {
-      setError("URL va kamida bitta qo'llab-quvvatlanadigan voqea kiritilishi shart")
+      toast.error("URL va kamida bitta qo'llab-quvvatlanadigan voqea kiritilishi shart")
       return
     }
     setSavingDetail(true)
@@ -137,9 +145,10 @@ const WebhookSubscriptionsSettings = () => {
         body: JSON.stringify({ url: detail.url.trim(), events: eventsToSave, enabled: detail.enabled }),
       })
       setDetail(body.webhookSubscription as WebhookSubscription)
+      toast.success("Obuna saqlandi")
       await loadSubscriptions()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update subscription")
+      toast.error(err instanceof Error ? err.message : "Obunani saqlab bo'lmadi")
     } finally {
       setSavingDetail(false)
     }
@@ -147,6 +156,15 @@ const WebhookSubscriptionsSettings = () => {
 
   const handleRegenerate = async () => {
     if (!detail) return
+    const confirmed = await confirmAsync({
+      title: "Kalitni yangilash",
+      message: `Eski kalit darhol ishlamay qoladi. ${detail.url} tomonida yangi kalit kiritilmaguncha imzo tekshiruvi o'tmaydi.`,
+      confirmLabel: "Yangilash",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
     setRegenerating(true)
     setError(null)
     try {
@@ -155,16 +173,27 @@ const WebhookSubscriptionsSettings = () => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ regenerateSecret: true }),
       })
-      setDetail(body.webhookSubscription as WebhookSubscription)
+      // Faqat kalit yangilanadi: formadagi saqlanmagan URL va voqealar yo'qolmasin.
+      const { id, secret } = body.webhookSubscription
+      setDetail((prev) => (prev?.id === id ? { ...prev, secret } : prev))
       await loadSubscriptions()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to regenerate secret")
+      toast.error(err instanceof Error ? err.message : "Kalitni yangilab bo'lmadi")
     } finally {
       setRegenerating(false)
     }
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async ({ id, url }: WebhookSubscription) => {
+    const confirmed = await confirmAsync({
+      title: "Obunani o'chirish",
+      message: `${url} manziliga voqealar endi yuborilmaydi va obuna kaliti yo'qoladi. Buni ortga qaytarib bo'lmaydi.`,
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
     setDeletingId(id)
     setError(null)
     try {
@@ -175,7 +204,7 @@ const WebhookSubscriptionsSettings = () => {
         setDetail(null)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete subscription")
+      toast.error(err instanceof Error ? err.message : "Obunani o'chirib bo'lmadi")
     } finally {
       setDeletingId(null)
     }
@@ -234,8 +263,9 @@ const WebhookSubscriptionsSettings = () => {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-1">
-                <Label>URL manzili</Label>
+                <Label htmlFor="webhook-new-url">URL manzili</Label>
                 <Input
+                  id="webhook-new-url"
                   value={newSub.url}
                   onChange={(e) => setNewSub((p) => ({ ...p, url: e.target.value }))}
                   placeholder="https://example.com/webhooks"
@@ -251,14 +281,9 @@ const WebhookSubscriptionsSettings = () => {
                         <Checkbox
                           id={`new-event-${event}`}
                           checked={checked}
-                          onCheckedChange={(checked) => {
-                            setNewSub((prev) => ({
-                              ...prev,
-                              events: checked
-                                ? [...prev.events, event]
-                                : prev.events.filter((ev) => ev !== event),
-                            }))
-                          }}
+                          onCheckedChange={() =>
+                            setNewSub((prev) => ({ ...prev, events: toggleEvent(prev.events, event) }))
+                          }
                         />
                         <label htmlFor={`new-event-${event}`} className="cursor-pointer text-sm font-normal text-neutral-950 dark:text-neutral-50">
                           {event}
@@ -325,7 +350,14 @@ const WebhookSubscriptionsSettings = () => {
                           </div>
                         </TableCell>
                         <TableCell className="text-xs text-neutral-500 dark:text-neutral-400">{sub.events.join(", ")}</TableCell>
-                        <TableCell className="text-sm text-neutral-950 dark:text-neutral-50">{sub.enabled ? "Yoqilgan" : "O'chirilgan"}</TableCell>
+                        <TableCell className="text-sm text-neutral-950 dark:text-neutral-50">
+                          {sub.enabled ? "Yoqilgan" : "O'chirilgan"}
+                          {sub.lastFailure ? (
+                            <p className="text-xs text-destructive break-words">
+                              Oxirgi yetkazilmagan xabar: {formatUzDate(sub.lastFailure.at, { year: true, time: true })} ({sub.lastFailure.error})
+                            </p>
+                          ) : null}
+                        </TableCell>
                         <TableCell className="text-right text-sm">
                           <div className="flex justify-end gap-2">
                             <Button variant="ghost" size="sm" onClick={() => void loadDetail(sub.id)}>
@@ -335,7 +367,7 @@ const WebhookSubscriptionsSettings = () => {
                               variant="ghost"
                               size="sm"
                               className="text-destructive hover:text-destructive/90"
-                              onClick={() => void handleDelete(sub.id)}
+                              onClick={() => void handleDelete(sub)}
                               disabled={deletingId === sub.id}
                             >
                               {deletingId === sub.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Trash className="mr-2 h-4 w-4" />}
@@ -365,8 +397,9 @@ const WebhookSubscriptionsSettings = () => {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   <div className="space-y-1">
-                    <Label>URL manzili</Label>
+                    <Label htmlFor="webhook-detail-url">URL manzili</Label>
                     <Input
+                      id="webhook-detail-url"
                       value={detail.url}
                       onChange={(e) => setDetail({ ...detail, url: e.target.value })}
                       placeholder="https://example.com/webhooks"
@@ -387,7 +420,7 @@ const WebhookSubscriptionsSettings = () => {
                             <Checkbox
                               id={`detail-event-${event}`}
                               checked={checked}
-                              onCheckedChange={() => toggleEvent(event)}
+                              onCheckedChange={() => setDetail({ ...detail, events: toggleEvent(detail.events, event) })}
                             />
                             <label htmlFor={`detail-event-${event}`} className="text-sm font-normal text-neutral-950 dark:text-neutral-50 cursor-pointer">
                               {event}

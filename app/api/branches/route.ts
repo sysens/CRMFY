@@ -5,6 +5,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { orgStructureService } from "@/lib/server/services"
+import { withOrgStructureErrors } from "../org-structure/_errors"
 
 const createBranchSchema = z.object({
   name: z.string().trim().min(1).max(100),
@@ -43,12 +44,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
   }
 
-  const orgUnit = await orgStructureService.create({
-    workspaceId: auth.workspace.id,
-    type: "BRANCH",
-    name: parsed.data.name,
-    address: parsed.data.address ?? null,
-  })
+  return withOrgStructureErrors(async () => {
+    const orgUnit = await orgStructureService.create({
+      workspaceId: auth.workspace.id,
+      type: "BRANCH",
+      name: parsed.data.name,
+      address: parsed.data.address ?? null,
+    })
 
-  return jsonSuccess({ branch: { id: orgUnit.compatibility.branchId, name: orgUnit.name, address: parsed.data.address ?? null } }, 201)
+    return jsonSuccess({ branch: { id: orgUnit.compatibility.branchId, name: orgUnit.name, address: parsed.data.address ?? null } }, 201)
+  })
 })

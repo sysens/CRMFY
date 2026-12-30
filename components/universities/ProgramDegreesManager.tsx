@@ -71,7 +71,7 @@ export function ProgramDegreesManager({
       <div>
         <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Darajalar</h3>
         <p className="text-xs text-neutral-500 dark:text-neutral-400">
-          Dasturlar uchun ishlatiladigan daraja roʻyxati. Nomni tahrirlash barcha bogʻlangan
+          Dasturlar uchun ishlatiladigan daraja ro&apos;yxati. Nomni tahrirlash barcha bog&apos;langan
           dasturlarda ham yangilanadi.
         </p>
       </div>
@@ -79,7 +79,7 @@ export function ProgramDegreesManager({
       <div className="space-y-3">
         {degrees.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
-            Hozircha darajalar yoʻq.
+            Hozircha darajalar yo&apos;q.
           </div>
         ) : (
           degrees.map((degree) => (
@@ -133,7 +133,7 @@ export function ProgramDegreesManager({
           />
           <Button type="button" disabled={creating} onClick={() => void handleCreate()}>
             {creating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Plus className="mr-2 h-4 w-4" />}
-            Qoʻshish
+            Qo&apos;shish
           </Button>
         </div>
       ) : null}

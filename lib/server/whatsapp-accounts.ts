@@ -1,7 +1,9 @@
-import type { JsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue } from "@prisma/client/runtime/client"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 import { prisma } from "./db"
+
+export const WHATSAPP_CLOUD_GRAPH_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION?.trim() || "v26.0"
 
 type WhatsAppCredentials = {
   integrationType?: string
@@ -35,6 +37,21 @@ export function getWhatsAppCloudPhoneNumber(
   credentials: JsonValue | null | undefined
 ): string | null {
   return asWhatsAppCredentials(credentials)?.phoneNumber ?? null
+}
+
+/**
+ * Token shu raqamga kirish huquqini beradimi (raqam haqiqatan ulayotgan kishinikimi).
+ * WhatsApp javob bera olmasa xato tashlaydi.
+ */
+export async function canAccessWhatsAppCloudNumber(phoneNumberId: string, accessToken: string): Promise<boolean> {
+  const res = await fetch(
+    `https://graph.facebook.com/${WHATSAPP_CLOUD_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number`,
+    { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(10_000) }
+  )
+  if (res.status === 429 || res.status >= 500) throw new Error(`WhatsApp Cloud API ${res.status}`)
+
+  const body = (await res.json().catch(() => null)) as { id?: string; display_phone_number?: string } | null
+  return res.ok && body?.id === phoneNumberId && Boolean(body.display_phone_number)
 }
 
 export async function findWhatsAppWebAccountForWorkspace(workspaceId: string) {

@@ -6,6 +6,9 @@ const mocks = vi.hoisted(() => {
     user: { findUnique: vi.fn(), update: vi.fn(), delete: vi.fn(), deleteMany: vi.fn() },
     workspace: { findUnique: vi.fn(), delete: vi.fn(), deleteMany: vi.fn(), update: vi.fn() },
     workspaceMember: { groupBy: vi.fn(), deleteMany: vi.fn() },
+    orgUnit: { updateMany: vi.fn() },
+    utelExtensionMapping: { updateMany: vi.fn() },
+    utelAccount: { updateMany: vi.fn() },
     onboardingToken: { deleteMany: vi.fn() },
     passwordResetToken: { deleteMany: vi.fn() },
     refreshToken: { deleteMany: vi.fn() },
@@ -18,6 +21,7 @@ const mocks = vi.hoisted(() => {
     invalidateAllUserSessions: vi.fn(),
     deleteSession: vi.fn(),
     recordAuditLog: vi.fn(),
+    bumpDashboardCacheVersion: vi.fn(),
   }
 })
 
@@ -28,6 +32,7 @@ vi.mock("@/lib/server/auth", () => ({
   invalidateAllUserSessions: mocks.invalidateAllUserSessions,
   deleteSession: mocks.deleteSession,
 }))
+vi.mock("@/lib/server/cache", () => ({ bumpDashboardCacheVersion: mocks.bumpDashboardCacheVersion }))
 vi.mock("@/lib/server/csrf", () => ({ validateCsrfToken: vi.fn(async () => ({ valid: true })) }))
 vi.mock("@/lib/server/audit-logger", () => ({
   AuditAction: { DELETE: "DELETE" },
@@ -71,8 +76,23 @@ describe("administrator DELETE /api/admin/workspaces/[id]", () => {
     expect(prisma.workspace.delete).not.toHaveBeenCalled()
     expect(prisma.workspace.deleteMany).not.toHaveBeenCalled()
     expect(prisma.workspaceMember.deleteMany).toHaveBeenCalledWith({ where: { userId: "user-2" } })
+    // Olib tashlangan foydalanuvchi hech bir bo'limda rahbar bo'lib qolmaydi
+    expect(prisma.orgUnit.updateMany).toHaveBeenCalledWith({
+      where: { managerUserId: "user-2" },
+      data: { managerUserId: null },
+    })
+    // Uning extension'iga kelgan qo'ng'iroqlar ham unga tushmaydi
+    expect(prisma.utelExtensionMapping.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-2" },
+      data: { userId: null, softphoneEnabled: false },
+    })
+    expect(prisma.utelAccount.updateMany).toHaveBeenCalledWith({
+      where: { defaultOwnerUserId: "user-2" },
+      data: { defaultOwnerUserId: null },
+    })
     expect(prisma.user.update).toHaveBeenCalledWith({ where: { id: "user-2" }, data: { passwordHash: "locked-hash" } })
     expect(mocks.invalidateAllUserSessions).toHaveBeenCalledWith("user-2")
+    expect(mocks.bumpDashboardCacheVersion.mock.calls).toEqual([["ws-1"]])
     expect(mocks.recordAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ workspaceId: "ws-1", action: "DELETE", entityType: "workspace_member", entityId: "m-1" })
     )

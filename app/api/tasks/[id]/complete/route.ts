@@ -1,11 +1,10 @@
-import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
-import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { recordTaskStatusChange } from "@/lib/server/services/task/task-status-events"
 import { isTaskParticipant, taskService } from "@/lib/server/services/task/task.service"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
@@ -54,50 +53,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     payload: { action: done ? "complete" : "reopen", title: existingTask.title }
   })
 
-  await recordTimelineEvent({
-    workspaceId,
-    entityType: TimelineEntityType.task,
-    entityId: id,
-    type: done ? "task.completed" : "task.reopened",
-    payload: { done, title: existingTask.title },
-  })
-
-  await emitEvent({
-    name: "task.status_changed",
-    workspaceId,
-    entityType: TimelineEntityType.task,
-    entityId: id,
-    payload: {
-      taskId: id,
-      dealId: existingTask.dealId,
-      contactId: existingTask.contactId,
-      status: done ? "completed" : "reopened",
-      isDone: done,
-      title: existingTask.title,
-      taskType: existingTask.type,
-      ownerId: existingTask.ownerId,
-    },
-  })
-
-  if (existingTask.contactId) {
-    await recordTimelineEvent({
-      workspaceId,
-      entityType: TimelineEntityType.contact,
-      entityId: existingTask.contactId,
-      type: done ? "task.completed" : "task.reopened",
-      payload: { taskId: id, taskTitle: existingTask.title, done },
-    })
-  }
-
-  if (existingTask.dealId) {
-    await recordTimelineEvent({
-      workspaceId,
-      entityType: TimelineEntityType.deal,
-      entityId: existingTask.dealId,
-      type: done ? "task.completed" : "task.reopened",
-      payload: { taskId: id, taskTitle: existingTask.title, done },
-    })
-  }
+  await recordTaskStatusChange(workspaceId, existingTask, done)
 
   return NextResponse.json({ task })
 }

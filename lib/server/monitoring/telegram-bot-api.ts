@@ -39,13 +39,14 @@ interface TelegramInlineKeyboardMarkup {
 
 const TELEGRAM_API_BASE = "https://api.telegram.org"
 const TELEGRAM_MAX_TEXT_LENGTH = 4096
+const TRUNCATED_SUFFIX = "\n\n...[davomi kesildi]"
 
 function truncateTelegramText(text: string): string {
   if (text.length <= TELEGRAM_MAX_TEXT_LENGTH) {
     return text
   }
 
-  return `${text.slice(0, TELEGRAM_MAX_TEXT_LENGTH - 16)}\n\n...[davomi kesildi]`
+  return `${text.slice(0, TELEGRAM_MAX_TEXT_LENGTH - TRUNCATED_SUFFIX.length)}${TRUNCATED_SUFFIX}`
 }
 
 async function callTelegramApi<T>(
@@ -110,14 +111,20 @@ export async function editTelegramBotMessage(
   messageId: number,
   text: string,
   replyMarkup?: TelegramInlineKeyboardMarkup
-): Promise<TelegramMessage> {
-  return callTelegramApi<TelegramMessage>(config, "editMessageText", {
-    chat_id: chatId,
-    message_id: messageId,
-    text: truncateTelegramText(text),
-    disable_web_page_preview: true,
-    reply_markup: replyMarkup,
-  })
+): Promise<void> {
+  try {
+    await callTelegramApi<TelegramMessage>(config, "editMessageText", {
+      chat_id: chatId,
+      message_id: messageId,
+      text: truncateTelegramText(text),
+      disable_web_page_preview: true,
+      reply_markup: replyMarkup,
+    })
+  } catch (error) {
+    // The same button pressed twice: the message already shows this text.
+    if (error instanceof Error && error.message.includes("message is not modified")) return
+    throw error
+  }
 }
 
 export async function answerTelegramCallbackQuery(

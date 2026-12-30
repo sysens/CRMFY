@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client'
+import { createPgAdapter } from '../lib/server/db/adapter'
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 // English to Uzbek translation map
 const stageTranslations: Record<string, string> = {

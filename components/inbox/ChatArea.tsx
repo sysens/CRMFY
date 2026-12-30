@@ -10,12 +10,16 @@ import { toast } from 'sonner'
 export interface MessageAttachmentDraft {
   id: string
   file: File
+  /** Yuborish xato bilan tugasa ham saqlanadi — qayta yuborishda fayl yana yuklanmaydi */
+  uploadedUrl?: string
 }
 
 export interface ChatAreaProps {
   conversation: Conversation | undefined
   messages: Message[]
   messagesLoading: boolean
+  messagesFailed?: boolean
+  onRetryMessages?: () => void
   hasMoreMessages: boolean
   loadingOlderMessages: boolean
   replyText: string
@@ -24,23 +28,27 @@ export interface ChatAreaProps {
   templates: Template[]
   filteredTemplates: Template[]
   attachments: MessageAttachmentDraft[]
-  onReplyChange: (text: string) => void
+  onReplyChange: (text: string | ((prev: string) => string)) => void
+  onTemplateSelect: (template: Template) => void
   onSend: () => void
+  onResend: (messageIds: string[]) => void
   onLoadOlderMessages: () => void
   onToggleInfo: () => void
   showScripts?: boolean
   onToggleScripts?: () => void
-  onLinkClick: () => void
-  onCreateLead: () => void
-  onDelete: () => void
-  onArchive: () => void
-  onBlock: () => void
+  onLinkClick?: () => void
+  onCreateLead?: () => void
+  onDelete?: () => void
+  onArchive?: () => void
+  onBlock?: () => void
   /** Real-time contact status (Pusher) */
   contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string }
   /** CRM dan "o'qildi" deb belgilash tugmasi uchun handler */
   onMarkAsRead?: () => void
   onAddAttachments: (files: FileList | null) => void
   onRemoveAttachment: (attachmentId: string) => void
+  /** Tor ekranda chatlar ro'yxatiga qaytish */
+  onBack?: () => void
 }
 
 const MAX_LOCAL_WALLPAPER_BYTES = 1_500_000
@@ -49,6 +57,8 @@ export function ChatArea({
   conversation,
   messages,
   messagesLoading,
+  messagesFailed,
+  onRetryMessages,
   hasMoreMessages,
   loadingOlderMessages,
   replyText,
@@ -58,7 +68,9 @@ export function ChatArea({
   filteredTemplates,
   attachments,
   onReplyChange,
+  onTemplateSelect,
   onSend,
+  onResend,
   onLoadOlderMessages,
   onToggleInfo,
   showScripts,
@@ -72,6 +84,7 @@ export function ChatArea({
   onMarkAsRead,
   onAddAttachments,
   onRemoveAttachment,
+  onBack,
 }: ChatAreaProps) {
   const [, refreshWallpaper] = useState(0)
   const wallpaperInputRef = useRef<HTMLInputElement | null>(null)
@@ -135,9 +148,10 @@ export function ChatArea({
         showScripts={showScripts}
         onToggleScripts={onToggleScripts}
         contactStatusOverride={contactStatusOverride}
+        onBack={onBack}
       />
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <div
           className={cn(
             "relative flex min-h-0 min-w-0 flex-1 flex-col",
@@ -194,13 +208,16 @@ export function ChatArea({
               <ImageIcon className="h-4 w-4" />
             </button>
           </div>
-          <div className="relative z-0 min-h-0 flex-1 overflow-y-auto px-2 pt-10">
+          <div data-message-scroll className="relative z-0 min-h-0 flex-1 overflow-y-auto px-2 pt-10">
             <MessageList
               messages={messages}
               loading={messagesLoading}
+              failed={messagesFailed}
+              onRetry={onRetryMessages}
               hasMoreMessages={hasMoreMessages}
               loadingOlderMessages={loadingOlderMessages}
               onLoadOlderMessages={onLoadOlderMessages}
+              onResend={onResend}
             />
           </div>
 
@@ -208,6 +225,7 @@ export function ChatArea({
             conversation={conversation}
             replyText={replyText}
             onReplyChange={onReplyChange}
+            onTemplateSelect={onTemplateSelect}
             onSend={onSend}
             sending={sending}
             templates={templates}
@@ -228,6 +246,7 @@ export function ChatArea({
             onDelete={onDelete}
             onArchive={onArchive}
             onBlock={onBlock}
+            contactStatusOverride={contactStatusOverride}
           />
         )}
       </div>

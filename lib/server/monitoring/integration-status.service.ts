@@ -1,6 +1,7 @@
-import type { JsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue } from "@prisma/client/runtime/client"
 
 import { prisma } from "@/lib/server/db"
+import { resolveLivePresence } from "@/lib/server/services/presence/presence.types"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 export type MonitoredProvider = "telegram" | "whatsapp" | "tiktok" | "facebook" | "instagram"
@@ -306,6 +307,7 @@ async function loadAccountSummaries(provider: MonitoredProvider): Promise<Accoun
             workspaceId: true,
             userId: true,
             status: true,
+            updatedAt: true,
           },
         }),
   ])
@@ -319,8 +321,9 @@ async function loadAccountSummaries(provider: MonitoredProvider): Promise<Accoun
   }
 
   const presenceMap = new Map<string, string>()
+  const now = new Date()
   for (const presence of presences) {
-    presenceMap.set(`${presence.workspaceId}:${presence.userId}`, presence.status)
+    presenceMap.set(`${presence.workspaceId}:${presence.userId}`, resolveLivePresence(presence, now).status)
   }
 
   return accounts.map((account) => {

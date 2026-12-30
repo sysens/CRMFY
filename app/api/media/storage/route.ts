@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth } from "@/lib/server/api-handler"
-import { downloadFile, resolveStoredObjectKey } from "@/lib/server/storage"
+import { canReadStorageKey, downloadFile, resolveStoredObjectKey } from "@/lib/server/storage"
 
 export const runtime = "nodejs"
 
@@ -15,24 +15,6 @@ function getContentType(key: string): string {
   return "application/octet-stream"
 }
 
-function canReadStorageKey(key: string, workspaceId: string): boolean {
-  const normalizedKey = key.replace(/^\/+/, "")
-  // Defense-in-depth: ba'zi S3-mos storage'lar yo'lni normallashtiradi — `..`, backslash
-  // va boshqarish belgilari bo'lgan kalitlarni umuman qabul qilmaymiz.
-  if (
-    normalizedKey.split("/").some((segment) => segment === ".." || segment === ".") ||
-    normalizedKey.includes("\\") ||
-    /[\u0000-\u001f\u007f]/.test(normalizedKey)
-  ) {
-    return false
-  }
-  return (
-    normalizedKey.startsWith(`uploads/${workspaceId}/`) ||
-    normalizedKey.startsWith(`avatars/${workspaceId}/`) ||
-    normalizedKey.startsWith("uploads/public/")
-  )
-}
-
 export const GET = withAuth(async (req: NextRequest, auth) => {
   const rawKey = req.nextUrl.searchParams.get("key")
   if (!rawKey?.trim()) {
@@ -44,7 +26,16 @@ export const GET = withAuth(async (req: NextRequest, auth) => {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  const buffer = await downloadFile(key)
+  let buffer: Buffer
+  try {
+    buffer = await downloadFile(key)
+  } catch (error) {
+    if (error instanceof Error && error.name === "NoSuchKey") {
+      return NextResponse.json({ error: "Fayl topilmadi. U o'chirilgan bo'lishi mumkin." }, { status: 404 })
+    }
+    throw error
+  }
+
   return new NextResponse(new Uint8Array(buffer), {
     headers: {
       "Cache-Control": "private, max-age=300",

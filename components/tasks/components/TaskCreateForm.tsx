@@ -6,15 +6,14 @@
 
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useId, useRef } from 'react'
+import { format } from 'date-fns'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ContactPicker } from '@/components/ui/ContactPicker'
 import { DealPicker } from '@/components/ui/DealPicker'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { MultiMemberPicker } from '@/components/ui/MultiMemberPicker'
-import { ScheduleDate } from '@/components/ui/schedule-date'
-import { SplitToEdit } from '@/components/ui/split-to-edit'
 import {
   Card,
   CardContent,
@@ -22,12 +21,6 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from '@/components/ui/popover'
-import { CalendarDays } from 'lucide-react'
 import {
   Select,
   SelectContent,
@@ -37,6 +30,7 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
+import { useTaskPermissions } from '../hooks/useTaskPermissions'
 import { validateTaskForm, hasValidationErrors, getFirstError } from '../utils/validation'
 import { toast } from 'sonner'
 import type { Task } from '../types'
@@ -63,117 +57,39 @@ interface TaskCreateFormProps {
   onCancel: () => void
 }
 
-interface PresetDatePickerProps {
+interface DateTimeFieldProps {
+  type: 'date' | 'time'
   label: string
   required?: boolean
   value: string
   onChange: (value: string) => void
   error?: string
-  onErrorClear?: () => void
 }
 
-interface TimePickerProps {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  error?: string
-  onErrorClear?: () => void
-}
-
-function TimePicker({ label, value, onChange, error, onErrorClear }: TimePickerProps) {
-  const [initialHours, initialMinutes] = value.split(':').map((part) => Number.parseInt(part, 10))
-  const safeHours = Number.isFinite(initialHours) ? Math.min(23, Math.max(0, initialHours)) : 9
-  const safeMinutes = Number.isFinite(initialMinutes) ? Math.min(59, Math.max(0, initialMinutes)) : 0
-  const formatTime = (hours: number, minutes: number) =>
-    `${String(Math.min(23, Math.max(0, hours))).padStart(2, '0')}:${String(
-      Math.min(59, Math.max(0, minutes))
-    ).padStart(2, '0')}`
+/** Qiymat mahalliy vaqtda `YYYY-MM-DD` / `HH:mm` ko'rinishida saqlanadi (TaskEditPanel bilan bir xil) */
+function DateTimeField({ type, label, required, value, onChange, error }: DateTimeFieldProps) {
+  const id = useId()
 
   return (
     <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{label}</span>
-      <div
+      <label htmlFor={id} className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+        {label} {required && <span className="text-red-500">*</span>}
+      </label>
+      <Input
+        id={id}
+        type={type}
+        aria-required={required}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={!!error}
+        aria-describedby={error ? `${id}-error` : undefined}
         className={cn(
-          'flex min-h-9 min-w-0 items-center overflow-visible rounded-xl border border-neutral-200 bg-neutral-50/80 px-1.5 dark:border-neutral-800 dark:bg-neutral-900/70',
+          'h-10 rounded-xl border-neutral-200 bg-neutral-50/80 shadow-none dark:border-neutral-800 dark:bg-neutral-900/70 dark:scheme-dark',
           error && 'border-red-500'
         )}
-        aria-invalid={!!error}
-      >
-        <SplitToEdit
-          key={`${safeHours}:${safeMinutes}`}
-          compact
-          initialHours={safeHours}
-          initialMinutes={safeMinutes}
-          onSave={(hours, minutes) => {
-            onChange(formatTime(hours, minutes))
-            if (onErrorClear) onErrorClear()
-          }}
-        />
-      </div>
+      />
       {error && (
-        <span className="text-xs text-red-500" role="alert">
-          {error}
-        </span>
-      )}
-    </div>
-  )
-}
-
-function PresetDatePicker({
-  label,
-  required,
-  value,
-  onChange,
-  error,
-  onErrorClear,
-}: PresetDatePickerProps) {
-  const [open, setOpen] = useState(false)
-  const selectedDate = value ? new Date(value) : null
-  const handleApply = (range: { start: Date | null; end: Date | null }) => {
-    const selected = range.start ?? range.end
-    if (!selected) return
-    const iso = selected.toISOString().slice(0, 10)
-    onChange(iso)
-    if (onErrorClear) onErrorClear()
-    setOpen(false)
-  }
-
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs text-neutral-500 dark:text-neutral-400 font-medium">
-        {label} {required && <span className="text-red-500">*</span>}
-      </span>
-      <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o && onErrorClear) onErrorClear() }}>
-        <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            className={cn(
-              'h-10 w-full justify-start rounded-xl border-neutral-200 bg-neutral-50/80 text-left font-normal dark:border-neutral-800 dark:bg-neutral-900/70',
-              error && 'border-red-500',
-              !value && 'text-neutral-500 dark:text-neutral-400'
-            )}
-            aria-invalid={!!error}
-          >
-            <CalendarDays className="mr-2 h-4 w-4 shrink-0" />
-            {value || 'Sanani tanlang'}
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          className="z-80 w-[min(92vw,780px)] border-none bg-transparent p-0 shadow-none"
-          align="start"
-          side="bottom"
-          sideOffset={8}
-          collisionPadding={16}
-        >
-          <ScheduleDate
-            initialDate={selectedDate}
-            onApply={handleApply}
-            onCancel={() => setOpen(false)}
-          />
-        </PopoverContent>
-      </Popover>
-      {error && (
-        <span className="text-xs text-red-500" role="alert">
+        <span id={`${id}-error`} className="text-xs text-red-500" role="alert">
           {error}
         </span>
       )}
@@ -188,8 +104,10 @@ export function TaskCreateForm({
   onSubmit,
   onCancel,
 }: TaskCreateFormProps) {
+  const { canAssignOwner } = useTaskPermissions()
   const [errors, setErrors] = useState<ReturnType<typeof validateTaskForm>>({})
   const titleInputRef = useRef<HTMLInputElement>(null)
+  const titleId = useId()
 
   // Focus management - focus first input when form opens
   useEffect(() => {
@@ -199,6 +117,26 @@ export function TaskCreateForm({
       }, 0)
     }
   }, [])
+
+  // Forma holati sahifa yuklanganda yaratiladi: tunda ochiq qolgan sahifa kechagi kunni taklif qilmasin
+  useEffect(() => {
+    const today = format(new Date(), 'yyyy-MM-dd')
+    setForm((prev) => (prev.dueDate && prev.dueDate < today ? { ...prev, dueDate: today } : prev))
+  }, [setForm])
+
+  const updateSchedule = (
+    field: 'dueDate' | 'dueTime' | 'reminderDate' | 'reminderTime',
+    value: string
+  ) => {
+    setForm((prev) => ({ ...prev, [field]: value }))
+    setErrors((prev) => ({ ...prev, [field]: undefined }))
+  }
+
+  /** Eslatma ikki maydondan iborat: sana tanlansa vaqt 09:00 bo'ladi, sana o'chirilsa vaqt ham o'chadi */
+  const updateReminderDate = (reminderDate: string) => {
+    setForm((prev) => ({ ...prev, reminderDate, reminderTime: reminderDate ? prev.reminderTime || '09:00' : '' }))
+    setErrors((prev) => ({ ...prev, reminderDate: undefined, reminderTime: undefined }))
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -226,16 +164,11 @@ export function TaskCreateForm({
       className="border-b border-border/60 bg-linear-to-b from-background via-background to-muted/20"
     >
       <div className="space-y-4 px-4 py-4 md:px-5">
-        <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
-          <div className="space-y-1">
-            <h3 className="text-base font-semibold tracking-tight">Yangi vazifa</h3>
-            <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              Vazifa tafsilotlarini, mas&apos;ullarni va eslatma vaqtini bir joyda belgilang.
-            </p>
-          </div>
-          <div className="inline-flex items-center rounded-lg border border-border/60 bg-neutral-50/70 dark:bg-neutral-900/60 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 shadow-xs">
-            Maydonlar mavjud oqim bilan ishlaydi, faqat ko&apos;rinish yangilandi.
-          </div>
+        <div className="space-y-1">
+          <h3 className="text-base font-semibold tracking-tight">Yangi vazifa</h3>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            Vazifa tafsilotlarini, mas&apos;ullarni va eslatma vaqtini bir joyda belgilang.
+          </p>
         </div>
 
         <div className="grid gap-4 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
@@ -251,10 +184,11 @@ export function TaskCreateForm({
             <CardContent className="space-y-4 pt-5">
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <label htmlFor={titleId} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                     Vazifa nomi <span className="text-red-500">*</span>
-                  </span>
+                  </label>
                   <Input
+                    id={titleId}
                     ref={titleInputRef}
                     placeholder="Nima qilinishi kerak?"
                     value={form.title}
@@ -262,7 +196,7 @@ export function TaskCreateForm({
                       setForm((prev) => ({ ...prev, title: e.target.value }))
                       if (errors.title) setErrors((prev) => ({ ...prev, title: undefined }))
                     }}
-                    required
+                    aria-required="true"
                     aria-invalid={!!errors.title}
                     aria-describedby={errors.title ? 'title-error' : undefined}
                     className={cn(
@@ -338,49 +272,46 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="space-y-5 pt-5">
               <div className="grid gap-3 sm:grid-cols-2">
-                <PresetDatePicker
+                <DateTimeField
+                  type="date"
                   label="Muddati"
                   required
                   value={form.dueDate}
-                  onChange={(value) => {
-                    setForm((prev) => ({ ...prev, dueDate: value }))
-                  }}
+                  onChange={(value) => updateSchedule('dueDate', value)}
                   error={errors.dueDate}
-                  onErrorClear={() => setErrors((prev) => ({ ...prev, dueDate: undefined }))}
                 />
-                <TimePicker
+                <DateTimeField
+                  type="time"
                   label="Vaqti"
                   value={form.dueTime}
-                  onChange={(v) => setForm((prev) => ({ ...prev, dueTime: v }))}
+                  onChange={(value) => updateSchedule('dueTime', value)}
                   error={errors.dueTime}
-                  onErrorClear={() => setErrors((prev) => ({ ...prev, dueTime: undefined }))}
                 />
               </div>
 
               <Separator className="bg-border/60" />
 
               <div className="grid gap-3 sm:grid-cols-2">
-                <PresetDatePicker
+                <DateTimeField
+                  type="date"
                   label="Eslatma sanasi"
                   value={form.reminderDate}
-                  onChange={(value) => {
-                    setForm((prev) => ({ ...prev, reminderDate: value }))
-                  }}
+                  onChange={updateReminderDate}
                   error={errors.reminderDate}
-                  onErrorClear={() =>
-                    setErrors((prev) => ({ ...prev, reminderDate: undefined }))
-                  }
                 />
-                <TimePicker
+                <DateTimeField
+                  type="time"
                   label="Eslatma vaqti"
                   value={form.reminderTime}
-                  onChange={(v) => setForm((prev) => ({ ...prev, reminderTime: v }))}
+                  onChange={(value) => updateSchedule('reminderTime', value)}
                   error={errors.reminderTime}
-                  onErrorClear={() =>
-                    setErrors((prev) => ({ ...prev, reminderTime: undefined }))
-                  }
                 />
               </div>
+              {form.reminderDate || form.reminderTime ? (
+                <Button type="button" variant="ghost" size="sm" onClick={() => updateReminderDate('')}>
+                  Eslatmani tozalash
+                </Button>
+              ) : null}
             </CardContent>
           </Card>
         </div>
@@ -429,10 +360,16 @@ export function TaskCreateForm({
                 <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Mas&apos;ul
                 </span>
-                <MemberPicker
-                  value={form.owner}
-                  onChange={(o) => setForm((prev) => ({ ...prev, owner: o }))}
-                />
+                {canAssignOwner ? (
+                  <MemberPicker
+                    value={form.owner}
+                    onChange={(o) => setForm((prev) => ({ ...prev, owner: o }))}
+                    placeholder="Tanlanmasa, sizga biriktiriladi"
+                    purpose="mentions"
+                  />
+                ) : (
+                  <p className="text-sm text-neutral-500 dark:text-neutral-400">Vazifa sizga biriktiriladi.</p>
+                )}
               </div>
               <div className="flex flex-col gap-2">
                 <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
@@ -441,6 +378,7 @@ export function TaskCreateForm({
                 <MultiMemberPicker
                   value={form.assignees}
                   onChange={(a) => setForm((prev) => ({ ...prev, assignees: a }))}
+                  purpose="mentions"
                 />
               </div>
             </CardContent>
@@ -452,7 +390,7 @@ export function TaskCreateForm({
             <div className="space-y-1">
               <p className="text-sm font-medium">Saqlashdan oldin tekshirish</p>
               <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                Muddati majburiy. Eslatma maydonlari ixtiyoriy va joriy pickerlar bilan ishlaydi.
+                Muddati majburiy. Eslatma maydonlari ixtiyoriy.
               </p>
             </div>
             <div className="flex items-center justify-end gap-2">

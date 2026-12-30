@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import {
@@ -55,6 +56,15 @@ export const PATCH = withAuth(
         order: parsed.data.order,
         pipelineId: parsed.data.pipelineId,
       })
+      await createAuditLog({
+        action: AuditAction.UPDATE,
+        entityType: "stage",
+        entityId: params?.id,
+        payload: parsed.data,
+        userId: auth.user.id,
+        workspaceId: auth.workspace.id,
+        req,
+      })
       return jsonSuccess({ stage })
     } catch (error) {
       if (error instanceof Error) {
@@ -91,6 +101,15 @@ export const DELETE = withAuth(
         workspaceId: auth.workspace.id,
         stageId: params?.id ?? "",
         pipelineId: parsed.data.pipelineId,
+      })
+      await createAuditLog({
+        action: AuditAction.DELETE,
+        entityType: "stage",
+        entityId: params?.id,
+        payload: { pipelineId: parsed.data.pipelineId, ...result },
+        userId: auth.user.id,
+        workspaceId: auth.workspace.id,
+        req,
       })
       return jsonSuccess(result)
     } catch (error) {

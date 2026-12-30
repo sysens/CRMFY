@@ -31,7 +31,13 @@ interface UseBulkActionsReturn {
   confirmBulkDelete: () => Promise<void>
 }
 
-export function useBulkActions({ 
+/** Server haqiqatda o'zgartirgan vazifalar soni (allaqachon bajarilganlar hisobga kirmaydi) */
+async function readChangedCount(res: Response, fallback: number): Promise<number> {
+  const body = (await res.json().catch(() => null)) as { count?: number } | null
+  return body?.count ?? fallback
+}
+
+export function useBulkActions({
   loadColumns, 
   loadDoneTasks,
   showDone,
@@ -42,6 +48,14 @@ export function useBulkActions({
   const [isBulkLoading, setIsBulkLoading] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
+  // Taxtadan ketgan (bajarilgan, o'chirilgan) vazifa tanlovda qolsa, umumiy amal unga ham tegadi yoki 404 beradi
+  const [prunedColumns, setPrunedColumns] = useState(columns)
+  if (columns && columns !== prunedColumns) {
+    setPrunedColumns(columns)
+    const shownIds = new Set(columns.flatMap((column) => column.tasks.map((task) => task.id)))
+    setSelectedTaskIds((prev) => (prev.every((id) => shownIds.has(id)) ? prev : prev.filter((id) => shownIds.has(id))))
+  }
+
   const toggleTaskSelection = (id: string) => {
     setSelectedTaskIds(prev => 
       prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id]
@@ -51,7 +65,6 @@ export function useBulkActions({
   const handleBulkComplete = async () => {
     if (selectedTaskIds.length === 0) return
     
-    const count = selectedTaskIds.length
     const previousState = columns ? [...columns] : null
     
     // Optimistic update
@@ -89,6 +102,7 @@ export function useBulkActions({
         return
       }
       
+      const count = await readChangedCount(res, selectedTaskIds.length)
       // Confirm with server data
       await loadColumns()
       if (showDone && loadDoneTasks) {
@@ -103,7 +117,7 @@ export function useBulkActions({
       }
       
       logger.error('Vazifalarni bajarishda xatolik', err, { selectedTaskIds })
-      if (err instanceof TypeError && err.message.includes('fetch')) {
+      if (err instanceof TypeError) {
         toast.error('Internet aloqasi yo\'q. Iltimos qaytadan urinib ko\'ring.')
       } else {
         toast.error('Vazifalarni bajarishda xatolik')
@@ -153,12 +167,13 @@ export function useBulkActions({
         return
       }
       
+      const count = await readChangedCount(res, selectedTaskIds.length)
       // Confirm with server data
       await loadColumns()
       if (showDone && loadDoneTasks) {
         await loadDoneTasks()
       }
-      toast.success(`${selectedTaskIds.length} ta vazifa o'chirildi`)
+      toast.success(`${count} ta vazifa o'chirildi`)
       setShowDeleteConfirm(false)
     } catch (err) {
       // Rollback on error
@@ -168,7 +183,7 @@ export function useBulkActions({
       }
       
       logger.error('Vazifalarni o\'chirishda xatolik', err, { selectedTaskIds })
-      if (err instanceof TypeError && err.message.includes('fetch')) {
+      if (err instanceof TypeError) {
         toast.error('Internet aloqasi yo\'q. Iltimos qaytadan urinib ko\'ring.')
       } else {
         toast.error('Vazifalarni o\'chirishda xatolik yuz berdi.')

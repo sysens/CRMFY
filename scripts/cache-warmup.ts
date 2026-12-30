@@ -1,6 +1,7 @@
 import { redis } from "../lib/server/redis"
 import { prisma } from "../lib/server/db"
 import { logger } from "../lib/server/logger"
+import { pipelineService } from "../lib/server/services/pipeline"
 
 interface WorkspaceWarmupWhereClause {
   OR?: Array<
@@ -10,104 +11,37 @@ interface WorkspaceWarmupWhereClause {
   >
 }
 
-const WARMUP_CACHE_PREFIX = "cache:"
-const PIPELINES_TTL = 1800
-const STAGES_TTL = 1800
-const LEAD_SOURCES_TTL = 600
-const TEMPLATES_TTL = 300
-
 interface WarmupStats {
   workspacesProcessed: number
   pipelinesCached: number
   stagesCached: number
-  leadSourcesCached: number
-  templatesCached: number
   errors: number
   durationMs: number
 }
 
-async function warmupPipelines(workspaceId: string): Promise<number> {
-  const pipelines = await prisma.pipeline.findMany({
-    where: { workspaceId, deletedAt: null },
-    include: {
-      stages: {
-        where: { deletedAt: null },
-        orderBy: { order: "asc" },
-      },
-    },
+/**
+ * Ilova keshdan o'qiydigan kompaniya ro'yxati — voronkalar (bosqichlari bilan). Sahifa birinchi ochilgandagi
+ * chaqiruvning o'zi ishlatiladi: aks holda standart voronkalarsiz ro'yxat keshlanib, ularning yaratilishini to'sardi.
+ */
+async function warmupWorkspace(workspaceId: string): Promise<{ pipelines: number; stages: number }> {
+  const admin = await prisma.workspaceMember.findFirst({
+    where: { workspaceId, role: "admin" },
     orderBy: { createdAt: "asc" },
+    select: { user: { select: { id: true, name: true } }, workspace: { select: { name: true } } },
   })
-  
-  const cacheKey = `${WARMUP_CACHE_PREFIX}pipelines:${workspaceId}`
-  await redis.set(cacheKey, JSON.stringify(pipelines), { ex: PIPELINES_TTL })
-  
-  return pipelines.length
-}
+  if (!admin) return { pipelines: 0, stages: 0 }
 
-async function warmupStages(pipelineId: string): Promise<number> {
-  const stages = await prisma.stage.findMany({
-    where: { pipelineId, deletedAt: null },
-    orderBy: { order: "asc" },
-  })
-  
-  const cacheKey = `${WARMUP_CACHE_PREFIX}stages:${pipelineId}`
-  await redis.set(cacheKey, JSON.stringify(stages), { ex: STAGES_TTL })
-  
-  return stages.length
-}
+  const pipelines = await pipelineService.listWithDefault(
+    workspaceId,
+    admin.user.id,
+    admin.user.name,
+    admin.workspace.name
+  )
 
-async function warmupLeadSources(workspaceId: string): Promise<number> {
-  const sources = await prisma.leadSource.findMany({
-    where: { workspaceId },
-    orderBy: { name: "asc" },
-  })
-  
-  const cacheKey = `${WARMUP_CACHE_PREFIX}leadsources:${workspaceId}`
-  await redis.set(cacheKey, JSON.stringify(sources), { ex: LEAD_SOURCES_TTL })
-  
-  return sources.length
-}
-
-async function warmupTemplates(workspaceId: string): Promise<number> {
-  const templates = await prisma.inboxTemplate.findMany({
-    where: { workspaceId },
-    orderBy: { name: "asc" },
-  })
-  
-  const cacheKey = `${WARMUP_CACHE_PREFIX}templates:${workspaceId}`
-  await redis.set(cacheKey, JSON.stringify(templates), { ex: TEMPLATES_TTL })
-  
-  return templates.length
-}
-
-async function warmupWorkspace(workspaceId: string): Promise<{
-  pipelines: number
-  stages: number
-  leadSources: number
-  templates: number
-}> {
-  const results = {
-    pipelines: 0,
-    stages: 0,
-    leadSources: 0,
-    templates: 0,
+  return {
+    pipelines: pipelines.length,
+    stages: pipelines.reduce((total, pipeline) => total + pipeline.stages.length, 0),
   }
-  
-  const pipelines = await prisma.pipeline.findMany({
-    where: { workspaceId, deletedAt: null },
-    select: { id: true },
-  })
-  
-  results.pipelines = await warmupPipelines(workspaceId)
-  
-  for (const pipeline of pipelines) {
-    results.stages += await warmupStages(pipeline.id)
-  }
-  
-  results.leadSources = await warmupLeadSources(workspaceId)
-  results.templates = await warmupTemplates(workspaceId)
-  
-  return results
 }
 
 export async function runCacheWarmup(options?: {
@@ -120,8 +54,6 @@ export async function runCacheWarmup(options?: {
     workspacesProcessed: 0,
     pipelinesCached: 0,
     stagesCached: 0,
-    leadSourcesCached: 0,
-    templatesCached: 0,
     errors: 0,
     durationMs: 0,
   }
@@ -164,8 +96,6 @@ export async function runCacheWarmup(options?: {
         stats.workspacesProcessed++
         stats.pipelinesCached += results.pipelines
         stats.stagesCached += results.stages
-        stats.leadSourcesCached += results.leadSources
-        stats.templatesCached += results.templates
         
         logger.debug({ workspaceId: workspace.id, results }, "Workspace cache warmed")
       } catch (error) {
@@ -178,10 +108,7 @@ export async function runCacheWarmup(options?: {
     
     logger.info({ stats }, "Cache warmup completed")
     
-    await redis.set("cache:warmup:lastRun", JSON.stringify({
-      timestamp: new Date().toISOString(),
-      stats,
-    }), { ex: 86400 })
+    await redis.set("cache:warmup:lastRun", { timestamp: new Date().toISOString(), stats }, { ex: 86400 })
     
     return stats
   } catch (error) {
@@ -196,14 +123,9 @@ export async function getWarmupStatus(): Promise<{
   lastRun: string | null
   stats: WarmupStats | null
 }> {
-  const data = await redis.get("cache:warmup:lastRun")
-  if (!data) return { lastRun: null, stats: null }
-  
-  const parsed = JSON.parse(data as string)
-  return {
-    lastRun: parsed.timestamp,
-    stats: parsed.stats,
-  }
+  // Redis adapteri JSON obyektni o'zi parse qilib qaytaradi
+  const data = await redis.get<{ timestamp: string; stats: WarmupStats }>("cache:warmup:lastRun")
+  return { lastRun: data?.timestamp ?? null, stats: data?.stats ?? null }
 }
 
 if (require.main === module) {

@@ -9,6 +9,7 @@ import {
   getEntityPreferenceErrorMessage,
 } from "@/lib/server/entity-preferences"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
+import { DEAL_STAGE_REQUIRED_ERROR } from "@/lib/server/pipeline-scope"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { dealManagementService } from "@/lib/server/services/deal-management.service"
 import { slugifyLeadSource } from "@/lib/server/lead-sources"
@@ -90,6 +91,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       }
       if (
         message === "Stage does not belong to pipeline" ||
+        message === DEAL_STAGE_REQUIRED_ERROR ||
         message === "Owner not in workspace" ||
         error.name === "OwnerNotEligibleError" ||
         message === "Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR"
@@ -98,7 +100,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       }
       if (
         message === "Siz faqat o'zingizga biriktiriladigan bitim yarata olasiz" ||
-        message === "Sizda ushbu bosqichga kirish huquqi yo'q"
+        message.startsWith("Forbidden")
       ) {
         return forbidden(message)
       }

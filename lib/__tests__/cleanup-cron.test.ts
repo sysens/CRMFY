@@ -91,6 +91,30 @@ describe("GET /api/cron/cleanup", () => {
     )
   })
 
+  it("keeps expired onboarding tokens of users who never activated their account", async () => {
+    m("onboardingToken").findMany.mockResolvedValueOnce([{ id: "t1" }])
+    m("onboardingToken").deleteMany.mockResolvedValueOnce({ count: 1 })
+
+    const { GET } = await import("@/app/api/cron/cleanup/route")
+    await GET(new NextRequest("http://localhost:3000/api/cron/cleanup"))
+
+    // Every branch needs proof of activation; a lone expired unused token matches none of them.
+    const activatedOnly = {
+      expiresAt: { lt: expect.any(Date) },
+      OR: [
+        { usedAt: { not: null }, user: { onboardingTokens: { none: { usedAt: null } } } },
+        { usedAt: null, user: { onboardingTokens: { some: { usedAt: { not: null } } } } },
+        { usedAt: null, user: { passwordResetTokens: { some: { usedAt: { not: null } } } } },
+      ],
+    }
+    expect(m("onboardingToken").findMany).toHaveBeenCalledWith(expect.objectContaining({ where: activatedOnly }))
+    expect(m("onboardingToken").deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["t1"] }, ...activatedOnly } })
+    // A used reset token is the proof of activation, so it must still exist when this step runs.
+    expect(m("onboardingToken").findMany.mock.invocationCallOrder[0]).toBeLessThan(
+      m("passwordResetToken").findMany.mock.invocationCallOrder[0]
+    )
+  })
+
   it("isolates step failures so other steps still run", async () => {
     m("session").findMany.mockRejectedValueOnce(new Error("db down"))
     m("outboxEvent").findMany.mockResolvedValueOnce([{ id: "o1" }])

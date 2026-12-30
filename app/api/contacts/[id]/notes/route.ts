@@ -5,6 +5,7 @@ import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { createMentionNotifications } from "@/lib/server/mention-notifications"
 import { noteService } from "@/lib/server/services"
 
 const createSchema = z.object({
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     where: { id, workspaceId: auth.workspace.id, deletedAt: null },
     select: { id: true, ownerId: true },
   })
-  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!contact) return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
   if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
@@ -52,14 +53,14 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   const { id } = await params
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Eslatma bo'sh yoki 10000 belgidan uzun", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const contact = await prisma.contact.findFirst({
     where: { id, workspaceId: auth.workspace.id, deletedAt: null },
-    select: { id: true, ownerId: true },
+    select: { id: true, ownerId: true, name: true, phone: true, email: true },
   })
-  if (!contact) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!contact) return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
   if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
@@ -69,6 +70,15 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     contactId: contact.id,
     authorId: auth.user.id,
     body: parsed.data.body,
+  })
+
+  await createMentionNotifications({
+    auth,
+    body: parsed.data.body,
+    entity: contact,
+    entityTitle: contact.name || contact.phone || contact.email || "Nomsiz",
+    entityType: "contact",
+    workspaceId: auth.workspace.id,
   })
 
   return NextResponse.json({ note })

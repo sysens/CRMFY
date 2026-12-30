@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/table'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { getApplicationWorkflowStageDefinition } from '@/lib/shared/application-workflow'
 
 import type { ApplicationTableRow } from './table-types'
 
@@ -32,7 +33,9 @@ function StatusBadge({ application }: { application: ApplicationTableRow }) {
     )
   }
 
-  return <Badge variant="outline">{application.status}</Badge>
+  return (
+    <Badge variant="outline">{getApplicationWorkflowStageDefinition(application.status).name}</Badge>
+  )
 }
 
 export function StudentsTable({ applications, onStudentClick }: StudentsTableProps) {

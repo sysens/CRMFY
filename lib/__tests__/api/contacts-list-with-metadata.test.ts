@@ -97,4 +97,15 @@ describe('Contacts list-with-metadata route', () => {
 
     expect(response.status).toBe(403)
   })
+
+  it('returns the randevu numbers the contact window shows', async () => {
+    const { prisma } = await import('@/lib/server/db')
+    const { GET } = await routeModulePromise
+    await GET(new NextRequest('http://localhost:3000/api/contacts/list-with-metadata'))
+
+    expect(vi.mocked(prisma.contact.findMany).mock.calls[0]![0]?.select).toMatchObject({
+      randevuRegistrationNumber: true,
+      randevuDocumentNumber: true,
+    })
+  })
 })

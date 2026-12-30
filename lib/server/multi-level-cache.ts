@@ -56,10 +56,9 @@ export class MultiLevelCache<T> {
     
     // L2: Redis cache
     try {
-      const l2Data = await redis.get(fullKey)
-      if (l2Data && typeof l2Data === 'string') {
-        const data = JSON.parse(l2Data) as T
-        
+      // Redis adapteri JSON'ni o'zi parse qilib, tayyor obyekt qaytaradi
+      const data = await redis.get<T>(fullKey)
+      if (data) {
         // Promote to L1
         this.setL1(fullKey, data)
         

@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 
 import { prisma } from "@/lib/server/db"
 
+import { toCallMetricBucket } from "./call-type"
 import {
   buildCurrencyWhere,
   buildOpenDealWhere,
@@ -45,10 +46,12 @@ function ownerConditionSql(ownerId: string | undefined): Prisma.Sql {
 /**
  * `buildConversationWhere` dagi org-scope shartlarining SQL ekvivalenti
  * (`c` — Conversation aliasi). Ikkalasi bir xil qoidani ifodalashi shart.
+ * `memberSql` — bo'limi tekshiriladigan xodim; qo'ng'iroqlarda suhbat egasi emas, operator.
  */
 export function buildConversationScopeSql(
   workspaceId: string,
-  scope?: AnalyticsOrgScopeInput
+  scope?: AnalyticsOrgScopeInput,
+  memberSql: Prisma.Sql = Prisma.sql`c."assignedUserId"`
 ): Prisma.Sql {
   const orgUnitIds = scope?.orgUnitIds?.filter((orgUnitId) => orgUnitId.length > 0) ?? []
   const clauses: Prisma.Sql[] = []
@@ -61,7 +64,7 @@ export function buildConversationScopeSql(
         c."orgUnitId" IS NULL
         AND EXISTS (
           SELECT 1 FROM "WorkspaceMember" wm
-          WHERE wm."userId" = c."assignedUserId"
+          WHERE wm."userId" = ${memberSql}
             AND wm."workspaceId" = ${workspaceId}
             AND wm."orgUnitId" IN (${Prisma.join(orgUnitIds)})
         )
@@ -72,7 +75,7 @@ export function buildConversationScopeSql(
   if (scope?.departmentId) {
     clauses.push(Prisma.sql`EXISTS (
       SELECT 1 FROM "WorkspaceMember" wm
-      WHERE wm."userId" = c."assignedUserId"
+      WHERE wm."userId" = ${memberSql}
         AND wm."workspaceId" = ${workspaceId}
         AND wm."departmentId" = ${scope.departmentId}
     )`)
@@ -85,13 +88,20 @@ export function buildConversationScopeSql(
   return Prisma.sql`AND (${Prisma.join(clauses, " OR ")})`
 }
 
+/** Lid, hujjat va ichki voronkalarda bitim bo'lmaydi: ular bitim tahliliga kirmaydi. */
+const DEAL_PIPELINE_WHERE = {
+  deletedAt: null,
+  entityType: "deals",
+  NOT: { name: { startsWith: "__crmfy_" } },
+} satisfies Prisma.PipelineWhereInput
+
 // ---------------------------------------------------------------------------
 // /api/analytics (AnalyticsService)
 // ---------------------------------------------------------------------------
 
 export function findFunnelPipelines(workspaceId: string, ownerWhere: { ownerId?: string }) {
   return prisma.pipeline.findMany({
-    where: { workspaceId, deletedAt: null },
+    where: { workspaceId, ...DEAL_PIPELINE_WHERE },
     include: {
       stages: {
         where: { deletedAt: null },
@@ -173,13 +183,15 @@ export function countClosedDealsForVelocity(workspaceId: string, startDate: Date
   })
 }
 
+/** O'chirilgan manbalar ham qaytadi: eski bitim va lidlar hali ularga bog'langan. */
 export function findLeadSources(workspaceId: string) {
   return prisma.leadSource.findMany({
-    where: { workspaceId, deletedAt: null },
+    where: { workspaceId },
     select: {
       id: true,
       name: true,
       slug: true,
+      deletedAt: true,
     },
   })
 }
@@ -289,29 +301,24 @@ export async function getCallMetrics(where: Prisma.MessageWhereInput) {
       where: {
         ...where,
         callDurationSeconds: { not: null, gt: 0 },
+        // Eski yozuvlarda o'tkazib yuborilgan qo'ng'iroqning jiringlash vaqti davomiylik bo'lib saqlangan.
+        NOT: { callType: "missed" },
       },
       _avg: { callDurationSeconds: true },
       _sum: { callDurationSeconds: true },
     }),
   ])
 
-  let total = 0
-  let incoming = 0
-  let outgoing = 0
-  let missed = 0
+  const counts = { total: 0, incoming: 0, outgoing: 0, missed: 0 }
   for (const group of typeGroups) {
     const count = group._count._all
-    total += count
-    if (group.callType === "incoming") incoming += count
-    else if (group.callType === "outgoing") outgoing += count
-    else if (group.callType === "missed") missed += count
+    counts.total += count
+    const bucket = toCallMetricBucket(group.callType)
+    if (bucket) counts[bucket] += count
   }
 
   return {
-    total,
-    incoming,
-    outgoing,
-    missed,
+    ...counts,
     avgDurationSeconds: Math.round(duration._avg.callDurationSeconds ?? 0),
     totalDurationSeconds: duration._sum.callDurationSeconds ?? 0,
   }
@@ -328,6 +335,7 @@ export interface CallAssigneeBucketRow {
 /**
  * Xodimlar kesimidagi qo'ng'iroqlar — bitta GROUP BY so'rovi (avvalgi
  * har bir xodim uchun 5 ta COUNT, ya'ni N+1 o'rniga).
+ * Utel qo'ng'irog'i uni qabul qilgan operatorga yoziladi: suhbat egasi har qo'ng'iroqda almashadi.
  */
 export function groupCallMetricsByAssignee(input: {
   workspaceId: string
@@ -336,26 +344,31 @@ export function groupCallMetricsByAssignee(input: {
   userId?: string
   scope?: AnalyticsOrgScopeInput
 }) {
+  const operatorSql = Prisma.sql`COALESCE(uc."ownerUserId", c."assignedUserId")`
   return prisma.$queryRaw<CallAssigneeBucketRow[]>(Prisma.sql`
     SELECT
-      c."assignedUserId" AS "userId",
+      ${operatorSql} AS "userId",
       m."callType" AS "callType",
       COUNT(*)::int AS "count",
-      COALESCE(SUM(m."callDurationSeconds") FILTER (WHERE m."callDurationSeconds" > 0), 0)::float8 AS "durationSum",
-      (COUNT(*) FILTER (WHERE m."callDurationSeconds" > 0))::int AS "durationCount"
+      COALESCE(SUM(m."callDurationSeconds") FILTER (WHERE m."callDurationSeconds" > 0 AND m."callType" <> 'missed'), 0)::float8 AS "durationSum",
+      (COUNT(*) FILTER (WHERE m."callDurationSeconds" > 0 AND m."callType" <> 'missed'))::int AS "durationCount"
     FROM "Message" m
     JOIN "Conversation" c
       ON c."workspaceId" = m."workspaceId"
       AND c."id" = m."conversationId"
+    LEFT JOIN "Call" uc
+      ON uc."workspaceId" = m."workspaceId"
+      AND m."externalMessageId" LIKE 'utel:%'
+      AND uc."utelCallId" = SUBSTRING(m."externalMessageId" FROM 6)
     WHERE m."workspaceId" = ${input.workspaceId}
       AND c."workspaceId" = ${input.workspaceId}
       AND m."callType" IS NOT NULL
-      AND c."assignedUserId" IS NOT NULL
+      AND ${operatorSql} IS NOT NULL
       ${input.from ? Prisma.sql`AND m."createdAt" >= ${utcTimestampSql(input.from)}` : Prisma.empty}
       ${input.to ? Prisma.sql`AND m."createdAt" <= ${utcTimestampSql(input.to)}` : Prisma.empty}
-      ${input.userId ? Prisma.sql`AND c."assignedUserId" = ${input.userId}` : Prisma.empty}
-      ${buildConversationScopeSql(input.workspaceId, input.scope)}
-    GROUP BY c."assignedUserId", m."callType"
+      ${input.userId ? Prisma.sql`AND ${operatorSql} = ${input.userId}` : Prisma.empty}
+      ${buildConversationScopeSql(input.workspaceId, input.scope, operatorSql)}
+    GROUP BY 1, 2
   `)
 }
 
@@ -458,7 +471,6 @@ export function groupHeatmapTimelineBuckets(input: {
 
 export function findFunnelPipelinesWithStages(input: {
   workspaceId: string
-  pipelineId?: string
   orgUnitIds?: string[]
   departmentId?: string
   includeLegacyUnscoped?: boolean
@@ -487,8 +499,7 @@ export function findFunnelPipelinesWithStages(input: {
   return prisma.pipeline.findMany({
     where: {
       workspaceId: input.workspaceId,
-      deletedAt: null,
-      ...(input.pipelineId ? { id: input.pipelineId } : {}),
+      ...DEAL_PIPELINE_WHERE,
       ...(pipelineScopeClauses.length > 0 ? { OR: pipelineScopeClauses } : {}),
     },
     include: {
@@ -587,26 +598,58 @@ export function countOpenDeals(workspaceId: string, ownerId?: string) {
 }
 
 export function countNewLeads(workspaceId: string, periodStart: Date, ownerId?: string) {
+  return prisma.lead.count({ where: buildNewLeadsWhere(workspaceId, periodStart, ownerId) })
+}
+
+/** Davrda kelgan lidlardan yutilgan bitimga aylanganlari (konversiya 100% dan oshmaydi). */
+export function countWonNewLeads(workspaceId: string, periodStart: Date, ownerId?: string) {
   return prisma.lead.count({
     where: {
-      workspaceId,
-      createdAt: { gte: periodStart },
-      deletedAt: null,
-      ...(ownerId ? { ownerId } : {}),
+      ...buildNewLeadsWhere(workspaceId, periodStart, ownerId),
+      deals: {
+        some: {
+          deletedAt: null,
+          closedAt: { gte: periodStart },
+          ...(ownerId ? { ownerId } : {}),
+          AND: [buildWonDealWhere()],
+        },
+      },
     },
   })
+}
+
+function buildNewLeadsWhere(workspaceId: string, periodStart: Date, ownerId?: string): Prisma.LeadWhereInput {
+  return {
+    workspaceId,
+    createdAt: { gte: periodStart },
+    deletedAt: null,
+    ...(ownerId ? { ownerId } : {}),
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Savdo tezligi (velocity) — SQL agregatlar, bitimlar xotiraga yuklanmaydi
 // ---------------------------------------------------------------------------
 
-export function findVelocityStages(workspaceId: string) {
-  return prisma.stage.findMany({
-    where: { workspaceId },
-    select: { id: true, name: true, stageType: true, deletedAt: true },
-    orderBy: [{ pipelineId: "asc" }, { order: "asc" }],
-  })
+/**
+ * Hamma bosqichlar (o'chirilganlari ham: yutilgan bitimlarni aniqlash uchun kerak).
+ * `pipelineName` faqat amaldagi bitim voronkasida bor, qolganlarida null.
+ */
+export async function findVelocityStages(workspaceId: string) {
+  const [stages, dealPipelines] = await Promise.all([
+    prisma.stage.findMany({
+      where: { workspaceId },
+      select: { id: true, name: true, stageType: true, deletedAt: true, pipelineId: true },
+      orderBy: [{ pipelineId: "asc" }, { order: "asc" }],
+    }),
+    prisma.pipeline.findMany({
+      where: { workspaceId, ...DEAL_PIPELINE_WHERE },
+      select: { id: true, name: true },
+    }),
+  ])
+  const pipelineNames = new Map(dealPipelines.map((pipeline) => [pipeline.id, pipeline.name]))
+
+  return stages.map((stage) => ({ ...stage, pipelineName: pipelineNames.get(stage.pipelineId) ?? null }))
 }
 
 export interface VelocityWonCycleRow {
@@ -732,6 +775,8 @@ export function findWonDealsWithAttribution(
       valueCents: true,
       currency: true,
       ownerId: true,
+      contactId: true,
+      leadId: true,
       leadSourceId: true,
       utmSource: true,
       contact: {

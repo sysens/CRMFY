@@ -3,6 +3,24 @@
 import { toast } from "sonner"
 import { t } from "@/lib/i18n"
 
+/**
+ * api.request toast chiqarmaydi, shuning uchun 401/403 sababi ham shu yerdan ko'rsatiladi.
+ * TypeError — tarmoq uzilganda fetch beradigan inglizcha "Failed to fetch": o'rniga sahifa matni chiqadi.
+ */
+export function resolveErrorToastMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && !(error instanceof TypeError) && error.message ? error.message : fallback
+}
+
+/** Chaqiruvchilar `error.message` ni ko'rsatadi: brauzerning inglizcha tarmoq xatosi (TypeError) shu yerda tarjima qilinadi */
+export async function fetchWithNetworkError(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    throw new TypeError("Internet aloqasi yo'q yoki server javob bermayapti. Birozdan keyin qayta urinib ko'ring.", { cause: error })
+  }
+}
+
 export interface ApiErrorResponse {
   error: string
   issues?: Record<string, string[]>

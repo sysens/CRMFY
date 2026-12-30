@@ -106,15 +106,20 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
           req.on('data', (chunk) => {
             data += chunk
             if (data.length > MAX_BODY_BYTES) {
+              req.pause()
               reject(new Error('Payload too large'))
-              req.destroy()
             }
           })
           req.on('end', () => resolve(data))
           req.on('error', reject)
         })
 
-        const payload = body ? JSON.parse(body) : null
+        let payload
+        try {
+          payload = JSON.parse(body)
+        } catch {
+          payload = null
+        }
         if (!payload || !payload.action || !payload.sessionId) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ success: false, error: 'Invalid auth payload' }))
@@ -137,14 +142,22 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
         return
       } catch (error) {
         if (error instanceof Error && error.message === 'Payload too large') {
-          res.writeHead(413, { 'Content-Type': 'application/json' })
+          // `close` ends the connection after the answer, so the rest of the body is never read.
+          res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
           res.end(JSON.stringify({ success: false, error: 'Payload too large' }))
+          return
+        }
+        if (error instanceof Error && error.message.startsWith('Unknown action')) {
+          res.writeHead(400, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ success: false, error: 'Unknown action' }))
           return
         }
         const safe = toSafeError(error)
         const status = safe.code === 'NETWORK_ERROR' ? 503 : 500
         res.writeHead(status, { 'Content-Type': 'application/json' })
-        res.end(JSON.stringify({ success: false, error: safe.message, code: safe.code }))
+        res.end(
+          JSON.stringify({ success: false, error: safe.message, code: safe.code, waitSeconds: safe.waitSeconds })
+        )
         return
       }
     }

@@ -2,6 +2,7 @@
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ArrowDown, ArrowUp, Loader2 } from 'lucide-react'
+import { formatUzDate } from '@/lib/shared/uz-date'
 
 export interface SalaryAdjustmentPayload {
   id: string
@@ -12,6 +13,7 @@ export interface SalaryAdjustmentPayload {
 }
 
 export interface SalarySnapshot {
+  configured: boolean
   currency: string
   baseMonthlyCents: number
   accruedDailyCents: number
@@ -76,7 +78,7 @@ export function DashboardSalaryModal({ open, onClose, snapshot, loading, currenc
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
               <SummaryCell
                 label="Joriy hisob"
                 value={formatCurrency(snapshot.netCurrentCents, currency)}
@@ -90,6 +92,11 @@ export function DashboardSalaryModal({ open, onClose, snapshot, loading, currenc
                 label="Komissiyalar"
                 value={formatCurrency(snapshot.totalCommissionsCents, currency)}
                 tone="positive"
+              />
+              <SummaryCell
+                label="Bonuslar"
+                value={formatCurrency(snapshot.totalBonusesCents, currency)}
+                tone={snapshot.totalBonusesCents >= 0 ? 'positive' : 'negative'}
               />
               <SummaryCell
                 label="Shtraflar"
@@ -177,7 +184,7 @@ function AdjustmentRow({ adj, currency }: { adj: SalaryAdjustmentPayload; curren
         <div className="min-w-0">
           <div className="truncate font-medium">{adj.description}</div>
           <div className="text-[10px] text-neutral-500 dark:text-neutral-400">
-            {new Date(adj.date).toLocaleDateString('uz-UZ')} · {kindLabel(adj.kind)}
+            {formatUzDate(adj.date, { timeZone: 'UTC', year: true })} · {kindLabel(adj.kind)}
           </div>
         </div>
       </div>

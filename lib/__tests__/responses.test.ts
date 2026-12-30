@@ -243,6 +243,19 @@ describe('API Responses', () => {
       expect(response.status).toBe(503)
     })
 
+    it.each(['P1001', 'P1002', 'P1017'])('should report a lost connection of a running client as 503 (%s)', (code) => {
+      const prismaError = new Prisma.PrismaClientKnownRequestError('Server has closed the connection.', {
+        code,
+        clientVersion: '6.19.3',
+      })
+
+      expect(handleApiError(prismaError).status).toBe(503)
+    })
+
+    it('should report a pg pool or connect timeout, which has no code, as 503', () => {
+      expect(handleApiError(new Error('timeout exceeded when trying to connect')).status).toBe(503)
+    })
+
     it('should handle generic errors', () => {
       const error = new Error('Something went wrong')
       const response = handleApiError(error)

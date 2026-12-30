@@ -36,7 +36,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
 
-  const auth = await getAuth(req)
+  let auth: Awaited<ReturnType<typeof getAuth>> = null
+  try {
+    auth = await getAuth(req)
+  } catch (error) {
+    // Baza ishlamay turganda ham foydalanuvchi chiqa olishi kerak
+    logger.warn({ err: error }, "Session lookup failed during logout")
+  }
   const sessionId = getSessionId(req)
   const refreshToken = getRefreshToken(req)
   const requestContext = extractRequestContext(req)

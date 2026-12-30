@@ -1,4 +1,4 @@
-import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "../db"
 import { recordTimelineEvent } from "../events"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"

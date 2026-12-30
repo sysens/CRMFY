@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Bot, Loader2, Search, TestTube2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import {
@@ -13,20 +14,23 @@ import {
   fetchAutomationRules,
   fetchAutomationTestRuns,
   runAutomationDryTest,
+  updateAutomationRule,
 } from "./api"
 import { AutomationCatalogPanel } from "./AutomationCatalogPanel"
 import { AutomationRuleForm } from "./AutomationRuleForm"
-import { AutomationStageBoard } from "./AutomationStageBoard"
+import { AutomationStageBoard, getRuleKindTitle } from "./AutomationStageBoard"
 import { AutomationTestLogs } from "./AutomationTestLogs"
 import {
   getAutomationTemplateTokens,
   isCatalogItemAvailable,
+  toEntityCatalogItem,
   type AutomationEntityType,
 } from "./automationEntityContext"
 import type {
   AutomationCatalogGroup,
   AutomationCatalogGroupKey,
   AutomationCatalogItem,
+  AutomationConfigRecord,
   AutomationDraft,
   AutomationRuleApi,
   AutomationRunApi,
@@ -42,6 +46,10 @@ interface AutomationBuilderDialogProps {
   onOpenChange: (open: boolean) => void
   /** "lead" bo'lsa katalogda faqat lid robotlari uchun xavfsiz amallar ko'rsatiladi */
   entityType?: AutomationEntityType
+  /** Ruxsati yo'q amallar ko'rsatilmaydi (server baribir 403 qaytaradi) */
+  canCreate?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
 }
 
 const DEFAULT_GROUP: AutomationCatalogGroupKey = "new"
@@ -54,6 +62,9 @@ function withStageTriggerConfig(item: AutomationCatalogItem, stageId: string) {
 }
 
 export function AutomationBuilderDialog({
+  canCreate = true,
+  canDelete = true,
+  canEdit = true,
   entityType = "deal",
   initialStageId,
   onOpenChange,
@@ -68,7 +79,7 @@ export function AutomationBuilderDialog({
 
   // Lid boardida server faqat xavfsiz amallarni qabul qiladi — katalogni shunga moslaymiz.
   const availableItems = useMemo(
-    () => items.filter((item) => isCatalogItemAvailable(item, entityType)),
+    () => items.filter((item) => isCatalogItemAvailable(item, entityType)).map((item) => toEntityCatalogItem(item, entityType)),
     [entityType, items]
   )
   const availableGroups = useMemo(
@@ -81,13 +92,15 @@ export function AutomationBuilderDialog({
   const [rules, setRules] = useState<AutomationRuleApi[]>([])
   const [runs, setRuns] = useState<AutomationRunApi[]>([])
   const [activeGroup, setActiveGroup] = useState<AutomationCatalogGroupKey>(DEFAULT_GROUP)
-  const [activeStageId, setActiveStageId] = useState(initialStageId ?? stages[0]?.id ?? "")
+  const [activeStageId, setActiveStageId] = useState(initialStageId ?? "")
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [draft, setDraft] = useState<AutomationDraft | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testingRuleId, setTestingRuleId] = useState<string | null>(null)
+  const [togglingRuleId, setTogglingRuleId] = useState<string | null>(null)
+  const { confirmAsync } = useConfirmDialog()
   const effectiveActiveGroup = availableGroups.some((group) => group.key === activeGroup)
     ? activeGroup
     : availableGroups[0]?.key ?? activeGroup
@@ -97,32 +110,36 @@ export function AutomationBuilderDialog({
     [activeStageId, stages]
   )
 
-  const loadData = useCallback(async () => {
-    if (!open || !pipelineId) return
-    setLoading(true)
-    try {
-      const [catalog, ruleList, testRuns] = await Promise.all([
-        fetchAutomationCatalog(),
-        fetchAutomationRules(pipelineId),
-        fetchAutomationTestRuns(),
-      ])
-      setGroups(catalog.groups)
-      setItems(catalog.items)
-      setRules(ruleList)
-      setRuns(testRuns)
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Automation ma’lumotlari yuklanmadi")
-    } finally {
-      setLoading(false)
+  const loadData = useCallback(
+    () =>
+      Promise.all([fetchAutomationCatalog(), fetchAutomationRules(pipelineId), fetchAutomationTestRuns()])
+        .then(([catalog, ruleList, testRuns]) => {
+          setGroups(catalog.groups)
+          setItems(catalog.items)
+          setRules(ruleList)
+          setRuns(testRuns)
+        })
+        .catch((error: unknown) => {
+          toast.error(error instanceof Error ? error.message : "Automation ma’lumotlari yuklanmadi")
+        })
+        .finally(() => setLoading(false)),
+    [pipelineId]
+  )
+
+  // stages bu yerda ishlatilmaydi: boardlar uni har renderda yangi massiv qilib beradi.
+  const loadKey = open ? `${pipelineId}|${initialStageId ?? ""}` : null
+  const [prevLoadKey, setPrevLoadKey] = useState<string | null>(null)
+  if (loadKey !== prevLoadKey) {
+    setPrevLoadKey(loadKey)
+    if (open) {
+      setActiveStageId(initialStageId ?? "")
+      if (pipelineId) setLoading(true)
     }
-  }, [open, pipelineId])
+  }
 
   useEffect(() => {
-    if (open) {
-      setActiveStageId(initialStageId ?? stages[0]?.id ?? "")
-      void loadData()
-    }
-  }, [initialStageId, loadData, open, stages])
+    if (open && pipelineId) void loadData()
+  }, [initialStageId, loadData, open, pipelineId])
 
   const handleAdd = (stageId: string) => {
     setActiveStageId(stageId)
@@ -131,14 +148,14 @@ export function AutomationBuilderDialog({
   }
 
   const handleSelectItem = (item: AutomationCatalogItem) => {
-    const stageId = activeStageId || stages[0]?.id
-    if (!stageId) return
+    if (!activeStage) return
     setDraft({
+      stage: activeStage,
       name: item.title,
       kind: item.kind,
       groupKey: item.groupKey,
       triggerType: item.triggerType,
-      triggerConfigJson: withStageTriggerConfig(item, stageId),
+      triggerConfigJson: withStageTriggerConfig(item, activeStage.id),
       actionType: item.actionType,
       actionConfigJson: { ...(item.defaultActionConfig ?? {}) },
       enabled: true,
@@ -147,24 +164,41 @@ export function AutomationBuilderDialog({
   }
 
   const handleSave = async () => {
-    if (!draft || !activeStage) return
+    if (!draft) return
     setSaving(true)
     try {
-      await createAutomationRule({
-        pipelineId,
-        stageId: activeStage.id,
+      const settings = {
         name: draft.name.trim(),
-        kind: draft.kind,
-        groupKey: draft.groupKey,
         triggerType: draft.triggerType,
         triggerConfigJson: draft.triggerConfigJson,
         enabled: draft.enabled,
         actions: draft.actionType
           ? [{ type: draft.actionType, configJson: draft.actionConfigJson, order: 0 }]
           : [],
-      })
+      }
+      if (draft.ruleId) {
+        // Forma birinchi amalni ko‘rsatadi (triggerda — hech birini); ko‘rsatilmagan amallar saqlanib qolsin.
+        const shown = settings.actions.length
+        const otherActions = rules.find((rule) => rule.id === draft.ruleId)?.actions.slice(shown) ?? []
+        await updateAutomationRule(draft.ruleId, {
+          ...settings,
+          actions: [
+            ...settings.actions,
+            ...otherActions.map(({ type, configJson }, index) => ({ type, configJson, order: index + shown })),
+          ],
+        })
+      } else {
+        await createAutomationRule({
+          ...settings,
+          pipelineId,
+          stageId: draft.stage.id,
+          kind: draft.kind,
+          groupKey: draft.groupKey,
+        })
+      }
       toast.success("Robot saqlandi")
       setDraft(null)
+      setLoading(true)
       await loadData()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Robot saqlanmadi")
@@ -173,7 +207,53 @@ export function AutomationBuilderDialog({
     }
   }
 
+  const handleEdit = (rule: AutomationRuleApi) => {
+    const stage = stages.find((item) => item.id === rule.stageId)
+    if (!stage) return
+    const action = rule.kind === "trigger" ? undefined : rule.actions[0]
+    const actionConfigJson: AutomationConfigRecord = { ...(action?.configJson ?? {}) }
+    // Sozlamalarda tanlangan yagona qabul qiluvchi formada ko‘rinmaydi, lekin serverda recipientType'dan ustun turadi.
+    if (typeof actionConfigJson.recipientId === "string" && actionConfigJson.recipientId) {
+      actionConfigJson.recipientType = "specific_users"
+      actionConfigJson.recipientUserIds = [actionConfigJson.recipientId]
+      delete actionConfigJson.recipientId
+    }
+    setDraft({
+      ruleId: rule.id,
+      stage,
+      name: rule.name || getRuleKindTitle(rule, items),
+      kind: rule.kind,
+      groupKey: rule.groupKey ?? DEFAULT_GROUP,
+      triggerType: rule.triggerType,
+      triggerConfigJson: { ...rule.triggerConfigJson },
+      actionType: action?.type,
+      actionConfigJson,
+      enabled: rule.enabled,
+    })
+  }
+
+  const handleToggle = async (ruleId: string, enabled: boolean) => {
+    setTogglingRuleId(ruleId)
+    try {
+      await updateAutomationRule(ruleId, { enabled })
+      setRules((current) => current.map((rule) => (rule.id === ruleId ? { ...rule, enabled } : rule)))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Robot holati o‘zgarmadi")
+    } finally {
+      setTogglingRuleId(null)
+    }
+  }
+
   const handleDelete = async (ruleId: string) => {
+    const rule = rules.find((item) => item.id === ruleId)
+    const confirmed = await confirmAsync({
+      title: "Robotni o‘chirish",
+      message: `«${rule ? rule.name || getRuleKindTitle(rule, items) : "Robot"}» o‘chirilsinmi? Uni qaytarib bo‘lmaydi.`,
+      confirmLabel: "O‘chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     try {
       await deleteAutomationRule(ruleId)
       toast.success("Robot o‘chirildi")
@@ -187,7 +267,11 @@ export function AutomationBuilderDialog({
     setTestingRuleId(ruleId)
     try {
       const run = await runAutomationDryTest(ruleId)
-      toast.success("Test rejimi ishga tushdi")
+      if (run.status === "failed") {
+        toast.error("Test muvaffaqiyatsiz: robot sozlamalarida xato bor. Tafsilotlar «Test loglar» bo‘limida.")
+      } else {
+        toast.success("Test muvaffaqiyatli o‘tdi")
+      }
       setRuns((current) => [run, ...current])
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Test rejimi ishlamadi")
@@ -199,23 +283,25 @@ export function AutomationBuilderDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[calc(100vh-64px)] w-[calc(100vw-2rem)] max-w-[calc(100vw-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100vw-200px)] sm:max-w-[calc(100vw-200px)]">
-        <DialogHeader className="border-b border-border bg-neutral-50 dark:bg-neutral-900 px-5 py-4">
+        <DialogHeader className="border-b border-border bg-neutral-50 dark:bg-neutral-900 py-4 pl-5 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <DialogTitle className="flex items-center gap-2 text-xl">
-                <Bot className="size-5 text-orange-500" /> Robotlar
+                <Bot className="size-5 text-primary" /> Robotlar
               </DialogTitle>
               <DialogDescription>
-                {pipelineName ?? "Tanlangan voronka"} uchun stage-based robot va triggerlar.
+                {pipelineName ?? "Tanlangan voronka"} bosqichlari uchun robot va triggerlar.
               </DialogDescription>
             </div>
             <div className="flex items-center gap-2">
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700">
                 <TestTube2 className="size-3.5" /> Test rejimi xavfsiz
               </span>
-              <Button type="button" variant="outline" size="sm" onClick={() => setCatalogOpen((value) => !value)}>
-                <Search className="mr-2 size-4" /> Katalog
-              </Button>
+              {canCreate ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setCatalogOpen((value) => !value)}>
+                  <Search className="mr-2 size-4" /> Katalog
+                </Button>
+              ) : null}
             </div>
           </div>
         </DialogHeader>
@@ -226,11 +312,10 @@ export function AutomationBuilderDialog({
           </div>
         ) : (
           <Tabs defaultValue="rules" className="flex min-h-0 flex-1 flex-col gap-0">
-            <div className="border-b border-border px-4 py-2">
+            <div className="overflow-x-auto border-b border-border px-4 py-2">
               <TabsList>
-                <TabsTrigger value="rules">Otomasyon qoidalari</TabsTrigger>
+                <TabsTrigger value="rules">Avtomatlashtirish qoidalari</TabsTrigger>
                 <TabsTrigger value="variables">O‘zgaruvchilar</TabsTrigger>
-                <TabsTrigger value="constants">Doimiy qiymatlar</TabsTrigger>
                 <TabsTrigger value="logs">Test loglar</TabsTrigger>
               </TabsList>
             </div>
@@ -248,14 +333,21 @@ export function AutomationBuilderDialog({
                 />
               ) : (
                 <AutomationStageBoard
-                  activeStageId={activeStageId}
+                  activeStageId={activeStage?.id ?? ""}
+                  canCreate={canCreate}
+                  canDelete={canDelete}
+                  canEdit={canEdit}
+                  catalogItems={items}
                   rules={rules}
                   stages={stages}
                   testingRuleId={testingRuleId}
+                  togglingRuleId={togglingRuleId}
                   onAdd={handleAdd}
                   onDelete={handleDelete}
+                  onEdit={handleEdit}
                   onStageSelect={setActiveStageId}
                   onTest={handleTest}
+                  onToggle={handleToggle}
                 />
               )}
             </TabsContent>
@@ -273,17 +365,14 @@ export function AutomationBuilderDialog({
                 ))}
               </ul>
             </TabsContent>
-            <TabsContent value="constants" className="p-6 text-sm text-neutral-500 dark:text-neutral-400">
-              Doimiy qiymatlar v1’da key-value contract sifatida saqlanadi; full formula engine keyingi iteratsiyaga qoldirildi.
-            </TabsContent>
             <TabsContent value="logs" className="flex min-h-0 flex-col">
-              <AutomationTestLogs runs={runs} />
+              <AutomationTestLogs catalogItems={items} runs={runs} />
             </TabsContent>
           </Tabs>
         )}
 
         <Dialog
-          open={Boolean(draft && activeStage)}
+          open={Boolean(draft)}
           onOpenChange={(nextOpen) => {
             if (!nextOpen && !saving) {
               setDraft(null)
@@ -295,14 +384,17 @@ export function AutomationBuilderDialog({
               <DialogTitle>Robotni sozlash</DialogTitle>
               <DialogDescription>Tanlangan bosqich uchun robot yoki trigger sozlamalari.</DialogDescription>
             </DialogHeader>
-            {draft && activeStage ? (
+            {draft ? (
               <AutomationRuleForm
                 draft={draft}
                 entityType={entityType}
+                hiddenActionCount={
+                  (rules.find((rule) => rule.id === draft.ruleId)?.actions.length ?? 0) - (draft.ruleId && draft.actionType ? 1 : 0)
+                }
                 saving={saving}
-                stage={activeStage}
+                stage={draft.stage}
                 onCancel={() => setDraft(null)}
-                onDraftChange={setDraft}
+                onDraftChange={(update) => setDraft((current) => current && update(current))}
                 onSave={handleSave}
               />
             ) : null}

@@ -27,6 +27,6 @@ test.describe('Registration Flow', () => {
     await expect(page.getByLabel(/ismingiz/i)).toBeVisible();
     await expect(page.getByLabel(/email/i)).toBeVisible();
     await expect(page.locator('#password')).toBeVisible();
-    await expect(page.getByLabel(/agentlik nomi/i)).toBeVisible();
+    await expect(page.getByLabel(/kompaniya nomi/i)).toBeVisible();
   });
 });

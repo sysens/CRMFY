@@ -4,6 +4,9 @@ import { isAuthError as isAuthErrorFromHandler } from './error-handler'
 
 export { isAuthErrorFromHandler as isAuthError }
 
+/** Telegram's own service account: it delivers login codes, which must never reach the shared inbox. */
+export const TELEGRAM_SERVICE_USER_ID = '777000'
+
 export function normalizeChatId(chatId: string | number): string | number {
   if (typeof chatId === 'string') {
     const parsed = parseInt(chatId, 10)
@@ -60,23 +63,51 @@ export function toByteCount(value: unknown): number | undefined {
   return undefined
 }
 
-/** Largest known byte size among a photo's size variants. */
-export function getLargestPhotoSize(photo: Api.Photo): number | undefined {
-  let largest: number | undefined
-  const consider = (size: number | undefined) => {
-    if (size === undefined) return
-    if (largest === undefined || size > largest) largest = size
+/** Largest of a photo's size variants by bytes; `type` is what a download request asks for. */
+export function getLargestPhotoSize(photo: Api.Photo): { type: string; bytes: number } | undefined {
+  let largest: { type: string; bytes: number } | undefined
+  const consider = (type: string, bytes: number | undefined) => {
+    if (bytes === undefined) return
+    if (largest === undefined || bytes > largest.bytes) largest = { type, bytes }
   }
   for (const size of photo.sizes ?? []) {
     if (size instanceof Api.PhotoSize) {
-      consider(toByteCount(size.size))
+      consider(size.type, toByteCount(size.size))
     } else if (size instanceof Api.PhotoSizeProgressive) {
-      for (const progressive of size.sizes ?? []) consider(toByteCount(progressive))
+      for (const progressive of size.sizes ?? []) consider(size.type, toByteCount(progressive))
     } else if (size instanceof Api.PhotoCachedSize) {
-      consider(size.bytes?.length)
+      consider(size.type, size.bytes?.length)
     }
   }
   return largest
+}
+
+function mapUrl(point: Api.TypeGeoPoint): string {
+  return point instanceof Api.GeoPoint ? `https://www.google.com/maps?q=${point.lat},${point.long}` : ''
+}
+
+/** Readable text for media that has no file: shared contacts, locations and polls. */
+function describeMediaAsText(media: Api.TypeMessageMedia | undefined): string {
+  if (media instanceof Api.MessageMediaContact) {
+    // Telegram sends the number without a plus; other countries are left as they arrive.
+    const phone = /^998\d{9}$/.test(media.phoneNumber) ? `+${media.phoneNumber}` : media.phoneNumber
+    return `Kontakt: ${[media.firstName, media.lastName, phone].filter(Boolean).join(' ')}`
+  }
+  if (media instanceof Api.MessageMediaVenue) {
+    const place = [media.title, media.address].filter(Boolean).join(', ')
+    return `Joylashuv: ${[place, mapUrl(media.geo)].filter(Boolean).join('\n')}`
+  }
+  if (media instanceof Api.MessageMediaGeo || media instanceof Api.MessageMediaGeoLive) {
+    return `Joylashuv: ${mapUrl(media.geo)}`.trim()
+  }
+  if (media instanceof Api.MessageMediaPoll) {
+    return `So'rovnoma: ${media.poll.question.text}`
+  }
+  return ''
+}
+
+export function getMessageText(message: Pick<Api.Message, 'message' | 'media'>): string {
+  return message.message || describeMediaAsText(message.media)
 }
 
 export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
@@ -103,11 +134,14 @@ export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
   } else if (message.media instanceof Api.MessageMediaPhoto) {
     const photo = message.media.photo
     if (photo instanceof Api.Photo) {
+      const largest = getLargestPhotoSize(photo)
+      const fileId = `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`
       return {
-        fileId: `photo_${photo.id.toString()}_${photo.accessHash.toString()}_${photo.fileReference.toString('base64')}`,
+        // Which sizes exist depends on the photo, and Telegram rejects a request for a missing one.
+        fileId: largest ? `${fileId}_${largest.type}` : fileId,
         mimeType: 'image/jpeg',
         fileName: `photo_${photo.id.toString()}.jpg`,
-        fileSize: getLargestPhotoSize(photo),
+        fileSize: largest?.bytes,
       }
     }
   }

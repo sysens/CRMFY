@@ -30,17 +30,18 @@ const resolveStatusError = (error: Error) => {
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "view"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
   if (!isWorkspaceRootAdmin(auth)) {
-    return NextResponse.json({ error: "Only workspace root admin can view telephony integration" }, { status: 403 })
+    return NextResponse.json({ error: "Telefoniya sozlamalarini faqat bosh administrator ko'ra oladi." }, { status: 403 })
   }
 
   try {
     const accounts = await prisma.channelAccount.findMany({
-      where: { workspaceId: auth.workspace.id, provider: Provider.sip },
+      // Uzilgan raqam qatori faqat qo'ng'iroqlar tarixi uchun saqlanadi.
+      where: { workspaceId: auth.workspace.id, provider: Provider.sip, status: { not: "disconnected" } },
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
@@ -84,12 +85,12 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
   if (!isWorkspaceRootAdmin(auth)) {
-    return NextResponse.json({ error: "Only workspace root admin can manage telephony integration" }, { status: 403 })
+    return NextResponse.json({ error: "Telefoniya sozlamalarini faqat bosh administrator o'zgartira oladi." }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })

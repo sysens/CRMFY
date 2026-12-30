@@ -42,7 +42,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const canEditAll = await hasPermissionForAuth(auth, "deals:edit_all")
   if (!canEditAll && rows.some((row) => row.ownerId !== auth.user.id)) {
-    return NextResponse.json({ error: "Forbidden: No access to one or more deals" }, { status: 403 })
+    return NextResponse.json(
+      { error: "Ustunda boshqa xodimlarning bitimlari bor. Tartibni faqat barcha bitimlarni tahrirlash huquqi bor xodim o'zgartira oladi" },
+      { status: 403 }
+    )
   }
 
   try {

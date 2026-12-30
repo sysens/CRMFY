@@ -20,7 +20,8 @@ export const SleekFlowSettings = () => {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<SleekFlowAccount[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -28,27 +29,29 @@ export const SleekFlowSettings = () => {
   const [apiKey, setApiKey] = useState("")
   const [accountName, setAccountName] = useState("")
 
-  const loadStatus = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch("/api/integrations/sleekflow/status")
+  const fetchStatus = useCallback(() =>
+    fetch("/api/integrations/sleekflow/status").then(async (res) => {
       const body = await res.json()
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
       setAccounts(body.accounts || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
+
+  const loadStatus = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
+    void fetchStatus()
+  }, [fetchStatus])
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -108,7 +111,7 @@ export const SleekFlowSettings = () => {
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
         <CardTitle className="flex items-center gap-2">
-          <Globe className="h-5 w-5 text-orange-500" />
+          <Globe className="h-5 w-5 text-primary" />
           SleekFlow (TikTok DM)
         </CardTitle>
         <CardDescription>
@@ -135,8 +138,8 @@ export const SleekFlowSettings = () => {
             <div key={acc.id} className="flex flex-col gap-3 p-4 rounded-md border border-border">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="h-10 w-10 rounded-full bg-orange-500/10 flex items-center justify-center">
-                    <Globe className="h-5 w-5 text-orange-500" />
+                  <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
+                    <Globe className="h-5 w-5 text-primary" />
                   </div>
                   <div>
                     <p className="font-medium text-neutral-950 dark:text-neutral-50">{acc.name}</p>
@@ -198,7 +201,7 @@ export const SleekFlowSettings = () => {
             </p>
           </div>
 
-          <Button type="submit" disabled={connecting} className="w-full bg-orange-500 hover:bg-orange-500/90 text-white">
+          <Button type="submit" disabled={connecting} className="w-full">
             {connecting ? (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             ) : (

@@ -7,7 +7,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
-import { getAuthToken } from "@/lib/client/api"
+import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { clearSessionNotification, showSessionNotification } from "@/lib/client/session-notifications"
 
 interface TelegramAccount {
@@ -35,6 +35,9 @@ interface ConnectedUser {
 
 type Step = "idle" | "enter_phone" | "enter_code" | "enter_2fa" | "connected"
 
+// Telegram sign-in can take well over 30 seconds on a slow connection.
+const CONNECT_TIMEOUT_MS = 120_000
+
 const formatDuration = (totalSeconds: number) => {
   const hours = Math.floor(totalSeconds / 3600)
   const minutes = Math.floor((totalSeconds % 3600) / 60)
@@ -47,27 +50,14 @@ const fetchWithTimeout = async (input: RequestInfo | URL, init?: RequestInit, ti
   const controller = new AbortController()
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs)
   try {
-    const method = (init?.method ?? "GET").toUpperCase()
-    const headers = new Headers(init?.headers)
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !headers.has("x-csrf-token")) {
-      const csrfToken = await getAuthToken()
-      if (csrfToken) {
-        headers.set("x-csrf-token", csrfToken)
-      }
-    }
-    return await fetch(input, {
-      ...init,
-      credentials: init?.credentials ?? "include",
-      headers,
-      signal: controller.signal,
-    })
+    return await fetchWithCsrf(input, { ...init, signal: controller.signal })
   } finally {
     clearTimeout(timeoutId)
   }
 }
 
 const fetchTelegramStatus = async () => {
-  const res = await fetch("/api/integrations/telegram/status")
+  const res = await fetchWithCsrf("/api/integrations/telegram/status")
   const body = await res.json().catch(() => ({}))
   return { res, body }
 }
@@ -103,17 +93,23 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
-  const isRealtimeWarningSuppressed =
-    suppressRealtimeWarningUntil !== null && suppressRealtimeWarningUntil > Date.now()
+  // Muddat tugaganda quyidagi taymer qiymatni null qiladi
+  const isRealtimeWarningSuppressed = suppressRealtimeWarningUntil !== null
 
-  const loadStatus = useCallback(async () => {
-    if (!workspaceId) return
-
-    setError(null)
+  // Workspace almashsa, eski akkaunt yoki xato emas, yana yuklanish ko'rinadi
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState(workspaceId)
+  if (prevWorkspaceId !== workspaceId) {
+    setPrevWorkspaceId(workspaceId)
     setLoading(true)
-    try {
-      const { res, body } = await fetchTelegramStatus()
-      if (res.status === 404) {
+    setError(null)
+  }
+
+  const fetchStatus = useCallback(() =>
+    fetchTelegramStatus().then(({ res, body }) => {
+      if (!res.ok) {
+        throw new Error(body.error || "Status yuklashda xatolik")
+      }
+      if (!body.account) {
         setAccount(null)
         setTelegramSession(null)
         setConnectedUser(null)
@@ -121,17 +117,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         setConnectionError(null)
         setInfoMessage(null)
         setStep("idle")
-      } else if (!res.ok) {
-        throw new Error(body.error || "Status yuklashda xatolik")
       } else {
         const isReportedConnected = body.account?.status === "connected" || body.account?.status === "active"
-        const hasIdentityInResponse = Boolean(
-          body.connectedUser?.id ||
-          body.connectedUser?.username ||
-          body.connectedUser?.firstName ||
-          body.telegramSession?.connectedUsername ||
-          body.telegramSession?.connectedFirstName
-        )
 
         setAccount(body.account || null)
         setTelegramSession(body.telegramSession || null)
@@ -140,19 +127,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           if (isReportedConnected && current) return current
           return null
         })
-        setIsOnline((current) => {
-          if (body.isOnline) return true
-          if (isReportedConnected && current) return current
-          return false
-        })
-        setConnectionError(() => {
-          if (isReportedConnected && (hasIdentityInResponse || isRealtimeWarningSuppressed)) {
-            return null
-          }
-          return body.connectionError ?? null
-        })
+        setIsOnline(Boolean(body.isOnline))
+        setConnectionError(body.connectionError ?? null)
 
-        if (body.account?.status === "connected" || body.account?.status === "active") {
+        if (isReportedConnected) {
           setInfoMessage(null)
           setStep("connected")
         } else if (body.account?.status === "pending_2fa") {
@@ -165,18 +143,26 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           setStep("idle")
         }
       }
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [isRealtimeWarningSuppressed, workspaceId])
+    }), [])
+
+  const loadStatus = useCallback(async () => {
+    if (!workspaceId) return
+
+    setError(null)
+    setLoading(true)
+    await fetchStatus()
+  }, [workspaceId, fetchStatus])
 
   const handleSessionTerminated = useCallback((accountId?: string | null) => {
     setAccount(null)
     setTelegramSession(null)
     setConnectedUser(null)
     setIsOnline(false)
+    setConnectionError(null)
     setStep("idle")
     setChannelAccountId(null)
     const resolvedAccountId = accountId ?? channelAccountId ?? account?.id ?? "active"
@@ -184,7 +170,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       key: `telegram-session-terminated:${resolvedAccountId}`,
       type: "error",
       title: "Telegram uzildi",
-      description: "Telegram sessiyasi telefoningizdan o'chirildi. Qayta ulash uchun telefon raqamingizni kiriting.",
+      description: "Telegram sessiyasi bekor bo'ldi. Qayta ulash uchun telefon raqamingizni kiriting.",
     })
   }, [account?.id, channelAccountId])
 
@@ -201,9 +187,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       const currentAccountId = channelAccountId ?? account?.id ?? null
       if (!event.detail?.channelAccountId || !currentAccountId) return
       if (event.detail.channelAccountId !== currentAccountId) return
-      if (event.detail?.reason === "session_revoked") {
-        handleSessionTerminated(event.detail.channelAccountId)
-      }
+      // Whatever the reason, the server has already disconnected the account.
+      handleSessionTerminated(event.detail.channelAccountId)
     }
 
     window.addEventListener("telegram.session_terminated" as never, handlePusherEvent as EventListener)
@@ -213,8 +198,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }, [workspaceId, handleSessionTerminated, channelAccountId, account?.id])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
+    if (workspaceId) void fetchStatus()
+  }, [workspaceId, fetchStatus])
 
   useEffect(() => {
     if (!waitSeconds || waitSeconds <= 0) return
@@ -226,23 +211,22 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
 
   useEffect(() => {
     if (!suppressRealtimeWarningUntil) return
-    const remainingMs = suppressRealtimeWarningUntil - Date.now()
-    if (remainingMs <= 0) {
+    const timeoutId = setTimeout(() => {
       setSuppressRealtimeWarningUntil(null)
-      return
-    }
-
-    const timeoutId = setTimeout(() => setSuppressRealtimeWarningUntil(null), remainingMs)
+      void loadStatus()
+    }, suppressRealtimeWarningUntil - Date.now())
     return () => clearTimeout(timeoutId)
-  }, [suppressRealtimeWarningUntil])
+  }, [suppressRealtimeWarningUntil, loadStatus])
 
   const handleSendCode = async () => {
+    if (connecting || waitSeconds) return
     if (!phone.trim()) {
       setError("Telefon raqamini kiriting")
       return
     }
     setConnecting(true)
     setError(null)
+    setConnectionError(null)
     setInfoMessage(null)
     setWaitSeconds(null)
     try {
@@ -254,7 +238,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           phone: phone.trim(),
           name: name.trim() || "Telegram Account",
         }),
-      }, 30000)
+      }, CONNECT_TIMEOUT_MS)
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         const wait = typeof body.waitSeconds === "number" && body.waitSeconds > 0 ? body.waitSeconds : null
@@ -285,6 +269,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }
 
   const handleVerifyCode = async () => {
+    if (connecting) return
     if (!code.trim() || !channelAccountId) {
       setError("Kodni kiriting")
       return
@@ -300,7 +285,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           channelAccountId,
           code: code.trim(),
         }),
-      }, 30000)
+      }, CONNECT_TIMEOUT_MS)
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (body.reset) {
@@ -353,7 +338,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   }
 
   const handleVerify2FA = async () => {
-    if (!password.trim() || !channelAccountId) {
+    if (connecting) return
+    if (!password || !channelAccountId) {
       setError("Parolni kiriting")
       return
     }
@@ -366,9 +352,9 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
         body: JSON.stringify({
           step: "verify_2fa",
           channelAccountId,
-          password: password.trim(),
+          password,
         }),
-      }, 30000)
+      }, CONNECT_TIMEOUT_MS)
       const body = await res.json().catch(() => ({}))
       if (!res.ok) {
         if (body.reset) {
@@ -417,6 +403,32 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     }
   }
 
+  const handleCancel = async () => {
+    if (connecting) return
+    setConnecting(true)
+    setError(null)
+    setInfoMessage(null)
+    try {
+      const res = await fetchWithTimeout("/api/integrations/telegram/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ step: "cancel", channelAccountId }),
+      })
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}))
+        throw new Error(body.error || "Bekor qilishda xatolik")
+      }
+    } catch (err) {
+      setError(resolveErrorMessage(err, "Bekor qilishda xatolik"))
+    } finally {
+      setStep("idle")
+      setChannelAccountId(null)
+      setCode("")
+      setPassword("")
+      setConnecting(false)
+    }
+  }
+
   const handleDisconnect = async () => {
     const confirmed = await confirmAsync({
       title: "Telegram akkauntni uzish",
@@ -429,22 +441,21 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     setDeleting(true)
     setError(null)
     try {
-      const res = await fetchWithTimeout("/api/integrations/telegram/status", { method: "DELETE" })
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}))
-        throw new Error(body.error || "Uzishda xatolik")
-      }
+      const res = await fetchWithTimeout("/api/integrations/telegram/status", { method: "DELETE" }, CONNECT_TIMEOUT_MS)
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(body.error || "Uzishda xatolik")
       setAccount(null)
       setTelegramSession(null)
       setConnectedUser(null)
       setIsOnline(false)
+      setConnectionError(null)
       setStep("idle")
       setPhone("")
       setCode("")
       setPassword("")
       setChannelAccountId(null)
       setWaitSeconds(null)
-      setInfoMessage(null)
+      setInfoMessage(typeof body.message === "string" ? body.message : null)
       setSuppressRealtimeWarningUntil(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Uzishda xatolik")
@@ -460,12 +471,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
     : 'Shaxsiy hisob'
   const username = isConnected && (connectedUser?.username ?? telegramSession?.connectedUsername)
   const telegramStatusSubtitle = username ? `@${username}` : undefined
-  const hasConnectedIdentity = Boolean(
-    connectedUser?.id || connectedUser?.username || connectedUser?.firstName || telegramSession?.connectedUsername || telegramSession?.connectedFirstName
-  )
-  const footerNote = isConnected && !isRealtimeWarningSuppressed && !hasConnectedIdentity && (connectionError || (!isOnline && 'Real-time ulanish muvaffaqiyatsiz.'))
-    ? (connectionError || 'Real-time ulanish muvaffaqiyatsiz.')
-    : undefined
+  // Right after a login the client needs a few seconds to start, so problems are not shown yet.
+  const footerNote = isRealtimeWarningSuppressed
+    ? undefined
+    : connectionError ?? (isConnected && !isOnline ? 'Real-time ulanish muvaffaqiyatsiz.' : undefined)
 
   return (
     <TelegramCard
@@ -473,7 +482,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       title="Telegram"
       description={telegramDescription}
       statusSubtitle={telegramStatusSubtitle}
-      status={isConnected ? ((isOnline || hasConnectedIdentity) ? "online" : "offline") : "offline"}
+      status={isConnected && (isOnline || isRealtimeWarningSuppressed) ? "online" : "offline"}
       loading={loading}
       onDisconnect={isConnected ? handleDisconnect : undefined}
       onAction={step === "idle" ? undefined : (showAction ? handleSendCode : undefined)}
@@ -494,7 +503,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
           )}
 
           {infoMessage && (
-            <div className="rounded bg-orange-500/10 px-2 py-1 text-xs text-orange-500">
+            <div className="rounded bg-primary/10 px-2 py-1 text-xs text-primary">
               {infoMessage}
             </div>
           )}
@@ -516,7 +525,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                   variant="ghost"
                   size="icon"
                   className="h-8 w-8 shrink-0 rounded-none border-l border-input text-neutral-500 dark:text-neutral-400 hover:text-destructive hover:bg-destructive/10"
-                  onClick={() => { setStep("idle"); setPassword("") }}
+                  onClick={() => void handleCancel()}
+                  disabled={connecting}
                   aria-label="Bekor qilish"
                 >
                   <X className="h-4 w-4" />
@@ -524,7 +534,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                 <Button
                   type="button"
                   size="icon"
-                  className="h-8 w-8 shrink-0 rounded-none bg-orange-500 text-white hover:bg-orange-500/90"
+                  className="h-8 w-8 shrink-0 rounded-none"
                   onClick={() => void handleVerify2FA()}
                   disabled={connecting}
                   aria-label="Tasdiqlash"
@@ -550,7 +560,8 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                   type="button"
                   size="icon"
                   className="h-8 w-8 shrink-0 bg-red-500 rounded-none border-l border-input text-white hover:text-white hover:bg-red-600"
-                  onClick={() => { setStep("idle"); setCode("") }}
+                  onClick={() => void handleCancel()}
+                  disabled={connecting}
                   aria-label="Bekor qilish"
                 >
                   <X className="h-4 w-4" />
@@ -558,7 +569,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
                 <Button
                   type="button"
                   size="icon"
-                  className="h-8 w-8 shrink-0 rounded-none bg-orange-500 text-white hover:bg-orange-500/90"
+                  className="h-8 w-8 shrink-0 rounded-none"
                   onClick={() => void handleVerifyCode()}
                   disabled={connecting}
                   aria-label="Tasdiqlash"

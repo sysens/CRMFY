@@ -48,6 +48,14 @@ export interface CustomFieldValue {
   field: CustomFieldDefinition
 }
 
+/** Turkiya randevu PDF'idan olinadigan maydonlar (tr_residence moduli) */
+export interface RandevuPayload {
+  randevuRegistrationNumber?: string
+  randevuDocumentNumber?: string
+  randevuPhone?: string
+  randevuEmail?: string
+}
+
 export interface Contact {
   id: string
   workspaceId: string
@@ -60,6 +68,8 @@ export interface Contact {
   phone: string | null
   email: string | null
   avatarUrl?: string | null
+  randevuRegistrationNumber?: string | null
+  randevuDocumentNumber?: string | null
   archivedAt: string | null
   createdAt: string
   identities: ContactIdentity[]
@@ -78,7 +88,7 @@ export interface ContactsResponse {
   nextOffset: number | null
 }
 
-export interface CreateContactPayload {
+export interface CreateContactPayload extends RandevuPayload {
   name?: string
   phone?: string
   email?: string
@@ -91,10 +101,10 @@ export interface CreateContactPayload {
   customFields?: { fieldId: string; value: string | number | boolean | string[] | { url: string; text?: string } | null }[]
 }
 
-export interface UpdateContactPayload {
+export interface UpdateContactPayload extends RandevuPayload {
   name?: string
-  phone?: string
-  email?: string
+  phone?: string | null
+  email?: string | null
   serviceTypeId?: string | null
   universityId?: string | null
   facultyId?: string | null

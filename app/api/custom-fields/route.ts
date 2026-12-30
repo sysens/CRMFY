@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = upsertSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Yuborilgan ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const {
@@ -80,14 +80,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  const normalizedValue = value ?? (
-    valueString !== undefined ? valueString :
-    valueNumber !== undefined ? valueNumber :
-    valueBool !== undefined ? valueBool :
-    valueDate !== undefined ? valueDate :
-    valueJson !== undefined ? valueJson :
-    null
-  )
+  // Fayl maydonida valueString faqat fayl nomi, havola esa valueJson ichida — valueJson ustun turadi
+  const normalizedValue =
+    value ?? valueJson ?? valueString ?? valueNumber ?? valueBool ?? valueDate ?? null
 
   try {
     await assertRequiredCustomFields({

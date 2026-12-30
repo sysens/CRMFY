@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useCallback, useEffect, useMemo } from 'react'
+import { useState, useCallback, useMemo } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import {
   CONFIRM_DELETE_DEALS_TEXT,
+  DEAL_ERROR_TEXT,
   SUCCESS_DEAL_DELETED,
   SUCCESS_DEALS_MOVED,
   ERROR_BULK_ACTION_FAILED,
@@ -44,11 +45,9 @@ export function useBulkActions(
     return pruned.length === rawSelectedDeals.size ? rawSelectedDeals : new Set(pruned)
   }, [availableDealIds, rawSelectedDeals])
 
-  useEffect(() => {
-    if (!canSelectDeals && rawSelectedDeals.size > 0) {
-      setSelectedDeals(new Set())
-    }
-  }, [canSelectDeals, rawSelectedDeals.size])
+  if (!canSelectDeals && rawSelectedDeals.size > 0) {
+    setSelectedDeals(new Set())
+  }
 
   const toggleDealSelection = useCallback((id: string, selected: boolean) => {
     if (!canSelectDeals) return
@@ -93,7 +92,7 @@ export function useBulkActions(
                 await onSuccess()
               } else {
                 const payload = (await res.json().catch(() => ({}))) as { error?: string }
-                toast.error(payload.error || ERROR_BULK_ACTION_FAILED)
+                toast.error(DEAL_ERROR_TEXT[payload.error ?? ''] ?? (payload.error || ERROR_BULK_ACTION_FAILED))
               }
             } catch (err) {
               Sentry.captureException(err, {
@@ -133,7 +132,7 @@ export function useBulkActions(
           await onSuccess()
         } else {
           const err = await res.json()
-          toast.error(err.error || ERROR_BULK_ACTION_FAILED)
+          toast.error(DEAL_ERROR_TEXT[err.error] ?? (err.error || ERROR_BULK_ACTION_FAILED))
         }
       } catch (err) {
         Sentry.captureException(err, {

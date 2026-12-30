@@ -7,7 +7,7 @@
 
 'use client'
 
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import {
   BarChart3,
   BriefcaseBusiness,
@@ -25,21 +25,31 @@ import useSWR from 'swr'
 import { toast } from 'sonner'
 import { Notes } from '@/components/Notes'
 import { Timeline } from '@/components/Timeline'
-import type { DealDetailTab, EditableCustomFieldValue } from './types'
+import type { DealDetailTab } from './types'
 import { useDealData } from './hooks/useDealData'
 import { useDealEdit } from './hooks/useDealEdit'
 import { useCustomFields } from './hooks/useCustomFields'
+import { api } from '@/lib/client/api'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
+import { ME_SWR_KEY } from '@/lib/client/hooks/use-workspace-settings'
 import { DealDetailSkeleton } from './components/DealDetailSkeleton'
 import { DealProfileFormSection } from './components/DealProfileFormSection'
 import { CustomFieldsSection } from './components/CustomFieldsSection'
 import { DealTasksSection } from './components/DealTasksSection'
-import { TAB_INFO, ENTITY_TYPE_DEAL } from './constants'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { TAB_INFO, ENTITY_TYPE_DEAL, DEAL_ERROR_TEXT, ERROR_LOAD_DEAL, LABEL_CLOSE } from './constants'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { TimedUndoAction } from '@/components/ui/shimmer-button'
 import { RecordProfileModalShell } from '@/components/shared/record-profile-modal-shell'
-import { centsToValue, getInitials } from './utils/formatters'
+import { DEAL_STATUS_LABELS, type DealStatus } from '@/lib/constants'
+import { getInitials } from './utils/formatters'
 
 interface DealDetailModalProps {
   dealId: string
@@ -54,9 +64,10 @@ export function DealDetailModal({
 }: DealDetailModalProps) {
   const [activeTab, setActiveTab] = useState<DealDetailTab>(TAB_INFO)
   const [deleting, setDeleting] = useState(false)
+  const isDeletePendingRef = useRef(false)
 
   // Fetch deal data
-  const { deal, stages, customFields, loading, fetchDeal } = useDealData({ dealId })
+  const { deal, stages, customFields, customFieldsFailed, loading, error, fetchDeal } = useDealData({ dealId })
 
   // Deal edit logic
   const {
@@ -75,8 +86,8 @@ export function DealDetailModal({
   // Custom fields logic
   const {
     customFieldValues,
-    setCustomFieldValues,
     savingFields,
+    changeCustomFieldValue,
     saveCustomFieldValue,
   } = useCustomFields({
     deal,
@@ -85,39 +96,34 @@ export function DealDetailModal({
 
   const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
     '/api/me/permissions',
-    (url: string) => fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) => (res.ok ? res.json() : { permissions: {} })),
+    // Kesh menyu bilan umumiy: xatoni bo'sh huquqlar deb yozish butun menyuni yashirardi
+    (url: string) => fetch(url, { credentials: 'include', cache: 'no-store' }).then((res) => (res.ok ? res.json() : Promise.reject(new Error('Not ok')))),
     { revalidateOnFocus: false }
   )
-
-  const canDeleteDeal = !!permissionData?.permissions?.deals?.delete
+  const { data: meData } = useSWR<{ user?: { id?: string } }>(
+    ME_SWR_KEY,
+    (url: string) => api.request<{ user?: { id?: string } }>(url),
+    { revalidateOnFocus: false }
+  )
+  const permissions: Record<string, boolean> = permissionData?.permissions?.deals ?? {}
+  // Serverdagi canAccessEntity bilan bir xil: *_all bo'lmasa faqat o'z bitimlari
+  const isOwnDeal = !!deal?.ownerId && deal.ownerId === meData?.user?.id
+  const canEditDeal = !!permissions.edit && (!!permissions.edit_all || isOwnDeal)
+  const canDeleteDeal = !!permissions.delete && (!!permissions.delete_all || isOwnDeal)
 
   const handleDiscardEdit = useCallback(() => {
-    if (deal) {
-      setEditForm({
-        title: deal.title,
-        value: centsToValue(deal.valueCents).toString(),
-        stageId: deal.stageId,
-      })
-    }
+    // Tahrirlash yopilganda useDealEdit formani server qiymatlariga qaytaradi
     setIsEditing(false)
-  }, [deal, setEditForm, setIsEditing])
+  }, [setIsEditing])
 
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Escape to close
-      if (e.key === 'Escape') {
-        if (isEditing) {
-          handleDiscardEdit()
-        } else {
-          onClose()
-        }
-      }
-      
-      // Ctrl+S to save
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      // Ctrl+S to save; `code` — kirill klaviaturasi va Caps Lock'da ham ishlashi uchun
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
         e.preventDefault()
-        if (isEditing) {
+        // Tugma bosib turilsa ham bitta so'rov ketadi (ikkinchisi soxta versiya ziddiyatini berardi)
+        if (isEditing && !saving) {
           handleSave()
         }
       }
@@ -125,7 +131,7 @@ export function DealDetailModal({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [handleDiscardEdit, handleSave, isEditing, onClose])
+  }, [handleSave, isEditing, saving])
 
   // Handlers
   const handleEditFormChange = useCallback(
@@ -135,13 +141,6 @@ export function DealDetailModal({
     [setEditForm]
   )
 
-  const handleCustomFieldChange = useCallback(
-    (fieldId: string, value: EditableCustomFieldValue) => {
-      setCustomFieldValues((prev) => ({ ...prev, [fieldId]: value }))
-    },
-    [setCustomFieldValues]
-  )
-
   const handleDeleteDeal = useCallback(async () => {
     if (!deal || deleting) return
     setDeleting(true)
@@ -149,7 +148,9 @@ export function DealDetailModal({
       const res = await fetchWithCsrf(`/api/deals/${deal.id}`, { method: 'DELETE' })
       if (!res.ok) {
         const data = await res.json().catch(() => ({ error: "Bitimni o'chirishda xatolik" }))
-        throw new Error(typeof data.error === 'string' ? data.error : "Bitimni o'chirishda xatolik")
+        throw new Error(
+          typeof data.error === 'string' ? DEAL_ERROR_TEXT[data.error] ?? data.error : "Bitimni o'chirishda xatolik"
+        )
       }
       toast.success("Bitim o'chirildi")
       await onUpdated?.()
@@ -161,29 +162,70 @@ export function DealDetailModal({
     }
   }, [deal, deleting, onClose, onUpdated])
 
+  const handleClose = () => {
+    // Oyna yopilsa ortga sanash ham to'xtaydi — foydalanuvchi bitim o'chdi deb o'ylamasin
+    if (isDeletePendingRef.current) {
+      toast.info("Bitim o'chirilmadi: oyna ortga sanash tugamasdan yopildi")
+    }
+    onClose()
+  }
+
   // Loading skeleton
   if (loading && !deal) {
     return <DealDetailSkeleton onClose={onClose} />
   }
 
-  // No deal found
-  if (!deal) return null
+  // Yuklab bo'lmadi: sababi va qayta urinish ko'rsatiladi
+  if (!deal) {
+    return (
+      <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+        <DialogContent showCloseButton={false} className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Bitim ochilmadi</DialogTitle>
+            <DialogDescription>{error ?? ERROR_LOAD_DEAL}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={onClose}>
+              {LABEL_CLOSE}
+            </Button>
+            <Button type="button" onClick={() => void fetchDeal()}>
+              Qayta urinish
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   const contactName = deal.contact?.name || deal.title
   const ownerName = deal.owner?.name || deal.owner?.email || "Mas'ul belgilanmagan"
   const stageName = deal.stage?.name || 'Bosqich belgilanmagan'
   const pipelineName = deal.pipeline?.name || 'Voronka belgilanmagan'
-  const statusLabel = typeof deal.status === 'string' ? deal.status : deal.status.label
+  const statusLabel =
+    typeof deal.status === 'string'
+      ? DEAL_STATUS_LABELS[deal.status as DealStatus] ?? deal.status
+      : deal.status.label
 
   return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && handleClose()}>
       <DialogContent
         showCloseButton={false}
+        onEscapeKeyDown={(event) => {
+          // Yangi vazifa formasi Escape bilan o'zi yopiladi, oyna ochiq qoladi
+          if ((event.target as HTMLElement | null)?.closest('[data-task-form]')) {
+            event.preventDefault()
+            return
+          }
+          // Tahrirlashda Escape oynani yopmaydi, faqat o'zgarishlarni bekor qiladi
+          if (!isEditing) return
+          event.preventDefault()
+          handleDiscardEdit()
+        }}
         className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[960px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[960px]"
       >
         <DialogTitle className="sr-only">{deal.title}</DialogTitle>
         <DialogDescription className="sr-only">
-          Bitim tafsilotlari, kontakt, eslatma, timeline va vazifalar oynasi.
+          Bitim tafsilotlari, kontakt, eslatma, tarix va vazifalar oynasi.
         </DialogDescription>
         <RecordProfileModalShell<DealDetailTab>
           activeTab={activeTab}
@@ -198,21 +240,25 @@ export function DealDetailModal({
               label: 'Vazifalar',
               onClick: () => setActiveTab('tasks'),
             },
-            {
-              disabled: saving,
-              icon: isEditing ? <Save aria-hidden="true" /> : <Edit3 aria-hidden="true" />,
-              label: isEditing ? 'Saqlash' : 'Tahrirlash',
-              onClick: isEditing ? () => void handleSave() : () => setIsEditing(true),
-              tone: isEditing ? 'primary' : 'secondary',
-            },
+            ...(canEditDeal
+              ? [
+                  {
+                    disabled: saving,
+                    icon: isEditing ? <Save aria-hidden="true" /> : <Edit3 aria-hidden="true" />,
+                    label: isEditing ? 'Saqlash' : 'Tahrirlash',
+                    onClick: isEditing ? () => void handleSave() : () => setIsEditing(true),
+                    tone: isEditing ? ('primary' as const) : ('secondary' as const),
+                  },
+                ]
+              : []),
           ]}
           avatarFallback={getInitials(contactName, 'D')}
-          avatarImageUrl={deal.contact?.avatarUrl || deal.owner?.avatarUrl || null}
+          avatarImageUrl={deal.contact?.avatarUrl || null}
           chips={[statusLabel]}
           metaItems={[
             {
               icon: <Mail aria-hidden="true" />,
-              label: deal.contact?.email || deal.owner?.email || 'Email kiritilmagan',
+              label: deal.contact?.email || 'Email kiritilmagan',
             },
             {
               label: pipelineName,
@@ -225,12 +271,12 @@ export function DealDetailModal({
               label: ownerName,
             },
           ]}
-          onClose={onClose}
+          onClose={handleClose}
           onTabChange={setActiveTab}
           tabs={[
             { value: 'info', label: 'Profil', icon: <FileText aria-hidden="true" /> },
             { value: 'notes', label: 'Eslatmalar', icon: <FileText aria-hidden="true" /> },
-            { value: 'timeline', label: 'Timeline', icon: <History aria-hidden="true" /> },
+            { value: 'timeline', label: 'Tarix', icon: <History aria-hidden="true" /> },
             { value: 'tasks', label: 'Vazifalar', icon: <ListTodo aria-hidden="true" /> },
           ]}
           title={deal.title}
@@ -244,6 +290,9 @@ export function DealDetailModal({
                     deleteLabel="Bitimni o'chirish"
                     icon={<Trash2 className="h-4 w-4" />}
                     onConfirm={handleDeleteDeal}
+                    onPendingChange={(pending) => {
+                      isDeletePendingRef.current = pending
+                    }}
                   />
                 ) : null}
               </div>
@@ -279,19 +328,21 @@ export function DealDetailModal({
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={onClose}
+                      onClick={handleClose}
                       className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
                     >
                       Yopish
                     </Button>
-                    <Button
-                      type="button"
-                      onClick={() => setIsEditing(true)}
-                      className="min-w-32 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
-                    >
-                      <Edit3 className="mr-2 h-4 w-4" aria-hidden="true" />
-                      Tahrirlash
-                    </Button>
+                    {canEditDeal ? (
+                      <Button
+                        type="button"
+                        onClick={() => setIsEditing(true)}
+                        className="min-w-32 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                      >
+                        <Edit3 className="mr-2 h-4 w-4" aria-hidden="true" />
+                        Tahrirlash
+                      </Button>
+                    ) : null}
                   </>
                 )}
               </div>
@@ -318,7 +369,10 @@ export function DealDetailModal({
                 customFields={customFields}
                 customFieldValues={customFieldValues}
                 savingFields={savingFields}
-                onValueChange={handleCustomFieldChange}
+                readOnly={!canEditDeal}
+                loadFailed={customFieldsFailed}
+                onRetry={() => void fetchDeal()}
+                onValueChange={changeCustomFieldValue}
                 onSave={saveCustomFieldValue}
               />
             </div>
@@ -331,7 +385,7 @@ export function DealDetailModal({
               id="tab-panel-notes"
               aria-labelledby="tab-notes"
             >
-              <Notes entityType={ENTITY_TYPE_DEAL} entityId={deal.id} />
+              <Notes entityType={ENTITY_TYPE_DEAL} entityId={deal.id} canAdd={canEditDeal} />
             </div>
           )}
 
@@ -353,7 +407,7 @@ export function DealDetailModal({
               id="tab-panel-tasks"
               aria-labelledby="tab-tasks"
             >
-              <DealTasksSection dealId={deal.id} onTaskUpdate={onUpdated} />
+              <DealTasksSection dealId={deal.id} dealTitle={deal.title} onTaskUpdate={onUpdated} />
             </div>
           )}
         </RecordProfileModalShell>

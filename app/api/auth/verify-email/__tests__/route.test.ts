@@ -15,6 +15,12 @@ vi.mock('@/lib/server/auth', () => ({
   hashToken: vi.fn(),
 }))
 
+vi.mock('@/lib/server/auth/redis-session', () => ({
+  updateUserInAllSessions: vi.fn(),
+}))
+
+vi.mock('@/lib/server/email', () => ({ sendEmail: vi.fn(async () => ({ success: true })) }))
+
 vi.mock('@/lib/server/logger', () => ({
   logger: {
     error: vi.fn(),
@@ -23,6 +29,8 @@ vi.mock('@/lib/server/logger', () => ({
 
 import { prisma } from '@/lib/server/db'
 import { hashToken } from '@/lib/server/auth'
+import { updateUserInAllSessions } from '@/lib/server/auth/redis-session'
+import { sendEmail } from '@/lib/server/email'
 import { logger } from '@/lib/server/logger'
 
 const mockPrisma = {
@@ -127,6 +135,10 @@ describe('Verify Email API', () => {
         id: 'user-123',
         pendingEmail: 'newemail@example.com',
         email: 'oldemail@example.com',
+        name: 'Ali',
+        avatarUrl: null,
+        isAdmin: false,
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
       }
 
       mockPrisma.user.findFirst.mockResolvedValue(mockUser)
@@ -152,6 +164,34 @@ describe('Verify Email API', () => {
           emailVerificationExpires: null,
         },
       })
+      // Ochiq sessiyalar keshi yangi emailni ko'rishi kerak.
+      expect(updateUserInAllSessions).toHaveBeenCalledWith({
+        id: 'user-123',
+        email: 'newemail@example.com',
+        name: 'Ali',
+        avatarUrl: null,
+        isAdmin: false,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      })
+      // Hisob egallab olinsa, egasi buni eski manzilidan biladi.
+      expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'oldemail@example.com' }))
+    })
+
+    it('should still report success when only the session cache refresh fails', async () => {
+      const mockUser = {
+        id: 'user-123',
+        pendingEmail: 'newemail@example.com',
+        email: 'oldemail@example.com',
+        createdAt: new Date(),
+      }
+      mockPrisma.user.findFirst.mockResolvedValue(mockUser)
+      mockPrisma.user.update.mockResolvedValue({ ...mockUser, email: 'newemail@example.com' })
+      vi.mocked(updateUserInAllSessions).mockRejectedValueOnce(new Error('redis down'))
+
+      const result = await GET(createMockRequest('https://example.com/api/auth/verify-email?token=valid-token'))
+
+      expect(result.headers.get('location')).toBe('https://example.com/login?verified=success')
+      expect(mockLoggerError).toHaveBeenCalledTimes(1)
     })
 
     it('should handle email verification with different pending email', async () => {
@@ -160,6 +200,7 @@ describe('Verify Email API', () => {
         id: 'user-456',
         pendingEmail: 'updated@example.com',
         email: 'current@example.com',
+        createdAt: new Date(),
       }
 
       mockPrisma.user.findFirst.mockResolvedValue(mockUser)
@@ -289,11 +330,22 @@ describe('Verify Email API', () => {
       expect(location).toBe('https://myapp.com/login?error=Invalid%20token')
     })
 
+    it('should redirect to the public APP_URL when next start reports localhost as the request origin', async () => {
+      vi.stubEnv('APP_URL', 'https://crm.example.uz')
+      try {
+        const result = await GET(createMockRequest('http://localhost:3000/api/auth/verify-email'))
+        expect(result.headers.get('location')).toBe('https://crm.example.uz/login?error=Invalid%20token')
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
     it('should redirect to correct success URL', async () => {
       const mockRequest = createMockRequest('https://test.example.com/api/auth/verify-email?token=valid')
       const mockUser = {
         id: 'user-123',
         pendingEmail: 'verified@example.com',
+        createdAt: new Date(),
       }
 
       mockHashToken.mockReturnValue('hashed-valid')

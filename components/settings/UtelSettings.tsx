@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { CheckCircle2, Key, Loader2, PhoneCall, RefreshCw } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -17,6 +18,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { IntegrationCard } from "@/components/ui/integration-card"
 import { UtelExtensionMappings } from "@/components/settings/UtelExtensionMappings"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 type UtelStatus = {
   id: string
@@ -85,15 +87,10 @@ export function UtelSettings() {
   }
 
   const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
     setRefreshing(true)
     setError(null)
     try {
-      const res = await fetch("/api/utel/account", { credentials: "include" })
+      const res = await fetchWithNetworkError("/api/utel/account", { credentials: "include" })
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
@@ -105,26 +102,28 @@ export function UtelSettings() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [isAdmin])
+  }, [])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
-
-  useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
-        const res = await fetch("/api/me", { credentials: "include" })
+        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = await readJsonSafe(res)
-        if (res.ok) {
-          setIsAdmin(Boolean(body?.user?.isAdmin || body?.membership?.role === "admin"))
-        }
+        if (!active) return
+        // Utel route'lari faqat workspace admin roliga ochiq, platforma isAdmin bayrog'iga emas
+        const admin = res.ok && body?.membership?.role === "admin"
+        setIsAdmin(admin)
+        if (admin) void loadStatus()
       } catch {
         setIsAdmin(false)
       }
     }
     void loadMe()
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [loadStatus])
 
   const handleTest = async () => {
     if (!subdomain.trim() || !email.trim() || !password.trim()) {
@@ -132,6 +131,7 @@ export function UtelSettings() {
       return
     }
     setTesting(true)
+    setError(null)
     setTestResult(null)
     try {
       const res = await fetchWithCsrf("/api/utel/account/test", {
@@ -169,6 +169,7 @@ export function UtelSettings() {
     }
     setConnecting(true)
     setError(null)
+    setTestResult(null)
     try {
       const res = await fetchWithCsrf("/api/utel/account", {
         method: "POST",
@@ -232,6 +233,11 @@ export function UtelSettings() {
       if (!res.ok) {
         throw new Error(body.error || "Qo'ng'iroqlar tarixini sync qilishda xatolik")
       }
+      const { processed = 0, skipped = 0, hasMore = false } = body.data ?? {}
+      toast.success(
+        `Tarix sync qilindi: ${processed} ta qo'ng'iroq saqlandi${skipped > 0 ? `, ${skipped} tasi o'tkazib yuborildi` : ""}.`,
+        hasMore ? { description: "Faqat eng yangi qo'ng'iroqlar olindi, undan eskilari yuklanmadi." } : undefined,
+      )
       await loadStatus()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Qo'ng'iroqlar tarixini sync qilishda xatolik")
@@ -270,6 +276,26 @@ export function UtelSettings() {
   }
 
   const cardStatus = status ? resolveCardStatus(status.status) : "offline"
+  const linked = status !== null && status.status !== "disconnected"
+
+  const openConnectDialog = () => {
+    // Bo'sh qoldirilgan extension serverda o'chadi, shuning uchun saqlangan qiymatlar oldindan to'ldiriladi
+    if (status) {
+      setSubdomain(status.subdomain)
+      setEmail(status.email)
+      setDefaultExtension(status.defaultExtension ?? "")
+    }
+    setDialogOpen(true)
+  }
+
+  const handleDialogOpenChange = (open: boolean) => {
+    setDialogOpen(open)
+    if (!open) {
+      setTestResult(null)
+      setError(null)
+    }
+  }
+
   const cardTitle = "Utel"
   const cardDescription = status
     ? `${status.subdomain}.utel.uz`
@@ -285,12 +311,12 @@ export function UtelSettings() {
         statusSubtitle={status?.email}
         gradientClass="from-sky-500 to-blue-600"
         loading={loading || refreshing}
-        onAction={!status ? () => setDialogOpen(true) : undefined}
-        actionLabel="Ulash"
-        actionDisabled={connecting}
+        onAction={cardStatus === "offline" ? openConnectDialog : undefined}
+        actionLabel={status ? "Qayta ulash" : "Ulash"}
+        actionDisabled={connecting || loading}
         onManage={status ? () => void loadStatus() : undefined}
         manageLabel="Yangilash"
-        onDisconnect={status ? () => void handleDisconnect() : undefined}
+        onDisconnect={linked ? () => void handleDisconnect() : undefined}
         disconnectDisabled={disconnecting}
         footerNote={
           status
@@ -308,7 +334,7 @@ export function UtelSettings() {
             Oxirgi xato: {status.lastError}
           </div>
         ) : null}
-        {status && !status.webhookUrlConfigured ? (
+        {linked && !status?.webhookUrlConfigured ? (
           <Button
             type="button"
             variant="outline"
@@ -325,7 +351,7 @@ export function UtelSettings() {
             Webhook sozlash
           </Button>
         ) : null}
-        {status ? (
+        {cardStatus === "online" ? (
           <Button
             type="button"
             variant="outline"
@@ -342,16 +368,10 @@ export function UtelSettings() {
             Qo'ng'iroqlar tarixini sync qilish
           </Button>
         ) : null}
-        <UtelExtensionMappings enabled={Boolean(status)} />
+        <UtelExtensionMappings enabled={linked} />
       </IntegrationCard>
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => {
-        setDialogOpen(open)
-        if (!open) {
-          setTestResult(null)
-          setError(null)
-        }
-      }}>
+      <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -408,7 +428,8 @@ export function UtelSettings() {
                 onChange={(e) => setDefaultExtension(e.target.value)}
               />
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Default qabul qiluvchi extension. Bo'sh bo'lsa hammasiga aloqasi bor.
+                Operatori topilmagan kiruvchi qo'ng'iroq shu extension'ga biriktirilgan xodimga tushadi. Bo'sh
+                bo'lsa, u mas'ulsiz qoladi.
               </p>
             </div>
 
@@ -433,7 +454,7 @@ export function UtelSettings() {
               <Button
                 type="button"
                 variant="ghost"
-                onClick={() => setDialogOpen(false)}
+                onClick={() => handleDialogOpenChange(false)}
                 disabled={connecting}
               >
                 Bekor qilish

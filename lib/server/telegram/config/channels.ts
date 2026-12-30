@@ -28,8 +28,6 @@ export const telegramChannels = {
   disconnectResponse: withTelegramPrefix("telegram:disconnect-response"),
   activateResponse: withTelegramPrefix("telegram:activate-response"),
   sessionTerminated: withTelegramPrefix("telegram:session-terminated"),
-  validateChat: withTelegramPrefix("telegram:validate-chat"),
-  validateResponse: (requestId: string) => withTelegramPrefix(`telegram:validate-response:${requestId}`),
   profilePhotoResponse: (requestId: string) => withTelegramPrefix(`telegram:profile-photo-response:${requestId}`),
   getPeerInfo: withTelegramPrefix("telegram:get-peer-info"),
   peerInfo: withTelegramPrefix("telegram:peer-info"),

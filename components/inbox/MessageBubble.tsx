@@ -39,6 +39,13 @@ function formatAudioTime(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
+const MEDIA_PLACEHOLDER_PATTERN = /^\[(Image|Video|Audio|Document|Sticker|File|Media)\]$/;
+
+/** Izohsiz fayl bazada "[Image]" kabi matn bilan saqlanadi: faylning o'zi ko'rinsa, bu matn ortiqcha. */
+function getMessageText({ text, mediaUrl }: Pick<Message, 'text' | 'mediaUrl'>) {
+  return mediaUrl && text && MEDIA_PLACEHOLDER_PATTERN.test(text) ? '' : text;
+}
+
 /** Qo'ng'iroq davomiyligini "1 min 14 s" ko'rinishida */
 function formatCallDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 1) return '';
@@ -63,27 +70,28 @@ function CallMessageBubble({
   isOutgoing: boolean;
 }) {
   const isMissedOrDeclined = callType === 'missed' || callType === 'declined' || callType === 'canceled';
-  const durationStr = durationSeconds != null && durationSeconds > 0 ? formatCallDuration(durationSeconds) : null;
+  // Eski yozuvlarda javobsiz qo'ng'iroqning jiringlash vaqti davomiylik bo'lib saqlangan.
+  const durationStr = !isMissedOrDeclined && durationSeconds != null && durationSeconds > 0 ? formatCallDuration(durationSeconds) : null;
   const timeAndDuration = durationStr ? `${time}, ${durationStr}` : time;
   return (
     <div
       className={cn(
         'flex items-center gap-3 py-2.5 px-3 rounded-2xl min-w-50 max-w-70 shadow-sm',
         isOutgoing
-          ? 'border border-orange-500/25 bg-orange-500 text-white'
+          ? 'border border-primary/25 bg-primary text-white'
           : 'border border-border/70 bg-neutral-50/82 dark:bg-neutral-900/65 text-neutral-950 dark:text-neutral-50 backdrop-blur-xl'
       )}
     >
       <div className="flex-1 min-w-0">
         <p className={cn("text-sm font-medium", isOutgoing ? "text-white" : "text-neutral-950 dark:text-neutral-50")}>{text}</p>
         <div className={cn("mt-0.5 flex items-center gap-1.5 text-[11px]", isOutgoing ? "text-white/75" : "text-neutral-500 dark:text-neutral-400")}>
-          {callType === 'outgoing' && <ArrowUpRight size={12} className={cn("shrink-0", isOutgoing ? "text-white" : "text-orange-500")} />}
-          {(callType === 'incoming' || callType === 'missed') && <ArrowDownLeft size={12} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : isOutgoing ? 'text-white' : 'text-orange-500')} />}
+          {callType === 'outgoing' && <ArrowUpRight size={12} className={cn("shrink-0", isOutgoing ? "text-white" : "text-primary")} />}
+          {(callType === 'incoming' || callType === 'missed') && <ArrowDownLeft size={12} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : isOutgoing ? 'text-white' : 'text-primary')} />}
           {(callType === 'declined' || callType === 'canceled') && <ArrowDownLeft size={12} className="shrink-0 text-red-500" />}
           <span>{timeAndDuration}</span>
         </div>
       </div>
-      <Phone size={18} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : isOutgoing ? 'text-white' : 'text-orange-500')} />
+      <Phone size={18} className={cn('shrink-0', isMissedOrDeclined ? 'text-red-500' : isOutgoing ? 'text-white' : 'text-primary')} />
     </div>
   );
 }
@@ -162,7 +170,7 @@ function ImageWithExpiredFallbackBody({
       type="button"
       onClick={onClick}
       className={cn(
-        "relative block overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40 text-left outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2",
+        "relative block overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
         buttonClassName ? "mb-0.5 h-full w-full" : "mb-0.5 w-60 max-w-full",
         buttonClassName
       )}
@@ -214,8 +222,8 @@ function PendingMediaPlaceholder({
           className
         )}
       >
-        <div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/20 text-orange-500">
-          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 rounded-full bg-orange-500/60" />}
+        <div className="shrink-0 flex h-10 w-10 items-center justify-center rounded-full bg-primary/20 text-primary">
+          {isPending ? <Loader2 size={18} className="animate-spin" /> : <div className="h-4 w-4 rounded-full bg-primary/60" />}
         </div>
         <div className="flex-1 min-w-0">
           <Skeleton className="h-3 w-24 bg-neutral-500/20" />
@@ -233,8 +241,8 @@ function PendingMediaPlaceholder({
           className
         )}
       >
-        <div className="rounded-lg bg-orange-500/20 p-2">
-          <FileText size={24} className="text-orange-500" />
+        <div className="rounded-lg bg-primary/20 p-2">
+          <FileText size={24} className="text-primary" />
         </div>
         <div className="flex-1 min-w-0">
           <Skeleton className="h-3 w-28 bg-neutral-500/20" />
@@ -271,7 +279,7 @@ function PendingMediaPlaceholder({
       )}
     >
       <div className="aspect-4/5 w-full" />
-      <div className="absolute inset-0 bg-lienar-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
+      <div className="absolute inset-0 bg-linear-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
       <div className="absolute inset-0 bg-neutral-50/5" />
       <div className="absolute inset-0 flex flex-col justify-end gap-2 p-3">
         <Skeleton className="h-[55%] w-full rounded-xl bg-neutral-50/10" />
@@ -389,6 +397,7 @@ function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
 
 interface MessageBubbleProps {
   message: Message & { items?: Message[] };
+  onResend?: (messageIds: string[]) => void;
 }
 
 function inferMediaKind(msg: Message): {
@@ -452,6 +461,16 @@ function inferMediaKind(msg: Message): {
   return { isImage, isAudio, isVideo, isVideoNote, isSticker, isFile };
 }
 
+/** Original file name, when the storage key carries one (our uploads and Telegram documents). */
+function getFileName(mediaUrl?: string | null): string {
+  const name = mediaUrl?.match(/\/(?:uploads\/[^/]+\/[^/]+\/|telegram\/document_\d+_)([^/?#]+)/)?.[1];
+  try {
+    return name ? decodeURIComponent(name) : 'Fayl';
+  } catch {
+    return 'Fayl';
+  }
+}
+
 function isGroupedImageCandidate(msg: Message): boolean {
   const { isImage, isSticker } = inferMediaKind(msg);
   return isImage || isSticker;
@@ -462,14 +481,29 @@ function getResolvedMediaUrl(mediaUrl: string | null | undefined): string | null
   return typeof resolved === 'string' && resolved.length > 0 ? resolved : null;
 }
 
-function parseLocationAddress(msg: Message): string | null {
-  const mediaType = (msg.mediaType ?? "").toLowerCase();
+// {0,100}: cheklanmasa, bo'sh joysiz juda uzun matn sahifani soniyalab qotirib qo'yadi.
+const MAP_LINK_REGEX =
+  /(?:(?:location|joylashuv|xarita):\s*)?(geo:-?[\d.]+,\s*-?[\d.]+\S*|[^\s(]{0,100}(?:maps\.google|google\.com\/maps|maps\.app\.goo\.gl)\S*)/i;
+
+/** Xaritada ochiladigan manzil va xabarning qolgan matni (u ham mijoz yozgan matn, yashirilmaydi) */
+function parseLocation(msg: Message): { address: string; text: string } | null {
   const text = msg.text?.trim() ?? "";
-  if (mediaType === "location" && text) return text;
-  if (text.startsWith("geo:")) return text.replace(/^geo:/i, "");
-  if (/maps\.google|google\.com\/maps|maps\.app\.goo\.gl/i.test(text)) return text;
-  const prefixed = text.match(/^(location|joylashuv|xarita):\s*(.+)$/i);
-  return prefixed?.[2]?.trim() || null;
+  if (!text) return null;
+  if ((msg.mediaType ?? "").toLowerCase() === "location") return { address: text, text: "" };
+  // Rasm yoki faylning izohidagi havola: faylning o'zi ko'rinishi kerak, havola matnda bosiladi
+  if (msg.mediaUrl) return null;
+
+  const link = text.match(MAP_LINK_REGEX);
+  if (link?.[1]) {
+    const rest = text.replace(link[0], "").trim();
+    return {
+      address: link[1].replace(/[.,!?)]+$/, ""),
+      text: /[\p{L}\p{N}]/u.test(rest) ? rest : "",
+    };
+  }
+
+  const prefixed = text.match(/^(?:location|joylashuv|xarita):\s*(.+)$/i);
+  return prefixed?.[1] ? { address: prefixed[1].trim(), text } : null;
 }
 
 function isPendingMediaUrl(mediaUrl: string | null | undefined): boolean {
@@ -523,13 +557,17 @@ function getLocalTimeString(createdAt: string): string {
   });
 }
 
-export function MessageBubble({ message }: MessageBubbleProps) {
+export function MessageBubble({ message, onResend }: MessageBubbleProps) {
   const isOutgoing = message.direction === 'out';
   const time = getLocalTimeString(message.createdAt);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
 
   const hasItems = message.items && message.items.length > 0;
+  // `temp-` xabar serverda yo'q, uni qayta navbatga qo'yib bo'lmaydi.
+  const failedItems = (hasItems ? message.items! : [message]).filter((item) => item.status === 'failed');
+  const failedIds = failedItems.filter((item) => !item.id.startsWith('temp-')).map((item) => item.id);
+  const failureReason = failedItems.find((item) => item.failureReason)?.failureReason;
   const imageMessages = hasItems
     ? message.items!.filter((item) => isGroupedImageCandidate(item) && Boolean(getResolvedMediaUrl(item.mediaUrl)))
     : isGroupedImageCandidate(message) && getResolvedMediaUrl(message.mediaUrl)
@@ -641,16 +679,16 @@ export function MessageBubble({ message }: MessageBubbleProps) {
     if (isFile && resolvedMediaUrl) {
       return (
         <div key={msg.id} className="flex items-center gap-3 p-2 bg-neutral-50/10 dark:bg-neutral-950/10 rounded-xl mb-1 min-w-50">
-          <div className="p-2 bg-orange-500/20 rounded-lg">
-            <FileText size={24} className="text-orange-500" />
+          <div className={cn("p-2 rounded-lg", isOutgoing ? "bg-white/20 text-white" : "bg-primary/20 text-primary")}>
+            <FileText size={24} />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-xs font-bold truncate">Fayl</p>
+            <p className="text-xs font-bold truncate" title={getFileName(msg.mediaUrl)}>{getFileName(msg.mediaUrl)}</p>
             <a 
               href={resolvedMediaUrl} 
               target="_blank" 
               rel="noopener noreferrer"
-              className="text-[10px] text-orange-500 hover:underline font-bold uppercase"
+              className={cn("text-[10px] hover:underline font-bold uppercase", isOutgoing ? "text-white" : "text-primary")}
             >
               Faylni yuklab olish
             </a>
@@ -663,12 +701,13 @@ export function MessageBubble({ message }: MessageBubbleProps) {
   };
   const { isAudio, isVideo } = inferMediaKind(message);
   const isSticker = message.mediaType === 'image/webp' || message.mediaType === 'sticker';
-  const locationAddress = !hasItems ? parseLocationAddress(message) : null;
+  const location = !hasItems ? parseLocation(message) : null;
+  const locationAddress = location?.address;
   const isLocationMessage = Boolean(locationAddress);
   const groupText = hasItems 
-    ? message.items?.map(i => i.text).filter(Boolean).join('\n') 
-    : message.text;
-  const visibleText = locationAddress ? '' : groupText;
+    ? message.items?.map(getMessageText).filter(Boolean).join('\n')
+    : getMessageText(message);
+  const visibleText = location ? location.text : groupText;
   const isCallMessage = Boolean(message.callType);
   const hasMedia = hasItems || Boolean(message.mediaUrl);
   const hasVisualContent = hasMedia || isLocationMessage;
@@ -686,7 +725,7 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         isLocationMessage
           ? cn(
               isOutgoing
-                ? "rounded-[28px] bg-[rgb(118,106,200,1)] px-2 py-2"
+                ? "rounded-[28px] bg-[rgb(118,106,200,1)] px-2 py-2 text-white"
                 : "bg-transparent p-0 shadow-none"
             )
           : isCallMessage
@@ -701,11 +740,14 @@ export function MessageBubble({ message }: MessageBubbleProps) {
                       isSimpleTextMessage ? "rounded" : "rounded-full rounded-br-none"
                     )
                   : cn(
-                      "bg-transparent dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50",
+                      // Chat foni to'q rasm: fonsiz pufakda vaqt ko'rinmay qoladi
+                      "bg-neutral-50 dark:bg-neutral-900 text-neutral-950 dark:text-neutral-50",
                       isSimpleTextMessage ? "rounded" : "rounded-full rounded-bl-none"
                     ),
         isVideo && "dark:bg-transparent",
-        hasVisualContent && "flex-col rounded"
+        hasVisualContent && "flex-col rounded",
+        // Sabab uzun matn: bir qatorda turganda vaqt va "Qayta yuborish" tugmasini siqib qo'yardi
+        failureReason && "flex-col"
       )}>
         {locationAddress ? (
           <ViewOnMap address={locationAddress} isOutgoing={isOutgoing} />
@@ -785,7 +827,8 @@ export function MessageBubble({ message }: MessageBubbleProps) {
         {!isCallMessage && (
           <sub className={cn(
             "text-[10px] ml-2 flex items-center gap-1.5",
-            isOutgoing ? "text-white/70" : "text-neutral-500 dark:text-neutral-400",
+            // <sub> pastga siljiydi va balandligi yo'q: fonli kiruvchi pufakda vaqt chetiga chiqib ketardi
+            isOutgoing ? "text-white/70" : "bottom-0 self-end leading-4 text-neutral-500 dark:text-neutral-400",
             isSticker && !groupText && "bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
           )}>
             <span>{time}</span>
@@ -794,8 +837,24 @@ export function MessageBubble({ message }: MessageBubbleProps) {
             {isOutgoing && message.status === 'read' && (
               <span title="O'qildi"><CheckCheck size={14} /></span>
             )}
-            {isOutgoing && message.status === 'failed' && <X size={12} className="text-red-300" />}
+            {isOutgoing && (message.status === 'failed' || failedIds.length > 0) && (
+              <span role="img" aria-label="Yuborilmadi" title="Yuborilmadi">
+                <X size={12} className="text-red-300" />
+              </span>
+            )}
+            {isOutgoing && onResend && failedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => onResend(failedIds)}
+                className="rounded-sm underline underline-offset-2 hover:text-white focus-visible:outline-2 focus-visible:outline-current"
+              >
+                Qayta yuborish
+              </button>
+            )}
           </sub>
+        )}
+        {isOutgoing && failureReason && (
+          <p className="mt-1 text-xs text-white/90">Yuborilmadi: {failureReason}</p>
         )}
       </div>
       {imageSlides.length > 0 && (

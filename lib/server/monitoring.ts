@@ -3,8 +3,10 @@ import { logger } from "./logger"
 import {
   getSentryEnvironment,
   getSentryRelease,
+  getSentrySamplingName,
   getServerSentryDsn,
   isSentryEnabledForCurrentRuntime,
+  SENTRY_DATA_COLLECTION,
 } from "@/lib/shared/sentry-runtime"
 import {
   getSentryTraceSampleRateForName,
@@ -26,7 +28,11 @@ function initSentry() {
     dsn,
     environment: getSentryEnvironment(),
     release: getSentryRelease(),
-    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
+    tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(getSentrySamplingName(samplingContext)),
+    // The default 'stream' mode ignores beforeSendTransaction, which drops health and cron traces
+    traceLifecycle: 'static',
+    beforeSendLog: () => null,
+    dataCollection: SENTRY_DATA_COLLECTION,
     integrations: [
       Sentry.httpIntegration(),
     ],

@@ -24,6 +24,13 @@ interface ShapeGridProps {
   fadeColor?: string
 }
 
+// Videokartasiz brauzer butun sahifani protsessorda qayta chizadi va kadrlarga ulgurmaydi: bosish ham,
+// yozish ham kechikadi. Shuncha sekin kadrdan keyin fon harakatsiz naqsh bo'lib qoladi.
+const SLOW_FRAME_MS = 50
+const MAX_SLOW_FRAMES = 5
+// Yashirin varaqda kadr umuman chizilmaydi, bunday uzilish sekinlik emas
+const HIDDEN_TAB_GAP_MS = 1000
+
 const getCellKey = (cell: GridOffset) => `${cell.x},${cell.y}`
 
 const resolveCanvasStyle = (style: CanvasStrokeStyle): CanvasStrokeStyle => {
@@ -106,6 +113,9 @@ export default function ShapeGrid({
     const hexVert = squareSize * Math.sqrt(3)
     let canvasWidth = 0
     let canvasHeight = 0
+    let lastFrameAt = 0
+    let slowFrames = 0
+    let isFrozen = false
 
     const resizeCanvas = () => {
       const rect = canvas.getBoundingClientRect()
@@ -115,6 +125,7 @@ export default function ShapeGrid({
       canvas.width = Math.max(1, Math.floor(rect.width * dpr))
       canvas.height = Math.max(1, Math.floor(rect.height * dpr))
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      if (isFrozen) drawGrid()
     }
 
     const setHoveredCell = (nextCell: GridOffset) => {
@@ -259,7 +270,20 @@ export default function ShapeGrid({
       ctx.fillRect(0, 0, canvasWidth, canvasHeight)
     }
 
-    const updateAnimation = () => {
+    const updateAnimation = (timestamp: number) => {
+      const frameMs = timestamp - lastFrameAt
+      if (lastFrameAt && frameMs < HIDDEN_TAB_GAP_MS) {
+        slowFrames = Math.max(0, slowFrames + (frameMs > SLOW_FRAME_MS ? 1 : -1))
+      }
+      lastFrameAt = timestamp
+
+      if (slowFrames >= MAX_SLOW_FRAMES) {
+        isFrozen = true
+        cellOpacities.current.clear()
+        drawGrid()
+        return
+      }
+
       const effectiveSpeed = Math.max(speed, 0.1)
       const wrapX = isHex ? hexHoriz * 2 : squareSize
       const wrapY = isHex ? hexVert : isTri ? squareSize * 2 : squareSize

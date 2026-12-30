@@ -1,4 +1,5 @@
 import type { DealContext } from "./types"
+import type { JsonObject } from "@/lib/shared/json"
 
 /**
  * Robot matnlaridagi tokenlar uchun oldindan yuklangan qiymatlar.
@@ -26,6 +27,10 @@ export interface AutomationTemplateVars {
     email?: string | null
     status?: string | null
   }
+  /** O'zgaruvchi, hisob-kitob va kod robotlari yozgan qiymatlar */
+  var?: JsonObject
+  /** "Ma'lumot olish" robotlari yozgan qiymatlar */
+  runtime?: JsonObject
 }
 
 export interface RenderTemplateOptions {
@@ -33,7 +38,11 @@ export interface RenderTemplateOptions {
   escapeHtml?: boolean
 }
 
-const TOKEN_PATTERN = /\{\{\s*(deal|contact|owner|lead)\.([a-zA-Z0-9_]+)\s*\}\}/g
+// Kalit erkin: o'zgaruvchi nomini foydalanuvchi o'zi yozadi ("chegirma foizi")
+const TOKEN_PATTERN = /\{\{\s*(deal|contact|owner|lead|var|runtime)\.([^{}]+?)\s*\}\}/g
+
+/** Robotlar o'zi saqlagan qiymat tokenlari ({{var.*}}, {{runtime.*}}) */
+export const STORED_TOKEN_PATTERN = /\{\{\s*(?:var|runtime)\.[^{}]+\}\}/
 
 /** Matnda boyitilgan (DB'dan yuklanadigan) tokenlar bormi? */
 const ENRICHED_TOKEN_PATTERN =
@@ -43,13 +52,32 @@ export function templateNeedsEnrichment(text: string): boolean {
   return ENRICHED_TOKEN_PATTERN.test(text)
 }
 
-function escapeHtml(input: string): string {
+export function escapeHtml(input: string): string {
   return input.replace(/[&<>"']/g, (char) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char] ?? char
   )
 }
 
-function formatMoney(valueCents: number | null | undefined, currency: string | null | undefined): string {
+/** Matndagi manzil: teg atributi ichidagisi emas, escape qilingan qo'shtirnoq yoki < > belgisida tugaydi. */
+const PLAIN_URL_PATTERN = /(?<!["'=])\bhttps?:\/\/(?:(?!&(?:quot|#39|lt|gt);)[^\s<>"'])+/gi
+
+/**
+ * Oddiy matndagi satrlar HTML xatda ham alohida ko'rinsin, manzillar bosiladigan bo'lsin (bosilgani shunda
+ * kuzatiladi); tayyor HTML shablonga tegilmaydi.
+ */
+export function textToEmailHtml(html: string): string {
+  if (/<(?:br|p|div|table|ul|ol|h[1-6]|body)\b/i.test(html)) return html
+
+  const linked = /<a\b/i.test(html)
+    ? html
+    : html.replace(PLAIN_URL_PATTERN, (match) => {
+        const url = match.replace(/[.,;:!?)]+$/, "")
+        return `<a href="${url}">${url}</a>${match.slice(url.length)}`
+      })
+  return linked.replace(/\r?\n/g, "<br>\n")
+}
+
+export function formatMoney(valueCents: number | null | undefined, currency: string | null | undefined): string {
   if (typeof valueCents !== "number" || !Number.isFinite(valueCents)) return ""
   const amount = (valueCents / 100).toFixed(2).replace(/\.00$/, "")
   return currency ? `${amount} ${currency}` : amount
@@ -104,6 +132,11 @@ function readToken(
         return vars.lead?.[key] ?? ""
       }
       return ""
+    case "var":
+    case "runtime": {
+      const value = (entity === "var" ? vars.var : vars.runtime)?.[key]
+      return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : ""
+    }
     default:
       return ""
   }
@@ -114,7 +147,8 @@ function readToken(
  *  {{deal.id}}, {{deal.stageId}}, {{deal.pipelineId}}, {{deal.ownerId}}, {{deal.contactId}},
  *  {{deal.title}}, {{deal.value}}, {{deal.valueCents}}, {{deal.currency}}, {{deal.stage}},
  *  {{contact.name}}, {{contact.phone}}, {{contact.email}}, {{owner.name}},
- *  {{lead.name}}, {{lead.phone}}, {{lead.email}}, {{lead.status}}
+ *  {{lead.name}}, {{lead.phone}}, {{lead.email}}, {{lead.status}},
+ *  {{var.KALIT}} (o'zgaruvchi, hisob-kitob, kod), {{runtime.MAYDON}} ("ma'lumot olish" robotlari natijasi)
  * Boyitilgan tokenlar (contact/owner/deal.title...) `deal.templateVars` yuklangan bo'lsa to'ldiriladi.
  */
 export function renderAutomationTemplate(
@@ -123,6 +157,27 @@ export function renderAutomationTemplate(
   options: RenderTemplateOptions = {}
 ): string {
   return renderTemplateWithVars(template, deal, deal.templateVars ?? {}, options)
+}
+
+/** To'lov va hujjat robotlari bitim ma'lumotini o'zi yuklaydi; qolgan tokenlar `deal.templateVars`dan olinadi. */
+export function renderDealDetailsTemplate(
+  template: string,
+  deal: DealContext,
+  details: {
+    title: string
+    valueCents: number
+    currency: string
+    contact: AutomationTemplateVars["contact"] | null
+  } | null
+): string {
+  const vars = deal.templateVars
+  return renderTemplateWithVars(template, deal, {
+    ...vars,
+    deal: details
+      ? { ...vars?.deal, title: details.title, valueCents: details.valueCents, currency: details.currency }
+      : vars?.deal,
+    contact: details?.contact ?? vars?.contact,
+  })
 }
 
 export function renderTemplateWithVars(

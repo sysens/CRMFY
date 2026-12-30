@@ -3,6 +3,7 @@
  *
  * - server javobini (statuses + leads) ustunlarga aylantirish;
  * - bitta ustunning keyingi sahifasini qo'shish (id bo'yicha dublikatsiz);
+ * - eksport uchun barcha ustunlarni oxirgi sahifasigacha yig'ish;
  * - realtime hodisadan keyin bitta kartani lokal yangilash (jami sonlarni +1/-1);
  * - drag-and-drop orqali muvaffaqiyatli ko'chirilgan kartani yakunlash.
  */
@@ -125,6 +126,33 @@ export function appendLeadColumnPage<TLead extends LeadBoardCardBase>(
 }
 
 /**
+ * Eksport uchun barcha sahifalarni yig'adi. Istalgan sahifa olinmasa xato beradi —
+ * chala ro'yxat to'liq eksportdek ko'rinmasligi kerak.
+ *
+ * shortcut: sahifalar ketma-ket so'raladi (production limiti daqiqasiga 120 so'rov, ya'ni ~12 000 lid),
+ * bundan katta bazalar uchun serverda eksport route'i kerak bo'ladi.
+ */
+export async function loadAllLeadBoardColumns<TLead extends LeadBoardCardBase>(
+  fetchPage: (params: Record<string, string>) => Promise<{ statuses: LeadBoardStatusMeta[]; leads: TLead[] }>
+): Promise<LeadBoardColumn<TLead>[]> {
+  const firstPage = await fetchPage({})
+  let columns = buildLeadBoardColumns(firstPage.statuses, firstPage.leads)
+
+  for (const { id, nextCursor } of columns) {
+    let cursor = nextCursor
+    while (cursor) {
+      const page = await fetchPage({ status: id, cursor })
+      const meta = page.statuses.find((status) => status.id === id)
+      if (!meta) throw new Error('Lead column disappeared while loading')
+      columns = appendLeadColumnPage(columns, id, meta, page.leads)
+      cursor = resolveHasMore(meta) ? meta.nextCursor ?? null : null
+    }
+  }
+
+  return columns
+}
+
+/**
  * Realtime hodisadan keyin olingan bitta kartani doskaga qo'llaydi.
  *
  * - `card === null` — lid bu doskada endi ko'rinmaydi: lokal nusxasi olib tashlanadi (-1).
@@ -187,6 +215,45 @@ export function applyLeadCardUpdate<TLead extends LeadBoardCardBase>(
 
     if (leads === column.leads && total === column.total) return column
     return { ...column, leads, total: Math.max(total, leads.length) }
+  })
+}
+
+/** Ustunlarning jami sonini serverdagi aniq songa keltiradi, yuklangan kartalarga tegmaydi. */
+export function applyLeadColumnTotals<TLead extends LeadBoardCardBase>(
+  columns: LeadBoardColumn<TLead>[],
+  statuses: LeadBoardStatusMeta[]
+): LeadBoardColumn<TLead>[] {
+  const totals = new Map(statuses.map((status) => [status.id, status.total]))
+  return columns.map((column) => {
+    const total = normalizeColumnTotal(totals.get(column.id) ?? column.total, column.leads.length)
+    return total === column.total ? column : { ...column, total }
+  })
+}
+
+export interface LeadDragOrigin {
+  leadId: string
+  columnId: string
+  index: number
+}
+
+/**
+ * Sudralgan kartani boshlang'ich joyiga qaytaradi. Faqat shu karta ko'chadi: butun doskaning
+ * eski nusxasi tiklansa, shu orada boshqa kartalarda bo'lgan o'zgarishlar yo'qoladi.
+ */
+export function returnLeadToColumn<TLead extends LeadBoardCardBase>(
+  columns: LeadBoardColumn<TLead>[],
+  { leadId, columnId, index }: LeadDragOrigin
+): LeadBoardColumn<TLead>[] {
+  const current = columns.find((column) => column.leads.some((lead) => lead.id === leadId))
+  const lead = current?.leads.find((item) => item.id === leadId)
+  if (!current || !lead || !columns.some((column) => column.id === columnId)) return columns
+  if (current.id === columnId && current.leads[index]?.id === leadId) return columns
+
+  return columns.map((column) => {
+    if (column.id !== columnId && column.id !== current.id) return column
+    const leads = column.leads.filter((item) => item.id !== leadId)
+    if (column.id === columnId) leads.splice(index, 0, { ...lead, status: columnId })
+    return { ...column, leads }
   })
 }
 

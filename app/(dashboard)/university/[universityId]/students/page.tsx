@@ -19,7 +19,6 @@ export default function UniversityStudentsPage() {
 
   const [university, setUniversity] = useState<University | null>(null)
   const [applications, setApplications] = useState<ApplicationTableRow[]>([])
-  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [applicationsError, setApplicationsError] = useState<string | null>(null)
   const [page, setPage] = useState(1)
@@ -29,107 +28,109 @@ export default function UniversityStudentsPage() {
   const [studentModalOpen, setStudentModalOpen] = useState(false)
   const requestIdRef = useRef(0)
 
-  const fetchData = useCallback(async () => {
-    if (!universityId) return
-
-    const requestId = requestIdRef.current + 1
-    requestIdRef.current = requestId
-    setLoading(true)
-    setError(null)
-    setApplicationsError(null)
-
-    try {
-      const [universityResult, applicationsResult] = await Promise.allSettled([
-        fetch(`/api/universities/${universityId}`, {
-          credentials: 'include',
-          cache: 'no-store',
-        }),
-        fetch(
-          `/api/applications?universityId=${universityId}&page=${page}&limit=${PAGE_SIZE}`,
-          {
-            credentials: 'include',
-            cache: 'no-store',
-          }
-        ),
-      ])
-
-      if (requestId !== requestIdRef.current) {
-        return
-      }
-
-      if (universityResult.status === 'rejected') {
-        throw new Error("Universitet ma'lumotlarini yuklab bo'lmadi")
-      }
-
-      const universityResponse = universityResult.value
-      const universityBody = await universityResponse.json().catch(() => ({})) as {
-        error?: string
-        university?: University | null
-      }
-
-      if (!universityResponse.ok) {
-        throw new Error(universityBody.error || "Universitet ma'lumotlarini yuklab bo'lmadi")
-      }
-
-      setUniversity(universityBody.university ?? null)
-
-      if (applicationsResult.status === 'rejected') {
-        setApplications([])
-        setTotalApplications(0)
-        setTotalPages(1)
-        setApplicationsError("Arizalarni yuklab bo'lmadi")
-        return
-      }
-
-      const applicationsResponse = applicationsResult.value
-      const applicationsBody = await applicationsResponse.json().catch(() => ({})) as {
-        error?: string
-        applications?: ApplicationTableRow[]
-        total?: number
-        totalPages?: number
-      }
-
-      if (applicationsResponse.status === 403) {
-        setApplications([])
-        setTotalApplications(0)
-        setTotalPages(1)
-        setApplicationsError(
-          applicationsBody.error ||
-            "Talabalar ro'yxatini ko'rish uchun universities:view va applications:view huquqlari kerak"
-        )
-        return
-      }
-
-      if (!applicationsResponse.ok) {
-        throw new Error(applicationsBody.error || "Arizalarni yuklab bo'lmadi")
-      }
-
-      setApplications(applicationsBody.applications ?? [])
-      setTotalApplications(applicationsBody.total ?? 0)
-      setTotalPages(applicationsBody.totalPages ?? 1)
-    } catch (fetchError) {
-      if (requestId !== requestIdRef.current) {
-        return
-      }
-      setApplications([])
-      setTotalApplications(0)
-      setTotalPages(1)
-      setUniversity(null)
-      setError(
-        fetchError instanceof Error
-          ? fetchError.message
-          : "Universitet ma'lumotlarini yuklab bo'lmadi"
-      )
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setLoading(false)
-      }
-    }
-  }, [page, universityId])
+  // Ekrandagi javob joriy universitet va sahifaniki bo'lmaguncha — yuklanmoqda
+  const requestKey = `${universityId}:${page}`
+  const [settledKey, setSettledKey] = useState<string | null>(null)
+  const loading = settledKey !== requestKey
 
   useEffect(() => {
+    const fetchData = async () => {
+      if (!universityId) return
+
+      const requestId = requestIdRef.current + 1
+      requestIdRef.current = requestId
+
+      try {
+        const [universityResult, applicationsResult] = await Promise.allSettled([
+          fetch(`/api/universities/${universityId}`, {
+            credentials: 'include',
+            cache: 'no-store',
+          }),
+          fetch(
+            `/api/applications?universityId=${universityId}&page=${page}&limit=${PAGE_SIZE}`,
+            {
+              credentials: 'include',
+              cache: 'no-store',
+            }
+          ),
+        ])
+
+        if (requestId !== requestIdRef.current) {
+          return
+        }
+
+        setError(null)
+        setApplicationsError(null)
+
+        if (universityResult.status === 'rejected') {
+          throw new Error("Universitet ma'lumotlarini yuklab bo'lmadi")
+        }
+
+        const universityResponse = universityResult.value
+        const universityBody = await universityResponse.json().catch(() => ({})) as {
+          error?: string
+          university?: University | null
+        }
+
+        if (!universityResponse.ok) {
+          throw new Error(universityBody.error || "Universitet ma'lumotlarini yuklab bo'lmadi")
+        }
+
+        setUniversity(universityBody.university ?? null)
+
+        if (applicationsResult.status === 'rejected') {
+          setApplications([])
+          setTotalApplications(0)
+          setTotalPages(1)
+          setApplicationsError("Arizalarni yuklab bo'lmadi")
+          return
+        }
+
+        const applicationsResponse = applicationsResult.value
+        const applicationsBody = await applicationsResponse.json().catch(() => ({})) as {
+          error?: string
+          applications?: ApplicationTableRow[]
+          total?: number
+          totalPages?: number
+        }
+
+        if (applicationsResponse.status === 403) {
+          setApplications([])
+          setTotalApplications(0)
+          setTotalPages(1)
+          setApplicationsError("Talabalar ro'yxatini ko'rish uchun arizalarni ko'rish huquqi kerak")
+          return
+        }
+
+        if (!applicationsResponse.ok) {
+          throw new Error(applicationsBody.error || "Arizalarni yuklab bo'lmadi")
+        }
+
+        setApplications(applicationsBody.applications ?? [])
+        setTotalApplications(applicationsBody.total ?? 0)
+        setTotalPages(applicationsBody.totalPages ?? 1)
+      } catch (fetchError) {
+        if (requestId !== requestIdRef.current) {
+          return
+        }
+        setApplications([])
+        setTotalApplications(0)
+        setTotalPages(1)
+        setUniversity(null)
+        setError(
+          fetchError instanceof Error
+            ? fetchError.message
+            : "Universitet ma'lumotlarini yuklab bo'lmadi"
+        )
+      } finally {
+        if (requestId === requestIdRef.current) {
+          setSettledKey(requestKey)
+        }
+      }
+    }
+
     void fetchData()
-  }, [fetchData])
+  }, [page, requestKey, universityId])
 
   const handleStudentClick = useCallback((application: ApplicationTableRow) => {
     setSelectedStudent(application)
@@ -209,7 +210,7 @@ export default function UniversityStudentsPage() {
           </div>
           <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
             <div className="text-sm text-neutral-500 dark:text-neutral-400">Arizalar soni</div>
-            <div className="mt-2 text-3xl font-semibold">{totalApplications}</div>
+            <div className="mt-2 text-3xl font-semibold">{applicationsError ? '-' : totalApplications}</div>
           </div>
           <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
             <div className="text-sm text-neutral-500 dark:text-neutral-400">Shahar</div>

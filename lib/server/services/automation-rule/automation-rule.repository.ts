@@ -35,7 +35,10 @@ export async function listAutomationRules(filters: AutomationRuleListFilters) {
   const rules = await prisma.automationRule.findMany({
     where: {
       workspaceId: filters.workspaceId,
-      ...(filters.pipelineId ? { pipelineId: filters.pipelineId } : {}),
+      // Sozlamalarda yaratilgan eski qoidalarda faqat stageId saqlangan — bosqich voronkasi orqali topamiz.
+      ...(filters.pipelineId
+        ? { OR: [{ pipelineId: filters.pipelineId }, { pipelineId: null, stage: { pipelineId: filters.pipelineId } }] }
+        : {}),
       ...(stageIds.length > 0 ? { stageId: { in: stageIds } } : {}),
       ...(filters.kind ? { kind: filters.kind } : {}),
       ...(filters.enabled !== undefined ? { enabled: filters.enabled } : {}),
@@ -188,6 +191,20 @@ export async function findWorkspacePipelineIds(workspaceId: string, pipelineIds:
     select: { id: true },
   })
   return pipelines.map((pipeline) => pipeline.id)
+}
+
+/** Berilgan bosqich yoki voronka lidlarnikimi */
+export async function isLeadPipelineScope(workspaceId: string, stageIds: string[], pipelineIds: string[]): Promise<boolean> {
+  if (stageIds.length === 0 && pipelineIds.length === 0) return false
+  const pipeline = await prisma.pipeline.findFirst({
+    where: {
+      workspaceId,
+      entityType: "leads",
+      OR: [{ id: { in: pipelineIds } }, { stages: { some: { id: { in: stageIds } } } }],
+    },
+    select: { id: true },
+  })
+  return pipeline !== null
 }
 
 export async function findWorkspaceOrgUnitIds(workspaceId: string, orgUnitIds: string[]): Promise<string[]> {

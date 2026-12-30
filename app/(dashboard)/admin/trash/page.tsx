@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Trash2, RotateCcw, Search, AlertTriangle, RefreshCw } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button } from '@/components/ui/button';
@@ -27,6 +27,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { api } from '@/lib/client/api';
+import { fetchWithNetworkError } from '@/lib/client/error-handling';
+import { useDebounce } from '@/lib/client/hooks';
+import { TRASH_RETENTION_DAYS } from '@/lib/constants';
 
 interface TrashItem {
   id: string;
@@ -41,19 +44,24 @@ interface TrashResponse {
   page: number;
   limit: number;
   totalPages: number;
+  /** "Barcha turlar" ro'yxati oxirgi 2000 ta element bilan cheklangan */
+  truncated?: boolean;
 }
 
 const PAGE_SIZE = 20;
+const TYPES_WITH_FILES = new Set(['contact', 'deal', 'lead']);
+const ITEM_GONE_MESSAGE = "Element topilmadi yoki uning holati allaqachon o'zgargan";
 
 export default function TrashPage() {
   const [items, setItems] = useState<TrashItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [refreshCount, setRefreshCount] = useState(0);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('all');
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [truncated, setTruncated] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{
     open: boolean;
     type: 'restore' | 'purge';
@@ -61,69 +69,88 @@ export default function TrashPage() {
   }>({ open: false, type: 'restore', item: null });
   const [actionLoading, setActionLoading] = useState(false);
 
-  const fetchTrash = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const query = new URLSearchParams({
-        page: String(page),
-        limit: String(PAGE_SIZE),
-      });
+  const debouncedSearch = useDebounce(search, 300);
+  const requestIdRef = useRef(0);
 
-      if (search.trim()) {
-        query.set('q', search.trim());
-      }
+  const params = new URLSearchParams({
+    page: String(page),
+    limit: String(PAGE_SIZE),
+  });
 
-      if (filterType !== 'all') {
-        query.set('type', filterType);
-      }
+  if (debouncedSearch.trim()) {
+    params.set('q', debouncedSearch.trim());
+  }
 
-      const res = await fetch(`/api/admin/trash?${query.toString()}`, {
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const data = (await res.json().catch(() => ({}))) as Partial<TrashResponse> & { error?: string };
+  if (filterType !== 'all') {
+    params.set('type', filterType);
+  }
 
-      if (!res.ok) {
-        throw new Error(data.error || "O'chirilgan elementlarni yuklashda xatolik");
-      }
+  const query = params.toString();
 
-      setItems(data.items ?? []);
-      setTotal(data.total ?? 0);
-      setTotalPages(data.totalPages ?? 1);
-      setPage(data.page ?? 1);
-    } catch (fetchError) {
-      const message =
-        fetchError instanceof Error
-          ? fetchError.message
-          : "O'chirilgan elementlarni yuklashda xatolik";
-      setItems([]);
-      setTotal(0);
-      setTotalPages(1);
-      setLoadError(message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filterType, page, search]);
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const requestKey = `${query}#${refreshCount}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const loading = settledKey !== requestKey;
+  const loadError = loading ? null : fetchError;
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledKey !== null) setSettledKey(null);
 
   useEffect(() => {
+    const fetchTrash = async () => {
+      // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
+      const requestId = ++requestIdRef.current;
+      try {
+        const res = await fetchWithNetworkError(`/api/admin/trash?${query}`, {
+          credentials: 'include',
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => ({}))) as Partial<TrashResponse> & { error?: string };
+        if (requestId !== requestIdRef.current) return;
+
+        if (!res.ok) {
+          throw new Error(data.error || "O'chirilgan elementlarni yuklashda xatolik");
+        }
+
+        setItems(data.items ?? []);
+        setTotal(data.total ?? 0);
+        setTotalPages(data.totalPages ?? 1);
+        setTruncated(data.truncated === true);
+        setPage(data.page ?? 1);
+        setFetchError(null);
+      } catch (error) {
+        if (requestId !== requestIdRef.current) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "O'chirilgan elementlarni yuklashda xatolik";
+        setItems([]);
+        setTotal(0);
+        setTotalPages(1);
+        setFetchError(message);
+      } finally {
+        if (requestId === requestIdRef.current) setSettledKey(requestKey);
+      }
+    };
+
     void fetchTrash();
-  }, [fetchTrash]);
+  }, [query, requestKey]);
 
-  useEffect(() => {
-    setPage(1);
-  }, [filterType, search]);
+  const refreshTrash = () => setRefreshCount((count) => count + 1);
 
   const handleRestore = async (type: string, id: string) => {
     setActionLoading(true);
     try {
-      await api.request('/api/admin/trash/restore', {
+      const result = await api.request<{ count?: number }>('/api/admin/trash/restore', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type, itemIds: [id] }),
       });
-      toast.success('Element muvaffaqiyatli tiklandi');
-      void fetchTrash();
+      if (result.count === 0) {
+        toast.warning(ITEM_GONE_MESSAGE);
+      } else {
+        toast.success('Element muvaffaqiyatli tiklandi');
+      }
+      refreshTrash();
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : 'Tiklashda xatolik');
     } finally {
@@ -142,10 +169,12 @@ export default function TrashPage() {
       });
       if ((result.skipped?.length ?? 0) > 0) {
         toast.warning('Ba\'zi elementlar hali ishlatilayotgani uchun o\'chirilmadi');
+      } else if (result.count === 0) {
+        toast.warning(ITEM_GONE_MESSAGE);
       } else {
         toast.success('Element butunlay o\'chirildi');
       }
-      void fetchTrash();
+      refreshTrash();
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : 'O\'chirishda xatolik');
     } finally {
@@ -169,15 +198,15 @@ export default function TrashPage() {
 
   const getTypeColor = (type: string) => {
     switch (type) {
-      case 'contact': return 'bg-orange-500/10 text-orange-500';
-      case 'deal': return 'bg-green-100 text-green-700';
-      case 'lead': return 'bg-violet-100 text-violet-700';
-      case 'task': return 'bg-amber-100 text-amber-700';
-      case 'pipeline': return 'bg-purple-100 text-purple-700';
-      case 'stage': return 'bg-indigo-100 text-indigo-700';
-      case 'webform': return 'bg-orange-500/10 text-orange-500';
-      case 'note': return 'bg-orange-100 text-orange-700';
-      default: return 'bg-gray-100 text-gray-700';
+      case 'contact': return 'bg-orange-500/10 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+      case 'deal': return 'bg-green-100 text-green-700 dark:bg-green-500/15 dark:text-green-400';
+      case 'lead': return 'bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-400';
+      case 'task': return 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-400';
+      case 'pipeline': return 'bg-purple-100 text-purple-700 dark:bg-purple-500/15 dark:text-purple-400';
+      case 'stage': return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-400';
+      case 'webform': return 'bg-orange-500/10 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+      case 'note': return 'bg-orange-100 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400';
+      default: return 'bg-gray-100 text-gray-700 dark:bg-gray-500/15 dark:text-gray-300';
     }
   };
 
@@ -209,11 +238,13 @@ export default function TrashPage() {
           <div>
             <h1 className="text-2xl font-bold flex items-center gap-2">
               <Trash2 className="w-6 h-6 text-red-500" />
-              Axlat qutisi
+              Savatcha
             </h1>
-            <p className="text-neutral-500 dark:text-neutral-400">O'chirilgan elementlarni boshqaring va tiklang.</p>
+            <p className="text-neutral-500 dark:text-neutral-400">
+              O'chirilgan elementlarni boshqaring va tiklang. O'chirilganidan {TRASH_RETENTION_DAYS} kun o'tgan elementlar, agar boshqa yozuvlarda ishlatilmayotgan bo'lsa, avtomatik ravishda, fayllari bilan birga butunlay o'chiriladi.
+            </p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => void fetchTrash()} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={refreshTrash} disabled={loading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>
@@ -222,7 +253,7 @@ export default function TrashPage() {
       <Card className="border-border/70 shadow-none">
         <CardHeader className="pb-4">
           <CardTitle className="text-base">Filtrlar</CardTitle>
-          <CardDescription>Qidiruv va tur bo&apos;yicha axlat qutisidagi elementlarni toraytiring.</CardDescription>
+          <CardDescription>Qidiruv va tur bo&apos;yicha savatchadagi elementlarni toraytiring.</CardDescription>
         </CardHeader>
         <CardContent>
           <div className="flex flex-col gap-4 sm:flex-row">
@@ -232,10 +263,10 @@ export default function TrashPage() {
                 placeholder="O'chirilgan elementlarni qidirish..." 
                 className="pl-10"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               />
             </div>
-            <Select value={filterType} onValueChange={setFilterType}>
+            <Select value={filterType} onValueChange={(value) => { setFilterType(value); setPage(1); }}>
               <SelectTrigger className="w-full sm:w-[220px]">
                 <SelectValue placeholder="Barcha turlar" />
               </SelectTrigger>
@@ -259,8 +290,13 @@ export default function TrashPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-base">O&apos;chirilgan elementlar</CardTitle>
-            <Badge variant="secondary">{resultCountBadge}</Badge>
+            {loadError ? null : <Badge variant="secondary">{resultCountBadge}</Badge>}
           </div>
+          {truncated && !loadError ? (
+            <CardDescription>
+              Bu yerda faqat oxirgi 2000 ta element ko&apos;rsatiladi. Eskiroqlarini ko&apos;rish uchun yuqoridan turni tanlang.
+            </CardDescription>
+          ) : null}
         </CardHeader>
         <CardContent className="p-0">
           {loadError ? (
@@ -270,7 +306,7 @@ export default function TrashPage() {
                 variant="outline"
                 size="sm"
                 className="mt-4"
-                onClick={() => void fetchTrash()}
+                onClick={refreshTrash}
                 disabled={loading}
               >
                 Qayta urinish
@@ -305,13 +341,13 @@ export default function TrashPage() {
                 ) : items.length === 0 ? (
                   <TableRow>
                     <TableCell colSpan={4} className="text-center py-10 text-neutral-500 dark:text-neutral-400">
-                      Axlat qutisi bo&apos;sh
+                      Savatcha bo&apos;sh
                     </TableCell>
                   </TableRow>
                 ) : (
                   items.map((item) => (
                     <TableRow key={`${item.type}-${item.id}`}>
-                      <TableCell className="font-medium">{item.displayName}</TableCell>
+                      <TableCell className="max-w-56 truncate font-medium sm:max-w-md" title={item.displayName}>{item.displayName}</TableCell>
                       <TableCell>
                         <Badge variant="secondary" className={getTypeColor(item.type)}>
                           {getTypeLabel(item.type)}
@@ -388,7 +424,7 @@ export default function TrashPage() {
             <DialogDescription>
               {confirmDialog.type === 'restore' 
                 ? `"${confirmDialog.item?.displayName}" elementini tiklamoqchimisiz? Element asl joyiga qaytariladi.`
-                : `"${confirmDialog.item?.displayName}" elementini butunlay o'chirmoqchimisiz? Bu amalni qaytarib bo'lmaydi!`
+                : `"${confirmDialog.item?.displayName}" elementini butunlay o'chirmoqchimisiz? ${TYPES_WITH_FILES.has(confirmDialog.item?.type ?? '') ? "Unga yuklangan fayllar ham o'chadi, qo'ng'iroq yozuvlari saqlanadi. " : ''}Bu amalni qaytarib bo'lmaydi!`
               }
             </DialogDescription>
           </DialogHeader>

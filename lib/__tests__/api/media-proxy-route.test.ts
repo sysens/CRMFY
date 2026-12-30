@@ -76,4 +76,21 @@ describe("GET /api/media/proxy", () => {
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
     expect(fetchMock).not.toHaveBeenCalled()
   }, 10000)
+
+  it("refuses r2.dev addresses when no public domain is configured", async () => {
+    delete process.env.R2_PUBLIC_DOMAIN
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+    const { GET } = await import("@/app/api/media/proxy/route")
+
+    const response = await GET(
+      new NextRequest(
+        "http://localhost:3000/api/media/proxy?url=" + encodeURIComponent("https://pub-example123.r2.dev/a.jpg")
+      )
+    )
+
+    expect(response.status).toBe(400)
+    expect(response.headers.get("location")).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })

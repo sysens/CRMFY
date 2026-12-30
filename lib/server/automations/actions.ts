@@ -1,3 +1,4 @@
+import { bumpDashboardCacheVersion } from "../cache"
 import { prisma } from "../db"
 import { buildTrackedEmailHtml } from "../email-tracking"
 import { emitEvent, recordTimelineEvent, type AppEvent } from "../events"
@@ -6,10 +7,17 @@ import { sendWorkspaceEmail } from "../workspace-email"
 import { enqueueOutboundMessage } from "../outbound"
 import { broadcastToWorkspace } from "../realtime"
 import { logger } from "../logger"
+import { createNotifications } from "../notifications"
 import { createQueue } from "../queue"
 import { redis } from "../redis"
+import { emitStatusChanged } from "../status-events"
 import { recordAuditLog } from "../audit-logger"
 import { originateSipCall } from "../telephony/sip.service"
+import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
+import { changeDealStatus, moveDealToStage } from "@/lib/server/services/deal/deal-transition"
+import { presenceOnlineSince } from "@/lib/server/services/presence/presence.types"
+import { getApplicationStatusDates } from "@/lib/shared/application-workflow"
+import type { ApplicationStatus, Provider } from "@/lib/shared/prisma-enums"
 import type {
   AutomationContext,
   AutomationRuleRecord,
@@ -17,9 +25,10 @@ import type {
   DelayedAutomationJob,
 } from "./types"
 import { DELAYED_AUTOMATION_QUEUE } from "./types"
-import { renderAutomationTemplate } from "./templates"
-import { withDealTemplateVars, loadDealTemplateVars } from "./template-vars"
+import { renderAutomationTemplate, textToEmailHtml } from "./templates"
+import { withDealTemplateVars, withStoredTemplateVars, loadDealTemplateVars } from "./template-vars"
 import { getActiveAutomationChain, runInAutomationChain } from "./chain"
+import { buildDealContext, reloadDealContext } from "./deal-context"
 import {
   createTaskActionSchema,
   addTagActionSchema,
@@ -168,7 +177,7 @@ import {
 } from "./employee-alerts"
 import type { ActionType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
-import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/library"
+import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import type { z } from "zod"
 
 const DIRECTION_OUT = "out"
@@ -178,6 +187,37 @@ const TIMELINE_ENTITY_TYPES = {
   task: "task",
   conversation: "conversation",
 } as const
+
+// Bitim qatorini to'g'ridan-to'g'ri yozadigan amallar; qolganlari (bosqich, status, update_crm_item) keshni o'zi tozalaydi.
+const DEAL_WRITE_ACTIONS: ReadonlySet<string> = new Set([
+  "add_tag",
+  "remove_tag",
+  "assign_user",
+  "assign_round_robin_online",
+  "change_field",
+  "change_responsible_person",
+  "delete_crm_item",
+])
+
+// Vazifa yozadigan amallar: dashboarddagi vazifa kartalari va kalendar keshi eskirib qolmasin.
+const TASK_WRITE_ACTIONS: ReadonlySet<string> = new Set([
+  "create_task",
+  "schedule_activity",
+  "complete_task",
+  "complete_deal_tasks",
+  "make_call",
+])
+
+// Bulardan keyingi amal bitimni (va shablon qiymatlarini) qaytadan o'qiydi.
+const DEAL_CONTEXT_CHANGING_ACTIONS: ReadonlySet<string> = new Set([
+  ...DEAL_WRITE_ACTIONS,
+  "change_stage",
+  "change_pipeline",
+  "update_crm_item",
+  "delete_generic_crm_item",
+  "validate_application_documents",
+  "update_contact",
+])
 
 const delayedAutomationQueue = createQueue<DelayedAutomationJob>(DELAYED_AUTOMATION_QUEUE)
 type AutomationTaskType = z.infer<typeof createTaskActionSchema>["type"]
@@ -221,34 +261,6 @@ function toAutomationRuleRecord(rule: PersistedRuleRecord): AutomationRuleRecord
   }
 }
 
-function buildDealContext(deal: {
-  id: string
-  workspaceId: string
-  stageId: string
-  pipelineId: string
-  contactId: string | null
-  ownerId: string | null
-  tags: string[]
-  stageChangedAt?: Date | null
-  deletedAt?: Date | null
-  status?: string | null
-  closedAt?: Date | null
-}): DealContext {
-  return {
-    id: deal.id,
-    workspaceId: deal.workspaceId,
-    stageId: deal.stageId,
-    pipelineId: deal.pipelineId,
-    contactId: deal.contactId,
-    ownerId: deal.ownerId,
-    tags: deal.tags ?? [],
-    stageChangedAt: deal.stageChangedAt ?? null,
-    deletedAt: deal.deletedAt ?? null,
-    status: deal.status ?? null,
-    closedAt: deal.closedAt ?? null,
-  }
-}
-
 async function recordActionAudit(
   action: AutomationActionRecord,
   context: AutomationContext,
@@ -278,7 +290,10 @@ export function validateActionConfig(actionType: ActionType, config: JsonValue) 
   return actionConfigSchemas[actionType].safeParse(config)
 }
 
-export async function runAction(action: AutomationActionRecord, context: AutomationContext) {
+type ActionSkipReason = "no_recipients" | "owner_not_found" | "ad_provider_not_configured"
+
+export async function runAction(action: AutomationActionRecord, inputContext: AutomationContext) {
+  let context = inputContext
   const parsedAction = validateActionConfig(action.type as ActionType, action.configJson)
   if (!parsedAction.success) {
     logger.warn({ type: action.type, actionId: action.id }, "[automation] invalid action config")
@@ -287,9 +302,12 @@ export async function runAction(action: AutomationActionRecord, context: Automat
   }
 
   try {
+    // try ichida: bu yerdagi xato butun qoidani qayta ishga tushirib, oldingi xabarlarni takror yubormasin.
+    context = await withStoredTemplateVars(action.configJson, inputContext)
+    let skipReason: ActionSkipReason | undefined
     switch (action.type) {
       case "create_task":
-        await handleCreateTaskAction(parsedAction.data, context)
+        skipReason = await handleCreateTaskAction(parsedAction.data, context)
         break
       case "add_tag":
         await handleAddTagAction(parsedAction.data, context)
@@ -313,7 +331,7 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         await handleCompleteDealTasksAction(parsedAction.data, context)
         break
       case "schedule_activity":
-        await handleScheduleActivityAction(parsedAction.data, context)
+        skipReason = await handleScheduleActivityAction(parsedAction.data, context)
         break
       case "send_email":
         await handleSendEmailAction(parsedAction.data, context)
@@ -331,13 +349,13 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         await handleMakeCallAction(parsedAction.data, context)
         break
       case "send_ad_event":
-        await handleSendAdEventAction(parsedAction.data, context)
+        skipReason = await handleSendAdEventAction(parsedAction.data, context)
         break
       case "send_sms":
         await handleSendSmsAction(parsedAction.data, context)
         break
       case "send_notification":
-        await handleSendNotificationAction(parsedAction.data, context, action.id)
+        skipReason = await handleSendNotificationAction(parsedAction.data, context, action.id)
         break
       case "add_timeline_comment":
         await handleAddTimelineCommentAction(parsedAction.data, context)
@@ -619,7 +637,7 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         )
         break
       case "send_telegram_to_employee":
-        await handleSendTelegramToEmployeeAction(
+        skipReason = await handleSendTelegramToEmployeeAction(
           parsedAction.data as z.infer<typeof sendTelegramToEmployeeActionSchema>,
           context
         )
@@ -628,6 +646,17 @@ export async function runAction(action: AutomationActionRecord, context: Automat
         logger.warn({ type: action.type, actionId: action.id }, "[automation] unknown action type")
         await recordActionAudit(action, context, "skipped")
         return
+    }
+
+    if (DEAL_WRITE_ACTIONS.has(action.type)) {
+      await invalidateDealCaches(context.ctx.workspaceId, [context.deal.id], [context.deal.pipelineId])
+    } else if (TASK_WRITE_ACTIONS.has(action.type)) {
+      await bumpDashboardCacheVersion(context.ctx.workspaceId)
+    }
+
+    if (skipReason) {
+      await recordActionAudit(action, context, "skipped", undefined, { reason: skipReason })
+      return
     }
 
     await recordActionAudit(action, context, "success")
@@ -669,7 +698,7 @@ export async function runActionsSequentially(
   startIndex: number = 0
 ) {
   // {{contact.name}}, {{owner.name}}, {{deal.title}} kabi tokenlar uchun qiymatlarni bir marta yuklaymiz.
-  const context = await withDealTemplateVars(
+  let context = await withDealTemplateVars(
     actions.slice(startIndex).map((action) => action.configJson),
     inputContext
   )
@@ -693,6 +722,13 @@ export async function runActionsSequentially(
     }
 
     await runAction(action, context)
+
+    const remaining = actions.slice(index + 1)
+    if (remaining.length > 0 && DEAL_CONTEXT_CHANGING_ACTIONS.has(action.type)) {
+      const deal = await reloadDealContext(context.deal)
+      if (deal.deletedAt) return
+      context = await withDealTemplateVars(remaining.map((next) => next.configJson), { ...context, deal })
+    }
   }
 }
 
@@ -733,6 +769,10 @@ async function scheduleDelayedContinuation(
     delayMinutes: config.delayMinutes,
     idempotencyKey,
     ...(stageChangedAt ? { expectedStageChangedAt: stageChangedAt } : {}),
+    // Kutishdan keyingi javob ham robotni ishga tushirgan suhbatga boradi.
+    ...("conversationId" in context.ctx && context.ctx.conversationId
+      ? { conversationId: context.ctx.conversationId }
+      : {}),
     // Zanjir chuqurligi kechikish orqali ham saqlanadi (sekin rekursiyani cheklash uchun).
     ...(chain ? { automationDepth: Math.max(0, chain.depth - 1), originRuleId: chain.originRuleId } : {}),
   }
@@ -857,6 +897,7 @@ export async function processDelayedAutomationJob(job: DelayedAutomationJob) {
           dealId: deal.id,
           stageId: deal.stageId,
           event,
+          ...(typeof job.conversationId === "string" ? { conversationId: job.conversationId } : {}),
         },
         rule: typedRule,
         deal: buildDealContext({
@@ -881,7 +922,7 @@ export async function processDelayedAutomationJob(job: DelayedAutomationJob) {
 async function handleCreateTaskAction(
   config: z.infer<typeof createTaskActionSchema>,
   { ctx, deal }: AutomationContext
-) {
+): Promise<ActionSkipReason | undefined> {
   const task = await createDealTask({
     workspaceId: ctx.workspaceId,
     deal,
@@ -892,7 +933,7 @@ async function handleCreateTaskAction(
     reminderInMinutes: config.reminderInMinutes,
     ownerId: await resolveWorkspaceOwnerId(ctx.workspaceId, config.ownerId, deal.ownerId),
   })
-  if (!task) return
+  if (!task) return recordTaskSkipped(ctx.workspaceId, deal.id)
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -909,6 +950,18 @@ async function handleCreateTaskAction(
       ownerId: task.ownerId,
     },
   })
+}
+
+/** Mas'uli yo'q bitimda vazifa yaratilmaydi — sababi bitim tarixida ko'rinsin. */
+async function recordTaskSkipped(workspaceId: string, dealId: string): Promise<ActionSkipReason> {
+  await recordTimelineEvent({
+    workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: dealId,
+    type: "automation.task_skipped",
+    payload: { reason: "owner_not_found", via: "automation" },
+  })
+  return "owner_not_found"
 }
 
 /**
@@ -979,7 +1032,7 @@ async function createDealTask(input: {
 }
 
 async function handleAddTagAction(config: z.infer<typeof addTagActionSchema>, { deal }: AutomationContext) {
-  const existing = Array.isArray(deal.tags) ? deal.tags : []
+  const { tags: existing = [] } = await reloadDealContext(deal)
   if (existing.includes(config.tag)) return
 
   await prisma.deal.update({
@@ -989,7 +1042,7 @@ async function handleAddTagAction(config: z.infer<typeof addTagActionSchema>, { 
 }
 
 async function handleRemoveTagAction(config: z.infer<typeof removeTagActionSchema>, { deal }: AutomationContext) {
-  const existing = Array.isArray(deal.tags) ? deal.tags : []
+  const { tags: existing = [] } = await reloadDealContext(deal)
   if (!existing.includes(config.tag)) return
 
   await prisma.deal.update({
@@ -1072,7 +1125,8 @@ async function handleAssignRoundRobinOnlineAction(
       lastAssignedAt: true,
       createdAt: true,
     },
-    orderBy: [{ lastAssignedAt: "asc" }, { createdAt: "asc" }],
+    // Postgres ASC'da NULL oxirida turadi: hali navbat olmagan xodim birinchi bo'lishi kerak.
+    orderBy: [{ lastAssignedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
   })
 
   if (members.length === 0) {
@@ -1140,6 +1194,16 @@ async function handleAssignRoundRobinOnlineAction(
       via: "automation",
     },
   })
+
+  if (deal.ownerId !== selectedMember.userId) {
+    await emitEvent({
+      name: "deal.owner_changed",
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      payload: { dealId: deal.id, fromUserId: deal.ownerId, toUserId: selectedMember.userId, via: "automation" },
+    })
+  }
 }
 
 async function filterOnlineMembers<T extends { userId: string }>(
@@ -1150,6 +1214,7 @@ async function filterOnlineMembers<T extends { userId: string }>(
     where: {
       workspaceId,
       status: "ONLINE",
+      updatedAt: { gte: presenceOnlineSince(new Date()) },
       userId: { in: members.map((member) => member.userId) },
     },
     select: { userId: true },
@@ -1162,31 +1227,20 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
   const { ctx, deal } = context
 
   if (config.field === "stageId") {
-    const stage = await prisma.stage.findFirst({
-      where: { id: String(config.value), workspaceId: ctx.workspaceId, deletedAt: null },
+    const move = await moveDealToStage({
+      workspaceId: ctx.workspaceId,
+      dealId: deal.id,
+      stageId: String(config.value),
     })
-    if (!stage || stage.id === deal.stageId) return
+    if (!move) return
 
-    const previousStage = deal.stageId
-    const previousPipeline = deal.pipelineId
-
-    await prisma.deal.update({
-      where: { id: deal.id, workspaceId: ctx.workspaceId },
-      data: { stageId: stage.id, pipelineId: stage.pipelineId, stageChangedAt: new Date() },
-    })
-
+    const payload = { ...move, via: "automation" }
     await recordTimelineEvent({
       workspaceId: ctx.workspaceId,
       entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: deal.id,
       type: "deal.stage_changed",
-      payload: {
-        fromStageId: previousStage,
-        toStageId: stage.id,
-        fromPipelineId: previousPipeline,
-        toPipelineId: stage.pipelineId,
-        via: "automation",
-      },
+      payload,
     })
 
     await emitEvent({
@@ -1194,13 +1248,7 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
       workspaceId: ctx.workspaceId,
       entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: deal.id,
-      payload: {
-        fromStageId: previousStage,
-        toStageId: stage.id,
-        fromPipelineId: previousPipeline,
-        toPipelineId: stage.pipelineId,
-        via: "automation",
-      },
+      payload,
     })
     return
   }
@@ -1247,10 +1295,7 @@ async function handleChangeFieldAction(config: z.infer<typeof changeFieldActionS
   }
 
   if (config.field === "status") {
-    await prisma.deal.update({
-      where: { id: deal.id, workspaceId: ctx.workspaceId },
-      data: { status: String(config.value) },
-    })
+    await changeDealStatus(ctx.workspaceId, deal.id, String(config.value))
   }
 }
 
@@ -1385,7 +1430,7 @@ async function handleCompleteDealTasksAction(
 async function handleScheduleActivityAction(
   config: z.infer<typeof scheduleActivityActionSchema>,
   { ctx, deal }: AutomationContext
-) {
+): Promise<ActionSkipReason | undefined> {
   const task = await createDealTask({
     workspaceId: ctx.workspaceId,
     deal,
@@ -1396,7 +1441,7 @@ async function handleScheduleActivityAction(
     reminderInMinutes: config.reminderInMinutes,
     ownerId: await resolveWorkspaceOwnerId(ctx.workspaceId, config.ownerId, deal.ownerId),
   })
-  if (!task) return
+  if (!task) return recordTaskSkipped(ctx.workspaceId, deal.id)
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -1417,9 +1462,10 @@ async function handleScheduleActivityAction(
 }
 
 async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchema>, { ctx, deal }: AutomationContext) {
+  const subject = config.subject ? renderAutomationTemplate(config.subject, deal) : ""
   const body = renderAutomationTemplate(config.body, deal)
   // HTML versiyada mijoz kiritgan qiymatlar (ism va h.k.) escape qilinadi.
-  const htmlBody = renderAutomationTemplate(config.body, deal, { escapeHtml: true })
+  const htmlBody = textToEmailHtml(renderAutomationTemplate(config.body, deal, { escapeHtml: true }))
   const fallbackContactEmail = deal.contactId
     ? (
         await prisma.contact.findFirst({
@@ -1429,23 +1475,24 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
       )?.email
     : null
 
-  const recipient = config.to ?? fallbackContactEmail
+  const recipient = renderAutomationTemplate(config.to ?? "", deal).trim() || fallbackContactEmail
 
   if (!recipient) {
+    const reason = "No recipient email provided"
     await recordTimelineEvent({
       workspaceId: ctx.workspaceId,
       entityType: TIMELINE_ENTITY_TYPES.deal,
       entityId: deal.id,
       type: "automation.email_failed",
       payload: {
-        subject: config.subject,
+        subject,
         preview: body.slice(0, 120),
         delivered: false,
-        reason: "No recipient email provided",
+        reason,
         via: "automation",
       },
     })
-    return
+    throw new Error(reason)
   }
 
   const trackedHtml = buildTrackedEmailHtml({
@@ -1459,7 +1506,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
   const result = await sendWorkspaceEmail({
     workspaceId: ctx.workspaceId,
     to: recipient,
-    subject: config.subject ? renderAutomationTemplate(config.subject, deal) : "",
+    subject,
     text: body,
     html: trackedHtml,
   })
@@ -1471,7 +1518,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
     type: result.success ? "automation.email_sent" : "automation.email_failed",
     payload: {
       to: recipient,
-      subject: config.subject,
+      subject,
       preview: body.slice(0, 120),
       delivered: result.success,
       accountId: result.success ? result.accountId : result.accountId ?? null,
@@ -1480,19 +1527,19 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
     },
   })
 
-  if (result.success) {
-    await emitEvent({
-      name: "email.outbound_sent",
-      workspaceId: ctx.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: deal.id,
-      payload: {
-        to: recipient,
-        subject: config.subject ?? null,
-        via: "automation",
-      },
-    })
-  }
+  if (!result.success) throw new Error(result.error)
+
+  await emitEvent({
+    name: "email.outbound_sent",
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    payload: {
+      to: recipient,
+      subject: subject || null,
+      via: "automation",
+    },
+  })
 }
 
 async function handleSendWebhookAction(
@@ -1518,28 +1565,48 @@ async function handleSendWebhookAction(
   await enqueueWebhookDelivery(delivery)
 }
 
+/** Xabar yuborib bo'ladigan kanallar (SIP/Utel qo'ng'iroq yozuvlari emas). */
+const MESSAGE_PROVIDERS: Provider[] = ["telegram", "whatsapp", "instagram", "facebook", "tiktok", "httpsms"]
+
+/** Robotni ishga tushirgan suhbat; bo'lmasa bitimga bog'langani; u ham bo'lmasa bitim kontaktining oxirgi suhbati. */
+async function findDealMessageConversation(input: {
+  workspaceId: string
+  deal: DealContext
+  conversationId?: string
+  provider?: Provider
+}) {
+  const findLatest = (link: { id: string } | { dealId: string } | { contactId: string }) =>
+    prisma.conversation.findFirst({
+      where: {
+        ...link,
+        workspaceId: input.workspaceId,
+        deletedAt: null,
+        blockedAt: null,
+        channelAccount: {
+          provider: input.provider ?? { in: MESSAGE_PROVIDERS },
+          status: { not: "disconnected" },
+        },
+      },
+      orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } },
+    })
+
+  return (
+    (input.conversationId ? await findLatest({ id: input.conversationId }) : null) ??
+    (await findLatest({ dealId: input.deal.id })) ??
+    (input.deal.contactId ? await findLatest({ contactId: input.deal.contactId }) : null)
+  )
+}
+
 async function enqueueDealConversationMessage(input: {
   workspaceId: string
   deal: DealContext
+  conversationId?: string
   body: string
   provider?: "telegram" | "whatsapp" | "instagram" | "facebook" | "tiktok"
   missingTimelineType: string
   enqueuedTimelineType: string
 }) {
-  const conversation = await prisma.conversation.findFirst({
-    where: {
-      dealId: input.deal.id,
-      workspaceId: input.workspaceId,
-      ...(input.provider
-        ? {
-            channelAccount: {
-              provider: input.provider,
-            },
-          }
-        : {}),
-    },
-    orderBy: { lastMessageAt: "desc" },
-  })
+  const conversation = await findDealMessageConversation(input)
 
   if (!conversation) {
     logger.warn(
@@ -1592,6 +1659,7 @@ async function handleSendMessageAction(
   await enqueueDealConversationMessage({
     workspaceId: ctx.workspaceId,
     deal,
+    conversationId: "conversationId" in ctx ? ctx.conversationId : undefined,
     body: config.body,
     provider: config.provider,
     missingTimelineType: "automation.message_skipped",
@@ -1606,6 +1674,7 @@ async function handleSendWhatsappMessageAction(
   await enqueueDealConversationMessage({
     workspaceId: ctx.workspaceId,
     deal,
+    conversationId: "conversationId" in ctx ? ctx.conversationId : undefined,
     body: config.body,
     provider: "whatsapp",
     missingTimelineType: "automation.whatsapp_message_skipped",
@@ -1691,19 +1760,24 @@ async function handleMakeCallAction(
     })
 }
 
-async function handleSendAdEventAction(config: z.infer<typeof sendAdEventActionSchema>, { ctx, deal }: AutomationContext) {
-  logger.info(
-    { eventName: config.eventName, platform: config.platform, dealId: deal.id },
-    "[automation] Sending ad event"
-  )
-
+/** Reklama tizimiga ulanish hali yo'q: "yuborildi" deb yozmasdan, sababi bilan o'tkazib yuboramiz. */
+async function handleSendAdEventAction(
+  config: z.infer<typeof sendAdEventActionSchema>,
+  { ctx, deal }: AutomationContext
+): Promise<ActionSkipReason> {
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
     entityType: TIMELINE_ENTITY_TYPES.deal,
     entityId: deal.id,
-    type: "automation.ad_event_sent",
-    payload: { eventName: config.eventName, platform: config.platform, via: "automation" },
+    type: "automation.ad_event_skipped",
+    payload: {
+      eventName: config.eventName,
+      platform: config.platform,
+      reason: "ad_provider_not_configured",
+      via: "automation",
+    },
   })
+  return "ad_provider_not_configured"
 }
 
 /**
@@ -1752,7 +1826,7 @@ async function handleSendNotificationAction(
   config: z.infer<typeof sendNotificationActionSchema>,
   { ctx, deal, rule }: AutomationContext,
   actionId: string
-) {
+): Promise<ActionSkipReason | undefined> {
   const legacyRecipient = config.recipientId
     ? await prisma.workspaceMember.findUnique({
         where: { workspaceId_userId: { workspaceId: ctx.workspaceId, userId: config.recipientId } },
@@ -1766,7 +1840,7 @@ async function handleSendNotificationAction(
     : (await resolveAutomationRecipients(ctx.workspaceId, deal, config)).map((recipient) => recipient.userId)
   if (recipientIds.length === 0) {
     logger.warn({ dealId: deal.id }, "[automation] no recipient for notification")
-    return
+    return "no_recipients"
   }
 
   logger.info({ recipientIds, dealId: deal.id }, "[automation] Sending notification")
@@ -1775,8 +1849,8 @@ async function handleSendNotificationAction(
   const message = renderAutomationTemplate(config.message, deal)
   const link = `/deals?id=${deal.id}`
   const bucket = Math.floor(Date.now() / NOTIFICATION_DEDUPE_BUCKET_MS)
-  await prisma.notification.createMany({
-    data: recipientIds.map((recipientId) => ({
+  await createNotifications(
+    recipientIds.map((recipientId) => ({
       workspaceId: ctx.workspaceId,
       userId: recipientId,
       title,
@@ -1784,22 +1858,8 @@ async function handleSendNotificationAction(
       type: "AUTOMATION",
       link,
       dedupeKey: `automation:${rule.id}:${actionId}:${deal.id}:${recipientId}:${bucket}`,
-    })),
-    skipDuplicates: true,
-  })
-
-  // Faqat qabul qiluvchilarning shaxsiy kanallariga (butun workspace'ga emas).
-  try {
-    const { broadcastToUsers } = await import("../pusher")
-    await broadcastToUsers(recipientIds, "notification", {
-      title,
-      message,
-      type: "info",
-      link,
-    })
-  } catch (error) {
-    logger.warn({ err: error, dealId: deal.id }, "[automation] notification realtime delivery failed")
-  }
+    }))
+  )
 }
 
 async function handleAddTimelineCommentAction(
@@ -1952,12 +2012,14 @@ async function handleSendEmployeeEmailAction(
   config: z.infer<typeof sendEmployeeEmailActionSchema>,
   { ctx, deal }: AutomationContext
 ) {
+  const subject = renderAutomationTemplate(config.subject, deal)
   const result = await sendEmployeeEmail({
     workspaceId: ctx.workspaceId,
     deal,
     config,
-    subject: renderAutomationTemplate(config.subject, deal),
+    subject,
     body: renderAutomationTemplate(config.body, deal),
+    html: textToEmailHtml(renderAutomationTemplate(config.body, deal, { escapeHtml: true })),
   })
 
   await recordTimelineEvent({
@@ -1967,7 +2029,7 @@ async function handleSendEmployeeEmailAction(
     type: "automation.employee_email_sent",
     payload: {
       recipientUserIds: result.recipientUserIds,
-      subject: config.subject,
+      subject,
       via: "automation",
     },
   })
@@ -2100,8 +2162,8 @@ async function handleValidateApplicationDocumentsAction(
       }
       if (depositMissing) reasonBits.push("Depozit to'lovi qabul qilinmagan")
 
-      await prisma.notification.create({
-        data: {
+      await createNotifications([
+        {
           workspaceId: ctx.workspaceId,
           userId: dealRow.ownerId,
           title: "Hujjatlar to'liq emas",
@@ -2110,7 +2172,7 @@ async function handleValidateApplicationDocumentsAction(
           link: `/deals?id=${deal.id}`,
           dedupeKey: `validate_docs:${deal.id}:${Date.now()}`,
         },
-      }).catch(() => undefined)
+      ]).catch(() => undefined)
     }
     return
   }
@@ -2120,29 +2182,26 @@ async function handleValidateApplicationDocumentsAction(
   // bosqichning voronkasiga moslab yangilanadi (S25).
   if (config.targetStageId && config.targetStageId !== deal.stageId) {
     const targetStage = await prisma.stage.findFirst({
-      where: { id: config.targetStageId, workspaceId: ctx.workspaceId, deletedAt: null },
-      select: { id: true, pipelineId: true },
+      where: { id: config.targetStageId, workspaceId: ctx.workspaceId, deletedAt: null, pipeline: { deletedAt: null } },
+      select: { id: true },
     })
     if (!targetStage) {
       throw new Error("target_stage_not_found")
     }
-    await prisma.deal.update({
-      where: { id: deal.id, workspaceId: ctx.workspaceId },
-      data: { stageId: targetStage.id, pipelineId: targetStage.pipelineId, stageChangedAt: new Date() },
-    })
-    await emitEvent({
-      name: "deal.stage_changed",
+    const move = await moveDealToStage({
       workspaceId: ctx.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: deal.id,
-      payload: {
-        fromStageId: deal.stageId,
-        toStageId: targetStage.id,
-        fromPipelineId: deal.pipelineId,
-        toPipelineId: targetStage.pipelineId,
-        via: "validate_application_documents",
-      },
+      dealId: deal.id,
+      stageId: targetStage.id,
     })
+    if (move) {
+      await emitEvent({
+        name: "deal.stage_changed",
+        workspaceId: ctx.workspaceId,
+        entityType: TIMELINE_ENTITY_TYPES.deal,
+        entityId: deal.id,
+        payload: { ...move, via: "validate_application_documents" },
+      })
+    }
   }
 
   // Application Status'ni yangilash
@@ -2152,18 +2211,31 @@ async function handleValidateApplicationDocumentsAction(
         workspaceId: ctx.workspaceId,
         OR: [{ dealId: deal.id }, ...(dealRow.contactId ? [{ contactId: dealRow.contactId }] : [])],
       },
-      select: { id: true, status: true },
+      select: { id: true, status: true, submittedAt: true, acceptedAt: true, rejectedAt: true },
       orderBy: { createdAt: "desc" },
     })
     if (application) {
       const nextStatus = config.createApplicationStatus
-      await prisma.application.update({
+      const now = new Date()
+      const updated = await prisma.application.update({
         where: { id: application.id },
         data: {
           status: nextStatus as never,
-          ...(application.status === nextStatus ? {} : { statusChangedAt: new Date() }),
+          ...(application.status === nextStatus ? {} : { statusChangedAt: now }),
+          ...getApplicationStatusDates(application, nextStatus as ApplicationStatus, now),
         },
       }).catch(() => undefined)
+      if (updated) {
+        await emitStatusChanged({
+          workspaceId: ctx.workspaceId,
+          entity: "application",
+          entityId: application.id,
+          fromStatus: application.status,
+          toStatus: nextStatus,
+          actorUserId: null,
+          extra: { via: "validate_application_documents" },
+        })
+      }
     }
   }
 }
@@ -2171,12 +2243,12 @@ async function handleValidateApplicationDocumentsAction(
 /**
  * Mas'ul xodimga Telegram bot orqali xabar yuboradi.
  * Bot tokeni .env'da TELEGRAM_NOTIFY_BOT_TOKEN sifatida saqlanishi kerak.
- * User.telegramChatId mavjud bo'lmasa, fallback in-app notification yuboriladi.
+ * Telegram orqali yetib bormagan xodimga (fallback yoqilgan bo'lsa) tizim ichida bildirishnoma boradi.
  */
 async function handleSendTelegramToEmployeeAction(
   config: z.infer<typeof sendTelegramToEmployeeActionSchema>,
   { ctx, deal }: AutomationContext
-) {
+): Promise<ActionSkipReason | undefined> {
   const { resolveAutomationRecipients } = await import("./employee-alerts")
   const recipients = await resolveAutomationRecipients(ctx.workspaceId, deal, config)
 
@@ -2185,17 +2257,20 @@ async function handleSendTelegramToEmployeeAction(
       { workspaceId: ctx.workspaceId, dealId: deal.id, recipientType: config.recipientType },
       "[automation] send_telegram_to_employee: no recipients"
     )
-    return
+    return "no_recipients"
   }
 
   const botToken = process.env.TELEGRAM_NOTIFY_BOT_TOKEN
-  const text = config.title ? `*${config.title}*\n\n${config.message}` : config.message
+  const title = config.title ? renderAutomationTemplate(config.title, deal) : ""
+  const message = renderAutomationTemplate(config.message, deal)
+  const text = title ? `${title}\n\n${message}` : message
 
   // User.telegramChatId orqali topish
   const users = await prisma.user.findMany({
     where: { id: { in: recipients.map((r) => r.userId) } },
-    select: { id: true, telegramChatId: true, name: true },
+    select: { id: true, telegramChatId: true },
   })
+  const deliveredUserIds = new Set<string>()
 
   for (const user of users) {
     const chatId = user.telegramChatId
@@ -2204,13 +2279,13 @@ async function handleSendTelegramToEmployeeAction(
         const res = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chat_id: chatId,
-            text,
-            parse_mode: "Markdown",
-          }),
+          // Oddiy matn: Markdown'da mijoz ismidagi "_" yoki "*" xabarni butunlay rad ettiradi.
+          body: JSON.stringify({ chat_id: chatId, text }),
+          signal: AbortSignal.timeout(10_000),
         })
-        if (!res.ok) {
+        if (res.ok) {
+          deliveredUserIds.add(user.id)
+        } else {
           logger.warn(
             { status: res.status, userId: user.id },
             "[automation] telegram send failed"
@@ -2220,29 +2295,32 @@ async function handleSendTelegramToEmployeeAction(
         logger.error({ err, userId: user.id }, "[automation] telegram fetch error")
       }
     }
+  }
 
-    if (config.fallbackInAppNotification) {
-      await prisma.notification.create({
-        data: {
-          workspaceId: ctx.workspaceId,
-          userId: user.id,
-          title: config.title ?? "Yangi xabar",
-          body: config.message,
-          type: AUTOMATION_NOTIFICATION_TYPE,
-          link: `/deals?id=${deal.id}`,
-          dedupeKey: `tg_notify:${deal.id}:${user.id}:${Date.now()}`,
-        },
-      }).catch(() => undefined)
-    }
+  const undelivered = users.filter((user) => !deliveredUserIds.has(user.id))
+  if (config.fallbackInAppNotification && undelivered.length > 0) {
+    await createNotifications(
+      undelivered.map((user) => ({
+        workspaceId: ctx.workspaceId,
+        userId: user.id,
+        title: title || "Yangi xabar",
+        body: message,
+        type: AUTOMATION_NOTIFICATION_TYPE,
+        link: `/deals?id=${deal.id}`,
+        dedupeKey: `tg_notify:${deal.id}:${user.id}:${Date.now()}`,
+      }))
+    )
+  } else if (deliveredUserIds.size === 0) {
+    throw new Error("telegram_not_delivered")
   }
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
     entityType: TIMELINE_ENTITY_TYPES.deal,
     entityId: deal.id,
-    type: "automation.telegram_sent",
+    type: deliveredUserIds.size > 0 ? "automation.telegram_sent" : "automation.telegram_fallback_sent",
     payload: {
-      recipientCount: recipients.length,
+      recipientCount: deliveredUserIds.size || undelivered.length,
       via: "automation",
     },
   })

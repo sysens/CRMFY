@@ -28,7 +28,9 @@ export interface ConversationDeal {
 export interface ConversationLastMessage {
   id: string;
   text: string;
+  mediaType?: string | null;
   direction: 'in' | 'out';
+  status?: string;
   createdAt: string;
 }
 
@@ -43,7 +45,9 @@ export interface Conversation {
   unreadCount: number;
   lastMessageAt: string | null;
   archivedAt?: string | null;
+  blockedAt?: string | null;
   contact: ConversationContact | null;
+  lead?: { id: string; title: string | null } | null;
   deal: ConversationDeal | null;
   channel: ConversationChannel | null;
   lastMessage: ConversationLastMessage | null;
@@ -70,6 +74,8 @@ export interface Message {
   mediaType: string | null;
   mediaGroupId: string | null;
   status: 'pending' | 'sent' | 'read' | 'failed';
+  /** Nega yuborilmagani (faqat `failed` xabarda, sababi ma'lum bo'lsa) */
+  failureReason?: string | null;
   createdAt: string;
   externalMessageId: string | null;
   /** Qo'ng'iroq xabari turi (Telegram) */

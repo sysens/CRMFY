@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Button } from "@/components/ui/button"
 import {
@@ -23,6 +24,20 @@ interface SetupPasswordClientProps {
 type SetupPasswordResponse = {
   error?: string
   requiresWorkspace?: boolean
+}
+
+function InviteHelp() {
+  return (
+    <div className="space-y-2 text-center text-sm text-neutral-500 dark:text-neutral-400">
+      <p>
+        Havola muddati o&apos;tgan yoki ishlatilgan bo&apos;lsa, administratordan yangi taklif yuborishni so&apos;rang.
+      </p>
+      <p className="flex justify-center gap-4">
+        <Link href="/login" className="text-primary hover:underline">Kirish</Link>
+        <Link href="/forgot-password" className="text-primary hover:underline">Parolni tiklash</Link>
+      </p>
+    </div>
+  )
 }
 
 export function SetupPasswordClient({ token }: SetupPasswordClientProps) {
@@ -73,6 +88,9 @@ export function SetupPasswordClient({ token }: SetupPasswordClientProps) {
             Kirish uchun havola noto'g'ri yoki yo'q.
           </CardDescription>
         </CardHeader>
+        <CardFooter className="justify-center">
+          <InviteHelp />
+        </CardFooter>
       </Card>
     )
   }
@@ -93,11 +111,18 @@ export function SetupPasswordClient({ token }: SetupPasswordClientProps) {
             <Input
               id="password"
               type="password"
+              autoComplete="new-password"
               required
+              minLength={12}
+              maxLength={128}
+              aria-describedby="password-rules"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               placeholder="••••••••"
             />
+            <p id="password-rules" className="text-xs text-neutral-500 dark:text-neutral-400">
+              Kamida 12 ta belgi, katta-kichik harf, raqam va maxsus belgi bo&apos;lishi kerak.
+            </p>
           </div>
 
           <div className="space-y-2">
@@ -105,7 +130,9 @@ export function SetupPasswordClient({ token }: SetupPasswordClientProps) {
             <Input
               id="confirmPassword"
               type="password"
+              autoComplete="new-password"
               required
+              maxLength={128}
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
               placeholder="••••••••"
@@ -118,7 +145,7 @@ export function SetupPasswordClient({ token }: SetupPasswordClientProps) {
             </div>
           ) : null}
         </CardContent>
-        <CardFooter className="pt-6">
+        <CardFooter className="flex-col gap-4 pt-6">
           <Button
             type="submit"
             className="w-full"
@@ -133,6 +160,7 @@ export function SetupPasswordClient({ token }: SetupPasswordClientProps) {
               'Parolni saqlash'
             )}
           </Button>
+          <InviteHelp />
         </CardFooter>
       </form>
     </Card>

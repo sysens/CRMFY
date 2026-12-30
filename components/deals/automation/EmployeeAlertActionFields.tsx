@@ -1,13 +1,10 @@
 "use client"
 
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Textarea } from "@/components/ui/textarea"
 import type { ActionType } from "@/lib/types/automation"
 
+import { SelectField, TextAreaField, TextField, readString, type SetConfig } from "./advancedAutomationFieldUtils"
 import { EmployeeAlertRecipientFields } from "./EmployeeAlertRecipientFields"
-import type { AutomationConfigRecord, AutomationConfigValue } from "./types"
+import type { AutomationConfigRecord } from "./types"
 
 const EMPLOYEE_ALERT_ACTIONS = new Set<ActionType>([
   "send_notification",
@@ -18,6 +15,7 @@ const EMPLOYEE_ALERT_ACTIONS = new Set<ActionType>([
   "send_direct_employee_message",
   "send_employee_email",
   "send_employee_sms",
+  "send_telegram_to_employee",
 ])
 
 type EmployeeAlertActionType =
@@ -29,16 +27,12 @@ type EmployeeAlertActionType =
   | "send_direct_employee_message"
   | "send_employee_email"
   | "send_employee_sms"
+  | "send_telegram_to_employee"
 
 type Props = {
   actionType: EmployeeAlertActionType
   config: AutomationConfigRecord
-  setActionConfig: (key: string, value: AutomationConfigValue) => void
-}
-
-function readString(config: AutomationConfigRecord, key: string): string {
-  const value = config[key]
-  return typeof value === "string" || typeof value === "number" ? String(value) : ""
+  setActionConfig: SetConfig
 }
 
 export function isEmployeeAlertAction(actionType: ActionType | undefined): actionType is EmployeeAlertActionType {
@@ -46,125 +40,76 @@ export function isEmployeeAlertAction(actionType: ActionType | undefined): actio
 }
 
 export function EmployeeAlertActionFields({ actionType, config, setActionConfig }: Props) {
-  const chatReference = readString(config, "chatReference") || "latest_for_deal"
-
   return (
     <>
       {actionType !== "send_internal_chat_message" ? (
         <EmployeeAlertRecipientFields config={config} setActionConfig={setActionConfig} />
       ) : null}
 
-      {actionType === "send_notification" ? (
+      {actionType === "send_notification" || actionType === "send_telegram_to_employee" ? (
         <>
-          <div className="space-y-2">
-            <Label>Sarlavha</Label>
-            <Input value={readString(config, "title")} onChange={(event) => setActionConfig("title", event.target.value)} />
-          </div>
-          <div className="space-y-2">
-            <Label>Xabar</Label>
-            <Input value={readString(config, "message")} onChange={(event) => setActionConfig("message", event.target.value)} />
-          </div>
+          <TextField label="Sarlavha" field="title" config={config} setConfig={setActionConfig} />
+          <TextField label="Xabar" field="message" config={config} setConfig={setActionConfig} />
         </>
       ) : null}
 
       {actionType === "create_feed_post" ? (
         <>
-          <div className="space-y-2">
-            <Label>Post sarlavhasi</Label>
-            <Input value={readString(config, "title")} onChange={(event) => setActionConfig("title", event.target.value)} />
-          </div>
-          <ImportanceSelect value={readString(config, "importance") || "notification"} onChange={(value) => setActionConfig("importance", value)} />
-          <div className="space-y-2 md:col-span-2">
-            <Label>Post matni</Label>
-            <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
-          </div>
+          <TextField label="Post sarlavhasi" field="title" config={config} setConfig={setActionConfig} />
+          <SelectField
+            label="Muhimlik"
+            field="importance"
+            fallback="notification"
+            config={config}
+            setConfig={setActionConfig}
+            options={[["announcement", "E’lon"], ["notification", "Bildirishnoma"], ["message", "Xabar"]]}
+          />
+          <TextAreaField label="Post matni" field="body" config={config} setConfig={setActionConfig} />
         </>
       ) : null}
 
       {actionType === "create_internal_chat" ? (
         <>
-          <div className="space-y-2">
-            <Label>Chat nomi</Label>
-            <Input value={readString(config, "title")} onChange={(event) => setActionConfig("title", event.target.value)} />
-          </div>
-          <div className="space-y-2 md:col-span-2">
-            <Label>Birinchi xabar</Label>
-            <Textarea value={readString(config, "initialMessage")} onChange={(event) => setActionConfig("initialMessage", event.target.value)} />
-          </div>
+          <TextField label="Chat nomi" field="title" config={config} setConfig={setActionConfig} />
+          <TextAreaField label="Birinchi xabar" field="initialMessage" config={config} setConfig={setActionConfig} />
         </>
       ) : null}
 
       {actionType === "add_internal_chat_members" || actionType === "send_internal_chat_message" ? (
         <>
-          <div className="space-y-2">
-            <Label>Chat tanlash</Label>
-            <Select value={chatReference} onValueChange={(value) => setActionConfig("chatReference", value)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="latest_for_deal">Bitimdagi oxirgi guruh chat</SelectItem>
-                <SelectItem value="by_id">Chat ID orqali</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {chatReference === "by_id" ? (
-            <div className="space-y-2">
-              <Label>Chat ID</Label>
-              <Input value={readString(config, "chatId")} onChange={(event) => setActionConfig("chatId", event.target.value)} />
-            </div>
+          <SelectField
+            label="Chat tanlash"
+            field="chatReference"
+            config={config}
+            setConfig={setActionConfig}
+            options={[["latest_for_deal", "Bitimdagi oxirgi guruh chat"], ["by_id", "Chat ID orqali"]]}
+          />
+          {config.chatReference === "by_id" ? (
+            <TextField label="Chat ID" field="chatId" config={config} setConfig={setActionConfig} />
           ) : null}
         </>
       ) : null}
 
       {actionType === "send_internal_chat_message" || actionType === "send_direct_employee_message" ? (
-        <div className="space-y-2 md:col-span-2">
-          <Label>Ichki xabar</Label>
-          <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
-        </div>
+        <TextAreaField label="Ichki xabar" field="body" config={config} setConfig={setActionConfig} />
       ) : null}
 
       {actionType === "send_employee_email" ? (
         <>
-          <div className="space-y-2">
-            <Label>Email mavzusi</Label>
-            <Input value={readString(config, "subject")} onChange={(event) => setActionConfig("subject", event.target.value)} />
-          </div>
-          <div className="space-y-2 md:col-span-2">
-            <Label>Email matni</Label>
-            <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
-          </div>
+          <TextField label="Email mavzusi" field="subject" config={config} setConfig={setActionConfig} />
+          <TextAreaField label="Email matni" field="body" config={config} setConfig={setActionConfig} />
         </>
       ) : null}
 
       {actionType === "send_employee_sms" ? (
-        <div className="space-y-2 md:col-span-2">
-          <Label>SMS matni ({readString(config, "body").length}/200)</Label>
-          <Textarea
-            value={readString(config, "body")}
-            maxLength={200}
-            onChange={(event) => setActionConfig("body", event.target.value)}
-          />
-        </div>
+        <TextAreaField
+          label={`SMS matni (${readString(config, "body").length}/200)`}
+          field="body"
+          maxLength={200}
+          config={config}
+          setConfig={setActionConfig}
+        />
       ) : null}
     </>
-  )
-}
-
-function ImportanceSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  return (
-    <div className="space-y-2">
-      <Label>Muhimlik</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="announcement">E’lon</SelectItem>
-          <SelectItem value="notification">Bildirishnoma</SelectItem>
-          <SelectItem value="message">Xabar</SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
   )
 }

@@ -8,9 +8,22 @@ import { PipelineSelect } from './pipelines/PipelineSelect'
 import { PipelinesStagesTable } from './pipelines/PipelinesStagesTable'
 import { AddStageDialog } from './pipelines/AddStageDialog'
 import { EditStageDialog } from './pipelines/EditStageDialog'
+import type { PipelinePermissions } from './pipelines/types'
 
-export default function PipelinesSettings() {
-  const { pipelines, pipelineNames, selectedPipelineId, setSelectedPipelineId, selectedPipeline, hasData, isLoading, isValidating, refreshing, setRefreshing, revalidate, displayError, searchQuery, setSearchQuery, stageTypeFilter, setStageTypeFilter, rowsPerPage, setRowsPerPage, stagePage, setStagePage, filteredStages, paginatedStages, totalStagePages, newPipelineName, setNewPipelineName, newPipelineOrgUnitId, setNewPipelineOrgUnitId, orgUnits, creatingPipeline, handleCreatePipeline, deletingPipelineId, renamingPipelineId, handleRenamePipeline, handleDeletePipeline, editPipelineId, editPipelineName, editPipelineOrgUnitId, setEditPipelineName, setEditPipelineOrgUnitId, setEditPipelineId, openEditPipeline, selectedStageIds, toggleStageSelection, toggleAllStages, addStageOpen, setAddStageOpen, addStagePipelineId, setAddStagePipelineId, addStageName, setAddStageName, addStageColor, setAddStageColor, addStageType, setAddStageType, handleCreateStage, savingStageId, deletingStageId, handleDeleteStage, editStage, setEditStage, editStageName, setEditStageName, editStageColor, setEditStageColor, editStageType, setEditStageType, editStageOrder, setEditStageOrder, handleUpdateStage, openEditStage, } = usePipelinesSettings()
+const FULL_ACCESS: PipelinePermissions = {
+  createPipeline: true,
+  editPipeline: true,
+  deletePipeline: true,
+  createStage: true,
+  editStage: true,
+  deleteStage: true,
+}
+
+export default function PipelinesSettings({ permissions = FULL_ACCESS }: { permissions?: PipelinePermissions }) {
+  const { newPipelineEntityType, setNewPipelineEntityType, pipelines, selectedPipelineId, setSelectedPipelineId, selectedPipeline, hasData, isLoading, isValidating, refreshing, setRefreshing, revalidate, displayError, searchQuery, setSearchQuery, stageTypeFilter, setStageTypeFilter, rowsPerPage, setRowsPerPage, stagePage, setStagePage, filteredStages, paginatedStages, totalStagePages, newPipelineName, setNewPipelineName, newPipelineOrgUnitId, setNewPipelineOrgUnitId, orgUnits, creatingPipeline, handleCreatePipeline, deletingPipelineId, renamingPipelineId, handleRenamePipeline, handleDeletePipeline, editPipelineId, editPipelineName, editPipelineOrgUnitId, setEditPipelineName, setEditPipelineOrgUnitId, setEditPipelineId, openEditPipeline, addStageOpen, setAddStageOpen, addStagePipelineId, setAddStagePipelineId, addStageName, setAddStageName, addStageColor, setAddStageColor, addStageType, setAddStageType, handleCreateStage, savingStageId, deletingStageId, handleDeleteStage, editStage, setEditStage, editStageName, setEditStageName, editStageColor, setEditStageColor, editStageType, setEditStageType, editStageOrder, setEditStageOrder, handleUpdateStage, openEditStage, } = usePipelinesSettings()
+
+  // Arizalar doskasi bosqichlarni qat'iy holatlar bilan tartib raqami bo'yicha juftlaydi
+  const stagesLocked = selectedPipeline?.entityType === 'applications'
 
   const handleRefresh = () => {
     setRefreshing(true)
@@ -38,8 +51,11 @@ export default function PipelinesSettings() {
         <PipelinesSettingsToolbar
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
+          canCreatePipeline={permissions.createPipeline}
           newPipelineName={newPipelineName}
           onNewPipelineNameChange={setNewPipelineName}
+          newPipelineEntityType={newPipelineEntityType}
+          onNewPipelineEntityTypeChange={setNewPipelineEntityType}
           newPipelineOrgUnitId={newPipelineOrgUnitId}
           onNewPipelineOrgUnitIdChange={setNewPipelineOrgUnitId}
           orgUnits={orgUnits}
@@ -50,14 +66,15 @@ export default function PipelinesSettings() {
           onRefresh={handleRefresh}
           refreshing={refreshing || isValidating}
           onOpenAddStage={handleOpenAddStage}
-          pipelinesLength={pipelines.length}
+          canAddStage={permissions.createStage && pipelines.length > 0 && !stagesLocked}
         />
 
         {hasData && (
         <PipelineSelect
+          canEdit={permissions.editPipeline}
+          canDelete={permissions.deletePipeline}
           pipelines={pipelines}
           orgUnits={orgUnits}
-          pipelineNames={pipelineNames}
           selectedPipelineId={selectedPipelineId}
           onSelectPipelineId={setSelectedPipelineId}
           editPipelineId={editPipelineId}
@@ -90,23 +107,28 @@ export default function PipelinesSettings() {
 
         {!isLoading && !hasData ? (
           <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
-            Hozircha voronkalar yo'q. &quot;Yangi voronka&quot; orqali bittasini yarating.
+            Hozircha voronkalar yo'q.
+            {permissions.createPipeline ? <> &quot;Yangi voronka&quot; orqali bittasini yarating.</> : null}
           </div>
         ) : null}
 
         {hasData && selectedPipeline && (
           <>
             <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-2">
-              <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Bosqichlar — {pipelineNames[selectedPipeline.id] ?? selectedPipeline.name}</h3>
+              <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Bosqichlar — {selectedPipeline.name}</h3>
+              {stagesLocked ? (
+                <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+                  Bu bosqichlar ariza holatlariga bog'langan: ularni qo'shib, o'chirib yoki tartibini o'zgartirib bo'lmaydi.
+                </p>
+              ) : null}
             </div>
             <PipelinesStagesTable
               stages={paginatedStages}
               totalCount={filteredStages.length}
-              selectedStageIds={selectedStageIds}
-              toggleStageSelection={toggleStageSelection}
-              toggleAllStages={toggleAllStages}
-              onEditStage={handleEditStage}
-              onDeleteStage={(id) => void handleDeleteStage(id)}
+              onEditStage={permissions.editStage ? handleEditStage : undefined}
+              onDeleteStage={
+                stagesLocked || !permissions.deleteStage ? undefined : (id) => void handleDeleteStage(id)
+              }
               deletingStageId={deletingStageId}
               rowsPerPage={rowsPerPage}
               onRowsPerPageChange={setRowsPerPage}
@@ -127,8 +149,7 @@ export default function PipelinesSettings() {
       <AddStageDialog
         open={addStageOpen}
         onOpenChange={setAddStageOpen}
-        pipelines={pipelines}
-        pipelineNames={pipelineNames}
+        pipelines={pipelines.filter((p) => p.entityType !== 'applications')}
         selectedPipelineId={addStagePipelineId ?? selectedPipelineId}
         onSelectedPipelineIdChange={setAddStagePipelineId}
         name={addStageName}
@@ -152,6 +173,7 @@ export default function PipelinesSettings() {
         onStageTypeChange={setEditStageType}
         order={editStageOrder}
         onOrderChange={setEditStageOrder}
+        orderLocked={stagesLocked}
         onSave={() => void handleUpdateStage()}
         saving={savingStageId === editStage?.id}
       />

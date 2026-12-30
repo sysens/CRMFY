@@ -19,9 +19,16 @@ interface UseTaskActionsProps {
 
 interface UseTaskActionsReturn {
   handleCompleteToggle: (task: Task, nextDone: boolean) => Promise<void>
-  handleDelete: (task: Task) => Promise<void>
+  /** O'chirilsa true qaytaradi */
+  handleDelete: (task: Task) => Promise<boolean>
   /** Faqat o'zgargan maydonlarni yuboradi; muvaffaqiyatli bo'lsa true qaytaradi */
   handleUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
+}
+
+/** Server aytgan sabab (masalan, huquq yo'qligi), u bo'lmasa umumiy matn */
+async function readServerError(res: Response, fallback: string): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { error?: string } | null
+  return body?.error || fallback
 }
 
 export function useTaskActions({
@@ -45,7 +52,7 @@ export function useTaskActions({
           } else if (res.status === 404) {
             toast.error('Vazifa topilmadi.')
           } else {
-            toast.error('Vazifani yangilashda xatolik yuz berdi.')
+            toast.error(await readServerError(res, 'Vazifani yangilashda xatolik yuz berdi.'))
           }
           return
         }
@@ -56,7 +63,7 @@ export function useTaskActions({
         }
       } catch (err) {
         logger.error('Vazifani bajarish holatini o\'zgartirishda xatolik', err, { taskId: task.id, nextDone })
-        if (err instanceof TypeError && err.message.includes('fetch')) {
+        if (err instanceof TypeError) {
           toast.error('Internet aloqasi yo\'q. Iltimos qaytadan urinib ko\'ring.')
         } else {
           toast.error('Vazifani yangilashda xatolik yuz berdi.')
@@ -67,7 +74,7 @@ export function useTaskActions({
   )
 
   const handleDelete = useCallback(
-    async (task: Task) => {
+    async (task: Task): Promise<boolean> => {
       try {
         const res = await fetchWithCsrfTimeout(`/api/tasks/${task.id}`, {
           method: 'DELETE',
@@ -80,22 +87,24 @@ export function useTaskActions({
           } else if (res.status === 404) {
             toast.error('Vazifa topilmadi.')
           } else {
-            toast.error('Vazifani o\'chirishda xatolik yuz berdi.')
+            toast.error(await readServerError(res, 'Vazifani o\'chirishda xatolik yuz berdi.'))
           }
-          return
+          return false
         }
-        
+
         await loadColumns()
         if (showDone && loadDoneTasks) {
           await loadDoneTasks()
         }
+        return true
       } catch (err) {
         logger.error('Vazifani o\'chirishda xatolik', err, { taskId: task.id })
-        if (err instanceof TypeError && err.message.includes('fetch')) {
+        if (err instanceof TypeError) {
           toast.error('Internet aloqasi yo\'q. Iltimos qaytadan urinib ko\'ring.')
         } else {
           toast.error('Vazifani o\'chirishda xatolik yuz berdi.')
         }
+        return false
       }
     },
     [loadColumns, loadDoneTasks, showDone],
@@ -130,9 +139,7 @@ export function useTaskActions({
           } else if (res.status === 404) {
             toast.error('Vazifa topilmadi.')
           } else {
-            const error = await res.json().catch(() => ({ error: '' }))
-            const msg = (error as { error?: string })?.error || 'Vazifani yangilashda xatolik yuz berdi.'
-            toast.error(msg)
+            toast.error(await readServerError(res, 'Vazifani yangilashda xatolik yuz berdi.'))
           }
           return false
         }
@@ -144,7 +151,7 @@ export function useTaskActions({
         return true
       } catch (err) {
         logger.error('Vazifani yangilashda xatolik', err, { taskId: task.id, fields: Object.keys(body) })
-        if (err instanceof TypeError && err.message.includes('fetch')) {
+        if (err instanceof TypeError) {
           toast.error("Internet aloqasi yo'q. Iltimos qaytadan urinib ko'ring.")
         } else {
           toast.error('Vazifani yangilashda xatolik yuz berdi.')

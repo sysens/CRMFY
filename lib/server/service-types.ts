@@ -12,7 +12,8 @@ function slugifyServiceTypeKey(value: string) {
     .trim()
     .toLowerCase()
     .normalize("NFKD")
-    .replace(/[^\w\s-]/g, "")
+    // Kirillcha nomlar ham kalit bo'la olsin; \p{Lm} — oʻ/gʻ dagi tutuq belgisi
+    .replace(/[^\p{L}\p{N}_\s-]|\p{Lm}/gu, "")
     .replace(/[\s_]+/g, "-")
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")

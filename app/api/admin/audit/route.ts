@@ -13,10 +13,24 @@ import {
 const REDACTED_VALUE = "[REDACTED]"
 const MAX_REDACTION_DEPTH = 6
 
+type AuditActionFilter = string | { endsWith: string; mode: "insensitive" }
+
 type AuditLogListWhere = {
   workspaceId: string
-  action?: string
+  OR?: Array<{ action: AuditActionFilter }>
   entityType?: string
+}
+
+/**
+ * Jurnaldagi amal nomlari bir xil emas: "CREATE" bilan birga "webform.create",
+ * "workspace.update" kabilar ham bor, CSV eksportlarning bir qismi esa "READ" deb yozilgan.
+ */
+function buildActionFilter(action: string): Array<{ action: AuditActionFilter }> {
+  return [
+    { action },
+    { action: { endsWith: `.${action}`, mode: "insensitive" } },
+    ...(action === "EXPORT" ? [{ action: "READ" }] : []),
+  ]
 }
 
 type AuditLogRow = {
@@ -130,7 +144,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const entityType = url.searchParams.get("entityType")?.trim()
 
   const where: AuditLogListWhere = { workspaceId }
-  if (action) where.action = action
+  if (action) where.OR = buildActionFilter(action)
   if (entityType) where.entityType = entityType
 
   const [total, rawLogs] = (await prisma.$transaction([
@@ -147,7 +161,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         createdAt: true,
         user: { select: { name: true, email: true } },
       },
-      orderBy: { createdAt: "desc" },
+      // Bitta tranzaksiyadagi yozuvlarning vaqti bir xil — sahifalar orasida takrorlanmasin
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: limit,
       skip: offset,
     }),

@@ -19,20 +19,16 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Checkbox } from "@/components/ui/checkbox"
+import { WebformFieldsEditor, type WebformField } from "@/components/settings/WebformFieldsEditor"
 import { api } from "@/lib/client/api"
-
-const FIELD_TYPES = [
-  { value: "text", label: "Matn" },
-  { value: "email", label: "Email" },
-  { value: "phone", label: "Telefon" },
-  { value: "textarea", label: "Uzun matn" },
-] as const
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 const SECRET_MASK = "•".repeat(24)
 
 interface PipelineStage {
   id: string
   name: string
+  stageType?: string
 }
 
 interface Pipeline {
@@ -41,21 +37,14 @@ interface Pipeline {
   stages: PipelineStage[]
 }
 
-interface WebformField {
-  key: string
-  label: string
-  type: (typeof FIELD_TYPES)[number]["value"]
-  required?: boolean
-}
-
 interface WebformListItem {
   id: string
   name: string
   enabled: boolean
   pipelineId?: string
   stageId?: string
-  pipeline?: { id: string; name: string }
-  stage?: { id: string; name: string }
+  pipeline?: { id: string; name: string; deletedAt?: string | null }
+  stage?: { id: string; name: string; deletedAt?: string | null }
   _count?: { submissions: number }
   webhookEnabled?: boolean
   hasWebhookSecret?: boolean
@@ -64,6 +53,9 @@ interface WebformListItem {
 
 interface WebformDetail extends WebformListItem {
   fieldsJson: WebformField[]
+  webhookUrl?: string
+  /** false — serverda Turnstile kalitlari yo'q, ochiq forma sahifasi 503 qaytaradi */
+  publicFormAvailable?: boolean
 }
 
 interface BuilderState {
@@ -102,6 +94,11 @@ const defaultBuilder = (): BuilderState => ({
   fields: [...DEFAULT_FIELDS],
 })
 
+// Yakuniy bosqichga tushgan yangi lid doskada ko'rinmaydi. Standart ustunlarning turi faqat ID'sida yozilgan.
+function isOpenStage(stage: PipelineStage): boolean {
+  return stage.stageType !== "won" && stage.stageType !== "lost" && !/:(CONVERTED|JUNK)$/.test(stage.id)
+}
+
 function getDefaultStageIdForPipeline(pipelines: Pipeline[], pipelineId: string): string {
   return pipelines.find((pipeline) => pipeline.id === pipelineId)?.stages[0]?.id || ""
 }
@@ -123,12 +120,14 @@ function getPublicFormUrl(webhookUrl: string | undefined): string | null {
 
 const WebformsSettings = () => {
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
+  const [pipelinesLoaded, setPipelinesLoaded] = useState(false)
   const [webforms, setWebforms] = useState<WebformListItem[]>([])
-  const [details, setDetails] = useState<Record<string, WebformDetail & { webhookUrl?: string }>>({})
+  const [details, setDetails] = useState<Record<string, WebformDetail>>({})
   const [canEdit, setCanEdit] = useState(false)
 
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
@@ -140,6 +139,8 @@ const WebformsSettings = () => {
 
   const [builder, setBuilder] = useState<BuilderState>(defaultBuilder())
   const [error, setError] = useState<string | null>(null)
+  // Karta uzun: umumiy xato tepada, saqlash xatosi esa tugma yonida ko'rinadi
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const stageOptions = useMemo(() => {
@@ -147,71 +148,64 @@ const WebformsSettings = () => {
     return pipeline?.stages ?? []
   }, [pipelines, builder.pipelineId])
 
-  const loadPipelines = useCallback(async () => {
-    try {
-      const res = await fetch("/api/pipelines?purpose=leads")
+  const loadPipelines = useCallback(() =>
+    fetchWithNetworkError("/api/pipelines?purpose=leads").then(async (res) => {
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load pipelines")
-      setPipelines(body.pipelines || [])
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load pipelines")
-    }
-  }, [])
+      if (!res.ok) throw new Error(body.error || "Voronkalarni yuklab bo'lmadi")
+      const loaded: Pipeline[] = body.pipelines || []
+      setPipelines(loaded.map((pipeline) => ({ ...pipeline, stages: pipeline.stages.filter(isOpenStage) })))
+      setPipelinesLoaded(true)
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Voronkalarni yuklab bo'lmadi")
+    }), [])
 
-  const loadWebforms = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch("/api/webforms")
+  const fetchWebforms = useCallback(() =>
+    fetchWithNetworkError("/api/webforms").then(async (res) => {
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load webforms")
+      if (!res.ok) throw new Error(body.error || "Veb-formalarni yuklab bo'lmadi")
       setWebforms(body.webforms || [])
       setCanEdit(Boolean(body.permissions?.canEdit))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load webforms")
-    } finally {
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Veb-formalarni yuklab bo'lmadi")
+    }).finally(() => {
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
 
-  const loadInitial = useCallback(async () => {
-    setLoading(true)
-    try {
-      await Promise.all([loadPipelines(), loadWebforms()])
-    } finally {
-      setLoading(false)
-    }
-  }, [loadPipelines, loadWebforms])
+  const loadWebforms = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchWebforms()
+  }
 
   useEffect(() => {
-    void loadInitial()
-  }, [loadInitial])
+    void Promise.all([loadPipelines(), fetchWebforms()]).finally(() => setLoading(false))
+  }, [loadPipelines, fetchWebforms])
 
-  useEffect(() => {
-    if (builder.id !== null || builder.pipelineId || pipelines.length === 0) {
-      return
-    }
-
+  const defaultPipelineId = pipelines[0]?.id
+  if (builder.id === null && !builder.pipelineId && defaultPipelineId) {
     setBuilder((prev) => ({
       ...prev,
-      pipelineId: pipelines[0]?.id || "",
-      stageId: getDefaultStageIdForPipeline(pipelines, pipelines[0]?.id || ""),
+      pipelineId: defaultPipelineId,
+      stageId: getDefaultStageIdForPipeline(pipelines, defaultPipelineId),
     }))
-  }, [builder.id, builder.pipelineId, pipelines])
+  }
 
   const fetchDetail = async (id: string) => {
     setLoadingDetailId(id)
     setError(null)
     try {
-      const res = await fetch(`/api/webforms/${id}`)
+      const res = await fetchWithNetworkError(`/api/webforms/${id}`)
       const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load webform")
-      const detail = body.webform as WebformDetail
-      const webhookUrl = body.webhookUrl as string | undefined
-      setDetails((prev) => ({ ...prev, [id]: { ...detail, webhookUrl } }))
-      return { detail, webhookUrl }
+      if (!res.ok) throw new Error(body.error || "Veb-formani yuklab bo'lmadi")
+      const detail: WebformDetail = {
+        ...body.webform,
+        webhookUrl: body.webhookUrl,
+        publicFormAvailable: body.publicFormAvailable,
+      }
+      setDetails((prev) => ({ ...prev, [id]: detail }))
+      return detail
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load webform")
+      setError(err instanceof Error ? err.message : "Veb-formani yuklab bo'lmadi")
       return null
     } finally {
       setLoadingDetailId(null)
@@ -223,6 +217,7 @@ const WebformsSettings = () => {
   }
 
   const resetBuilder = () => {
+    setSaveError(null)
     setBuilder(getDefaultBuilderState(pipelines))
   }
 
@@ -236,12 +231,8 @@ const WebformsSettings = () => {
 
   const handleEdit = async (id: string) => {
     if (!canEdit) return
-    const cached = details[id]
-    let detail = cached
-    if (!detail) {
-      const fetched = await fetchDetail(id)
-      detail = fetched?.detail as WebformDetail
-    }
+    // Keshdan olinmaydi: eskirgan nusxani saqlash boshqa admin o'zgarishini bekor qilardi
+    const detail = await fetchDetail(id)
     if (!detail) return
     setBuilder({
       id: detail.id,
@@ -258,26 +249,33 @@ const WebformsSettings = () => {
 
   const handleSave = async () => {
     if (!canEdit) return
-    if (!builder.name.trim()) {
-      setError("Nom kiritilishi shart")
-      return
-    }
-    if (!builder.pipelineId || !builder.stageId) {
-      setError("Voronka va bosqich kiritilishi shart")
-      return
-    }
-    if (!stageOptions.some((stage) => stage.id === builder.stageId)) {
-      setError("Tanlangan bosqich endi mavjud emas. Qaytadan tanlang.")
-      return
-    }
-    const successRedirectUrl = builder.successRedirectUrl.trim()
-    if (successRedirectUrl && !/^https?:\/\//i.test(successRedirectUrl)) {
-      setError("Muvaffaqiyat sahifasi to'liq URL bo'lishi kerak (https://...)")
-      return
-    }
     setSaving(true)
     setError(null)
+    setSaveError(null)
     try {
+      if (!builder.name.trim()) {
+        throw new Error("Nom kiritilishi shart")
+      }
+      if (!builder.pipelineId || !builder.stageId) {
+        throw new Error("Voronka va bosqich kiritilishi shart")
+      }
+      if (!stageOptions.some((stage) => stage.id === builder.stageId)) {
+        throw new Error("Tanlangan bosqich o'chirilgan yoki yakuniy. Ochiq bosqichni tanlang.")
+      }
+      const fields = builder.fields.map((field) => ({ ...field, key: field.key.trim(), label: field.label.trim() }))
+      if (fields.length === 0) {
+        throw new Error("Kamida bitta maydon qo'shing")
+      }
+      if (fields.some((field) => !field.key || !field.label)) {
+        throw new Error("Har bir maydonning nomi va kaliti kiritilishi shart")
+      }
+      if (new Set(fields.map((field) => field.key)).size !== fields.length) {
+        throw new Error("Maydon kalitlari takrorlanmasligi kerak")
+      }
+      const successRedirectUrl = builder.successRedirectUrl.trim()
+      if (successRedirectUrl && !/^https?:\/\//i.test(successRedirectUrl)) {
+        throw new Error("Muvaffaqiyat sahifasi to'liq URL bo'lishi kerak (https://...)")
+      }
       const payload = {
         name: builder.name.trim(),
         pipelineId: builder.pipelineId,
@@ -285,7 +283,7 @@ const WebformsSettings = () => {
         enabled: builder.enabled,
         webhookEnabled: builder.webhookEnabled,
         successRedirectUrl: successRedirectUrl || null,
-        fieldsJson: builder.fields.length > 0 ? builder.fields : DEFAULT_FIELDS,
+        fieldsJson: fields,
       }
       const method = builder.id ? "PUT" : "POST"
       const url = builder.id ? `/api/webforms/${builder.id}` : "/api/webforms"
@@ -301,7 +299,9 @@ const WebformsSettings = () => {
       await loadWebforms()
       if (builder.id) await fetchDetail(builder.id)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save webform")
+      setSaveError(err instanceof Error ? err.message : "Veb-formani saqlab bo'lmadi")
+      // SaveToggle xatoni shu orqali biladi, aks holda "Saqlandi" deb ko'rsatadi
+      throw err
     } finally {
       setSaving(false)
     }
@@ -327,7 +327,7 @@ const WebformsSettings = () => {
       if (selectedId === id) setSelectedId(null)
       if (builder.id === id) resetBuilder()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete webform")
+      setError(err instanceof Error ? err.message : "Veb-formani o'chirib bo'lmadi")
     } finally {
       setDeletingId(null)
     }
@@ -336,9 +336,12 @@ const WebformsSettings = () => {
   const handleSelectPreview = async (id: string) => {
     setSelectedId(id)
     setVisibleSecretId(null)
-    if (!details[id]) {
-      await fetchDetail(id)
-    }
+    await fetchDetail(id)
+  }
+
+  const handleRefresh = async () => {
+    await Promise.all([loadPipelines(), loadWebforms()])
+    if (selectedId) await fetchDetail(selectedId)
   }
 
   const loadSecret = async (id: string): Promise<string | null> => {
@@ -428,13 +431,13 @@ const WebformsSettings = () => {
         </div>
         <div className="flex items-center gap-2">
           {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500" />}
-          <Button variant="outline" size="sm" onClick={() => void loadWebforms()}>
+          <Button variant="outline" size="sm" onClick={() => void handleRefresh()}>
             <RefreshCw className="mr-2 h-4 w-4" /> Yangilash
           </Button>
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
               <Loader2 className="h-4 w-4 animate-spin" /> Veb-formalar yuklanmoqda...
@@ -495,6 +498,15 @@ const WebformsSettings = () => {
                       </Select>
                     </div>
                   </div>
+                  {pipelinesLoaded && pipelines.length === 0 && (
+                    <p className="text-xs leading-relaxed text-amber-700 dark:text-amber-300">
+                      Forma lidlar voronkasiga ulanadi, lekin bunday voronka hali yo'q. Sozlamalar → Voronkalar bo'limida turi &quot;Lidlar&quot; bo'lgan voronka yarating.
+                    </p>
+                  )}
+                  <WebformFieldsEditor
+                    fields={builder.fields}
+                    onChange={(fields) => setBuilder((prev) => ({ ...prev, fields }))}
+                  />
                   <div className="flex items-center gap-2 pt-2">
                     <Checkbox
                       id="wf-enabled"
@@ -535,11 +547,13 @@ const WebformsSettings = () => {
                         placeholder="https://sizningsayt.uz/rahmat"
                       />
                       <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                        Tayyor ochiq forma yuborilgach mijoz shu sahifaga o'tkaziladi. Webhook formasidagi{" "}
                         <span className="font-semibold">_redirect</span> faqat shu manzil bilan bir xil domenga (origin) yo'naltiradi; boshqa manzillar e'tiborsiz qoldiriladi.
                       </p>
                     </div>
                   </div>
 
+                  {saveError && <p role="alert" className="text-sm text-red-600">{saveError}</p>}
                   <div className="flex items-center gap-3">
                     <SaveToggle
                       disabled={saving}
@@ -601,6 +615,11 @@ const WebformsSettings = () => {
                           <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
                             <div>{wf.pipeline?.name || ""}</div>
                             <div className="text-xs text-neutral-500 dark:text-neutral-400">{wf.stage?.name || ""}</div>
+                            {(wf.pipeline?.deletedAt || wf.stage?.deletedAt) && (
+                              <div className="text-xs text-amber-700 dark:text-amber-300">
+                                {wf.pipeline?.deletedAt ? "Voronka" : "Bosqich"} o'chirilgan, qayta tanlang
+                              </div>
+                            )}
                           </TableCell>
                           <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">{wf._count?.submissions ?? 0}</TableCell>
                           <TableCell className="flex justify-end gap-2 text-sm">
@@ -651,6 +670,15 @@ const WebformsSettings = () => {
                   </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {selectedDetail.publicFormAvailable === false && (
+                      <div className="flex gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <p>
+                          Tayyor ochiq forma sahifasi hozir ishlamaydi: serverda Cloudflare Turnstile kalitlari (NEXT_PUBLIC_TURNSTILE_SITE_KEY,
+                          TURNSTILE_SECRET_KEY) sozlanmagan. Webhook orqali qabul qilishga bu ta'sir qilmaydi.
+                        </p>
+                      </div>
+                    )}
 
                     {!selectedDetail.webhookEnabled ? (
                       <div className="rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 text-xs text-neutral-600 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
@@ -744,7 +772,7 @@ const WebformsSettings = () => {
                           <Copy className="mr-2 h-4 w-4" /> Nusxa olish
                         </Button>
                       </div>
-                      <div className="rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
+                      <div className="break-all rounded-xl border border-neutral-200 bg-neutral-100 px-3 py-2 font-mono text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-300">
                         {selectedDetail.webhookUrl || "Webhook URL yuklanmadi"}
                       </div>
                       <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-300">Server tomonidan imzolab yuborish (Node.js)</p>
@@ -783,6 +811,10 @@ await fetch("${selectedWebhookUrl}", {
                           yangi lid yaratmaydi va <code>{`{"success":true,"duplicate":true}`}</code> qaytaradi.
                         </li>
                         <li>Imzo noto'g'ri yoki yo'q bo'lsa 401, webhook o'chiq bo'lsa 404 qaytadi.</li>
+                        <li>
+                          Bitta serverdan (IP) 10 daqiqada 600 tagacha so'rov qabul qilinadi, kalitsiz rejimda — 30 ta. Limit oshsa 429 qaytadi: lid yo'qolmasligi uchun
+                          so'rovni <code>Retry-After</code> sarlavhasidagi soniyadan keyin shu <code>X-CRMFY-Webhook-Id</code> bilan qayta yuboring.
+                        </li>
                       </ul>
 
                       <div className="mt-3 space-y-2">

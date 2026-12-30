@@ -100,12 +100,14 @@ function parsePathname(value: string | null): string | null {
   }
 }
 
+// Eski Safari/iOS va oddiy HTTP saytlarda brauzer Sec-Fetch-* yubormaydi (null) — bunda Origin, Referer,
+// imzolangan cookie va token tekshiruvi yetarli. Yuborilgan qiymat esa to'g'ri bo'lishi shart.
 function isAllowedFetchMode(value: string | null): boolean {
-  return value === "cors" || value === "same-origin"
+  return value === null || value === "cors" || value === "same-origin"
 }
 
 function isAllowedFetchSite(value: string | null): boolean {
-  return value === "same-origin"
+  return value === null || value === "same-origin"
 }
 
 export function getTrustedWebformSubmissionContext(

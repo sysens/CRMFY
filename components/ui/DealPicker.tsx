@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { Search, X, Check } from 'lucide-react'
 import { Input } from './input'
 import { Button } from './button'
+import { useDropdownDismiss } from './use-dropdown-dismiss'
 
 interface Deal {
   id: string
@@ -13,19 +14,22 @@ interface Deal {
 /** Server qidiruvi natijalari soni */
 const DEAL_PICKER_LIMIT = 20
 const SEARCH_DEBOUNCE_MS = 300
+const SEARCH_FAILED = "Qidirib bo'lmadi. Qayta urinib ko'ring."
 
 interface DealPickerProps {
+  /** Ko'rinadigan yorliq bilan bog'lash uchun; berilmasa placeholder nom bo'ladi */
+  id?: string
   value: Deal | null
   onChange: (deal: Deal | null) => void
   placeholder?: string
   className?: string
 }
 
-export function DealPicker({ value, onChange, placeholder = 'Deal tanlash', className }: DealPickerProps) {
+export function DealPicker({ id, value, onChange, placeholder = 'Bitim tanlash', className }: DealPickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
-  const [result, setResult] = useState<{ query: string; deals: Deal[] } | null>(null)
+  const [result, setResult] = useState<{ query: string; deals: Deal[]; error?: string } | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const deals = result?.deals ?? []
   const loading = isOpen && result?.query !== debouncedSearch
@@ -50,7 +54,7 @@ export function DealPicker({ value, onChange, placeholder = 'Deal tanlash', clas
       .then(async (res) => {
         if (controller.signal.aborted) return
         if (!res.ok) {
-          setResult({ query, deals: [] })
+          setResult({ query, deals: [], error: res.status === 403 ? "Bitimlarni ko'rish huquqingiz yo'q" : SEARCH_FAILED })
           return
         }
         const data = (await res.json()) as { deals?: Array<{ id: string; title: string }> }
@@ -63,23 +67,13 @@ export function DealPicker({ value, onChange, placeholder = 'Deal tanlash', clas
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         console.error(err)
-        setResult({ query, deals: [] })
+        setResult({ query, deals: [], error: SEARCH_FAILED })
       })
 
     return () => controller.abort()
   }, [isOpen, debouncedSearch])
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [isOpen])
+  useDropdownDismiss(containerRef, isOpen, setIsOpen, setSearchText)
 
   const handleSelect = (deal: Deal) => {
     onChange(deal)
@@ -98,18 +92,23 @@ export function DealPicker({ value, onChange, placeholder = 'Deal tanlash', clas
       <div className="relative">
         <Input
           type="text"
+          id={id}
+          aria-label={id ? undefined : placeholder}
           placeholder={value ? value.title : placeholder}
-          value={value ? value.title : searchText}
+          // Ochiqligida yozilgan matn, yopilganda faqat tanlov ko'rinadi: tanlanmagan matn tanlovga o'xshab qolmasin
+          value={isOpen ? searchText : value ? value.title : ''}
           onChange={(e) => {
-            setSearchText(e.target.value)
+            // Escape'dan keyin fokus qoladi va maydonda tanlangan nom turadi: u qidiruvga qo'shilmasin
+            setSearchText(value && !isOpen ? e.target.value.replace(value.title, '') : e.target.value)
             if (!isOpen) setIsOpen(true)
           }}
           onFocus={() => setIsOpen(true)}
+          onClick={() => setIsOpen(true)}
           className="pr-20"
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
           {value ? (
-            <Button type="button" variant="ghost" size="icon" className="h-6 w-6" onClick={handleClear}>
+            <Button type="button" variant="ghost" size="icon" className="h-6 w-6" onClick={handleClear} aria-label="Tanlovni bekor qilish">
               <X size={14} className="text-neutral-500 dark:text-neutral-400" />
             </Button>
           ) : null}
@@ -121,17 +120,19 @@ export function DealPicker({ value, onChange, placeholder = 'Deal tanlash', clas
         <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto">
           {loading ? (
             <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</div>
+          ) : result?.error ? (
+            <div role="alert" className="px-3 py-2 text-xs text-red-600 dark:text-red-400">{result.error}</div>
           ) : deals.length > 0 ? (
             <div>
               {deals.map((deal) => (
                 <button
                   key={deal.id}
                   type="button"
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:bg-neutral-800 flex items-center justify-between"
+                  className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:hover:bg-neutral-800 flex items-center justify-between"
                   onClick={() => handleSelect(deal)}
                 >
                   <div className="font-medium text-neutral-950 dark:text-neutral-50">{deal.title}</div>
-                  {value?.id === deal.id ? <Check size={16} className="text-orange-500" /> : null}
+                  {value?.id === deal.id ? <Check size={16} className="text-primary" /> : null}
                 </button>
               ))}
             </div>

@@ -8,6 +8,7 @@
 
 import { useMemo, useState } from "react"
 import { Filter, Plus, Search, CalendarPlus, X } from "lucide-react"
+import { formatUzDate } from "@/lib/shared/uz-date"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -50,7 +51,7 @@ interface TaskHeaderProps {
   onShowCreate: () => void
   onLoadDoneTasks: () => void
   customStages: CustomTaskStage[]
-  onAddCustomStage: (input: { title: string; date: string }) => void
+  onAddCustomStage: (input: { title: string; date: string }) => boolean
   onRemoveCustomStage: (stageId: string) => void
   ownershipFilter: TaskOwnershipFilter
   onOwnershipFilterChange: (filter: TaskOwnershipFilter) => void
@@ -62,10 +63,7 @@ function formatStageDate(date: string): string {
     return date
   }
 
-  return parsed.toLocaleDateString("uz-UZ", {
-    day: "numeric",
-    month: "short",
-  })
+  return formatUzDate(parsed)
 }
 
 export function TaskHeader({
@@ -96,9 +94,7 @@ export function TaskHeader({
   }, [customStages])
 
   const handleCreateCustomStage = () => {
-    onAddCustomStage({ title: stageTitle, date: stageDate })
-
-    if (stageTitle.trim() && stageDate) {
+    if (onAddCustomStage({ title: stageTitle, date: stageDate })) {
       setStageTitle("")
       setStageDate("")
       setStageDialogOpen(false)
@@ -126,7 +122,6 @@ export function TaskHeader({
               onClick={() => setView(nextView)}
               role="tab"
               aria-selected={view === nextView}
-              aria-label={`${nextView} ko'rinishga o'tish`}
               aria-controls="tasks-content"
             className={cn(
                 "rounded-md px-3 py-1.5 text-xs font-medium transition-all",
@@ -179,7 +174,6 @@ export function TaskHeader({
               size="sm"
               className="h-8 rounded-lg gap-2 px-3 text-[13px] font-medium"
               onClick={() => setStageDialogOpen(true)}
-              aria-label="Custom bosqich qo'shish"
             >
               <CalendarPlus size={14} />
               Bosqich qo'shish
@@ -197,7 +191,7 @@ export function TaskHeader({
                 <Filter size={14} />
                 Filtrlar
                 {ownershipFilter !== "all" ? (
-                  <span className="ml-0.5 size-1.5 rounded-full bg-[#FF7A3F]" aria-hidden="true" />
+                  <span className="ml-0.5 size-1.5 rounded-full bg-primary" aria-hidden="true" />
                 ) : null}
               </Button>
             </DropdownMenuTrigger>
@@ -233,13 +227,13 @@ export function TaskHeader({
           {sortedCustomStages.map((stage) => (
             <div
               key={stage.id}
-              className="inline-flex items-center gap-2 rounded-full border border-[#FF7A3F]/40 bg-[#FF7A3F]/10 px-3 py-1.5 text-xs text-[#FF7A3F]"
+              className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs text-primary-strong"
             >
               <span className="font-semibold">{stage.title}</span>
               <span className="opacity-80">{formatStageDate(stage.date)}</span>
               <button
                 onClick={() => onRemoveCustomStage(stage.id)}
-                className="rounded-full p-0.5 hover:bg-[#FF7A3F]/20"
+                className="rounded-full p-0.5 hover:bg-primary/20"
                 aria-label={`${stage.title} bosqichini o'chirish`}
               >
                 <X size={12} />
@@ -252,18 +246,19 @@ export function TaskHeader({
       <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
       <DialogContent className="rounded-xl border-border/70 sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Custom bosqich qo'shish</DialogTitle>
+            <DialogTitle>Bosqich qo'shish</DialogTitle>
           </DialogHeader>
 
           <Card className="gap-0 rounded-2xl border-border/70 shadow-none">
             <CardHeader className="border-b border-border/60">
               <CardTitle className="text-base">Bosqich ma&apos;lumotlari</CardTitle>
-              <CardDescription>Nom va sana asosida vaqtinchalik custom kolonkani yarating.</CardDescription>
+              <CardDescription>Tanlangan sanadagi vazifalar uchun alohida ustun ochiladi.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4 pt-6">
               <div className="space-y-1.5">
-                <div className="text-sm font-medium">Bosqich nomi</div>
+                <label htmlFor="task-stage-title" className="text-sm font-medium">Bosqich nomi</label>
                 <Input
+                  id="task-stage-title"
                   value={stageTitle}
                   onChange={(e) => setStageTitle(e.target.value)}
                   placeholder="Masalan: Shu oy ichida"
@@ -271,8 +266,8 @@ export function TaskHeader({
                 />
               </div>
               <div className="space-y-1.5">
-                <div className="text-sm font-medium">Sana</div>
-                <Input type="date" value={stageDate} onChange={(e) => setStageDate(e.target.value)} className="h-11 rounded-xl" />
+                <label htmlFor="task-stage-date" className="text-sm font-medium">Sana</label>
+                <Input id="task-stage-date" type="date" value={stageDate} onChange={(e) => setStageDate(e.target.value)} className="h-11 rounded-xl" />
               </div>
             </CardContent>
           </Card>

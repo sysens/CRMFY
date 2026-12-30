@@ -62,11 +62,9 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
   })
 
   await createMentionNotifications({
-    authorId: auth.user.id,
-    authorName: auth.user.name,
-    authorRole: auth.member.role,
+    auth,
     body: parsed.data.body,
-    entityId: lead.id,
+    entity: lead,
     entityTitle: lead.title || lead.name || "Lid",
     entityType: "lead",
     workspaceId: auth.workspace.id,

@@ -33,7 +33,8 @@ function getConfiguredSentryTarget(): SentryTarget | null {
   }
 }
 
-async function readEnvelopeWithLimit(request: NextRequest, maxBytes: number): Promise<string> {
+// Baytlar o'zgarishsiz uzatiladi: Replay yozuvi envelope ichida gzip (binary) bo'lib keladi
+async function readEnvelopeWithLimit(request: NextRequest, maxBytes: number): Promise<Buffer<ArrayBuffer>> {
   const contentLengthHeader = request.headers.get("content-length")
   if (contentLengthHeader) {
     const contentLength = Number(contentLengthHeader)
@@ -44,13 +45,12 @@ async function readEnvelopeWithLimit(request: NextRequest, maxBytes: number): Pr
 
   const stream = request.body
   if (!stream) {
-    return ""
+    return Buffer.alloc(0)
   }
 
   const reader = stream.getReader()
-  const decoder = new TextDecoder()
+  const chunks: Uint8Array[] = []
   let totalBytes = 0
-  let envelope = ""
 
   while (true) {
     const { done, value } = await reader.read()
@@ -67,11 +67,10 @@ async function readEnvelopeWithLimit(request: NextRequest, maxBytes: number): Pr
       throw new PayloadTooLargeError()
     }
 
-    envelope += decoder.decode(value, { stream: true })
+    chunks.push(value)
   }
 
-  envelope += decoder.decode()
-  return envelope
+  return Buffer.concat(chunks, totalBytes)
 }
 
 export async function POST(request: NextRequest) {
@@ -86,18 +85,19 @@ export async function POST(request: NextRequest) {
     }
 
     const envelope = await readEnvelopeWithLimit(request, MAX_ENVELOPE_BYTES)
-    const pieces = envelope.split("\n")
-    
-    if (pieces.length === 0 || !pieces[0]) {
+    const headerEnd = envelope.indexOf("\n")
+    const headerLine = envelope.toString("utf8", 0, headerEnd === -1 ? envelope.length : headerEnd)
+
+    if (!headerLine) {
       console.warn("[Sentry Tunnel] Empty envelope received")
       return NextResponse.json({ error: "Empty envelope" }, { status: 400 })
     }
 
     let header: EnvelopeHeader
     try {
-      header = JSON.parse(pieces[0]) as EnvelopeHeader
+      header = JSON.parse(headerLine) as EnvelopeHeader
     } catch {
-      console.error("[Sentry Tunnel] Invalid JSON in envelope header:", pieces[0].substring(0, 200))
+      console.error("[Sentry Tunnel] Invalid JSON in envelope header:", headerLine.substring(0, 200))
       return new NextResponse(null, { status: 204 })
     }
 

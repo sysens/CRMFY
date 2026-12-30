@@ -3,6 +3,7 @@ export type TaskBucket =
   | "today"
   | "tomorrow"
   | "next_week"
+  | "later"
   | `day-${number}`
   | `date-${string}`
 
@@ -26,6 +27,7 @@ export interface Task {
   sortOrder?: number
   contact?: { id: string; name: string | null; phone?: string | null; email?: string | null } | null
   deal?: { id: string; title: string } | null
+  lead?: { id: string; title?: string | null; name?: string | null } | null
   owner?: { id: string; name: string | null } | null
   assignees?: { id: string; name: string | null }[]
   reminderAt?: string | null
@@ -54,6 +56,6 @@ export interface TaskColumn {
   accentColor: string
   headerTextColor: string
   tasks: Task[]
-  /** Server limitidan ortiq vazifalar bo'lsa — to'liq son */
-  totalCount?: number
+  /** Server limiti sababli hali yuklanmagan vazifalar soni */
+  unloadedCount?: number
 }

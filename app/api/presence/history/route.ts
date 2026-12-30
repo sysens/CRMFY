@@ -10,6 +10,8 @@ import { z } from "zod"
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest } from "@/lib/server/responses"
+import { parseAnalyticsDateRange } from "@/lib/server/services/analytics/analytics-range"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 import { presenceService } from "@/lib/server/services/presence"
 
 export const dynamic = "force-dynamic"
@@ -34,17 +36,24 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     return badRequest("Invalid query", parsed.error.flatten())
   }
 
-  const { userId, from, to, limit } = parsed.data
+  const { userId, limit } = parsed.data
+  // Faqat sana (YYYY-MM-DD) berilsa — workspace vaqti bo'yicha butun kun
+  const dates = parseAnalyticsDateRange({
+    from: parsed.data.from,
+    to: parsed.data.to,
+    timeZone: await getWorkspaceTimeZone(auth.workspace.id),
+  })
+  if (!dates.ok) return badRequest(dates.error)
+
   const canViewAll = await hasPermissionForAuth(auth, "workspace:manage")
 
   const effectiveUserId = canViewAll ? userId : auth.user.id
   const result = await presenceService.getHistory({
     workspaceId: auth.workspace.id,
     userId: effectiveUserId ?? null,
-    from,
-    to,
+    ...dates.range,
     limit,
   })
 
-  return jsonSuccess(result)
+  return jsonSuccess({ ...result, canViewAll })
 })

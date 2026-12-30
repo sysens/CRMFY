@@ -19,23 +19,22 @@ function buildWebhookUrl(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
 
   const account = await findWhatsAppCloudAccountForWorkspace(auth.workspace.id)
 
   const webhookUrl = buildWebhookUrl(req)
   const verifyTokenConfigured = Boolean(process.env.WHATSAPP_VERIFY_TOKEN)
-  const apiConfigured = Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
+  // Serverdagi umumiy raqamni faqat platforma administratori ulay oladi (connect route'ga qarang).
+  const apiConfigured =
+    auth.user.isAdmin && Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN)
 
   // A soft-disconnected row only keeps history; report it as not connected.
   if (!account || account.status === "disconnected") {
-    return NextResponse.json(
-      { account: null, webhookUrl, verifyTokenConfigured, apiConfigured },
-      { status: 404 }
-    )
+    return NextResponse.json({ account: null, webhookUrl, verifyTokenConfigured, apiConfigured })
   }
 
   return NextResponse.json({
@@ -54,9 +53,9 @@ export async function GET(req: NextRequest) {
 
 export async function DELETE(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!auth.membership || !(await hasIntegrationSettingsAccessForAuth(auth, "edit"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {

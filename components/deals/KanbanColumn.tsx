@@ -19,12 +19,14 @@ import {
   LABEL_STAGE_LOST,
   LABEL_SAVE,
   LABEL_ADMIN_ONLY,
+  LABEL_ADD_STAGE,
   ARIA_AUTOMATION,
   ARIA_DELETE_STAGE_BTN,
   ARIA_SAVE_STAGE,
   ARIA_CANCEL_EDIT,
   ARIA_CATEGORY_SELECT,
   LABEL_LOAD_MORE,
+  TEXT_SHOW_CLOSED,
 } from './constants'
 
 interface KanbanColumnProps {
@@ -34,13 +36,19 @@ interface KanbanColumnProps {
   showEducationBadges?: boolean
   isLoadingMore?: boolean
   onLoadMore?: (stageId: string) => void
+  /** Qidiruv yoki filtr yoqilgan: bo'sh ustun "bitim yo'q" degani emas */
+  isFiltered?: boolean
+  /** Yashirilgan yopiq bitimlarni ko'rsatish */
+  onShowClosed?: () => void
   selectedDeals: Set<string>
   canSelectDeals: boolean
+  canMoveDeals: boolean
   dragHandleProps?: HTMLAttributes<HTMLDivElement>
   onSelectDeal: (id: string, selected: boolean) => void
   onDealClick: (dealId: string) => void
   canEditStage: boolean
   canDeleteStage: boolean
+  canViewAutomations: boolean
   editingStageId: string | null
   stageNameInput: string
   stageTypeInput: 'normal' | 'won' | 'lost'
@@ -51,7 +59,8 @@ interface KanbanColumnProps {
   onCancelEdit: () => void
   onDeleteStage: (stageId: string, name: string) => void
   onAutomation: (stageId: string, name: string) => void
-  onAddDeal: (stageId: string) => void
+  /** Berilmasa "Qo'shish" tugmasi ko'rsatilmaydi (ruxsat yo'q) */
+  onAddDeal?: (stageId: string) => void
   onToggleCollapsed: (stageId: string) => void
 }
 
@@ -116,13 +125,17 @@ export const KanbanColumn = React.memo(function KanbanColumn({
   showEducationBadges = true,
   isLoadingMore = false,
   onLoadMore,
+  isFiltered = false,
+  onShowClosed,
   selectedDeals,
   canSelectDeals,
+  canMoveDeals,
   dragHandleProps,
   onSelectDeal,
   onDealClick,
   canEditStage,
   canDeleteStage,
+  canViewAutomations,
   editingStageId,
   stageNameInput,
   stageTypeInput,
@@ -147,8 +160,8 @@ export const KanbanColumn = React.memo(function KanbanColumn({
       collapsed={collapsed}
       count={count}
       dragHandleProps={dragHandleProps}
-      emptyLabel="Bu bosqichda hozircha bitim yo'q."
-      onAdd={() => onAddDeal(column.id)}
+      emptyLabel={isFiltered ? "Filtrga mos bitim yo'q." : "Bu bosqichda hozircha bitim yo'q."}
+      onAdd={onAddDeal ? () => onAddDeal(column.id) : undefined}
       onCollapse={() => onToggleCollapsed(column.id)}
       onTitleClick={
         canEditStage
@@ -165,7 +178,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({
               onSelect: () => onEditStage(column.id, column.title, column.stageType || 'normal'),
             }]
           : []),
-        ...(canEditStage
+        ...(canViewAutomations
           ? [{
               icon: <Zap className="h-4 w-4" />,
               label: ARIA_AUTOMATION,
@@ -193,6 +206,14 @@ export const KanbanColumn = React.memo(function KanbanColumn({
           onCancelEdit={onCancelEdit}
         />
       ) : null}
+      {column.closedHidden && count > 0 ? (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-neutral-300/70 bg-neutral-50/45 px-4 py-2 text-xs font-medium text-neutral-500 dark:border-neutral-800/80 dark:bg-neutral-950/35 dark:text-neutral-400">
+          Yopilgan bitimlar yashirilgan
+          <Button type="button" variant="link" size="sm" className="h-7 px-0 text-xs" onClick={onShowClosed}>
+            {TEXT_SHOW_CLOSED}
+          </Button>
+        </div>
+      ) : null}
       <DroppableColumnBody column={column}>
         <SortableContext items={column.deals.map((d: Deal) => d.id)} strategy={verticalListSortingStrategy}>
           <div className="flex flex-col gap-3">
@@ -210,6 +231,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({
                   isSelected={selectedDeals.has(deal.id)}
                   onSelect={canSelectDeals ? onSelectDeal : undefined}
                   showEducationBadges={showEducationBadges}
+                  dragDisabled={!canMoveDeals}
                 />
               </div>
             ))}
@@ -220,7 +242,7 @@ export const KanbanColumn = React.memo(function KanbanColumn({
         <Button
           type="button"
           variant="ghost"
-          className="h-9 w-full rounded-xl border border-dashed border-neutral-300/70 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-orange-400/25 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+          className="h-9 w-full rounded-xl border border-dashed border-neutral-300/70 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-primary/25 hover:bg-primary/10 hover:text-primary-strong dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-primary/12 dark:hover:text-primary-strong"
           onClick={() => onLoadMore?.(column.id)}
           disabled={isLoadingMore}
           aria-busy={isLoadingMore}
@@ -248,6 +270,7 @@ export function AddStageButton({ isAddingStage, canCreateStage, onClick }: AddSt
         className="h-10 w-10 rounded-2xl border border-neutral-200/70 bg-neutral-100/90 text-neutral-800 shadow-sm hover:bg-neutral-200 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-100 dark:hover:bg-neutral-800"
         onClick={onClick}
         disabled={isAddingStage || !canCreateStage}
+        aria-label={LABEL_ADD_STAGE}
       >
         {isAddingStage ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-5 w-5" />}
       </Button>

@@ -18,7 +18,9 @@ import { ZodError } from "zod"
 import {
   PrismaClientInitializationError,
   PrismaClientKnownRequestError,
-} from "@prisma/client/runtime/library"
+} from "@prisma/client/runtime/client"
+import { apiErrorText, localizedErrorBody, missingPermissionCode } from "@/lib/shared/api-error-text"
+import { isDatabaseConnectionFailure } from "./db/connection-errors"
 import { logger } from "./logger"
 
 export type ApiErrorCode =
@@ -38,6 +40,8 @@ export interface ApiErrorResponse {
   error: string
   code?: ApiErrorCode
   issues?: Record<string, string[]>
+  /** Yetishmayotgan ruxsat kodi, masalan "inbox:create" */
+  permission?: string
 }
 
 export class ApiError extends Error {
@@ -58,7 +62,16 @@ function createErrorResponse(
   code?: ApiErrorCode,
   issues?: Record<string, string[]>
 ): NextResponse<ApiErrorResponse> {
-  return NextResponse.json({ error: message, code, issues }, { status })
+  return NextResponse.json(
+    { error: apiErrorText(message, status), code, issues, permission: missingPermissionCode(message) },
+    { status }
+  )
+}
+
+/** Route'ning o'zi yozgan xato javobidagi inglizcha sababni o'zbekchaga almashtiradi */
+export async function localizeErrorResponse(response: NextResponse): Promise<NextResponse> {
+  const body = await localizedErrorBody(response)
+  return body ? NextResponse.json(body, response) : response
 }
 
 export function success<T>(data: T, status = 200): NextResponse<T> {
@@ -121,7 +134,7 @@ export function noWorkspace(): NextResponse<ApiErrorResponse> {
 
 export function validationError(error: ZodError): NextResponse<ApiErrorResponse> {
   const issues: Record<string, string[]> = {}
-  error.errors.forEach((err) => {
+  error.issues.forEach((err) => {
     const path = err.path.join(".")
     if (!issues[path]) issues[path] = []
     issues[path].push(err.message)
@@ -159,6 +172,11 @@ export function handleApiError(error: unknown, context?: string): NextResponse<A
 
   if (error instanceof ZodError) {
     return validationError(error)
+  }
+
+  if (isDatabaseConnectionFailure(error)) {
+    logger.error({ err: error, context }, "Database connection failed")
+    return createErrorResponse("Ma'lumotlar bazasiga ulanib bo'lmadi", 503, "DATABASE_ERROR")
   }
 
   if (isPrismaKnownRequestError(error)) {
@@ -248,10 +266,7 @@ export function jsonError(
   code?: ApiErrorCode,
   issues?: Record<string, unknown>
 ): NextResponse<ApiErrorResponse> {
-  return NextResponse.json(
-    { error: message, code, issues: issues as Record<string, string[]> | undefined },
-    { status }
-  )
+  return createErrorResponse(message, status, code, issues as Record<string, string[]> | undefined)
 }
 
 export function jsonSuccess<T>(
@@ -267,7 +282,11 @@ export function jsonSuccess<T>(
 export function databaseError(error?: unknown): NextResponse<ApiErrorResponse> {
   if (error) {
     const dbError = error as { code?: string; message?: string }
-    if (dbError.code === "P1001" || dbError.message?.includes("Can't reach database")) {
+    if (
+      dbError.code === "P1001" ||
+      dbError.message?.includes("Can't reach database") ||
+      isDatabaseConnectionFailure(error)
+    ) {
       logger.error({ err: error }, "Database connection failed")
       return jsonError("Ma'lumotlar bazasiga ulanib bo'lmadi. Keyinroq qayta urinib ko'ring.", 503, "DATABASE_ERROR")
     }
@@ -281,7 +300,7 @@ export function requireWorkspace(auth: { workspace: unknown } | null): auth is {
 }
 
 export function tooManyRequests(message = "So'rovlar soni oshib ketdi"): NextResponse<ApiErrorResponse> {
-  return NextResponse.json({ error: message }, { status: 429 })
+  return createErrorResponse(message, 429)
 }
 
 export function withErrorHandling<T extends (...args: unknown[]) => Promise<NextResponse>>(

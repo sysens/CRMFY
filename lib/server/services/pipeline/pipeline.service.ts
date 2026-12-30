@@ -2,11 +2,13 @@ import * as repo from "./pipeline.repository"
 import {
   PipelineFilters,
   PipelineCreateInput,
+  PipelineCreator,
   PipelineUpdateInput,
   StageCreateInput,
   type PipelineEntityType,
 } from "./pipeline.types"
 import { withCache, invalidateCache, invalidateWorkspaceCache, CACHE_TTL } from "@/lib/server/cache"
+import { isDefaultLeadStageId } from "@/lib/server/lead-stages"
 import { logger } from "@/lib/server/logger"
 import { type StageType } from "@/lib/shared/prisma-enums"
 import { orgStructureService } from "@/lib/server/services/org-structure"
@@ -16,25 +18,30 @@ import { getWorkspaceSettings } from "@/lib/server/workspace-settings"
 import { buildIndustryStages } from "@/lib/server/workspace-provisioning"
 
 export class PipelineDeletionBlockedError extends Error {
-  readonly code = "PIPELINE_HAS_ACTIVE_DEALS"
+  readonly code: "PIPELINE_HAS_ACTIVE_DEALS" | "PIPELINE_HAS_LEADS"
 
-  constructor(readonly activeDealsCount: number) {
-    super(`Voronkada ${activeDealsCount} ta faol bitim bor. Avval ularni boshqa voronkaga o'tkazing yoki o'chiring.`)
+  constructor(readonly activeDealsCount: number, readonly leadsCount = 0) {
+    super(
+      activeDealsCount > 0
+        ? `Voronkada ${activeDealsCount} ta faol bitim bor. Avval ularni boshqa voronkaga o'tkazing yoki o'chiring.`
+        : `Voronkada ${leadsCount} ta lid bor. Avval ularni boshqa voronkaga o'tkazing yoki o'chiring.`
+    )
+    this.code = activeDealsCount > 0 ? "PIPELINE_HAS_ACTIVE_DEALS" : "PIPELINE_HAS_LEADS"
     this.name = "PipelineDeletionBlockedError"
   }
 }
 
 /**
- * Faqat yangi voronka yaratilganda entityType berilmagan bo'lsa ishlatiladi (eski UX: nomi
- * "Lidlar"/"Call Center" bo'lsa lid voronkasi). Saqlangandan keyin nom bo'yicha taxmin QILINMAYDI.
- * Migratsiyadagi backfill bilan bir xil qoidalar.
+ * Faqat API'dan yangi voronka entityType'siz yaratilganda ishlatiladi (nomi "Lidlar"/"Call Center"
+ * bo'lsa lid voronkasi). Saqlangandan keyin nom bo'yicha taxmin QILINMAYDI.
+ * Faqat butun so'z: "Liderlar" yoki "Validatsiya" lid voronkasi emas.
  */
 export function inferPipelineEntityType(name: string): PipelineEntityType {
   const scope = name.trim().toLocaleLowerCase("uz-UZ")
   const hasDealKeyword = /(sotuv|sales|bitim|deal)/.test(scope)
   if (/(hujjat|document)/.test(scope) && !hasDealKeyword) return "applications"
   if (/call ?center/.test(scope) && !hasDealKeyword) return "leads"
-  if (/(lid|lead)/.test(scope) && !hasDealKeyword) return "leads"
+  if (/\b(lid(lar\w*|i)?|leads?)\b/.test(scope) && !hasDealKeyword) return "leads"
   return "deals"
 }
 
@@ -123,78 +130,80 @@ export class PipelineService {
     const cacheKey = this.getCacheKey(workspaceId)
     
     return withCache(cacheKey, CACHE_TTL.PIPELINES, async () => {
-      let pipelines = await repo.findPipelines({ workspaceId })
       const snapshot = await orgStructureService.listSnapshot(workspaceId)
       const settings = await getWorkspaceSettings(workspaceId).catch(() => null)
+      const creator: PipelineCreator = { creatorId, creatorName, workspaceName }
 
-      for (const defaultPipeline of DEFAULT_DEPARTMENT_PIPELINES) {
-        if (
-          defaultPipeline.requiredModule &&
-          !isModuleEnabled(settings?.enabledModules, defaultPipeline.requiredModule)
-        ) {
-          continue
+      return repo.withDefaultPipelinesLock(workspaceId, async (tx) => {
+        for (const defaultPipeline of DEFAULT_DEPARTMENT_PIPELINES) {
+          if (
+            defaultPipeline.requiredModule &&
+            !isModuleEnabled(settings?.enabledModules, defaultPipeline.requiredModule)
+          ) {
+            continue
+          }
+
+          const department = snapshot.flatUnits.find(
+            (unit) =>
+              unit.type === "DEPARTMENT" &&
+              defaultPipeline.departmentNames.includes(normalizeName(unit.name))
+          )
+
+          if (!department) {
+            continue
+          }
+
+          // Bir marta yaratiladi: admin o'chirgan yoki boshqa bo'limga o'tkazgan voronka qaytib kelmaydi
+          const alreadyCreated = await repo.wasDefaultPipelineCreated(
+            {
+              workspaceId,
+              orgUnitId: department.id,
+              departmentId: department.compatibility.departmentId,
+              name: defaultPipeline.pipelineName,
+              entityType: defaultPipeline.entityType,
+            },
+            tx
+          )
+
+          if (alreadyCreated) {
+            continue
+          }
+
+          await repo.createPipelineWithStages(
+            {
+              workspaceId,
+              departmentId: department.compatibility.departmentId,
+              orgUnitId: department.id,
+              name: defaultPipeline.pipelineName,
+              entityType: defaultPipeline.entityType,
+            },
+            defaultPipeline.stages.map((stage) => ({
+              ...stage,
+              ...creator,
+              pipelineName: defaultPipeline.pipelineName,
+            })),
+            tx
+          )
         }
 
-        const department = snapshot.flatUnits.find(
-          (unit) =>
-            unit.type === "DEPARTMENT" &&
-            defaultPipeline.departmentNames.includes(normalizeName(unit.name))
-        )
-
-        if (!department) {
-          continue
+        const pipelines = await repo.findPipelines({ workspaceId }, tx)
+        if (pipelines.some((pipeline) => (pipeline.entityType ?? "deals") === "deals")) {
+          return pipelines
         }
 
-        const hasPipelineForDepartment = pipelines.some(
-          (pipeline) =>
-            pipeline.orgUnitId === department.id ||
-            (
-              Boolean(department.compatibility.departmentId) &&
-              pipeline.departmentId === department.compatibility.departmentId
-            )
-        )
-
-        if (hasPipelineForDepartment) {
-          continue
-        }
-
-        const created = await repo.createPipelineWithStages(
-          {
-            workspaceId,
-            departmentId: department.compatibility.departmentId,
-            orgUnitId: department.id,
-            name: defaultPipeline.pipelineName,
-            entityType: defaultPipeline.entityType,
-          },
-          defaultPipeline.stages.map((stage) => ({
-            ...stage,
-            creatorId,
-            creatorName,
-            workspaceName,
-            pipelineName: defaultPipeline.pipelineName,
-          }))
-        )
-
-        pipelines = [...pipelines, created]
-      }
-
-      // Bitimlar voronkasi umuman bo'lmasa (faqat lid/hujjat voronkalari bo'lsa ham) — standartini yaratamiz
-      if (!pipelines.some((pipeline) => (pipeline.entityType ?? "deals") === "deals")) {
+        // Bitimlar voronkasi umuman bo'lmasa (faqat lid/hujjat voronkalari bo'lsa ham) — standartini yaratamiz
         const preset = getIndustryPreset(settings?.industry)
-        const defaultPipeline = await repo.createPipelineWithStages(
+        await repo.createPipelineWithStages(
           { workspaceId, departmentId: null, name: preset.pipelineName, entityType: "deals" },
           buildIndustryStages(preset).map((stage) => ({
             ...stage,
-            creatorId,
-            creatorName,
-            workspaceName,
+            ...creator,
             pipelineName: preset.pipelineName,
-          }))
+          })),
+          tx
         )
-        pipelines = [...pipelines, defaultPipeline]
-      }
-
-      return pipelines
+        return repo.findPipelines({ workspaceId }, tx)
+      })
     })
   }
 
@@ -235,17 +244,26 @@ export class PipelineService {
     }
   }
 
-  async create(data: PipelineCreateInput) {
+  async create(data: PipelineCreateInput, creator: PipelineCreator) {
     const scope = await this.normalizeScope(data.workspaceId, {
       departmentId: data.departmentId,
       orgUnitId: data.orgUnitId,
     })
-    const pipeline = await repo.createPipeline({
-      ...data,
-      entityType: data.entityType ?? inferPipelineEntityType(data.name),
-      departmentId: scope.departmentId,
-      orgUnitId: scope.orgUnitId,
-    })
+    const entityType = data.entityType ?? inferPipelineEntityType(data.name)
+    // Lid va hujjat doskalari standart ustunlarga tayanadi — ular birinchi kundanoq haqiqiy qator bo'lsin
+    const seedStages =
+      entityType === "deals"
+        ? []
+        : DEFAULT_DEPARTMENT_PIPELINES.find((defaults) => defaults.entityType === entityType)?.stages ?? []
+    const pipeline = await repo.createPipelineWithStages(
+      {
+        ...data,
+        entityType,
+        departmentId: scope.departmentId,
+        orgUnitId: scope.orgUnitId,
+      },
+      seedStages.map((stage) => ({ ...stage, ...creator, pipelineName: data.name }))
+    )
     
     await invalidateCache(this.getCacheKey(data.workspaceId))
     await invalidateWorkspaceCache(data.workspaceId)
@@ -292,12 +310,29 @@ export class PipelineService {
     return repo.countActiveDealsInPipeline(id, workspaceId)
   }
 
+  /**
+   * Lidning voronkasi yo'q, faqat status = bosqich ID. Standart bosqichlar (NEW, ...) boshqa
+   * lid voronkalarida ham ko'rinadi, shuning uchun faqat shu voronkaning o'z bosqichlari sanaladi.
+   */
+  async countLeads(id: string, workspaceId: string) {
+    const stages = await repo.findStagesByPipelineId(id, workspaceId)
+    return repo.countLeadsInStages(
+      workspaceId,
+      stages.map((stage) => stage.id).filter((stageId) => !isDefaultLeadStageId(stageId))
+    )
+  }
+
   async delete(id: string, workspaceId: string) {
     // Faol bitimlari bor voronkani o'chirib bo'lmaydi (aks holda bitimlar yetim qoladi,
     // trash purge'dan keyin esa FK sababli purge ham to'xtaydi)
     const activeDealsCount = await repo.countActiveDealsInPipeline(id, workspaceId)
     if (activeDealsCount > 0) {
       throw new PipelineDeletionBlockedError(activeDealsCount)
+    }
+
+    const leadsCount = await this.countLeads(id, workspaceId)
+    if (leadsCount > 0) {
+      throw new PipelineDeletionBlockedError(0, leadsCount)
     }
 
     await repo.softDeletePipeline(id, workspaceId)

@@ -39,7 +39,7 @@ async function cleanupIdleClients(): Promise<void> {
     const client = activeClients.get(accountId)
     if (client) {
       try {
-        await client.disconnect()
+        await client.destroy()
       } catch (error) {
         logger.warn(`Error disconnecting idle client ${accountId}:`, error)
       }

@@ -1,9 +1,9 @@
 import { Prisma } from "@prisma/client"
 import {
   Decimal,
-  objectEnumValues,
+  JsonNull,
   type InputJsonValue,
-} from "@prisma/client/runtime/library"
+} from "@prisma/client/runtime/client"
 import {
   CustomFieldEntityType,
   CustomFieldType,
@@ -20,7 +20,7 @@ import { canAccessEntity, hasResourceActionForAuth } from "./permissions"
 import { ensureDefaultServiceTypes, getServiceTypeByKey } from "./service-types"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
-const JSON_NULL = objectEnumValues.instances.JsonNull as unknown as InputJsonValue
+const JSON_NULL = JsonNull as unknown as InputJsonValue
 
 export type CustomFieldValueInput = {
   fieldId: string
@@ -112,6 +112,10 @@ function coerceValue(
       const num = typeof raw === "number" ? raw : Number(raw)
       if (Number.isNaN(num)) {
         throw asFieldError(def, "invalid_number")
+      }
+      // Ustun Decimal(18, 4): kattaroq son bazada xato berib, 500 qaytarardi
+      if (Math.abs(num) >= 1e14) {
+        throw asFieldError(def, "number_too_large")
       }
       return { valueNumber: new Decimal(num) }
     }
@@ -218,9 +222,25 @@ export async function getCustomFieldDefinitionsForService(params: {
   })) as CustomFieldDefinitionRow[]
 }
 
+/** Ochiq-oydin xato email va telefon (x@y.z emas; 7 raqamdan kam yoki harfli). Bo'sh qiymat xato emas. */
+function getContactFormatError(type: SharedCustomFieldType, raw: unknown): "invalid_email" | "invalid_phone" | null {
+  if (!isFilledCustomFieldValue(raw)) return null
+  const value = String(raw).trim()
+  if (type === CustomFieldType.email) {
+    return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(value) ? null : "invalid_email"
+  }
+  if (type === CustomFieldType.phone) {
+    return /\p{L}/u.test(value) || value.replace(/\D/g, "").length < 7 ? "invalid_phone" : null
+  }
+  return null
+}
+
 /**
- * Majburiy (required) custom field'larni tekshiradi.
+ * Xodim saqlayotgan custom field'larni tekshiradi: majburiy maydonlar hamda email va telefon ko'rinishi.
+ * Veb-forma va webhook bu tekshiruvdan o'tmaydi: noto'g'ri telefon tufayli mijoz javobi yo'qolmasin.
  *
+ *  - Email/telefon: saqlangan qiymatdan farq qilmasa xato bo'lsa ham o'tadi, boshqa
+ *    maydonlarni saqlashga to'sqinlik qilmaydi.
  *  - Yaratishda (`entityId` yo'q yoki `mode: "create"`): barcha majburiy maydonlar
  *    to'ldirilgan bo'lishi shart.
  *  - Mavjud yozuvni tahrirlashda (`entityId` berilgan): faqat SO'ROVDA kelgan majburiy
@@ -270,6 +290,25 @@ export async function assertRequiredCustomFields(params: {
         definition.id,
         definition.label
       )
+    }
+  }
+
+  const malformed = definitions.flatMap((definition) => {
+    const code = getContactFormatError(definition.type, inputValueMap.get(definition.id))
+    return code ? [{ definition, code }] : []
+  })
+  if (malformed.length === 0) return
+
+  const stored = entityId
+    ? await db.customFieldValue.findMany({
+        where: { workspaceId, entityType, entityId, fieldId: { in: malformed.map(({ definition }) => definition.id) } },
+        select: { fieldId: true, valueString: true },
+      })
+    : []
+  const storedValues = new Map(stored.map((row) => [row.fieldId, row.valueString]))
+  for (const { definition, code } of malformed) {
+    if (storedValues.get(definition.id) !== String(inputValueMap.get(definition.id)).trim()) {
+      throw asFieldError(definition, code)
     }
   }
 }
@@ -582,6 +621,12 @@ export function getCustomFieldValidationMessage(error: unknown) {
       return error.fieldLabel
         ? `"${error.fieldLabel}" uchun raqam noto'g'ri`
         : "Raqam qiymati noto'g'ri"
+    case "number_too_large":
+      return `"${error.fieldLabel}" uchun raqam juda uzun (ko'pi bilan 14 xona). Karta yoki hisob raqami uchun matn turidagi maydon oching`
+    case "invalid_email":
+      return `"${error.fieldLabel}" uchun email noto'g'ri. Masalan: ism@example.com`
+    case "invalid_phone":
+      return `"${error.fieldLabel}" uchun telefon raqami noto'g'ri: kamida 7 ta raqam, harflarsiz`
     case "invalid_date":
       return error.fieldLabel
         ? `"${error.fieldLabel}" uchun sana noto'g'ri`

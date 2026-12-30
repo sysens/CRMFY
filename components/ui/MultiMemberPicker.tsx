@@ -1,8 +1,9 @@
 'use client'
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { X, Check, Users } from 'lucide-react'
 import { Badge } from './badge'
+import { useDropdownDismiss } from './use-dropdown-dismiss'
 
 interface Member {
   id: string
@@ -15,51 +16,60 @@ interface WorkspaceMemberResponse {
 }
 
 interface MultiMemberPickerProps {
+  id?: string
   value: { id: string; name: string | null }[]
   onChange: (members: { id: string; name: string | null }[]) => void
   placeholder?: string
   className?: string
+  /** `mentions` — members:view huquqisiz ham ishlaydi, lekin emaillar qaytmaydi */
+  purpose?: 'mentions'
 }
 
-export function MultiMemberPicker({ value, onChange, placeholder = 'Select assignees', className }: MultiMemberPickerProps) {
+export function MultiMemberPicker({
+  id,
+  value,
+  onChange,
+  placeholder = 'Ijrochilarni tanlang',
+  className,
+  purpose,
+}: MultiMemberPickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [members, setMembers] = useState<Member[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadFailed, setLoadFailed] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  const fetchMembers = useCallback(async () => {
-    setLoading(true)
-    try {
-      const res = await fetch('/api/settings/workspace/members')
-      if (res.ok) {
+  const request =
+    isOpen && members.length === 0 ? `/api/settings/workspace/members${purpose ? `?purpose=${purpose}` : ''}` : null
+  const [prevRequest, setPrevRequest] = useState(request)
+  if (request !== prevRequest) {
+    setPrevRequest(request)
+    if (request) {
+      setLoading(true)
+      setLoadFailed(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!request) return
+    const fetchMembers = async () => {
+      try {
+        const res = await fetch(request)
+        if (!res.ok) throw new Error(`Members request failed: ${res.status}`)
         const data = await res.json()
-          setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
-      }
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (isOpen && members.length === 0) {
-      fetchMembers()
-    }
-  }, [isOpen, members.length, fetchMembers])
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
+        setMembers((data.members as WorkspaceMemberResponse[]).map((m) => m.user) || [])
+      } catch (err) {
+        console.error(err)
+        setLoadFailed(true)
+      } finally {
+        setLoading(false)
       }
     }
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside)
-      return () => document.removeEventListener('mousedown', handleClickOutside)
-    }
-  }, [isOpen])
+    void fetchMembers()
+  }, [request])
+
+  useDropdownDismiss(containerRef, isOpen, setIsOpen, setSearchText)
 
   const handleToggle = (m: Member) => {
     const isSelected = value.some(v => v.id === m.id)
@@ -75,7 +85,7 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
     onChange(value.filter(v => v.id !== id))
   }
 
-  const displayName = (m: { name: string | null } | Member) => m.name || 'Unnamed'
+  const displayName = (m: { name: string | null } | Member) => m.name || 'Nomsiz'
 
   const filteredMembers = members.filter(m => 
     !searchText || 
@@ -96,16 +106,22 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
               type="button"
               onClick={(e) => handleRemove(m.id, e)}
               className="hover:bg-neutral-200 dark:hover:bg-neutral-800 rounded-full"
+              aria-label={`${displayName(m)}ni olib tashlash`}
             >
               <X size={12} />
             </button>
           </Badge>
         ))}
         <input
+          id={id}
+          aria-label={id ? undefined : placeholder}
           className="flex-1 bg-transparent border-none outline-none min-w-[60px]"
           placeholder={value.length === 0 ? placeholder : ''}
           value={searchText}
-          onChange={(e) => setSearchText(e.target.value)}
+          onChange={(e) => {
+            setSearchText(e.target.value)
+            setIsOpen(true)
+          }}
           onFocus={() => setIsOpen(true)}
         />
         <Users size={16} className="text-neutral-500 dark:text-neutral-400 absolute right-3 top-3" />
@@ -123,20 +139,22 @@ export function MultiMemberPicker({ value, onChange, placeholder = 'Select assig
                   <button
                     key={m.id}
                     type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:bg-neutral-800 flex items-center justify-between"
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-neutral-200 dark:hover:bg-neutral-800 flex items-center justify-between"
                     onClick={() => handleToggle(m)}
                   >
                     <div>
                       <div className="font-medium text-neutral-950 dark:text-neutral-50">{displayName(m)}</div>
                       <div className="text-xs text-neutral-500 dark:text-neutral-400">{m.email}</div>
                     </div>
-                    {isSelected ? <Check size={16} className="text-orange-500" /> : null}
+                    {isSelected ? <Check size={16} className="text-primary" /> : null}
                   </button>
                 )
               })}
             </div>
+          ) : loadFailed ? (
+            <div role="alert" className="px-3 py-2 text-xs text-red-600 dark:text-red-400">Xodimlarni yuklab bo&apos;lmadi. Qayta urinib ko&apos;ring.</div>
           ) : (
-            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">No members found</div>
+            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Xodim topilmadi</div>
           )}
         </div>
       )}

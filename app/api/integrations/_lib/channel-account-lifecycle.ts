@@ -36,17 +36,17 @@ export function stripSecretCredentials(
  * "disconnected". Connect flows reuse this row for the same external account and clear
  * disconnectedAt again.
  */
-export async function softDisconnectChannelAccount(params: {
-  workspaceId: string
-  channelAccountId: string
-}): Promise<boolean> {
-  const account = await prisma.channelAccount.findFirst({
+export async function softDisconnectChannelAccount(
+  params: { workspaceId: string; channelAccountId: string },
+  db: Prisma.TransactionClient = prisma
+): Promise<boolean> {
+  const account = await db.channelAccount.findFirst({
     where: { id: params.channelAccountId, workspaceId: params.workspaceId },
     select: { id: true, credentials: true },
   })
   if (!account) return false
 
-  await prisma.channelAccount.update({
+  await db.channelAccount.update({
     where: { id: account.id },
     data: {
       status: "disconnected",

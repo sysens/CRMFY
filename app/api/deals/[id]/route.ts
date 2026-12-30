@@ -65,7 +65,7 @@ export const GET = withAuth<RouteParams>(async (req, auth, params) => {
 
   const { id } = params!
   const deal = await serializeDeal(auth.workspace.id, id)
-  if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!deal) return NextResponse.json({ error: "Deal not found" }, { status: 404 })
 
   if (!(await canAccessEntity(auth, deal, "deals:view_all"))) {
     return NextResponse.json({ error: "Forbidden: No access to this deal" }, { status: 403 })
@@ -95,7 +95,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
 
   const workspaceId = auth.workspace.id
   const deal = await dealService.findById(id, workspaceId)
-  if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!deal) return NextResponse.json({ error: "Deal not found" }, { status: 404 })
 
   if (!(await canAccessEntity(auth, deal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
@@ -122,18 +122,19 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
         return NextResponse.json({ error: error.message || getOwnerNotEligibleMessage("deals") }, { status: 400 })
       }
       if (error instanceof Error && error.message === "Not found") {
-        return NextResponse.json({ error: "Not found" }, { status: 404 })
+        return NextResponse.json({ error: "Deal not found" }, { status: 404 })
+      }
+      // Kutilmagan xato (Prisma, TypeError) matni foydalanuvchiga chiqmaydi: uni umumiy handler loglaydi
+      if (!(error instanceof Error) || (error.name !== "Error" && error.name !== "CustomFieldValidationError")) {
+        throw error
       }
       return NextResponse.json({
         error:
-          error instanceof Error && getEntityPreferenceErrorMessage(error) !== "Invalid entity preference input"
+          getEntityPreferenceErrorMessage(error) !== "Invalid entity preference input"
             ? getEntityPreferenceErrorMessage(error)
-            : 
-          error instanceof Error && error.name === "CustomFieldValidationError"
-            ? getCustomFieldValidationMessage(error)
-            : error instanceof Error
-              ? error.message
-              : "An error occurred",
+            : error.name === "CustomFieldValidationError"
+              ? getCustomFieldValidationMessage(error)
+              : error.message,
       }, { status: 400 })
   }
 })
@@ -146,7 +147,7 @@ export const DELETE = withAuth<RouteParams>(async (req, auth, params) => {
 
   const workspaceId = auth.workspace.id
   const deal = await dealService.findById(id, workspaceId)
-  if (!deal) return NextResponse.json({ error: "Not found" }, { status: 404 })
+  if (!deal) return NextResponse.json({ error: "Deal not found" }, { status: 404 })
   
   if (!(await canAccessEntity(auth, deal, "deals:delete_all"))) {
     return NextResponse.json({ error: "Forbidden: No delete access" }, { status: 403 })

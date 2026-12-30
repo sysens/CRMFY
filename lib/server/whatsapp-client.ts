@@ -3,18 +3,29 @@ import {
   DisconnectReason,
   WASocket,
   fetchLatestWaWebVersion,
+  jidNormalizedUser,
   proto,
   downloadMediaMessage,
 } from "@whiskeysockets/baileys"
-import type { WAMessage, ChatUpdate, MessageUserReceiptUpdate, ConnectionState } from "@whiskeysockets/baileys"
+import type {
+  BinaryNode,
+  ChatUpdate,
+  ConnectionState,
+  WACallEvent,
+  WAMessage,
+  WAMessageUpdate,
+} from "@whiskeysockets/baileys"
 import makeWASocket from "@whiskeysockets/baileys"
 import { Boom } from "@hapi/boom"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { prisma } from "./db"
 import type { TransactionClient } from "./db/transaction-client"
+import { phoneLookupCandidates } from "@/lib/shared/phone"
 import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
+import { createQueue } from "./queue"
+import { findContactByPhoneCandidates, restoreContactOnInbound } from "./services/contact/contact.repository"
 import { ensureLeadForConversation } from "./services/inbox-lead-bridge"
 import { broadcastToWorkspace } from "./realtime"
 import {
@@ -26,19 +37,22 @@ import {
 import { logger } from "./logger"
 import { notifyIntegrationActivity } from "./monitoring/activity-alerts"
 import { invalidateConversationsCache } from "./cache/workspace-cache"
-import { uploadMediaBufferToR2 } from "./media-storage"
+import { uploadMediaBufferToR2, uploadRemoteMediaToR2 } from "./media-storage"
 import {
   markOutboundMessagesRead,
   resetConversationUnreadCount,
   resetConversationUnreadCountByConversationId,
 } from "./inbox/read-state"
+import { startConversationSla, stopConversationSla } from "./inbox/conversation-sla"
+import { moveLastMessageAtForward } from "./inbox/last-message-at"
 import {
   describeWhatsAppDisconnectReason,
   isTerminalWhatsAppDisconnect,
   isTransientWhatsAppMediaAckStreamError,
   parseWhatsAppDisconnectErrorData,
 } from "./whatsapp/disconnect-policy"
-import { resolveWhatsAppPhone } from "./whatsapp/jid"
+import { getWhatsAppPhoneFromJid, isWhatsAppLidJid, resolveWhatsAppPhone } from "./whatsapp/jid"
+import { describeWhatsAppWebMessage } from "./whatsapp/message-text"
 import {
   WHATSAPP_SOCKET_LEASE_RENEW_INTERVAL_MS,
   WHATSAPP_SOCKET_LEASE_TTL_MS,
@@ -89,15 +103,15 @@ let acceptingNewClients = true
 const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000
 const WHATSAPP_RECONNECT_BASE_DELAY_MS = 5_000
 const WHATSAPP_RECONNECT_MAX_DELAY_MS = 2 * 60 * 1000
+/** Shuncha urinishdan keyin monitoringga bir marta xabar beriladi; qayta urinish to'xtamaydi. */
 const WHATSAPP_RECONNECT_MAX_ATTEMPTS = readPositiveIntegerEnv("WHATSAPP_RECONNECT_MAX_ATTEMPTS", 10)
 /** lastSyncAt bo'lmasa, reconnect da kelgan ("append") xabarlar uchun orqaga qarash oynasi. */
 const WHATSAPP_APPEND_FALLBACK_WINDOW_MS = 24 * 60 * 60 * 1000
 const WHATSAPP_ACCOUNT_STATUS_CACHE_TTL_MS = 10_000
 /** Foydalanuvchi uzgan (soft disconnect) akkaunt: hech qachon boot/reconnect/inbound qilinmaydi. */
 const DISCONNECTED_ACCOUNT_STATUS = "disconnected"
-/** Reconnect urinishlari tugaganda — UI va monitoring "xato" deb ko'rsatadi. */
-const RECONNECT_EXHAUSTED_STATUS = "error"
-const RESTORABLE_SESSION_STATUSES = ["connected", "reconnecting"]
+// Har bir ulanish urinishi "connecting" yozadi; ro'yxatdan o'tmagan creds boot'da baribir o'tkazib yuboriladi.
+const RESTORABLE_SESSION_STATUSES = ["connected", "reconnecting", "connecting", "qr_ready", "error"]
 
 let cachedWaVersion: [number, number, number] | null = null
 let cachedWaVersionAt = 0
@@ -174,7 +188,7 @@ async function isChannelAccountDisconnected(channelAccountId: string): Promise<b
 }
 
 type LiveSessionStatusUpdate = {
-  status: string
+  status?: string
   qrCode?: string | null
   connectedJid?: string
   connectedName?: string
@@ -364,6 +378,8 @@ async function startWhatsAppClient(
     printQRInTerminal: false,
     browser: Browsers.ubuntu("Chrome"),
     version: waVersion,
+    // CRM "onlayn" ko'rinsa, WhatsApp xodimning telefoniga bildirishnoma yubormay qo'yadi.
+    markOnlineOnConnect: false,
   })
 
   // keep a reference while pairing/connecting so it doesn't get GC'd
@@ -409,6 +425,12 @@ async function handleConnectionUpdate(
   if (isStaleGeneration(channelAccountId, generation)) return
 
   const { connection, lastDisconnect, qr } = update
+
+  if (update.receivedPendingNotifications) {
+    // Uzilgan paytdagi xabarlar endi keldi. Bu vaqt "open" da yozilsa, ular kelguncha uzilgan
+    // socketdan keyingi ulanish ularni eski deb tashlab yuborardi.
+    await writeLiveWhatsAppStatus(channelAccountId, { lastSyncAt: new Date() }, null)
+  }
 
   if (qr) {
     logger.info({ channelAccountId }, "[whatsapp] new qr code generated")
@@ -488,17 +510,7 @@ async function handleConnectionUpdate(
     if (isQrPairingExhausted) {
       clearWhatsAppReconnect(channelAccountId)
       await releaseLeaseLocally(channelAccountId)
-      await Promise.allSettled([
-        prisma.whatsAppSession.update({
-          where: { channelAccountId },
-          data: { status: "disconnected", qrCode: null },
-        }),
-        prisma.channelAccount.update({
-          where: { id: channelAccountId },
-          data: { status: "disconnected" },
-        }),
-      ])
-      accountStatusCache.delete(channelAccountId)
+      await markWhatsAppQrExpired(channelAccountId)
       logger.info(
         { channelAccountId, statusCode },
         "[whatsapp] QR pairing expired; reconnect loop stopped until user requests a new QR"
@@ -587,7 +599,6 @@ async function handleConnectionUpdate(
         connectedJid: jid,
         connectedName: name,
         qrCode: null,
-        lastSyncAt: new Date(),
       },
       { status: "connected", name: `WhatsApp (${name})` }
     )
@@ -648,11 +659,8 @@ function scheduleWhatsAppReconnect(
     logger.info({ channelAccountId, delayMs }, "[whatsapp] client start retry scheduled")
   } else {
     const nextAttempt = (reconnectAttempts.get(channelAccountId) ?? 0) + 1
-    if (nextAttempt > WHATSAPP_RECONNECT_MAX_ATTEMPTS) {
-      handleWhatsAppReconnectExhausted(channelAccountId, workspaceId, nextAttempt - 1).catch((error: unknown) => {
-        logger.error({ err: error, channelAccountId }, "[whatsapp] failed to finalize exhausted reconnect")
-      })
-      return
+    if (nextAttempt === WHATSAPP_RECONNECT_MAX_ATTEMPTS + 1) {
+      reportWhatsAppReconnectExhausted(channelAccountId, workspaceId, nextAttempt - 1)
     }
     reconnectAttempts.set(channelAccountId, nextAttempt)
     delayMs = Math.min(
@@ -674,29 +682,21 @@ function scheduleWhatsAppReconnect(
   reconnectTimers.set(channelAccountId, timer)
 }
 
-async function handleWhatsAppReconnectExhausted(
+function reportWhatsAppReconnectExhausted(
   channelAccountId: string,
   workspaceId: string,
   attempts: number
-): Promise<void> {
-  clearWhatsAppReconnect(channelAccountId)
-  await releaseLeaseLocally(channelAccountId)
+): void {
   logger.error(
     { channelAccountId, attempts },
-    "[whatsapp] reconnect attempts exhausted; stopped until the user reconnects the account"
-  )
-  // authState saqlanadi — faqat status o'zgaradi.
-  await writeLiveWhatsAppStatus(
-    channelAccountId,
-    { status: RECONNECT_EXHAUSTED_STATUS, qrCode: null },
-    { status: RECONNECT_EXHAUSTED_STATUS }
+    "[whatsapp] still offline after repeated reconnects; retrying at the maximum delay"
   )
   void notifyIntegrationActivity({
     event: "session_expired",
     provider: "whatsapp",
     channelAccountId,
     workspaceId,
-    status: RECONNECT_EXHAUSTED_STATUS,
+    status: "reconnecting",
     reason: "whatsapp_reconnect_exhausted",
   }).catch((error: unknown) => {
     logger.warn({ err: error, channelAccountId }, "[monitoring-bot] failed to report WhatsApp reconnect exhaustion")
@@ -763,10 +763,37 @@ function endSocketWithoutLogout(client: WASocket, channelAccountId: string): voi
   }
 }
 
+const WHATSAPP_LOGOUT_TIMEOUT_MS = 5_000
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeoutMs)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** CRM ni telefondagi "Ulangan qurilmalar" ro'yxatidan chiqaradi; xato to'xtatishga xalaqit bermaydi. */
+async function logoutLinkedDevice(client: WASocket, channelAccountId: string): Promise<void> {
+  try {
+    await withTimeout(client.logout(), WHATSAPP_LOGOUT_TIMEOUT_MS, "WhatsApp logout timed out")
+  } catch (error) {
+    logger.warn({ err: error, channelAccountId }, "[whatsapp] failed to log out the linked device")
+  }
+}
+
 type StopWhatsAppClientOptions = {
   releaseLease: boolean
   /** "close": navbatdagi auth yozuvlarini tugatib, keyingilarini o'chiradi; "flush": faqat kutadi. */
   authMode: "close" | "flush"
+  /** Sessiya kalitlari o'chiriladi: qurilma telefondagi ro'yxatdan ham chiqadi. */
+  logout?: boolean
 }
 
 /** Mahalliy socketni DB statusiga tegmasdan to'xtatadi (reconnect timer, lease, auth yozuvlari bilan). */
@@ -786,12 +813,16 @@ async function stopWhatsAppClientLocally(
   if (pending) sockets.add(pending)
   activeClients.delete(channelAccountId)
   pendingClients.delete(channelAccountId)
+  // Logout kutilayotganda yangi ulanish boshlanishi mumkin: uning auth va lease'iga tegilmaydi.
+  const auth = authStateHandles.get(channelAccountId)
+  authStateHandles.delete(channelAccountId)
+  stopLeaseRenewal(channelAccountId)
+
   for (const client of sockets) {
+    if (options.logout) await logoutLinkedDevice(client, channelAccountId)
     endSocketWithoutLogout(client, channelAccountId)
   }
 
-  const auth = authStateHandles.get(channelAccountId)
-  authStateHandles.delete(channelAccountId)
   if (auth) {
     try {
       await (options.authMode === "close" ? auth.close() : auth.flush())
@@ -800,24 +831,37 @@ async function stopWhatsAppClientLocally(
     }
   }
 
-  stopLeaseRenewal(channelAccountId)
-  if (options.releaseLease) {
+  if (options.releaseLease && !leaseRenewalTimers.has(channelAccountId)) {
     await releaseWhatsAppSocketLease(channelAccountId)
   }
 }
 
-interface ButtonsResponseMessage {
-  buttonsResponseMessage?: {
-    selectedButtonId?: string
-  }
-  listResponseMessage?: {
-    singleSelectReply?: {
-      selectedRowId?: string
-    }
-  }
+type InboxCallType = "outgoing" | "incoming" | "missed" | "declined" | "canceled"
+
+/** Suhbatga yoziladigan xabar. Faqat JSON qiymatlar: saqlanmasa Redis navbati orqali qayta yoziladi. */
+export type WhatsAppWebMessageInput = {
+  workspaceId: string
+  channelAccountId: string
+  /** Mijozning ma'lum manzillari; birinchisi — xabar kelgan manzil. */
+  chatIds: string[]
+  /** Telefondan (CRM dan tashqarida) yozilgan javob. */
+  isOutgoing: boolean
+  externalMessageId: string
+  messageAt: string
+  pushName: string | null
+  text: string
+  mediaUrl: string | null
+  mediaType: string | null
+  callType: InboxCallType | null
+  callDurationSeconds: number | null
 }
 
-type InboxCallType = "outgoing" | "incoming" | "missed" | "declined" | "canceled"
+/** Bazaga yozilmagan xabarlar; ularni workers/worker.ts qayta saqlaydi. */
+export const WHATSAPP_INCOMING_RETRY_QUEUE = "whatsapp-incoming-retry"
+const incomingRetryQueue = createQueue<WhatsAppWebMessageInput>(WHATSAPP_INCOMING_RETRY_QUEUE)
+const INCOMING_RETRY_DELAY_MS = 5_000
+/** Navbatning kechikishlari bilan taxminan 20 daqiqa: baza qayta ishga tushishiga yetadi. */
+const INCOMING_RETRY_MAX_ATTEMPTS = 10
 
 const MISSED_CALL_STUB_TYPES = new Set<number>([
   proto.WebMessageInfo.StubType.CALL_MISSED_VOICE,
@@ -841,33 +885,115 @@ function parseWhatsAppTimestamp(value: unknown): Date {
   return new Date(timestampSec * 1000)
 }
 
+type IncomingWhatsAppMedia = {
+  kind: string
+  /** Yuklab olish uchun o'ramsiz ko'rinish: Baileys har bir o'ramni ocholmaydi. */
+  message: proto.IMessage
+  mimeType: string
+  fileName?: string | null
+  text: string
+}
+
+function readWhatsAppMedia(message: proto.IMessage): IncomingWhatsAppMedia | null {
+  const { imageMessage, audioMessage, documentMessage, stickerMessage } = message
+  // ptvMessage — yumaloq video.
+  const videoMessage = message.videoMessage ?? message.ptvMessage
+
+  if (imageMessage) {
+    return {
+      kind: "image",
+      message: { imageMessage },
+      mimeType: imageMessage.mimetype || "image/jpeg",
+      text: imageMessage.caption || "[Image]",
+    }
+  }
+  if (videoMessage) {
+    return {
+      kind: "video",
+      message: { videoMessage },
+      mimeType: videoMessage.mimetype || "video/mp4",
+      text: videoMessage.caption || "[Video]",
+    }
+  }
+  if (audioMessage) {
+    return {
+      kind: "audio",
+      message: { audioMessage },
+      mimeType: audioMessage.mimetype || "audio/ogg",
+      text: "[Audio]",
+    }
+  }
+  if (documentMessage) {
+    return {
+      kind: "document",
+      message: { documentMessage },
+      mimeType: documentMessage.mimetype || "application/octet-stream",
+      fileName: documentMessage.fileName,
+      text: documentMessage.caption || documentMessage.fileName || "[Document]",
+    }
+  }
+  if (stickerMessage) {
+    return {
+      kind: "sticker",
+      message: { stickerMessage },
+      mimeType: stickerMessage.mimetype || "image/webp",
+      text: "[Sticker]",
+    }
+  }
+  return null
+}
+
+const MEDIA_DOWNLOAD_ATTEMPTS = 3
+const MEDIA_DOWNLOAD_TIMEOUT_MS = 60_000
+
+async function downloadWhatsAppMediaBuffer(sock: WASocket, source: WAMessage): Promise<Buffer> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await withTimeout(
+        downloadMediaMessage(source, "buffer", {}),
+        MEDIA_DOWNLOAD_TIMEOUT_MS,
+        "WhatsApp media download timed out"
+      )
+    } catch (error) {
+      if (attempt >= MEDIA_DOWNLOAD_ATTEMPTS) throw error
+      const statusCode = (error as Boom | undefined)?.output?.statusCode
+      if (statusCode === 404 || statusCode === 410) {
+        // Fayl WhatsApp serveridan o'chgan: telefon uni qayta yuklaydi va `source` yangi havola oladi.
+        // downloadMediaMessage'ning o'z `reuploadRequest`i bu Baileys versiyasida ishga tushmaydi.
+        await withTimeout(
+          sock.updateMediaMessage(source),
+          MEDIA_DOWNLOAD_TIMEOUT_MS,
+          "WhatsApp media re-upload timed out"
+        )
+      } else {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1_000))
+      }
+    }
+  }
+}
+
 async function downloadIncomingWhatsAppMedia(
+  sock: WASocket,
   msg: WAMessage,
-  mimeTypeHint: string | null | undefined,
-  mediaKind: string,
+  media: IncomingWhatsAppMedia,
   context: {
     workspaceId: string
     channelAccountId: string
     externalMessageId: string
-    fileName?: string | null
   }
 ): Promise<{ mediaUrl: string; mediaType: string } | null> {
   try {
-    const downloaded = (await downloadMediaMessage(msg, "buffer", {})) as Buffer | Uint8Array | null
-    if (!downloaded) return null
-    const buffer = Buffer.isBuffer(downloaded) ? downloaded : Buffer.from(downloaded)
-    const mimeCandidate = typeof mimeTypeHint === "string" ? mimeTypeHint.trim() : ""
-    const mediaType =
-      mimeCandidate && mimeCandidate.includes("/")
-        ? mimeCandidate.split(";")[0]!.trim().toLowerCase()
-        : "application/octet-stream"
+    const buffer = await downloadWhatsAppMediaBuffer(sock, { ...msg, message: media.message })
+    const mediaType = media.mimeType.includes("/")
+      ? media.mimeType.split(";")[0]!.trim().toLowerCase()
+      : "application/octet-stream"
     const uploaded = await uploadMediaBufferToR2({
       workspaceId: context.workspaceId,
       provider: "whatsapp",
       buffer,
       mediaType,
       sourceId: context.externalMessageId,
-      fileName: context.fileName,
+      fileName: media.fileName,
       folder: "inbound",
     })
 
@@ -879,7 +1005,7 @@ async function downloadIncomingWhatsAppMedia(
     logger.error(
       {
         err: error,
-        mediaKind,
+        mediaKind: media.kind,
         workspaceId: context.workspaceId,
         channelAccountId: context.channelAccountId,
         externalMessageId: context.externalMessageId,
@@ -1001,7 +1127,7 @@ async function findWhatsAppIdentityByPhone(
     where: {
       workspaceId,
       provider: Provider.whatsapp,
-      phone,
+      phone: { in: phoneLookupCandidates(phone) },
     },
     select: {
       contactId: true,
@@ -1060,8 +1186,9 @@ async function createWhatsAppContact(
     const existingContact = await prisma.contact.findFirst({
       where: {
         workspaceId: input.workspaceId,
-        phone: input.phone,
+        phone: { in: phoneLookupCandidates(input.phone) },
       },
+      orderBy: { deletedAt: { sort: "asc", nulls: "first" } },
       select: {
         id: true,
         avatarUrl: true,
@@ -1176,7 +1303,7 @@ async function resolveWhatsAppContactLocked(
       where: {
         workspaceId: input.workspaceId,
         provider: Provider.whatsapp,
-        phone: input.phone,
+        phone: { in: phoneLookupCandidates(input.phone) },
       },
       select: WHATSAPP_IDENTITY_SELECT,
     })
@@ -1198,18 +1325,12 @@ async function resolveWhatsAppContactLocked(
     }
   }
 
-  const existingContact = input.phone
-    ? await tx.contact.findFirst({
-        where: {
-          workspaceId: input.workspaceId,
-          phone: input.phone,
-        },
-        select: {
-          id: true,
-          avatarUrl: true,
-        },
-      })
-    : null
+  const existingContact = await findContactByPhoneCandidates(
+    input.workspaceId,
+    phoneLookupCandidates(input.phone),
+    undefined,
+    tx
+  )
 
   const contact =
     existingContact ??
@@ -1238,7 +1359,7 @@ async function resolveWhatsAppContactLocked(
     select: { id: true },
   })
 
-  return { contactId: contact.id, existingAvatarUrl: contact.avatarUrl }
+  return { contactId: contact.id, existingAvatarUrl: contact.avatarUrl ?? null }
 }
 
 async function ensureWhatsAppContact(input: EnsureWhatsAppContactInput): Promise<{ contactId: string }> {
@@ -1313,18 +1434,10 @@ async function ensureWhatsAppContactWithoutLock(
     return { contactId: identity.contactId }
   }
 
-  const existingContact = input.phone
-    ? await prisma.contact.findFirst({
-        where: {
-          workspaceId: input.workspaceId,
-          phone: input.phone,
-        },
-        select: {
-          id: true,
-          avatarUrl: true,
-        },
-      })
-    : null
+  const existingContact = await findContactByPhoneCandidates(
+    input.workspaceId,
+    phoneLookupCandidates(input.phone)
+  )
 
   const contact = existingContact ?? (await createWhatsAppContact(input))
 
@@ -1414,7 +1527,6 @@ export async function simulateIncomingWhatsAppWebMessage(
       },
     },
     update: {
-      lastMessageAt: input.messageAt,
       contactId,
       channelAccountId: input.channelAccountId,
     },
@@ -1442,9 +1554,16 @@ export async function simulateIncomingWhatsAppWebMessage(
       where: { id: conversation.id },
       data: {
         unreadCount: { increment: 1 },
-        lastMessageAt: input.messageAt,
         contactId,
+        archivedAt: null,
+        deletedAt: null,
+        ...startConversationSla(input.messageAt),
       },
+    })
+    await moveLastMessageAtForward({
+      workspaceId: input.workspaceId,
+      conversationId: conversation.id,
+      messageAt: input.messageAt,
     })
 
     await ensureLeadForConversation({
@@ -1528,6 +1647,39 @@ async function resolveWhatsAppContactAvatar(sock: WASocket, chatId: string): Pro
   }
 }
 
+/** WhatsApp bergan rasm havolasi muddatli, shuning uchun rasm o'z omborimizga ko'chiriladi. */
+async function refreshWhatsAppContactAvatar(
+  sock: WASocket,
+  input: { workspaceId: string; contactId: string; chatId: string }
+): Promise<void> {
+  const { workspaceId, contactId, chatId } = input
+  try {
+    const contact = await prisma.contact.findUnique({
+      where: { id: contactId, workspaceId },
+      select: { avatarUrl: true },
+    })
+    // Ko'chirilgan yoki CRM da qo'yilgan rasm o'zgartirilmaydi, faqat eski muddatli havola yangilanadi.
+    if (!contact || (contact.avatarUrl && !contact.avatarUrl.includes(".whatsapp.net/"))) return
+
+    const remoteUrl = await resolveWhatsAppContactAvatar(sock, chatId)
+    if (!remoteUrl) return
+    const stored = await uploadRemoteMediaToR2({
+      workspaceId,
+      provider: "whatsapp",
+      remoteUrl,
+      mediaTypeHint: "image/jpeg",
+      sourceId: contactId,
+      folder: "avatars",
+    })
+    await prisma.contact.updateMany({
+      where: { id: contactId, workspaceId, avatarUrl: contact.avatarUrl },
+      data: { avatarUrl: stored?.url ?? remoteUrl },
+    })
+  } catch (error) {
+    logger.debug({ err: error, contactId }, "[whatsapp] failed to refresh contact avatar")
+  }
+}
+
 function unwrapMessage(message: proto.IMessage | null | undefined): proto.IMessage | null {
   if (!message) return null
 
@@ -1537,13 +1689,17 @@ function unwrapMessage(message: proto.IMessage | null | undefined): proto.IMessa
     viewOnceMessageV2?: { message?: proto.IMessage }
     viewOnceMessageV2Extension?: { message?: proto.IMessage }
     documentWithCaptionMessage?: { message?: proto.IMessage }
+    associatedChildMessage?: { message?: proto.IMessage }
+    lottieStickerMessage?: { message?: proto.IMessage }
   }
   const inner: proto.IMessage | undefined =
     innerMessage.ephemeralMessage?.message ||
     innerMessage.viewOnceMessage?.message ||
     innerMessage.viewOnceMessageV2?.message ||
     innerMessage.viewOnceMessageV2Extension?.message ||
-    innerMessage.documentWithCaptionMessage?.message
+    innerMessage.documentWithCaptionMessage?.message ||
+    innerMessage.associatedChildMessage?.message ||
+    innerMessage.lottieStickerMessage?.message
 
   if (inner) return unwrapMessage(inner)
   return message
@@ -1551,13 +1707,15 @@ function unwrapMessage(message: proto.IMessage | null | undefined): proto.IMessa
 
 /**
  * "append" upsert — Baileys offline (reconnect paytida yetkazilgan) xabarlarni shunday beradi.
- * Faqat kiruvchi (fromMe emas) va oxirgi sinxronizatsiyadan keyingi xabarlarni olamiz;
+ * Faqat oxirgi sinxronizatsiyadan keyingi xabarlarni olamiz;
  * dublikatlar unique kalit (workspaceId, conversationId, externalMessageId) bilan to'xtatiladi.
+ * CRM shu socket'dan yuborgani ham "append" bo'lib keladi, shuning uchun o'zimiznikidan faqat
+ * socket ochilishidan oldingisi olinadi: u CRM uzilgan paytda telefondan yozilgan javob.
  */
-function isAppendCatchUpCandidate(msg: WAMessage, cutoff: Date): boolean {
-  if (msg.key.fromMe) return false
+function isAppendCatchUpCandidate(msg: WAMessage, cutoff: Date, socketOpenedAt: Date): boolean {
   const timestampSec = Number(msg.messageTimestamp)
   if (!Number.isFinite(timestampSec) || timestampSec <= 0) return false
+  if (msg.key.fromMe && timestampSec >= Math.floor(socketOpenedAt.getTime() / 1000)) return false
   return timestampSec * 1000 > cutoff.getTime()
 }
 
@@ -1565,7 +1723,7 @@ function isAppendCatchUpCandidate(msg: WAMessage, cutoff: Date): boolean {
 async function isWhatsAppMessageAlreadyStored(
   workspaceId: string,
   channelAccountId: string,
-  chatId: string,
+  chatIds: string[],
   externalMessageId: string
 ): Promise<boolean> {
   try {
@@ -1574,7 +1732,7 @@ async function isWhatsAppMessageAlreadyStored(
         workspaceId_channelAccountId_externalChatId: {
           workspaceId,
           channelAccountId,
-          externalChatId: chatId,
+          externalChatId: await findConversationChatId(workspaceId, channelAccountId, chatIds),
         },
       },
       select: { id: true },
@@ -1598,6 +1756,349 @@ async function isWhatsAppMessageAlreadyStored(
   }
 }
 
+function isOwnWhatsAppJid(sock: WASocket, jid: string): boolean {
+  return [sock.user?.id, sock.user?.lid].some((own) => jidNormalizedUser(own) === jidNormalizedUser(jid))
+}
+
+/**
+ * Mijozning ma'lum manzillari: WhatsApp uni goh telefon, goh LID bilan yuboradi, suhbat esa
+ * bittasi bilan saqlangan (eski yozuvlarda ikkalasi bilan ham bo'lishi mumkin). Muqobil manzil
+ * kelmasa, u Baileys saqlagan juftlikdan olinadi.
+ */
+async function getKnownChatIds(sock: WASocket, chatId: string, alternateJid?: string): Promise<string[]> {
+  const alternate = jidNormalizedUser(alternateJid)
+  // Telefondan yozilgan o'z xabarimizda muqobil manzil mijozniki emas, o'zimizniki bo'lishi mumkin.
+  if (alternate && !isOwnWhatsAppJid(sock, alternate)) return [chatId, alternate]
+
+  const phoneUser = getWhatsAppPhoneFromJid(chatId)?.slice(1)
+  if (phoneUser) {
+    // getLIDForPN topilmagan juftlikni WhatsApp serveridan so'raydi, shuning uchun saqlangani o'qiladi.
+    const { [phoneUser]: lidUser } = await sock.authState.keys.get("lid-mapping", [phoneUser])
+    return lidUser ? [chatId, `${lidUser}@lid`] : [chatId]
+  }
+  if (!isWhatsAppLidJid(chatId)) return [chatId]
+
+  const phoneJid = await sock.signalRepository.lidMapping.getPNForLID(chatId).catch(() => null)
+  return phoneJid ? [chatId, jidNormalizedUser(phoneJid)] : [chatId]
+}
+
+/** Mijozning mavjud suhbati qaysi manzil bilan saqlangan bo'lsa shu, suhbat yo'q bo'lsa birinchi manzil. */
+async function findConversationChatId(
+  workspaceId: string,
+  channelAccountId: string,
+  chatIds: string[]
+): Promise<string> {
+  if (chatIds.length === 1) return chatIds[0]
+
+  const conversations: Array<{ externalChatId: string }> = await prisma.conversation.findMany({
+    where: { workspaceId, channelAccountId, externalChatId: { in: chatIds } },
+    select: { externalChatId: true },
+  })
+  return chatIds.find((id) => conversations.some((item) => item.externalChatId === id)) ?? chatIds[0]
+}
+
+/**
+ * Baileys xabarini suhbatga yoziladigan ko'rinishga o'tkazadi; suhbatga yozilmaydiganlari uchun null.
+ * Bu yerdagi baza so'rovlari xato bermaydi: saqlashdagi xato qayta uriniladi, bu yerdagisi esa yo'q.
+ */
+async function readWhatsAppWebMessage(
+  sock: WASocket,
+  msg: WAMessage,
+  context: { workspaceId: string; channelAccountId: string; isAppend: boolean }
+): Promise<WhatsAppWebMessageInput | null> {
+  const { workspaceId, channelAccountId, isAppend } = context
+  const messageStubType = typeof msg.messageStubType === "number" ? msg.messageStubType : null
+  const isMissedCallStub = messageStubType !== null && MISSED_CALL_STUB_TYPES.has(messageStubType)
+  if (!msg.message && !isMissedCallStub) return null
+
+  const myJid = sock.user?.id
+  let chatId = msg.key.remoteJid
+  // Baileys v7: LID chatlarda telefon raqamli JID shu yerda bo'lishi mumkin (va aksincha).
+  let alternateJid = msg.key.remoteJidAlt
+  const participantJid = msg.key.participant
+
+  if (!chatId) return null
+
+  if (myJid && chatId === myJid && participantJid) {
+    chatId = participantJid
+    alternateJid = msg.key.participantAlt
+  }
+
+  if (chatId.endsWith("@g.us") || chatId.endsWith("@broadcast") || chatId.endsWith("@newsletter")) return null
+  // Xodimning "o'ziga yozilgan" xabarlari mijoz suhbati emas.
+  if (isOwnWhatsAppJid(sock, chatId)) return null
+
+  const isOutgoing = Boolean(msg.key.fromMe)
+  let text = ""
+  let media: IncomingWhatsAppMedia | null = null
+  let callType: InboxCallType | null = null
+  let callDurationSeconds: number | null = null
+
+  if (isMissedCallStub) {
+    const isVideoCall =
+      messageStubType === proto.WebMessageInfo.StubType.CALL_MISSED_VIDEO ||
+      messageStubType === proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VIDEO
+    callType = isOutgoing ? "canceled" : "missed"
+    text = buildCallText(callType, isVideoCall)
+  } else {
+    const normalized = unwrapMessage(msg.message)
+    if (!normalized) return null
+
+    media = readWhatsAppMedia(normalized)
+    if (normalized.conversation) {
+      text = normalized.conversation
+    } else if (normalized.extendedTextMessage) {
+      text = normalized.extendedTextMessage.text || ""
+    } else if (media) {
+      text = media.text
+    } else if (normalized.call) {
+      const rawCall = normalized.call as {
+        duration?: number | null
+        durationSeconds?: number | null
+        isVideo?: boolean
+        video?: boolean
+      }
+      callType = isOutgoing ? "outgoing" : "incoming"
+      const duration = Number(rawCall.durationSeconds ?? rawCall.duration)
+      callDurationSeconds = Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : null
+      text = buildCallText(callType, Boolean(rawCall.isVideo || rawCall.video))
+    } else {
+      text = describeWhatsAppWebMessage(normalized)
+    }
+  }
+
+  if (!text.trim()) return null
+
+  const chatIds = await getKnownChatIds(sock, chatId, alternateJid)
+  const messageAt = parseWhatsAppTimestamp(msg.messageTimestamp)
+  const externalMessageId = msg.key.id || `${chatId}-${messageAt.getTime()}`
+
+  if (isAppend && (await isWhatsAppMessageAlreadyStored(workspaceId, channelAccountId, chatIds, externalMessageId))) {
+    return null
+  }
+
+  const downloaded = media
+    ? await downloadIncomingWhatsAppMedia(sock, msg, media, { workspaceId, channelAccountId, externalMessageId })
+    : null
+
+  return {
+    workspaceId,
+    channelAccountId,
+    chatIds,
+    isOutgoing,
+    externalMessageId,
+    messageAt: messageAt.toISOString(),
+    pushName: msg.pushName ?? null,
+    text,
+    mediaUrl: downloaded?.mediaUrl ?? null,
+    mediaType: downloaded?.mediaType ?? null,
+    callType,
+    callDurationSeconds,
+  }
+}
+
+/** Xabarni suhbatga yozadi. Xato bo'lsa qayta chaqirish xavfsiz: yozilgan xabar ikkinchi marta yozilmaydi. */
+export async function saveWhatsAppWebMessage(
+  input: WhatsAppWebMessageInput
+): Promise<{ contactId: string; deduped: boolean }> {
+  const { workspaceId, channelAccountId, chatIds, isOutgoing, externalMessageId } = input
+  const chatId = chatIds[0]
+  const messageAt = new Date(input.messageAt)
+  // Telefon faqat `@s.whatsapp.net` JID dan; `@lid` raqami telefon emas.
+  const phone = resolveWhatsAppPhone(...chatIds)
+  const conversationChatId = await findConversationChatId(workspaceId, channelAccountId, chatIds)
+
+  const resolved = await ensureWhatsAppContact({
+    workspaceId,
+    chatId,
+    phone,
+    // Telefondan yozilgan xabarda pushName mijozniki emas, xodimniki.
+    contactName: (!isOutgoing && input.pushName) || phone || WHATSAPP_UNKNOWN_CONTACT_NAME,
+    logSource: "whatsapp",
+  })
+  const contactId = await restoreContactOnInbound({
+    workspaceId,
+    contactId: resolved.contactId,
+    provider: Provider.whatsapp,
+  })
+
+  const conversation = await prisma.conversation.upsert({
+    where: {
+      workspaceId_channelAccountId_externalChatId: {
+        workspaceId,
+        channelAccountId,
+        externalChatId: conversationChatId,
+      },
+    },
+    update: { contactId },
+    create: {
+      workspaceId,
+      channelAccountId,
+      externalChatId: conversationChatId,
+      contactId,
+      lastMessageAt: messageAt,
+      unreadCount: 0,
+    },
+    select: { id: true },
+  })
+
+  // Suhbat hisoblagichlari xabar bilan birga yoziladi: qayta urinish yozilgan xabarda to'xtaydi.
+  let savedMessage: PersistedWhatsAppMessage
+  try {
+    const [created] = await prisma.$transaction([
+      prisma.message.create({
+        data: {
+          workspaceId,
+          conversationId: conversation.id,
+          direction: isOutgoing ? Direction.out : Direction.in,
+          externalMessageId,
+          text: input.text,
+          mediaUrl: input.mediaUrl,
+          mediaType: input.mediaType,
+          status: MessageStatus.sent,
+          createdAt: messageAt,
+          callType: input.callType,
+          callDurationSeconds: input.callDurationSeconds,
+        },
+        select: WHATSAPP_MESSAGE_SELECT,
+      }),
+      prisma.conversation.update({
+        where: { id: conversation.id },
+        data: {
+          // Arxivlangan/o'chirilgan suhbat yangi xabar bilan Inbox'ga qaytadi.
+          archivedAt: null,
+          deletedAt: null,
+          ...(isOutgoing ? {} : { unreadCount: { increment: 1 }, ...startConversationSla(messageAt) }),
+        },
+        select: { id: true },
+      }),
+      moveLastMessageAtForward({ workspaceId, conversationId: conversation.id, messageAt }),
+    ])
+    savedMessage = created
+  } catch (error) {
+    if (!(error instanceof Error) || !isDuplicatePrismaError(error)) throw error
+    logger.debug(
+      { workspaceId, channelAccountId, conversationId: conversation.id, externalMessageId },
+      "[whatsapp] duplicate message ignored"
+    )
+    return { contactId, deduped: true }
+  }
+
+  if (isOutgoing) {
+    // Kechikib yozilgan javobdan keyin mijoz yana yozgan bo'lsa, o'sha xabar hali o'qilmagan.
+    const newerIncoming = await prisma.message.findFirst({
+      where: {
+        workspaceId,
+        conversationId: conversation.id,
+        direction: Direction.in,
+        deletedAt: null,
+        createdAt: { gt: messageAt },
+      },
+      select: { id: true },
+    })
+    if (!newerIncoming) {
+      await resetConversationUnreadCountByConversationId({
+        workspaceId,
+        conversationId: conversation.id,
+        source: "whatsapp_outgoing_activity",
+      })
+    }
+    await stopConversationSla({ workspaceId, id: conversation.id }, messageAt)
+  } else {
+    // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
+    await ensureLeadForConversation({
+      workspaceId,
+      conversationId: conversation.id,
+      contactId,
+      provider: Provider.whatsapp,
+      providerLabel: "WhatsApp",
+    })
+
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+      type: "message.received.whatsapp",
+      payload: {
+        messageId: savedMessage.id,
+        text: savedMessage.text,
+        mediaUrl: savedMessage.mediaUrl,
+        mediaType: savedMessage.mediaType,
+        callType: savedMessage.callType,
+        callDurationSeconds: savedMessage.callDurationSeconds,
+        chatId,
+      },
+    })
+
+    await emitEvent({
+      name: "message.received",
+      workspaceId,
+      entityType: TimelineEntityType.conversation,
+      entityId: conversation.id,
+      payload: {
+        conversationId: conversation.id,
+        messageId: savedMessage.id,
+        channel: Provider.whatsapp,
+      },
+    })
+  }
+
+  broadcastToWorkspace(workspaceId, {
+    type: "message.received",
+    payload: {
+      conversationId: conversation.id,
+      messageId: savedMessage.id,
+      message: {
+        id: savedMessage.id,
+        text: savedMessage.text,
+        mediaType: savedMessage.mediaType,
+        mediaUrl: savedMessage.mediaUrl,
+        hasMedia: Boolean(savedMessage.mediaUrl),
+        direction: savedMessage.direction,
+        createdAt: savedMessage.createdAt,
+        callType: savedMessage.callType,
+        callDurationSeconds: savedMessage.callDurationSeconds,
+      },
+    },
+  })
+  invalidateConversationsCache(workspaceId).catch(() => {})
+  return { contactId, deduped: false }
+}
+
+const REJECTED_MESSAGE_RECHECK_MS = 5_000
+
+/** WhatsApp yuborilgan xabarni qabul qilmadi: suhbatda "Yuborilmadi" ko'rinadi. */
+async function markOutboundMessageRejected(
+  workspaceId: string,
+  channelAccountId: string,
+  externalMessageId: string
+): Promise<void> {
+  const findMessage = () =>
+    prisma.message.findFirst({
+      where: { workspaceId, externalMessageId, direction: Direction.out, conversation: { channelAccountId } },
+      select: { id: true, conversationId: true },
+    })
+
+  let message = await findMessage()
+  if (!message) {
+    // Rad javobi xabar id si bazaga yozilishidan oldin kelishi mumkin.
+    await new Promise((resolve) => setTimeout(resolve, REJECTED_MESSAGE_RECHECK_MS))
+    message = await findMessage()
+  }
+  if (!message) return
+
+  const { count } = await prisma.message.updateMany({
+    where: { id: message.id, status: { in: [MessageStatus.pending, MessageStatus.sent] } },
+    data: { status: MessageStatus.failed },
+  })
+  if (count === 0) return
+
+  broadcastToWorkspace(workspaceId, {
+    type: "message.sent",
+    payload: { conversationId: message.conversationId, messageId: message.id, status: MessageStatus.failed },
+  })
+}
+
 type MessageHandlerOptions = {
   generation: number
   /** "append" xabarlar uchun pastki chegara: oldingi lastSyncAt yoki 24 soat oldin. */
@@ -1610,44 +2111,76 @@ function setupMessageHandler(
   workspaceId: string,
   options: MessageHandlerOptions
 ): void {
+  const socketOpenedAt = new Date()
+  const avatarCheckedContactIds = new Set<string>()
+
+  const saveOrQueue = async (input: WhatsAppWebMessageInput): Promise<void> => {
+    let saved: Awaited<ReturnType<typeof saveWhatsAppWebMessage>>
+    try {
+      saved = await saveWhatsAppWebMessage(input)
+    } catch (error) {
+      logger.error(
+        { err: error, channelAccountId, workspaceId, externalMessageId: input.externalMessageId },
+        "[whatsapp] failed to save message; queued for retry"
+      )
+      // WhatsApp yetkazilgan xabarni qayta yubormaydi, shuning uchun u navbatda saqlanadi.
+      await incomingRetryQueue.add("message", input, {
+        delay: INCOMING_RETRY_DELAY_MS,
+        maxAttempts: INCOMING_RETRY_MAX_ATTEMPTS,
+      })
+      return
+    }
+
+    if (saved.deduped || avatarCheckedContactIds.has(saved.contactId)) return
+    avatarCheckedContactIds.add(saved.contactId)
+    void refreshWhatsAppContactAvatar(sock, { workspaceId, contactId: saved.contactId, chatId: input.chatIds[0] })
+  }
+
   sock.ev.on("chats.update", async (updates: ChatUpdate[]) => {
     for (const update of updates) {
       try {
         if (typeof update.id !== "string") continue
-        if (typeof update.unreadCount !== "number" || update.unreadCount > 0) continue
+        // -1 — telefonda "o'qilmagan" deb belgilandi; faqat 0 o'qilganini bildiradi.
+        if (update.unreadCount !== 0) continue
 
-        await resetConversationUnreadCount({
-          workspaceId,
-          channelAccountId,
-          externalChatIds: [update.id],
-          source: "whatsapp_chat_update",
-        })
+        for (const externalChatId of await getKnownChatIds(sock, jidNormalizedUser(update.id))) {
+          await resetConversationUnreadCount({
+            workspaceId,
+            channelAccountId,
+            externalChatIds: [externalChatId],
+            source: "whatsapp_chat_update",
+          })
+        }
       } catch (error) {
         logger.error({ err: error, update, channelAccountId, workspaceId }, "[whatsapp] failed to apply chat read sync")
       }
     }
   })
 
-  sock.ev.on("message-receipt.update", async (updates: MessageUserReceiptUpdate[]) => {
-    for (const update of updates) {
+  // Shaxsiy chat kvitansiyalari shu yerda keladi; "message-receipt.update" faqat guruhlar uchun.
+  sock.ev.on("messages.update", async (updates: WAMessageUpdate[]) => {
+    for (const { key, update } of updates) {
       try {
-        const messageId = update.key.id
-        const remoteJid = update.key.remoteJid
-        const hasReadTimestamp = update.receipt.readTimestamp != null || update.receipt.playedTimestamp != null
+        if (!key.fromMe || !key.id || !key.remoteJid) continue
 
-        if (!messageId || !remoteJid || !hasReadTimestamp) {
-          continue
+        if (update.status === proto.WebMessageInfo.Status.ERROR) {
+          await markOutboundMessageRejected(workspaceId, channelAccountId, key.id)
+        } else if (
+          update.status === proto.WebMessageInfo.Status.READ ||
+          update.status === proto.WebMessageInfo.Status.PLAYED
+        ) {
+          for (const externalChatId of await getKnownChatIds(sock, jidNormalizedUser(key.remoteJid))) {
+            await markOutboundMessagesRead({
+              workspaceId,
+              channelAccountId,
+              externalChatIds: [externalChatId],
+              externalMessageIds: [key.id],
+              source: "whatsapp_message_receipt",
+            })
+          }
         }
-
-        await markOutboundMessagesRead({
-          workspaceId,
-          channelAccountId,
-          externalChatIds: [remoteJid],
-          externalMessageIds: [messageId],
-          source: "whatsapp_message_receipt",
-        })
       } catch (error) {
-        logger.error({ err: error, update, channelAccountId, workspaceId }, "[whatsapp] failed to apply message receipt sync")
+        logger.error({ err: error, key, channelAccountId, workspaceId }, "[whatsapp] failed to apply message status")
       }
     }
   })
@@ -1658,7 +2191,7 @@ function setupMessageHandler(
 
     const isAppend = type === "append"
     const batch = isAppend
-      ? messages.filter((msg) => isAppendCatchUpCandidate(msg, options.appendCutoff))
+      ? messages.filter((msg) => isAppendCatchUpCandidate(msg, options.appendCutoff, socketOpenedAt))
       : messages
     if (batch.length === 0) return
 
@@ -1678,314 +2211,74 @@ function setupMessageHandler(
 
     for (const msg of batch) {
       try {
-        const messageStubType = typeof msg.messageStubType === "number" ? msg.messageStubType : null
-        const isMissedCallStub = messageStubType !== null && MISSED_CALL_STUB_TYPES.has(messageStubType)
-        if (!msg.message && !isMissedCallStub) continue
+        const input = await readWhatsAppWebMessage(sock, msg, { workspaceId, channelAccountId, isAppend })
+        if (!input) continue
 
-        const myJid = sock.user?.id
-        let chatId = msg.key.remoteJid
-        // Baileys v7: LID chatlarda telefon raqamli JID shu yerda bo'lishi mumkin (va aksincha).
-        let alternateJid = msg.key.remoteJidAlt
-        const participantJid = msg.key.participant
-
-        if (!chatId) continue
-
-        if (myJid && chatId === myJid && participantJid) {
-          chatId = participantJid
-          alternateJid = msg.key.participantAlt
-        }
-
-        if (!chatId) continue
-        if (chatId.endsWith("@g.us") || chatId.endsWith("@broadcast") || chatId.endsWith("@newsletter")) continue
-        if (myJid && chatId === myJid) continue
-
-        // Telefon faqat `@s.whatsapp.net` JID dan; `@lid` raqami telefon emas.
-        const phone = resolveWhatsAppPhone(chatId, alternateJid)
-        const messageAt = parseWhatsAppTimestamp(msg.messageTimestamp)
-        const isOutgoingMessage = Boolean(msg.key.fromMe)
-        const externalMessageId = msg.key.id || `${chatId}-${messageAt.getTime()}`
-
-        if (
-          isAppend &&
-          (await isWhatsAppMessageAlreadyStored(workspaceId, channelAccountId, chatId, externalMessageId))
-        ) {
-          continue
-        }
-
-        let text = ""
-        let mediaUrl: string | null = null
-        let mediaType: string | null = null
-        let callType: InboxCallType | null = null
-        let callDurationSeconds: number | null = null
-
-        if (isMissedCallStub) {
-          const isVideoCall =
-            messageStubType === proto.WebMessageInfo.StubType.CALL_MISSED_VIDEO ||
-            messageStubType === proto.WebMessageInfo.StubType.CALL_MISSED_GROUP_VIDEO
-          callType = isOutgoingMessage ? "canceled" : "missed"
-          text = buildCallText(callType, isVideoCall)
-        } else {
-          const normalized = unwrapMessage(msg.message)
-          if (!normalized) continue
-
-          const hasCallPayload = Boolean(normalized.call)
-          if (isOutgoingMessage && !hasCallPayload) continue
-
-          if (normalized.conversation) {
-            text = normalized.conversation
-          } else if (normalized.extendedTextMessage) {
-            text = normalized.extendedTextMessage.text || ""
-          } else if (normalized.imageMessage) {
-            text = normalized.imageMessage.caption || "[Image]"
-            const media = await downloadIncomingWhatsAppMedia(
-              msg,
-              normalized.imageMessage.mimetype || "image/jpeg",
-              "image",
-              {
-                workspaceId,
-                channelAccountId,
-                externalMessageId,
-              }
-            )
-            if (media) {
-              mediaUrl = media.mediaUrl
-              mediaType = media.mediaType
-            }
-          } else if (normalized.videoMessage) {
-            text = normalized.videoMessage.caption || "[Video]"
-            const media = await downloadIncomingWhatsAppMedia(
-              msg,
-              normalized.videoMessage.mimetype || "video/mp4",
-              "video",
-              {
-                workspaceId,
-                channelAccountId,
-                externalMessageId,
-              }
-            )
-            if (media) {
-              mediaUrl = media.mediaUrl
-              mediaType = media.mediaType
-            }
-          } else if (normalized.audioMessage) {
-            text = "[Audio]"
-            const media = await downloadIncomingWhatsAppMedia(
-              msg,
-              normalized.audioMessage.mimetype || "audio/ogg",
-              "audio",
-              {
-                workspaceId,
-                channelAccountId,
-                externalMessageId,
-              }
-            )
-            if (media) {
-              mediaUrl = media.mediaUrl
-              mediaType = media.mediaType
-            }
-          } else if (normalized.documentMessage) {
-            text = normalized.documentMessage.caption || normalized.documentMessage.fileName || "[Document]"
-            const media = await downloadIncomingWhatsAppMedia(
-              msg,
-              normalized.documentMessage.mimetype || "application/octet-stream",
-              "document",
-              {
-                workspaceId,
-                channelAccountId,
-                externalMessageId,
-                fileName: normalized.documentMessage.fileName,
-              }
-            )
-            if (media) {
-              mediaUrl = media.mediaUrl
-              mediaType = media.mediaType
-            }
-          } else if (normalized.stickerMessage) {
-            text = "[Sticker]"
-            const media = await downloadIncomingWhatsAppMedia(
-              msg,
-              normalized.stickerMessage.mimetype || "image/webp",
-              "sticker",
-              {
-                workspaceId,
-                channelAccountId,
-                externalMessageId,
-              }
-            )
-            if (media) {
-              mediaUrl = media.mediaUrl
-              mediaType = media.mediaType
-            }
-          } else if (normalized.call) {
-            const rawCall = normalized.call as {
-              duration?: number | null
-              durationSeconds?: number | null
-              isVideo?: boolean
-              video?: boolean
-            }
-            callType = isOutgoingMessage ? "outgoing" : "incoming"
-            const duration = Number(rawCall.durationSeconds ?? rawCall.duration)
-            callDurationSeconds = Number.isFinite(duration) && duration > 0 ? Math.floor(duration) : null
-            text = buildCallText(callType, Boolean(rawCall.isVideo || rawCall.video))
-          } else {
-            const buttonsMsg = normalized as ButtonsResponseMessage
-            if (buttonsMsg.buttonsResponseMessage?.selectedButtonId) {
-              text = buttonsMsg.buttonsResponseMessage.selectedButtonId
-            } else if (buttonsMsg.listResponseMessage?.singleSelectReply?.selectedRowId) {
-              text = buttonsMsg.listResponseMessage.singleSelectReply.selectedRowId
-            }
-          }
-        }
-
-        if (!text.trim() && !mediaUrl && !callType) continue
-
+        await saveOrQueue(input)
         logger.info({
             channelAccountId,
             workspaceId,
-            chatId,
+            chatId: input.chatIds[0],
             upsertType: type,
             messageId: msg.key.id,
           }, "[whatsapp] message processed")
+      } catch (error) {
+        logger.error({ err: error, channelAccountId, messageId: msg.key.id }, "[whatsapp] error processing message")
+      }
+    }
+  })
 
-        const contactName = msg.pushName || phone || WHATSAPP_UNKNOWN_CONTACT_NAME
+  /**
+   * Mijoz go'shakni o'zi qo'ygan yoki xodim rad etgan qo'ng'iroq. Baileys xabarni faqat vaqt tugagan
+   * qo'ng'iroq uchun yaratadi (id si bir xil, shuning uchun takrorlanmaydi), qolgani uchun hodisa beradi.
+   */
+  const ringingCallIds = new Set<string>()
+  const callEndReasons = new Map<string, string>()
 
-        const contactAvatarUrl = await resolveWhatsAppContactAvatar(sock, chatId)
-        const { contactId } = await ensureWhatsAppContact({
-          workspaceId,
-          chatId,
-          phone,
-          contactName,
-          avatarUrl: contactAvatarUrl,
-          logSource: "whatsapp",
-        })
+  // Tugash sababi Baileys hodisasida yo'q, usiz telefonda olingan qo'ng'iroq ham "o'tkazib yuborilgan" ko'rinadi.
+  sock.ws.on("CB:call", ({ content }: BinaryNode) => {
+    const end = Array.isArray(content) ? content.find(({ tag }) => tag === "terminate") : undefined
+    const callId = end?.attrs["call-id"]
+    if (callId && end?.attrs.reason) callEndReasons.set(callId, end.attrs.reason)
+  })
 
-        const conversation = await prisma.conversation.upsert({
-          where: {
-            workspaceId_channelAccountId_externalChatId: {
-              workspaceId,
-              channelAccountId,
-              externalChatId: chatId,
-            },
-          },
-          update: {
-            lastMessageAt: messageAt,
-            contactId,
-            channelAccountId,
-          },
-          create: {
-            workspaceId,
-            channelAccountId,
-            externalChatId: chatId,
-            contactId,
-            lastMessageAt: messageAt,
-            unreadCount: 0,
-          },
-        })
-
-        const { message: savedMessage, deduped } = await createWhatsAppMessageOnce({
-          workspaceId,
-          conversationId: conversation.id,
-          direction: isOutgoingMessage ? Direction.out : Direction.in,
-          externalMessageId,
-          text,
-          mediaUrl,
-          mediaType,
-          createdAt: messageAt,
-          callType,
-          callDurationSeconds,
-        })
-
-        if (deduped) {
-          logger.debug(
-            {
-              workspaceId,
-              channelAccountId,
-              conversationId: conversation.id,
-              externalMessageId,
-            },
-            "[whatsapp] duplicate message ignored"
-          )
+  sock.ev.on("call", async (calls: WACallEvent[]) => {
+    for (const call of calls) {
+      try {
+        if (call.status === "offer") {
+          if (!call.isGroup) ringingCallIds.add(call.id)
           continue
         }
+        // Qolgan holatlar (ringing, preaccept, transport, relaylatency) qo'ng'iroq hali tugamaganini bildiradi.
+        if (!["accept", "reject", "timeout", "terminate"].includes(call.status)) continue
 
-        if (isOutgoingMessage) {
-          await resetConversationUnreadCountByConversationId({
-            workspaceId,
-            conversationId: conversation.id,
-            source: "whatsapp_outgoing_activity",
-          })
-        }
+        const endReason = callEndReasons.get(call.id)
+        callEndReasons.delete(call.id)
+        if (!ringingCallIds.delete(call.id)) continue
+        if (call.status === "accept" || call.status === "timeout" || endReason === "accepted_elsewhere") continue
 
-        if (!isOutgoingMessage) {
-          await prisma.conversation.update({
-            where: { id: conversation.id },
-            data: {
-              unreadCount: { increment: 1 },
-              lastMessageAt: messageAt,
-              contactId,
-            },
-          })
+        const chatId = jidNormalizedUser(call.chatId)
+        if (isOwnWhatsAppJid(sock, chatId) || isStaleGeneration(channelAccountId, options.generation)) continue
+        if (await isChannelAccountDisconnected(channelAccountId)) continue
 
-          // Centralized rejimda yangi suhbat uchun UNASSIGNED Lead yaratamiz
-          await ensureLeadForConversation({
-            workspaceId,
-            conversationId: conversation.id,
-            contactId,
-            provider: Provider.whatsapp,
-            providerLabel: "WhatsApp",
-          })
-
-          await recordTimelineEvent({
-            workspaceId,
-            entityType: TimelineEntityType.conversation,
-            entityId: conversation.id,
-            type: "message.received.whatsapp",
-            payload: {
-              messageId: savedMessage.id,
-              text: savedMessage.text,
-              mediaUrl: savedMessage.mediaUrl,
-              mediaType: savedMessage.mediaType,
-              callType: savedMessage.callType,
-              callDurationSeconds: savedMessage.callDurationSeconds,
-              chatId,
-            },
-          })
-
-          await emitEvent({
-            name: "message.received",
-            workspaceId,
-            entityType: TimelineEntityType.conversation,
-            entityId: conversation.id,
-            payload: {
-              conversationId: conversation.id,
-              messageId: savedMessage.id,
-              channel: Provider.whatsapp,
-            },
-          })
-        }
-
-        broadcastToWorkspace(workspaceId, {
-          type: "message.received",
-          payload: {
-            conversationId: conversation.id,
-            messageId: savedMessage.id,
-            message: {
-              id: savedMessage.id,
-              text: savedMessage.text,
-              mediaType: savedMessage.mediaType,
-              mediaUrl: savedMessage.mediaUrl,
-              hasMedia: Boolean(savedMessage.mediaUrl),
-              direction: savedMessage.direction,
-              createdAt: savedMessage.createdAt,
-              callType: savedMessage.callType,
-              callDurationSeconds: savedMessage.callDurationSeconds,
-            },
-          },
+        const callType = call.status === "reject" || endReason === "rejected_elsewhere" ? "declined" : "missed"
+        await saveOrQueue({
+          workspaceId,
+          channelAccountId,
+          chatIds: await getKnownChatIds(sock, chatId),
+          isOutgoing: false,
+          externalMessageId: call.id,
+          messageAt: call.date.toISOString(),
+          pushName: null,
+          text: buildCallText(callType, Boolean(call.isVideo)),
+          mediaUrl: null,
+          mediaType: null,
+          callType,
+          callDurationSeconds: null,
         })
-        invalidateConversationsCache(workspaceId).catch(() => {})
       } catch (error) {
-          logger.error({ err: error }, "[whatsapp] error processing message")
-        }
+        logger.error({ err: error, channelAccountId, callId: call.id }, "[whatsapp] error processing call")
+      }
     }
   })
 }
@@ -2050,16 +2343,28 @@ export async function sendWhatsAppMessage(
       )
     : await client.sendMessage(chatId, { text })
   if (!result?.key?.id) return null
+
+  if (media?.mediaType.startsWith("audio/") && text.trim()) {
+    // Audioda izoh bo'lmaydi: matn alohida ketadi. Xatosi yutiladi, aks holda qayta urinish audioni takrorlaydi.
+    await client.sendMessage(chatId, { text }).catch((error: unknown) => {
+      logger.warn({ err: error, channelAccountId, chatId }, "[whatsapp] failed to send the text of an audio message")
+    })
+  }
   return { key: { id: result.key.id } }
 }
 
 /**
- * Ataylab uzish (soft disconnect / qayta QR): socketni logout QILMASDAN yopadi, kutilayotgan
- * reconnect timerini bekor qiladi (yangisini rejalashtirmaydi), auth yozuvlarini to'xtatadi va
- * lease ni bo'shatadi. DB statuslariga tegmaydi — ularni chaqiruvchi (route) boshqaradi.
+ * Ataylab uzish (soft disconnect / qayta QR): socketni yopadi, kutilayotgan reconnect timerini
+ * bekor qiladi (yangisini rejalashtirmaydi), auth yozuvlarini to'xtatadi va lease ni bo'shatadi.
+ * `logout` — saqlangan sessiya kerak bo'lmaganda: qurilma telefondagi ro'yxatdan ham chiqariladi.
+ * DB statuslariga tegmaydi — ularni chaqiruvchi (route) boshqaradi.
  */
-export async function disconnectClient(channelAccountId: string): Promise<void> {
-  await stopWhatsAppClientLocally(channelAccountId, { releaseLease: true, authMode: "close" })
+export async function disconnectClient(channelAccountId: string, options?: { logout?: boolean }): Promise<void> {
+  await stopWhatsAppClientLocally(channelAccountId, {
+    releaseLease: true,
+    authMode: "close",
+    logout: options?.logout,
+  })
 }
 
 /**
@@ -2100,6 +2405,20 @@ export function getWhatsAppClientStats(): {
   }
 }
 
+async function markWhatsAppQrExpired(channelAccountId: string): Promise<void> {
+  await Promise.allSettled([
+    prisma.whatsAppSession.update({
+      where: { channelAccountId },
+      data: { status: "disconnected", qrCode: null },
+    }),
+    prisma.channelAccount.update({
+      where: { id: channelAccountId },
+      data: { status: DISCONNECTED_ACCOUNT_STATUS },
+    }),
+  ])
+  accountStatusCache.delete(channelAccountId)
+}
+
 export async function initializeAllWhatsAppClients(): Promise<void> {
   const sessions = await prisma.whatsAppSession.findMany({
     where: {
@@ -2124,6 +2443,8 @@ export async function initializeAllWhatsAppClients(): Promise<void> {
         { channelAccountId: session.channelAccountId, status: session.status, authInspection },
         "[whatsapp] skipping restore: session has no registered credentials"
       )
+      // Eski jarayon ko'rsatgan QR endi ishlamaydi: ekranda qolib ketmasin.
+      await markWhatsAppQrExpired(session.channelAccountId)
       continue
     }
     // "corrupt" ataylab davom etadi: getPrismaAuthState baland ovozda yiqiladi va akkauntni

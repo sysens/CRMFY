@@ -1,4 +1,3 @@
-import { randomUUID } from "crypto"
 import type {
   CreateSpaItemActionConfig,
   DeleteSpaItemActionConfig,
@@ -30,7 +29,8 @@ export async function handleCreateSpaItemAction(
   config: CreateSpaItemActionConfig,
   { ctx, deal }: AutomationContext
 ) {
-  const itemKey = config.itemKey ? renderAutomationTemplate(config.itemKey, deal) : randomUUID()
+  // Kalitsiz element bitim ID'si bilan saqlanadi: tahrirlash, o'qish va o'chirish robotlari ham shu kalitni qidiradi.
+  const itemKey = config.itemKey ? renderAutomationTemplate(config.itemKey, deal) : deal.id
   const customFields = fieldMapToJsonObject(renderParsedFieldMap(parseKeyValueText(config.fieldsText), deal))
   const title = renderAutomationTemplate(config.titleTemplate, deal)
 

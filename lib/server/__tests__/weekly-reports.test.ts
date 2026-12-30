@@ -27,7 +27,7 @@ vi.mock("@/lib/server/email", () => ({
 }))
 
 vi.mock("resend", () => ({
-  Resend: vi.fn().mockImplementation(() => ({ emails: { send: resendSend } })),
+  Resend: vi.fn(function () { return { emails: { send: resendSend } } }),
 }))
 
 vi.mock("@/lib/server/services/analytics/workspace-time-zone", () => ({
@@ -45,7 +45,7 @@ describe("weekly reports", () => {
     process.env.RESEND_API_KEY = "test-key"
     process.env.RESEND_FROM = "reports@example.com"
     workspaceFindUnique.mockResolvedValue({ id: "ws-1", name: "Acme" })
-    workspaceMemberFindMany.mockResolvedValue([{ user: { email: "admin@example.com", name: "Admin" } }])
+    workspaceMemberFindMany.mockResolvedValue([{ user: { id: "user-1", email: "admin@example.com", name: "Admin" } }])
     dealCount.mockResolvedValue(4)
     dealGroupBy.mockResolvedValue([
       { currency: "USD", _count: { _all: 2 }, _sum: { valueCents: 50_000 } },
@@ -83,7 +83,7 @@ describe("weekly reports", () => {
       })
     )
     expect(redisSet).toHaveBeenCalledWith(
-      "reports:weekly:ws-1:2026-09-28",
+      "reports:weekly:ws-1:2026-09-28:user-1",
       "1",
       expect.objectContaining({ nx: true })
     )
@@ -101,5 +101,48 @@ describe("weekly reports", () => {
     await generateWeeklySummary("ws-1", new Date("2026-10-08T05:00:00.000Z"))
 
     expect(resendSend).not.toHaveBeenCalled()
+  })
+
+  it("retries only the admin whose email failed", async () => {
+    const locks = new Set<string>()
+    redisSet.mockImplementation(async (key: string) => (locks.has(key) ? null : (locks.add(key), "OK")))
+    redisDel.mockImplementation(async (key: string) => locks.delete(key))
+    workspaceMemberFindMany.mockResolvedValue([
+      { user: { id: "user-1", email: "first@example.com", name: null } },
+      { user: { id: "user-2", email: "second@example.com", name: null } },
+    ])
+    resendSend.mockImplementationOnce(async () => ({ error: null }))
+    resendSend.mockImplementationOnce(async () => ({ error: { message: "rate limited" } }))
+    const { generateWeeklySummary } = await import("@/lib/server/reports")
+    const now = new Date("2026-10-08T05:00:00.000Z")
+
+    await generateWeeklySummary("ws-1", now)
+    await generateWeeklySummary("ws-1", now)
+    await generateWeeklySummary("ws-1", now)
+
+    expect(resendSend.mock.calls.map(([email]) => email.to)).toEqual([
+      "first@example.com",
+      "second@example.com",
+      "second@example.com",
+    ])
+  })
+
+  it("prints a readable title for Cyrillic and Turkish names and notes deals in other currencies", async () => {
+    workspaceFindUnique.mockResolvedValue({
+      id: "ws-1",
+      name: "“Академия” Шарқ Йўли — Türkiye Eğitim Danışmanlık İstanbul Ofisi 東",
+    })
+    const { generateWeeklySummary } = await import("@/lib/server/reports")
+
+    await generateWeeklySummary("ws-1", new Date("2026-10-08T05:00:00.000Z"))
+
+    const pdf = (resendSend.mock.calls[0][0].attachments[0].content as Buffer).toString("latin1")
+    const texts = [...pdf.matchAll(/\((.*?)\) Tj/g)].map((match) => match[1])
+    const title = texts.slice(0, texts.findIndex((text) => text.startsWith("Davr"))).join(" ")
+    // \x93, \x94, \x97, \xFC — “ ” — ü belgilarining WinAnsi kodlari
+    expect(title).toBe(
+      "Haftalik hisobot: \x93Akademiya\x94 Sharq Yo'li \x97 T\xFCrkiye Egitim Danismanlik Istanbul Ofisi ?"
+    )
+    expect(texts).toContain("Boshqa valyutada: 1 ta bitim \\(summaga kirmagan\\)")
   })
 })

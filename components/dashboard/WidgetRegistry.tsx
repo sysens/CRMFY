@@ -42,7 +42,6 @@ type FunnelWidgetData = {
   count: number
   stageColor: string
   conversionRate?: number
-  dropOffRate?: number
 }
 
 function prepareSourceChartData(pipelines: PipelineStats[]) {
@@ -70,17 +69,12 @@ function decorateFunnelData(stages: FunnelWidgetData[]): FunnelWidgetData[] {
       previousCount != null && previousCount > 0
         ? Number(((currentCount / previousCount) * 100).toFixed(1))
         : undefined
-    const dropOffRate =
-      previousCount != null && previousCount > 0
-        ? Number((((previousCount - currentCount) / previousCount) * 100).toFixed(1))
-        : undefined
 
     previousCount = currentCount
 
     return {
       ...stage,
       conversionRate,
-      dropOffRate,
     }
   })
 }
@@ -182,7 +176,7 @@ export function renderWidget(
         <TopDealsWidget
           currency={stats?.currency}
           deals={stats?.topDeals || []}
-          onClickDeal={(id) => navigateToDeals({ id })}
+          onClickDeal={(deal) => navigateToDeals({ id: deal.id, pipelineId: deal.pipelineId })}
         />
       )
     case 'task_calendar':
@@ -213,7 +207,11 @@ export function renderWidget(
       )
     case 'target_vs_actual':
       return (
-        <TargetVsActualWidget stats={stats?.targetStats || null} currency={stats?.currency} />
+        <TargetVsActualWidget
+          stats={stats?.targetStats || null}
+          currency={stats?.currency}
+          filtered={pipelineId !== 'all' || (branchId ?? 'all') !== 'all'}
+        />
       )
     default:
       return null

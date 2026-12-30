@@ -59,9 +59,9 @@ interface EditUniversityDialogProps {
   canDelete: boolean
   degreeOptions: ProgramDegreeOption[]
   customFieldDefinitions: UniversityCustomFieldDefinition[]
-  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
-  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
-  onDeleteProgramDegree: (id: string) => Promise<boolean>
+  onCreateProgramDegree?: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree?: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree?: (id: string) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   onSubmit: (id: string, payload: UpdateUniversityPayload) => Promise<boolean>
   onAddFaculty: (universityId: string, payload: FacultyPayload) => Promise<boolean>
@@ -239,14 +239,22 @@ function EditUniversityDialogContent({
     () => groupUniversityPrograms(universityPrograms),
     [universityPrograms]
   )
+  // Guruh id'si daraja nomi bo'yicha birinchi qatorniki: daraja nomi o'zgarsa boshqa qatorga o'tadi
   const editingProgram =
     editingProgramId === null
       ? null
-      : (groupedPrograms.find((program) => program.id === editingProgramId) ?? null)
+      : (groupedPrograms.find((group) =>
+          group.sourcePrograms.some((program) => program.id === editingProgramId)
+        ) ?? null)
 
   const handleUniversitySubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setFormError(null)
+
+    if (!formState.name.trim()) {
+      setFormError('Universitet nomini kiriting')
+      return
+    }
 
     const missingRequiredFields = getMissingRequiredCustomFields(
       resolvedCustomFieldDefinitions,
@@ -268,7 +276,7 @@ function EditUniversityDialogContent({
       brochurePdfSizeBytes: formState.brochurePdf?.sizeBytes ?? null,
       description: formState.description.trim() || null,
       isActive: formState.isActive,
-      customFields: buildCustomFieldPayload(customFieldValues),
+      customFields: buildCustomFieldPayload(customFieldValues, resolvedCustomFieldDefinitions),
     }
 
     setSavingUniversity(true)
@@ -281,8 +289,13 @@ function EditUniversityDialogContent({
   }
 
   const handleFacultySave = async (faculty: Faculty) => {
-    const nextName = facultyEdits[faculty.id]?.trim()
-    if (!nextName || nextName === faculty.name) {
+    setFormError(null)
+    const nextName = (facultyEdits[faculty.id] ?? faculty.name).trim()
+    if (!nextName) {
+      setFormError('Fakultet nomini kiriting')
+      return
+    }
+    if (nextName === faculty.name) {
       return
     }
 
@@ -333,7 +346,7 @@ function EditUniversityDialogContent({
     <Dialog open={Boolean(university)} onOpenChange={(open) => !open && onOpenChange(false)}>
       <DialogContent className="flex h-[88vh] max-h-[88vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-4 py-4 sm:px-5">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex flex-col gap-4 pr-10 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-2">
               <DialogTitle className="text-xl">Universitetni tahrirlash</DialogTitle>
               <DialogDescription>
@@ -353,18 +366,12 @@ function EditUniversityDialogContent({
 
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="space-y-4 px-2">
-            {formError ? (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </div>
-            ) : null}
-
             <form id="edit-university-form" onSubmit={handleUniversitySubmit}>
               <Card className="gap-0">
                 <CardHeader className="border-b">
                   <CardTitle>Karta va holat</CardTitle>
                   <CardDescription>
-                    Universitetning asosiy ma&apos;lumotlari va custom maydonlarini yangilang.
+                    Universitetning asosiy ma&apos;lumotlari va qo&apos;shimcha maydonlarini yangilang.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-4">
@@ -378,7 +385,8 @@ function EditUniversityDialogContent({
                           setFormState((current) => ({ ...current, name: event.target.value }))
                         }
                         disabled={!canEdit}
-                        required
+                        // `required` emas: brauzer formani o'zi to'xtatadi va pastdagi o'zbekcha xato chiqmaydi
+                        aria-required="true"
                       />
                     </div>
                     <div className="space-y-2">
@@ -452,11 +460,12 @@ function EditUniversityDialogContent({
                     <div className="space-y-1">
                       <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Faol holat</p>
                       <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                        Faol bo&apos;lmagan universitet listda qoladi, lekin yangi oqimlarda
-                        cheklanadi.
+                        Faol bo&apos;lmagan universitet ro&apos;yxatda qoladi, lekin yangi
+                        arizalarda tanlanmaydi.
                       </p>
                     </div>
                     <Switch
+                      aria-label="Faol holat"
                       checked={formState.isActive}
                       onCheckedChange={(checked) =>
                         setFormState((current) => ({ ...current, isActive: checked }))
@@ -472,8 +481,8 @@ function EditUniversityDialogContent({
                           Universitet maydonlari
                         </h3>
                         <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                          `Universitet` yo&apos;nalishi uchun yaratilgan custom fieldlar shu yerda
-                          saqlanadi.
+                          &quot;Universitet&quot; yo&apos;nalishi uchun yaratilgan qo&apos;shimcha maydonlar shu
+                          yerda saqlanadi.
                         </p>
                       </div>
                       <div className="grid gap-4 md:grid-cols-2">
@@ -508,7 +517,7 @@ function EditUniversityDialogContent({
             <Card className="gap-0">
               <CardHeader className="border-b">
                 <CardTitle>Fakultetlar</CardTitle>
-                <CardDescription>Fakultetlar program mapping uchun ishlatiladi.</CardDescription>
+                <CardDescription>Dasturlarni fakultetlarga bog&apos;lash uchun ishlatiladi.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4 pt-6">
                 {faculties.length === 0 ? (
@@ -520,6 +529,7 @@ function EditUniversityDialogContent({
                     {faculties.map((faculty) => (
                       <div key={faculty.id} className="flex flex-col gap-2 sm:flex-row">
                         <Input
+                          aria-label={`${faculty.name}: fakultet nomi`}
                           value={facultyEdits[faculty.id] ?? faculty.name}
                           onChange={(event) =>
                             setFacultyEdits((current) => ({
@@ -544,6 +554,7 @@ function EditUniversityDialogContent({
                                 type="button"
                                 variant="ghost"
                                 className="text-destructive hover:text-destructive"
+                                aria-label={`${faculty.name}: o'chirish`}
                                 disabled={deletingFacultyId === faculty.id}
                                 onClick={() => handleFacultyDelete(faculty.id)}
                               >
@@ -562,9 +573,10 @@ function EditUniversityDialogContent({
                     <Input
                       value={newFacultyName}
                       onChange={(event) => setNewFacultyName(event.target.value)}
+                      aria-label="Yangi fakultet nomi"
                       placeholder="Yangi fakultet nomi"
                     />
-                    <Button type="button" disabled={addingFaculty} onClick={handleAddFacultyClick}>
+                    <Button type="button" disabled={addingFaculty || !newFacultyName.trim()} onClick={handleAddFacultyClick}>
                       <Plus className="mr-2 h-4 w-4" />
                       Qo&apos;shish
                     </Button>
@@ -579,8 +591,7 @@ function EditUniversityDialogContent({
                   <div className="space-y-1">
                     <CardTitle>Dasturlar</CardTitle>
                     <CardDescription>
-                      Bir xil dastur bir nechta darajaga biriktirilishi mumkin; edit oynada ular
-                      grouped ko&apos;rinishda boshqariladi.
+                      Har bir dastur uchun bir nechta daraja tanlash mumkin.
                     </CardDescription>
                   </div>
                   {canEdit ? (
@@ -638,6 +649,13 @@ function EditUniversityDialogContent({
           </div>
         </div>
 
+        {/* Aylanadigan qismdan tashqarida: pastdagi tugma bosilganda ham ko'rinadi */}
+        {formError ? (
+          <div role="alert" className="mx-4 my-3 rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:mx-5">
+            {formError}
+          </div>
+        ) : null}
+
         <DialogFooter className="border-t bg-neutral-50/90 dark:bg-neutral-950/90 px-4 py-3 backdrop-blur supports-[backdrop-filter]:bg-neutral-50 dark:bg-neutral-950/75 sm:px-5">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Yopish
@@ -654,7 +672,7 @@ function EditUniversityDialogContent({
           title={editingProgram ? 'Dasturni tahrirlash' : 'Yangi dastur'}
           description={
             editingProgram
-              ? "Dastur maydonlarini yangilang. Tanlangan darajalar alohida program row'lar sifatida transaction bilan sync qilinadi."
+              ? "Dastur maydonlarini va u mavjud bo'lgan darajalarni yangilang."
               : "Yangi dastur qo'shing va u qaysi darajalarda mavjudligini bir martada belgilang."
           }
           submitLabel={editingProgram ? 'Yangilash' : "Dastur qo'shish"}

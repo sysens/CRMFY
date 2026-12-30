@@ -1,12 +1,13 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/responses"
+import { describeCatalogValidationError, getCatalogInUseMessage } from "@/lib/server/university-catalog"
 
 const facultyUpdateSchema = z.object({
   name: z.string().trim().min(2).max(200),
@@ -21,7 +22,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = facultyUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(
+      describeCatalogValidationError(parsed.error),
+      parsed.error.flatten() as Record<string, unknown>
+    )
   }
 
   const faculty = await prisma.faculty.findFirst({
@@ -30,7 +34,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       university: { workspaceId: auth.workspace.id, id: params?.id },
     },
   })
-  if (!faculty) return notFound("Faculty not found")
+  if (!faculty) return notFound("Fakultet topilmadi")
 
   const duplicateFaculty = await prisma.faculty.findFirst({
     where: {
@@ -45,7 +49,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     select: { id: true },
   })
   if (duplicateFaculty) {
-    return badRequest("Faculty with this name already exists")
+    return badRequest("Bu nomdagi fakultet allaqachon mavjud")
   }
 
   let updated
@@ -56,7 +60,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     })
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return badRequest("Faculty with this name already exists")
+      return badRequest("Bu nomdagi fakultet allaqachon mavjud")
     }
     throw error
   }
@@ -82,11 +86,16 @@ export const DELETE = withAuth(async (_req: NextRequest, auth: AuthenticatedCont
       },
     },
   })
-  if (!faculty) return notFound("Faculty not found")
+  if (!faculty) return notFound("Fakultet topilmadi")
 
   if (faculty._count.programs > 0) {
     return badRequest("Bu fakultetga bog'langan dasturlar bor, avval dasturlarni ko'chiring yoki o'chiring")
   }
+
+  const inUse = await getCatalogInUseMessage(prisma, auth.workspace.id, "Fakultetni", {
+    facultyId: faculty.id,
+  })
+  if (inUse) return badRequest(inUse)
 
   await prisma.faculty.delete({
     where: { id: params!.facultyId },

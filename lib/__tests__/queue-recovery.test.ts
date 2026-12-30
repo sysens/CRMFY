@@ -253,6 +253,20 @@ describe("queue stale processing recovery", () => {
     expect(store.lists.get("queue:email:failed")).toHaveLength(1)
     expect(store.lists.get("dlq:email")).toHaveLength(1)
   })
+
+  it("tells the queue owner about an abandoned job, but not about a recovered one", async () => {
+    const { createQueue, requeueTimedOutProcessingJobs } = await import("@/lib/server/queue")
+    const onAbandoned = vi.fn(async () => {})
+    createQueue("owned", { onAbandoned })
+    store.lists.set("queue:owned:processing", [
+      buildJob({ data: { value: "dead" }, attempts: 3 }),
+      buildJob({ id: "job-2" }),
+    ])
+
+    await requeueTimedOutProcessingJobs("owned", 30_000)
+
+    expect(onAbandoned.mock.calls).toEqual([[{ value: "dead" }]])
+  })
 })
 
 describe("queue processing", () => {
@@ -302,7 +316,7 @@ describe("queue processing", () => {
 
     const before = Date.now()
     const processed = await processQueueOnce("retry-test", async (_data, ctx) => {
-      ctx.markStepCompleted("automations")
+      await ctx.markStepCompleted("automations")
       throw new Error("webhook failed")
     })
 
@@ -325,6 +339,23 @@ describe("queue processing", () => {
       expect(ctx.attempt).toBe(2)
     })
     expect(seen).toEqual([true])
+  })
+
+  it("re-queues a deferred job without using an attempt, even on the last one", async () => {
+    const { createQueue, JobDeferredError, processQueueOnce } = await import("@/lib/server/queue")
+    const queue = createQueue<{ value: string }>("defer-test")
+    await queue.add("job", { value: "wait" }, { maxAttempts: 1 })
+
+    const before = Date.now()
+    await processQueueOnce("defer-test", async () => {
+      throw new JobDeferredError("not yet", 1_000)
+    })
+
+    expect(store.lists.get("queue:defer-test:failed") ?? []).toHaveLength(0)
+    const delayed = store.zsets.get("queue:defer-test:delayed") ?? []
+    expect(delayed).toHaveLength(1)
+    expect(delayed[0].score).toBeGreaterThanOrEqual(before + 1_000)
+    expect(JSON.parse(delayed[0].member)).toMatchObject({ status: "pending", attempts: 0 })
   })
 
   it("moves jobs to failed + DLQ after the final attempt", async () => {
@@ -363,5 +394,55 @@ describe("queue processing", () => {
     worker.stop()
 
     expect(processed).toEqual(["wait-node"])
+  })
+
+  it.each([true, false])("close() waits for the running job and claims nothing after it (blocking: %s)", async (useBlocking) => {
+    const { createQueue, createWorker } = await import("@/lib/server/queue")
+    const name = `close-test-${useBlocking}`
+    const queue = createQueue<{ value: string }>(name)
+    await queue.add("job", { value: "first" })
+    await queue.add("job", { value: "second" })
+
+    let finishJob = () => {}
+    const jobGate = new Promise<void>((resolve) => { finishJob = resolve })
+    const started: string[] = []
+    const worker = createWorker<{ value: string }>(name, async (data) => {
+      started.push(data.value)
+      await jobGate
+    }, { useBlocking })
+    worker.start()
+    await vi.waitFor(() => expect(started).toEqual(["first"]))
+
+    let closed = false
+    const closing = worker.close().then(() => { closed = true })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(closed).toBe(false)
+
+    finishJob()
+    await closing
+    expect(store.lists.get(`queue:${name}:processing`)).toEqual([])
+    expect(started).toEqual(["first"])
+    expect(store.lists.get(`queue:${name}`)).toHaveLength(1)
+  })
+
+  it("persists completed steps while the job runs, so a killed worker does not repeat them", async () => {
+    const { createQueue, processQueueOnce } = await import("@/lib/server/queue")
+    const queue = createQueue<{ value: string }>("step-test")
+    await queue.add("job", { value: "event" })
+
+    let stored: string[] = []
+    await processQueueOnce("step-test", async (_data, ctx) => {
+      await ctx.markStepCompleted("timeline")
+      await ctx.markStepCompleted("automations")
+      stored = [...(store.lists.get("queue:step-test:processing") ?? [])]
+    })
+
+    expect(stored).toHaveLength(1)
+    expect(JSON.parse(stored[0])).toMatchObject({
+      status: "processing",
+      completedSteps: ["timeline", "automations"],
+    })
+    // The rewritten entry is the one that gets completed.
+    expect(store.lists.get("queue:step-test:processing")).toEqual([])
   })
 })

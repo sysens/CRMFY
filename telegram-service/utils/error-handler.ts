@@ -3,6 +3,8 @@ import { logger } from './logger'
 export enum TelegramErrorCode {
   AUTH_KEY_UNREGISTERED = 'AUTH_KEY_UNREGISTERED',
   SESSION_EXPIRED = 'SESSION_EXPIRED',
+  PHONE_NUMBER_INVALID = 'PHONE_NUMBER_INVALID',
+  PHONE_NUMBER_BANNED = 'PHONE_NUMBER_BANNED',
   PHONE_CODE_INVALID = 'PHONE_CODE_INVALID',
   PHONE_CODE_EXPIRED = 'PHONE_CODE_EXPIRED',
   PASSWORD_HASH_INVALID = 'PASSWORD_HASH_INVALID',
@@ -11,13 +13,33 @@ export enum TelegramErrorCode {
   FLOOD_WAIT = 'FLOOD_WAIT',
   NETWORK_ERROR = 'NETWORK_ERROR',
   CLIENT_NOT_FOUND = 'CLIENT_NOT_FOUND',
+  USER_IS_BLOCKED = 'USER_IS_BLOCKED',
+  YOU_BLOCKED_USER = 'YOU_BLOCKED_USER',
+  INPUT_USER_DEACTIVATED = 'INPUT_USER_DEACTIVATED',
+  PEER_FLOOD = 'PEER_FLOOD',
+  USER_PRIVACY_RESTRICTED = 'USER_PRIVACY_RESTRICTED',
+  PRIVACY_PREMIUM_REQUIRED = 'PRIVACY_PREMIUM_REQUIRED',
+  CHAT_WRITE_FORBIDDEN = 'CHAT_WRITE_FORBIDDEN',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
+
+/** Telegram's refusals of a message that no repeat can change. */
+const SEND_REFUSALS: ReadonlyArray<[TelegramErrorCode, string]> = [
+  [TelegramErrorCode.USER_IS_BLOCKED, 'Mijoz bu Telegram akkauntni bloklagan. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.YOU_BLOCKED_USER, 'Bu mijoz Telegramda siz tomondan bloklangan. Avval uni blokdan chiqaring.'],
+  [TelegramErrorCode.INPUT_USER_DEACTIVATED, 'Mijozning Telegram akkaunti o\'chirilgan. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.PEER_FLOOD, 'Telegram bu akkauntga yangi odamlarga yozishni cheklagan. Holatni @SpamBot orqali tekshiring.'],
+  [TelegramErrorCode.USER_PRIVACY_RESTRICTED, 'Mijozning maxfiylik sozlamalari xabarni qabul qilmaydi. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.PRIVACY_PREMIUM_REQUIRED, 'Mijoz faqat Telegram Premium egalaridan xabar oladi. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.CHAT_WRITE_FORBIDDEN, 'Telegram bu chatga yozishga ruxsat bermadi. Boshqa kanal orqali bog\'laning.'],
+]
 
 export interface SafeError {
   code: TelegramErrorCode
   message: string
   retryable: boolean
+  /** Known only for rate limits: the next attempt before that fails too. */
+  waitSeconds?: number
 }
 
 interface ToSafeErrorOptions {
@@ -33,7 +55,7 @@ export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): S
   let safeError: SafeError
   
   // Auth errors
-  if (errorMessage.includes('AUTH_KEY_UNREGISTERED')) {
+  if (isDeadSessionError(errorMessage)) {
     safeError = {
       code: TelegramErrorCode.AUTH_KEY_UNREGISTERED,
       message: 'Telegram sessiyasi yaroqsiz. Qaytadan ulanish kerak.',
@@ -106,19 +128,59 @@ export function toSafeError(error: unknown, options: ToSafeErrorOptions = {}): S
     return safeError
   }
 
-  // Rate limiting
-  if (errorMessage.includes('FLOOD_WAIT')) {
-    const match = errorMessage.match(/FLOOD_WAIT_(\d+)/)
-    const seconds = match ? parseInt(match[1]) : 60
+  if (errorMessage.includes('PHONE_NUMBER_INVALID')) {
     safeError = {
-      code: TelegramErrorCode.FLOOD_WAIT,
-      message: `Juda ko'p so'rov. ${seconds} soniyadan keyin qayta urinib ko'ring.`,
-      retryable: true,
+      code: TelegramErrorCode.PHONE_NUMBER_INVALID,
+      message: 'Telefon raqami noto\'g\'ri. Uni davlat kodi bilan kiriting.',
+      retryable: false,
     }
     logSafeError(error, safeError, shouldLog)
     return safeError
   }
-  
+
+  if (errorMessage.includes('PHONE_NUMBER_BANNED')) {
+    safeError = {
+      code: TelegramErrorCode.PHONE_NUMBER_BANNED,
+      message: 'Telegram bu raqamni bloklagan. Boshqa raqamni ulang.',
+      retryable: false,
+    }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
+  const refusal = SEND_REFUSALS.find(([code]) => errorMessage.includes(code))
+  if (refusal) {
+    safeError = { code: refusal[0], message: refusal[1], retryable: false }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
+  // Rate limiting. GramJS words a flood wait as "A wait of N seconds is required" and keeps N in `seconds`.
+  const waitSeconds =
+    error instanceof Error && 'seconds' in error && typeof error.seconds === 'number' ? error.seconds : undefined
+
+  if (errorMessage.includes('TOO_MANY_REQUESTS') || errorMessage.includes('PHONE_NUMBER_FLOOD')) {
+    safeError = {
+      code: TelegramErrorCode.FLOOD_WAIT,
+      message: 'Bu raqamga kod yaqinda so\'ralgan. Birozdan keyin qayta urinib ko\'ring.',
+      retryable: true,
+      waitSeconds,
+    }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
+  if (waitSeconds !== undefined) {
+    safeError = {
+      code: TelegramErrorCode.FLOOD_WAIT,
+      message: `Juda ko'p so'rov. ${waitSeconds} soniyadan keyin qayta urinib ko'ring.`,
+      retryable: true,
+      waitSeconds,
+    }
+    logSafeError(error, safeError, shouldLog)
+    return safeError
+  }
+
   // Network errors
   if (errorMessage.includes('ETIMEDOUT') || errorMessage.includes('ECONNREFUSED') || errorMessage.includes('ENOTFOUND')) {
     safeError = {
@@ -173,15 +235,18 @@ export function isRetryableError(error: unknown): boolean {
   return safeError.retryable
 }
 
+function isDeadSessionError(errorMessage: string): boolean {
+  // \b: INPUT_USER_DEACTIVATED is about the recipient, not about this account.
+  return /AUTH_KEY|Session not authorized|SESSION_REVOKED|SESSION_EXPIRED|\bUSER_DEACTIVATED/.test(errorMessage)
+}
+
 /**
  * Check if error is auth-related
  */
 export function isAuthError(error: unknown): boolean {
   const errorMessage = error instanceof Error ? error.message : String(error)
   return (
-    errorMessage.includes('AUTH_KEY') ||
-    errorMessage.includes('Session not authorized') ||
-    errorMessage.includes('SESSION_REVOKED') ||
+    isDeadSessionError(errorMessage) ||
     errorMessage.includes('SESSION_PASSWORD') ||
     errorMessage.includes('PHONE_CODE') ||
     errorMessage.includes('PASSWORD_HASH')

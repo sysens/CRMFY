@@ -47,10 +47,11 @@ export async function GET(req: NextRequest) {
       { headers }
     )
   } catch (error) {
+    // `authenticated: false` faqat sessiya yo'qligi aniq bo'lganda qaytadi, aks holda client login sahifasiga haydaydi
     logger.error({ err: error }, 'Session check error')
     return NextResponse.json(
-      { authenticated: false },
-      { headers }
+      { error: "Sessiyani tekshirib bo'lmadi" },
+      { status: 503, headers }
     )
   }
 }

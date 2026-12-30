@@ -40,7 +40,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten().fieldErrors as Record<string, string[]>)
+    return badRequest(
+      "Xizmat yo'nalishi nomi 2 tadan 80 tagacha belgidan iborat bo'lishi kerak",
+      parsed.error.flatten().fieldErrors as Record<string, string[]>
+    )
   }
 
   try {
@@ -48,7 +51,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return jsonSuccess({ serviceType: result.serviceType }, result.created ? 201 : 200)
   } catch (error) {
     if (error instanceof Error && error.message === "invalid_service_type_name") {
-      return badRequest("Service type name is invalid")
+      return badRequest("Xizmat yo'nalishi nomida kamida bitta harf yoki raqam bo'lishi kerak")
     }
     throw error
   }

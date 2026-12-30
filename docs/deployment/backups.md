@@ -87,4 +87,4 @@ Drill natijasini (sana, backup yoshi, tiklash vaqti, muammolar) qayd qiling.
 2. Joriy (buzilgan) DB'dan ham `pg_dump` oling — forensics uchun.
 3. Yangi bo'sh DB'ga `pg_restore` qiling (yuqoridagi 1–3 qadamlar), so'ng `DATABASE_URL`/`DIRECT_URL` ni unga yo'naltiring.
 4. `crmfy-migrate` ni ishga tushiring (backup'dan keyingi migratsiyalar qo'llanadi), keyin qolgan servislar.
-5. Redis'dagi sessiyalar/queue'lar DB bilan mos kelmasligi mumkin — kerak bo'lsa `bun run clear-cache`.
+5. Redis'dagi sessiyalar/queue'lar DB bilan mos kelmasligi mumkin — kerak bo'lsa `bun run clear-cache --flush-everything --yes` (barcha navbat va sessiyalarni ham o'chiradi; `--yes` ning o'zi faqat keshni tozalaydi).

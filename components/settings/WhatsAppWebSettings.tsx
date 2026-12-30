@@ -1,8 +1,9 @@
 "use client"
 
-import { useState, useEffect, useRef } from "react"
+import { useCallback, useState, useEffect, useRef } from "react"
 import { MessageCircle, Loader2, RefreshCw } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { WhatsAppCard } from "@/components/ui/integration-card"
 import {
   Dialog,
@@ -14,79 +15,108 @@ import {
 } from "@/components/ui/dialog"
 import QRCode from "qrcode"
 import Image from "next/image"
+import { toast } from "sonner"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
 interface WhatsAppStatus {
   connected: boolean
-  phoneNumber?: string
-  name?: string
-  connectedAt?: string
+  status?: string
+  account?: { phoneNumber?: string; connectedName?: string } | null
 }
 
+const QR_FAILED_MESSAGE = "QR kod olinmadi, qayta urinib ko'ring"
+
 export function WhatsAppWebSettings() {
+  const { confirmAsync } = useConfirmDialog()
   const [status, setStatus] = useState<WhatsAppStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
   const [qrCode, setQrCode] = useState<string | null>(null)
+  const [qrError, setQrError] = useState<string | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
   const pollRef = useRef<NodeJS.Timeout | null>(null)
+  const shownQrRef = useRef<string | null>(null)
 
-  useEffect(() => {
-    fetchStatus()
-    return () => {
-      if (pollRef.current) clearInterval(pollRef.current)
-    }
+  const showQrCode = useCallback(async (code: string) => {
+    if (code === shownQrRef.current) return
+    shownQrRef.current = code
+    setQrCode(await QRCode.toDataURL(code, { width: 256, margin: 2 }))
   }, [])
 
-  const fetchStatus = async () => {
-    try {
-      const res = await fetch("/api/integrations/whatsapp-web/status")
+  const fetchStatus = useCallback(() =>
+    fetch("/api/integrations/whatsapp-web/status").then(async (res) => {
       if (res.ok) {
         const data = await res.json()
         setStatus(data)
         if (data.connected) {
           setQrCode(null)
           setModalOpen(false)
-          if (pollRef.current) clearInterval(pollRef.current)
+        }
+        // WhatsApp QR kodni har 20-60 soniyada almashtiradi, eskisini telefon qabul qilmaydi.
+        if (data.qrCode) await showQrCode(data.qrCode)
+        if (data.status === "disconnected") {
+          setQrError(shownQrRef.current ? "QR muddati tugadi, yangilang" : QR_FAILED_MESSAGE)
+          setQrCode(null)
+        }
+        if ((data.connected || data.status === "disconnected") && pollRef.current) {
+          clearInterval(pollRef.current)
         }
       }
-    } catch (error) {
+    }).catch((error: unknown) => {
       console.error("Failed to fetch WhatsApp status:", error)
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }
+    }), [showQrCode])
 
-  const startPolling = () => {
+  const startPolling = useCallback(() => {
     if (pollRef.current) clearInterval(pollRef.current)
     pollRef.current = setInterval(fetchStatus, 3000)
-  }
+  }, [fetchStatus])
+
+  useEffect(() => {
+    void fetchStatus()
+    return () => {
+      if (pollRef.current) clearInterval(pollRef.current)
+    }
+  }, [fetchStatus])
 
   const handleConnectQR = async () => {
     setConnecting(true)
     setQrCode(null)
+    setQrError(null)
+    shownQrRef.current = null
     try {
       const connectRes = await fetchWithCsrf("/api/integrations/whatsapp-web/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       })
+      const connectData = await connectRes.json().catch(() => ({}))
       if (!connectRes.ok) {
-        const err = await connectRes.json()
-        console.error("Failed to start connection:", err)
+        toast.error(connectData.error || "WhatsApp'ga ulanib bo'lmadi")
+        setModalOpen(false)
         setConnecting(false)
         return
       }
       startPolling()
+      if (connectData.resumed) {
+        // Telefon hali bog'langan: QR kerak emas, holat polling orqali yangilanadi.
+        toast.success(connectData.message)
+        setModalOpen(false)
+        setConnecting(false)
+        await fetchStatus()
+        return
+      }
+      // Boshqa hollarda oyna allaqachon ochilgan; so'rov paytida yopilgan bo'lsa, qayta ochmaymiz.
+      if (isPaired) setModalOpen(true)
       for (let i = 0; i < 60; i++) {
         await new Promise(r => setTimeout(r, 1000))
         const qrRes = await fetch("/api/integrations/whatsapp-web/qr")
         if (qrRes.ok) {
           const data = await qrRes.json()
           if (data.qrCode) {
-            const qrDataUrl = await QRCode.toDataURL(data.qrCode, { width: 256, margin: 2 })
-            setQrCode(qrDataUrl)
+            await showQrCode(data.qrCode)
             setConnecting(false)
             return
           }
@@ -96,26 +126,40 @@ export function WhatsAppWebSettings() {
             setConnecting(false)
             return
           }
+          if (data.status === "disconnected") break
         }
       }
+      setQrError(QR_FAILED_MESSAGE)
       setConnecting(false)
     } catch (error) {
       console.error("Failed to get QR code:", error)
+      setQrError(QR_FAILED_MESSAGE)
       setConnecting(false)
     }
   }
 
   const handleDisconnect = async () => {
+    const confirmed = await confirmAsync({
+      title: "WhatsApp'ni uzish",
+      message: "WhatsApp'ni uzmoqchimisiz? Qayta ulash uchun QR kodni yana skanerlash kerak bo'ladi.",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
     setDisconnecting(true)
     try {
       const res = await fetchWithCsrf("/api/integrations/whatsapp-web/disconnect", { method: "POST" })
-      if (res.ok) {
-        setStatus({ connected: false })
-        setQrCode(null)
-        setModalOpen(false)
+      if (!res.ok) {
+        toast.error("WhatsApp'ni uzib bo'lmadi. Qayta urinib ko'ring.")
+        return
       }
+      setStatus({ connected: false })
+      setQrCode(null)
+      setModalOpen(false)
     } catch (error) {
       console.error("Failed to disconnect WhatsApp:", error)
+      toast.error("WhatsApp'ni uzib bo'lmadi. Qayta urinib ko'ring.")
     } finally {
       setDisconnecting(false)
     }
@@ -128,12 +172,25 @@ export function WhatsAppWebSettings() {
   }
 
   const isConnected = status?.connected
+  // Raqam QR'dan keyin saqlanadi va faqat uzilganda o'chadi, ya'ni telefon hali bog'langan.
+  const isPaired =
+    !isConnected && status?.status !== 'disconnected' && Boolean(status?.account?.phoneNumber)
+
+  // Server o'zi qayta ulanadi: sahifa shu holatda ochilsa ham natija yangilanib tursin.
+  useEffect(() => {
+    if (isPaired) startPolling()
+  }, [isPaired, startPolling])
+
   const whatsappDescription = isConnected
-    ? (status?.phoneNumber || status?.name || 'Ulangan')
-    : 'QR kod orqali ulang'
+    ? (status?.account?.phoneNumber || status?.account?.connectedName || 'Ulangan')
+    : status?.status === 'service_unavailable'
+      ? 'Xizmat ishlamayapti'
+      : isPaired
+        ? (status?.status === 'error' ? 'Ulanishda xatolik' : 'Qayta ulanmoqda...')
+        : 'QR kod orqali ulang'
 
   const openQRModal = () => {
-    setModalOpen(true)
+    if (!isPaired) setModalOpen(true)
     handleConnectQR()
   }
 
@@ -145,9 +202,9 @@ export function WhatsAppWebSettings() {
         description={whatsappDescription}
         status={isConnected ? "online" : "offline"}
         loading={loading}
-        onDisconnect={isConnected ? handleDisconnect : undefined}
+        onDisconnect={isConnected || isPaired ? handleDisconnect : undefined}
         onAction={!isConnected ? openQRModal : undefined}
-        actionLabel="Ulash"
+        actionLabel={isPaired ? "Qayta ulash" : "Ulash"}
         actionDisabled={connecting}
         disconnectDisabled={disconnecting}
       />
@@ -172,6 +229,13 @@ export function WhatsAppWebSettings() {
                 width={180}
                 height={180}
               />
+            ) : qrError && !connecting ? (
+              <p
+                role="alert"
+                className="flex h-[180px] w-45 items-center justify-center rounded-lg border border-border p-3 text-center text-sm text-destructive"
+              >
+                {qrError}
+              </p>
             ) : (
               <div className="flex h-[180px] w-45 items-center justify-center rounded-lg border border-border bg-neutral-200/30 dark:bg-neutral-800/30">
                 <Loader2 className="h-8 w-8 animate-spin text-green-500" />

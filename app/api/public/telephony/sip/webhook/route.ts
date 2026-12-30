@@ -13,12 +13,17 @@ const webhookSchema = z.object({
   accountId: z.string().min(1).max(100),
   eventId: z.string().min(1).max(200),
   type: z.enum(["call.inbound", "call.outbound", "call.missed", "call.answered", "call.completed"]),
+  // call.answered/call.completed yo'nalishni bildirmaydi; berilmasa kiruvchi deb olinadi
+  direction: z.enum(["in", "out"]).optional(),
   externalCallId: z.string().min(1).max(200),
   phoneNumber: z.string().min(1).max(64),
   dealId: z.string().min(1).max(100).optional(),
   conversationId: z.string().min(1).optional(),
   durationSeconds: z.number().int().nonnegative().optional(),
-  occurredAt: z.string().datetime().optional(),
+  // ATS vaqtni soniyasiz ham yuborishi mumkin (zod 4 da .datetime() buni rad etadi)
+  occurredAt: z.string().datetime().or(z.string().datetime({ precision: -1 })).optional(),
+  // Yaroqsiz havola qo'ng'iroqning o'zini yo'qotmasin: u shunchaki tashlab yuboriladi.
+  recordingUrl: z.string().url().max(2048).optional().catch(undefined),
 })
 
 function getBearerSecret(req: NextRequest): string | null {

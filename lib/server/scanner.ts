@@ -26,42 +26,41 @@ async function scanWithClamd(buffer: Buffer, host: string, port: number): Promis
     const responseChunks: Buffer[] = []
     let settled = false
 
-    const finish = (result: { safe: boolean; error?: string }, close = true) => {
-      if (settled) return
-      settled = true
-      if (close) {
-        socket.destroy()
-      }
-      resolve(result)
-    }
-
-    socket.setTimeout(getClamAvScanTimeoutMs(), () => {
+    const finish = (result: { safe: boolean; error?: string } | Error) => {
       if (settled) return
       settled = true
       socket.destroy()
-      reject(new Error("ClamAV scan timeout"))
-    })
+      if (result instanceof Error) {
+        reject(result)
+      } else {
+        resolve(result)
+      }
+    }
+
+    // Virus nomida ham "OK" uchraydi, shuning uchun faqat javob oxiridagi hukm o'qiladi
+    const finishWithVerdict = () => {
+      const response = Buffer.concat(responseChunks).toString("utf8").replace(/\0/g, "").trim()
+      if (/\bFOUND$/.test(response)) {
+        finish({ safe: false, error: "Faylda virus aniqlandi!" })
+      } else if (/: OK$/.test(response)) {
+        finish({ safe: true })
+      } else {
+        finish(new Error(`ClamAV returned no verdict: ${response || "connection closed"}`))
+      }
+    }
+
+    socket.setTimeout(getClamAvScanTimeoutMs(), () => finish(new Error("ClamAV scan timeout")))
 
     socket.on("data", (chunk) => {
       const bufferChunk = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
       responseChunks.push(bufferChunk)
-      const response = Buffer.concat(responseChunks).toString("utf8").trim()
-      if (response.length === 0) return
-      if (response.includes("OK")) {
-        finish({ safe: true })
-        return
-      }
-      if (response.includes("FOUND")) {
-        finish({ safe: false, error: "Faylda virus aniqlandi!" })
-        return
-      }
+      // "z" bilan yuborilgan buyruqqa clamd javobi NUL bilan tugaydi
+      if (bufferChunk.includes(0)) finishWithVerdict()
     })
 
-    socket.on("error", (err) => {
-      if (settled) return
-      settled = true
-      reject(err)
-    })
+    socket.on("end", finishWithVerdict)
+    socket.on("close", finishWithVerdict)
+    socket.on("error", finish)
 
     socket.connect(port, host, () => {
       socket.write("zINSTREAM\0")
@@ -137,7 +136,7 @@ export async function scanFile(buffer: Buffer, _filename: string): Promise<{ saf
     }
   }
 
-  if (process.env.NODE_ENV === "production" && !hasLoggedStrictFallbackWarning) {
+  if (!clamavUrl && process.env.NODE_ENV === "production" && !hasLoggedStrictFallbackWarning) {
     hasLoggedStrictFallbackWarning = true
     logger.warn(
       "CLAMAV_URL topilmadi. Uploadlar vaqtincha strict file-type tekshiruvi bilan qabul qilinmoqda"

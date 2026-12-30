@@ -19,13 +19,16 @@ function normalizeUserAgent(userAgent: string): string {
 }
 
 function normalizeIpPrefix(ipAddress: string): string | null {
-  const normalized = ipAddress.trim()
+  const normalized = ipAddress.trim().replace(/^::ffff:(?=\d+\.)/i, "")
   if (!normalized || normalized === "unknown") {
     return null
   }
 
   if (normalized.includes(":")) {
-    return normalized.split(":").slice(0, 4).join(":")
+    // "::" qisqartirilgan nol guruhlarni bildiradi: 2001:db8::1 -> 2001:db8:0:0
+    const [head, tail] = normalized.split("::").map((part) => (part ? part.split(":") : []))
+    const zeros = tail ? Array<string>(Math.max(0, 8 - head.length - tail.length)).fill("0") : []
+    return [...head, ...zeros, ...(tail ?? [])].slice(0, 4).join(":")
   }
 
   const octets = normalized.split(".")

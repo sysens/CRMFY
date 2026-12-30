@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client"
 
+import { createPgAdapter } from "../lib/server/db/adapter"
+
 type Counts = {
   workspaces: number
   users: number
@@ -26,13 +28,7 @@ function getRequiredEnv(name: string, fallbackName?: string): string {
 }
 
 async function readCounts(databaseUrl: string): Promise<Counts> {
-  const prisma = new PrismaClient({
-    datasources: {
-      db: {
-        url: databaseUrl,
-      },
-    },
-  })
+  const prisma = new PrismaClient({ adapter: createPgAdapter(databaseUrl) })
 
   try {
     const [

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import useSWR from 'swr'
 import { TiltCard } from '@/components/tilt-card'
+import { Button } from '@/components/ui/button'
+import { formatUzDate } from '@/lib/shared/uz-date'
 import { DashboardSalaryModal, type SalarySnapshot } from './DashboardSalaryModal'
 
 interface DashboardSalaryCardProps {
@@ -55,7 +57,7 @@ function formatAmount(cents: number, currency: string): string {
 
 export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProps) {
   const [open, setOpen] = useState(false)
-  const { data, isLoading, mutate } = useSWR<SalarySnapshot>('/api/salary/me', salaryFetcher, {
+  const { data, error, isLoading, isValidating, mutate } = useSWR<SalarySnapshot>('/api/salary/me', salaryFetcher, {
     revalidateOnFocus: false,
     refreshInterval: 60_000,
   })
@@ -71,6 +73,21 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
   const currency = data?.currency ?? 'UZS'
   const displayAmountCents = data?.netCurrentCents ?? 0
 
+  if (error && !data) {
+    return (
+      <section
+        role="alert"
+        className="flex w-full flex-col items-start gap-3 rounded-[28px] border border-border/70 bg-neutral-50/85 p-4 text-sm shadow-sm xl:w-105 xl:shrink-0 dark:bg-neutral-900/65"
+      >
+        <p className="font-semibold text-neutral-950 dark:text-neutral-50">Oylik maosh</p>
+        <p className="text-destructive">Oylik ma&apos;lumotini yuklab bo&apos;lmadi.</p>
+        <Button type="button" variant="outline" size="sm" disabled={isValidating} onClick={() => void mutate()}>
+          Qayta urinish
+        </Button>
+      </section>
+    )
+  }
+
   return (
     <>
       <section className="flex h-65 w-full flex-col rounded-[28px] border border-border/70 xl:w-105 xl:shrink-0 bg-neutral-50/85 dark:bg-neutral-900/65 p-4 shadow-sm">
@@ -79,7 +96,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
           <button
             type="button"
             onClick={handleOpen}
-            className="block w-full appearance-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 focus-visible:ring-offset-2 rounded-2xl"
+            className="block w-full appearance-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
             aria-label="Oylik maosh tafsilotlarini ochish"
           >
             <TiltCard
@@ -99,7 +116,7 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
               <div className="flex items-center gap-4">
                 <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-linear-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
                 <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
-                  {isLoading ? '...' : formatAmount(displayAmountCents, currency)}
+                  {isLoading ? '...' : data?.configured ? formatAmount(displayAmountCents, currency) : 'Belgilanmagan'}
                 </p>
               </div>
 
@@ -109,13 +126,13 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
                     {userDisplayName}
                   </p>
                   <p className="mt-1 font-mono text-sm font-semibold tabular-nums tracking-tight">
-                    {new Date().toLocaleDateString('uz-UZ', { day: '2-digit', month: '2-digit', year: 'numeric' })}
+                    {formatUzDate(new Date(), { year: true })}
                   </p>
                 </div>
                 <div className="text-right">
                   <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Asosiy</p>
                   <p className="font-mono text-sm font-semibold tabular-nums">
-                    {data ? formatAmount(data.baseMonthlyCents, currency) : '—'}
+                    {data?.configured ? formatAmount(data.baseMonthlyCents, currency) : '—'}
                   </p>
                 </div>
               </div>

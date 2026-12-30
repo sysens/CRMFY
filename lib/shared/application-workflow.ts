@@ -81,6 +81,45 @@ export function getApplicationWorkflowStageIndex(status: ApplicationStatusValue)
   return index >= 0 ? index : 0
 }
 
+type ApplicationStatusDates = {
+  submittedAt: Date | null
+  acceptedAt: Date | null
+  rejectedAt: Date | null
+}
+
+const BEFORE_SUBMISSION: readonly ApplicationStatusValue[] = [
+  ApplicationStatus.PREPARING,
+  ApplicationStatus.DOCUMENTS_COLLECTING,
+]
+
+/**
+ * Holat o'zgarganda sanalar ham unga moslanadi: xato ko'chirishdan qolgan sana keyingi haqiqiy sana o'rnini egallamasin.
+ * Bekor qilish tarixni o'chirmaydi.
+ */
+export function getApplicationStatusDates(
+  existing: ApplicationStatusDates & { status: ApplicationStatusValue },
+  nextStatus: ApplicationStatusValue,
+  now: Date
+): Partial<ApplicationStatusDates> {
+  if (nextStatus === existing.status || nextStatus === ApplicationStatus.CANCELLED) return {}
+
+  let { submittedAt, acceptedAt } = existing
+  if (BEFORE_SUBMISSION.includes(nextStatus)) {
+    submittedAt = null
+  } else if (nextStatus === ApplicationStatus.SUBMITTED && (!submittedAt || BEFORE_SUBMISSION.includes(existing.status))) {
+    submittedAt = now
+  }
+
+  if (nextStatus === ApplicationStatus.ACCEPTED) {
+    const returning = existing.status === ApplicationStatus.ENROLLED || existing.status === ApplicationStatus.CANCELLED
+    acceptedAt = returning && acceptedAt ? acceptedAt : now
+  } else if (nextStatus !== ApplicationStatus.ENROLLED) {
+    acceptedAt = null
+  }
+
+  return { submittedAt, acceptedAt, rejectedAt: nextStatus === ApplicationStatus.REJECTED ? now : null }
+}
+
 export function getApplicationWorkflowStatusByIndex(index: number): ApplicationStatusValue {
   if (index < 0) {
     return APPLICATION_WORKFLOW_STAGE_DEFINITIONS[0].status

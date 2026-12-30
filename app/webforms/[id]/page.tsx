@@ -1,6 +1,6 @@
 'use client'
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Script from 'next/script'
 
@@ -28,7 +28,30 @@ type WebformResponse = {
 
 type SubmissionResponse = {
   success?: boolean
+  successRedirectUrl?: string | null
   error?: string
+}
+
+/** API xatolari inglizcha qaytadi — mijozga o'zbekcha matn ko'rsatiladi. */
+function getSubmitErrorMessage(
+  status: number,
+  error: string | undefined,
+  fields: WebformField[],
+  values: Record<string, string>
+): string {
+  if (status === 429) return "Juda ko'p urinish bo'ldi. 10 daqiqadan keyin qayta urinib ko'ring."
+  if (status === 404) return "Forma topilmadi yoki o'chirilgan"
+  if (status === 503) return "Forma vaqtincha ishlamayapti. Keyinroq urinib ko'ring."
+  if (error === 'Human verification failed') return "Robot emasligingiz tasdiqlanmadi. Iltimos, qayta urinib ko'ring."
+  if (error === 'Invalid phone number') return "Telefon raqamini to'liq kiriting. Masalan: +998 90 123 45 67"
+
+  // Brauzer faqat probel kiritilgan majburiy maydonni o'tkazib yuboradi, server esa rad etadi
+  const missing = fields.filter((field) => field.required && !values[field.key]?.trim())
+  if (status === 400 && missing.length > 0) {
+    return `Quyidagi maydonlarni to'ldiring: ${missing.map((field) => field.label).join(', ')}`
+  }
+
+  return "Yuborishda xatolik yuz berdi. Qayta urinib ko'ring."
 }
 
 interface TurnstileRenderOptions {
@@ -59,13 +82,13 @@ export default function PublicWebformPage() {
   const [turnstileSiteKey, setTurnstileSiteKey] = useState<string | null>(null)
   const [turnstileScriptReady, setTurnstileScriptReady] = useState(false)
   const [turnstileToken, setTurnstileToken] = useState('')
-  const [turnstileWidgetId, setTurnstileWidgetId] = useState<string | null>(null)
+  const turnstileWidgetIdRef = useRef<string | null>(null)
   const [submissionToken, setSubmissionToken] = useState<string>("")
   const [values, setValues] = useState<Record<string, string>>({})
   const [honeypotValue, setHoneypotValue] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(Boolean(formId))
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(formId ? null : "Forma identifikatori topilmadi")
   const [success, setSuccess] = useState<string | null>(null)
 
   const refreshSubmissionContext = useCallback(async (): Promise<WebformResponse> => {
@@ -75,8 +98,11 @@ export default function PublicWebformPage() {
     })
     const payload = (await response.json().catch(() => ({}))) as WebformResponse
 
+    if (response.status === 404) {
+      return {}
+    }
     if (!response.ok) {
-      throw new Error(payload.error ?? 'Forma topilmadi')
+      throw new Error(payload.error ?? 'Webform request failed')
     }
 
     setTurnstileRequired(Boolean(payload.verification?.turnstileRequired))
@@ -86,6 +112,8 @@ export default function PublicWebformPage() {
   }, [formId])
 
   useEffect(() => {
+    if (!formId) return
+
     let active = true
 
     async function loadWebform() {
@@ -97,7 +125,7 @@ export default function PublicWebformPage() {
         }
 
         if (!payload.webform) {
-          setError(payload.error ?? 'Forma topilmadi')
+          setError("Forma topilmadi yoki o'chirilgan")
           return
         }
 
@@ -116,14 +144,6 @@ export default function PublicWebformPage() {
       }
     }
 
-    if (!formId) {
-      setLoading(false)
-      setError("Forma identifikatori topilmadi")
-      return () => {
-        active = false
-      }
-    }
-
     void loadWebform()
 
     return () => {
@@ -139,11 +159,11 @@ export default function PublicWebformPage() {
     }
 
     const widgetContainer = document.getElementById('webform-turnstile')
-    if (!widgetContainer || turnstileWidgetId || !window.turnstile) {
+    if (!widgetContainer || turnstileWidgetIdRef.current || !window.turnstile) {
       return
     }
 
-    const widgetId = window.turnstile.render(widgetContainer, {
+    turnstileWidgetIdRef.current = window.turnstile.render(widgetContainer, {
       sitekey: turnstileSiteKey,
       action: 'webform_submit',
       cData: formId,
@@ -151,9 +171,16 @@ export default function PublicWebformPage() {
       'expired-callback': () => setTurnstileToken(''),
       'error-callback': () => setTurnstileToken(''),
     })
+  }, [formId, turnstileRequired, turnstileScriptReady, turnstileSiteKey])
 
-    setTurnstileWidgetId(widgetId)
-  }, [formId, turnstileRequired, turnstileScriptReady, turnstileSiteKey, turnstileWidgetId])
+  /** Yuborish tokeni va Turnstile javobi bir martalik — har urinishdan keyin ikkalasi yangilanadi. */
+  async function renewSubmission(): Promise<boolean> {
+    setTurnstileToken('')
+    if (turnstileWidgetIdRef.current && window.turnstile) {
+      window.turnstile.reset(turnstileWidgetIdRef.current)
+    }
+    return refreshSubmissionContext().then(() => true, () => false)
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -163,7 +190,7 @@ export default function PublicWebformPage() {
 
     if (turnstileRequired && !turnstileToken) {
       setSubmitting(false)
-      setError('Human verification kerak')
+      setError('Robot emasligingizni tasdiqlang')
       return
     }
 
@@ -184,29 +211,29 @@ export default function PublicWebformPage() {
       const payload = (await response.json().catch(() => ({}))) as SubmissionResponse
 
       if (!response.ok || !payload.success) {
-        if (payload.error === 'Invalid submission token') {
-          try {
-            await refreshSubmissionContext()
-            setError("Yuborish tokeni yangilandi. Iltimos, qayta yuboring.")
-          } catch {
-            setError("Yuborish tokeni yangilanmadi. Sahifani qayta yuklang.")
-          }
-          return
-        }
-        setError(payload.error ?? "Yuborishda xatolik yuz berdi")
+        const renewed = await renewSubmission()
+        setError(
+          payload.error !== 'Invalid submission token'
+            ? getSubmitErrorMessage(response.status, payload.error, fields, values)
+            : renewed
+              ? "Yuborish tokeni yangilandi. Iltimos, qayta yuboring."
+              : "Yuborish tokeni yangilanmadi. Sahifani qayta yuklang."
+        )
         return
       }
 
       setSuccess('Rahmat. So‘rovingiz yuborildi.')
       setValues({})
       setHoneypotValue('')
-      setTurnstileToken('')
-      void refreshSubmissionContext().catch(() => null)
-      if (turnstileWidgetId && window.turnstile) {
-        window.turnstile.reset(turnstileWidgetId)
+      if (payload.successRedirectUrl) {
+        window.location.assign(payload.successRedirectUrl)
+        return
       }
+      void renewSubmission()
     } catch {
       setError("Tarmoq xatosi yuz berdi")
+      // So'rov serverga yetib borgan bo'lishi mumkin — u holda eski token ishlatib bo'lingan
+      await renewSubmission()
     } finally {
       setSubmitting(false)
     }
@@ -225,7 +252,7 @@ export default function PublicWebformPage() {
         <section className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 shadow-sm">
           <header className="border-b px-6 py-5">
             <h1 className="text-xl font-semibold">
-              {loading ? 'Forma yuklanmoqda...' : webform?.name ?? 'Webform'}
+              {loading ? 'Forma yuklanmoqda...' : webform?.name ?? 'Veb-forma'}
             </h1>
             <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
               Ma&apos;lumotlarni to&apos;ldiring va yuboring.
@@ -234,13 +261,13 @@ export default function PublicWebformPage() {
 
           <div className="px-6 py-5">
             {error ? (
-              <div className="mb-4 rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <div role="alert" className="mb-4 rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                 {error}
               </div>
             ) : null}
 
             {success ? (
-              <div className="mb-4 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
+              <div role="status" className="mb-4 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300">
                 {success}
               </div>
             ) : null}
@@ -313,14 +340,14 @@ export default function PublicWebformPage() {
 
                 {turnstileRequired ? (
                   <div className="space-y-2">
-                    <label className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
-                      Human verification
-                    </label>
+                    <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
+                      Robot emasligingizni tasdiqlang
+                    </p>
                     {turnstileSiteKey ? (
                       <div id="webform-turnstile" className="min-h-16 rounded-md border bg-neutral-50 dark:bg-neutral-950 p-2" />
                     ) : (
                       <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                        Human verification sozlanmagan
+                        Robotdan himoya sozlanmagan
                       </div>
                     )}
                   </div>

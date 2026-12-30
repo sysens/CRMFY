@@ -5,6 +5,7 @@ import { Providers } from '@/components/Providers'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
 import { extractRequestContext } from '@/lib/server/auth/request-context'
+import { redirectToLogin } from './_lib/dashboard-permissions'
 
 export const metadata: Metadata = {
   robots: {
@@ -53,7 +54,7 @@ export default async function DashboardLayout({
   
   if (!auth) {
     // Cookie faqat Route Handler yoki Server Action'da o'zgartiriladi; shu yerda faqat redirect
-    redirect('/login')
+    redirectToLogin(await headers())
   }
 
   if (!auth.workspace) {
@@ -62,7 +63,12 @@ export default async function DashboardLayout({
 
   return (
     <Providers>
-      <DashboardShell user={auth.user} workspace={auth.workspace}>
+      <DashboardShell
+        user={auth.user}
+        workspace={auth.workspace}
+        // Bu cookie'ni SidebarProvider yozadi (components/animate-ui/components/radix/sidebar.tsx)
+        defaultSidebarOpen={(await cookies()).get('sidebar_state')?.value === 'true'}
+      >
         {children}
       </DashboardShell>
     </Providers>

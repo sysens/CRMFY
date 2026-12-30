@@ -3,12 +3,18 @@ import { z } from "zod"
 import { CustomFieldEntityType } from "@/lib/shared/prisma-enums"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import {
   getCustomFieldValidationMessage,
 } from "@/lib/server/custom-fields"
 import {
   getEntityPreferenceErrorMessage,
 } from "@/lib/server/entity-preferences"
+import {
+  conversationErrorResponse,
+  conversationErrorText,
+  INVALID_CONVERSATION_INPUT,
+} from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import { conversationEntityService } from "@/lib/server/services/conversation-entity.service"
@@ -17,7 +23,7 @@ interface RouteParams {
   id: string
 }
 
-const leadStatusSchema = z.enum(['NEW', 'CONTACTED', 'QUALIFIED', 'JUNK'])
+const leadStatusSchema = z.enum(['NEW', 'CONTACTED', 'JUNK'])
 
 const createLeadSchema = z.object({
   contactName: z.string().min(1).optional(),
@@ -25,7 +31,7 @@ const createLeadSchema = z.object({
   lastName: z.string().trim().min(1).optional(),
   username: z.string().trim().min(1).optional(),
   contactAge: z.number().int().min(1).max(120).optional(),
-  dealTitle: z.string().min(1).optional(),
+  dealTitle: z.string().trim().min(1).optional(),
   entityType: z.enum(['lead', 'deal']).default('deal'),
   serviceTypeId: z.string().trim().min(1).optional().nullable(),
   leadStatus: leadStatusSchema.optional(),
@@ -45,7 +51,7 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
 
   const parsed = createLeadSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: INVALID_CONVERSATION_INPUT, issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const {
@@ -78,7 +84,7 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
 
   // Validate required fields based on entity type
   if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
-    return NextResponse.json({ error: "dealTitle, pipelineId, and stageId are required for deal creation" }, { status: 400 })
+    return NextResponse.json({ error: "Bitim nomi, voronka va bosqichni to'ldiring." }, { status: 400 })
   }
   try {
     const result = await conversationEntityService.createEntity(auth, params!.id, {
@@ -100,6 +106,31 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
       customFields,
     })
 
+    const created = entityType === "lead" ? result.lead : result.deal
+    if (created) {
+      await createAuditLog({
+        action: AuditAction.CREATE,
+        entityType,
+        entityId: created.id,
+        payload: { title: created.title, conversationId: params!.id, contactId: result.contact.id },
+        userId: auth.user.id,
+        workspaceId: auth.workspace.id,
+        req,
+      })
+    }
+    // Ta'lim modulida universitet va dastur tanlansa, ariza ham shu yerda ochiladi
+    if (result.createdApplicationId) {
+      await createAuditLog({
+        action: AuditAction.CREATE,
+        entityType: "application",
+        entityId: result.createdApplicationId,
+        payload: { conversationId: params!.id, contactId: result.contact.id, universityId, programId },
+        userId: auth.user.id,
+        workspaceId: auth.workspace.id,
+        req,
+      })
+    }
+
     if (entityType === "lead" && result.lead) {
       return NextResponse.json({
         contact: { id: result.contact.id, name: result.contact.name },
@@ -114,26 +145,17 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
       })
     }
 
-    return NextResponse.json({ error: "Failed to create entity" }, { status: 500 })
+    return NextResponse.json({ error: "Yozuvni yaratib bo'lmadi. Qayta urinib ko'ring." }, { status: 500 })
   } catch (error) {
     if (error instanceof Error) {
       const preferenceError = getEntityPreferenceErrorMessage(error)
       if (preferenceError !== "Invalid entity preference input") {
-        return NextResponse.json({ error: preferenceError }, { status: 400 })
+        return NextResponse.json({ error: conversationErrorText(preferenceError) }, { status: 400 })
       }
       if (error.name === "CustomFieldValidationError") {
         return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
       }
-      const status =
-        error.message === "Forbidden"
-          ? 403
-          : error.message.endsWith("not found") || error.message === "Conversation not found"
-            ? 404
-            : error.message.startsWith("Missing permission:")
-              ? 403
-              : 400
-      return NextResponse.json({ error: error.message }, { status })
     }
-    return NextResponse.json({ error: "Failed to create entity" }, { status: 500 })
+    return conversationErrorResponse(error)
   }
 })

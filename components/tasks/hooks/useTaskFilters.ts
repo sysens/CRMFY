@@ -29,6 +29,8 @@ function createSearchableTask(task: Task): TaskWithSearchText {
     task.description,
     task.contact?.name,
     task.deal?.title,
+    task.lead?.name,
+    task.lead?.title,
     task.owner?.name,
     task.type
   ].filter(Boolean)
@@ -95,8 +97,6 @@ export function useTaskFilters(
     
     return searchableColumns.map((col) => ({
       ...col,
-      // Filtr qo'llanganda server bo'yicha to'liq son ma'nosini yo'qotadi
-      totalCount: undefined,
       tasks: col.tasks.filter(
         (task) =>
           (!lowerFilter || filterTask(task, lowerFilter)) &&

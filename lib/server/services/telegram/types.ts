@@ -73,6 +73,24 @@ const stickerSchema = z.object({
   file_size: z.number().optional(),
 })
 
+const locationSchema = z.object({
+  latitude: z.number(),
+  longitude: z.number(),
+})
+
+const venueSchema = z.object({
+  location: locationSchema,
+  title: z.string(),
+  address: z.string(),
+})
+
+const contactSchema = z.object({
+  phone_number: z.string(),
+  first_name: z.string().optional(),
+  last_name: z.string().optional(),
+  user_id: z.number().optional(),
+})
+
 export const telegramUpdateSchema = z.object({
   update_id: z.number(),
   message: z
@@ -90,8 +108,12 @@ export const telegramUpdateSchema = z.object({
       voice: voiceSchema.optional(),
       audio: audioSchema.optional(),
       sticker: stickerSchema.optional(),
+      contact: contactSchema.optional(),
+      location: locationSchema.optional(),
+      venue: venueSchema.optional(),
       chat: z.object({
         id: z.number(),
+        type: z.string().optional(),
         username: z.string().optional(),
         first_name: z.string().optional(),
         last_name: z.string().optional(),

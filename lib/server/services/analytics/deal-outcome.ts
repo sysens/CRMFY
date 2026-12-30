@@ -43,6 +43,13 @@ export function buildOpenDealWhere(): OutcomeWhereObject {
   }
 }
 
+/** Filial bitimlari: filiali yozilmagan bitim (vazifalardagi kabi) mas'ul xodimning filialiga hisoblanadi. */
+export function buildDealBranchWhere(workspaceId: string, branchId: string) {
+  return {
+    OR: [{ branchId }, { branchId: null, owner: { memberships: { some: { workspaceId, branchId } } } }],
+  }
+}
+
 /**
  * Valyuta bo'yicha filtr. Eski yozuvlarda turk lirasi "TR" sifatida saqlangan
  * bo'lishi mumkin — ikkalasini ham qamrab olamiz.

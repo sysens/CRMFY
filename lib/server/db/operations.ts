@@ -22,6 +22,7 @@ export async function withRetry<T>(
 
       const isRetryable =
         lastError.message?.includes("connection") ||
+        lastError.message?.includes("Connection terminated") ||
         lastError.message?.includes("timeout") ||
         lastError.message?.includes("ECONNREFUSED") ||
         lastError.message?.includes("Too many connections") ||

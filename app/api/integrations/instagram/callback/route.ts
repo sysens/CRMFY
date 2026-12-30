@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { resolveAppUrl } from "@/lib/server/app-url"
 
 export async function GET(req: NextRequest) {
   const searchParams = req.nextUrl.searchParams
@@ -6,7 +7,7 @@ export async function GET(req: NextRequest) {
   const state = searchParams.get("state")
   const error = searchParams.get("error")
   const errorDescription = searchParams.get("error_description")
-  const redirectUrl = new URL("/settings", req.nextUrl.origin)
+  const redirectUrl = new URL("/settings", resolveAppUrl(req))
   redirectUrl.searchParams.set("tab", "integrations")
   const fragment = new URLSearchParams()
 

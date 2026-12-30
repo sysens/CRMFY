@@ -1,12 +1,5 @@
 import { DealStatus, StageType } from "./deal.enums"
 
-type StageWhereScalar = string | number | boolean | Date | null
-type StageWhereValue = StageWhereScalar | StageWhereClause | StageWhereValue[]
-interface StageWhereClause {
-  [key: string]: StageWhereValue | undefined
-}
-const INSENSITIVE_MODE = "insensitive" as const
-
 const WON_STAGE_NAME_PARTS = [
   "won",
   "closed won",
@@ -31,6 +24,7 @@ function includesAnyPart(value: string, parts: string[]): boolean {
   return parts.some((part) => value.includes(part))
 }
 
+/** Faqat turi saqlanmagan eski bosqichlar uchun (scripts/repair-deal-stage-statuses.ts) */
 export function inferStageTypeFromName(name: string | null | undefined): StageType {
   const normalized = normalizeStageName(name)
 
@@ -42,10 +36,11 @@ export function inferStageTypeFromName(name: string | null | undefined): StageTy
   return StageType.NORMAL
 }
 
+/** Xodim tanlagan tur ustun: "Faol" bosqich nomida "muvaffaq" yoki "won" bo'lsa ham bitimni yopmaydi. */
 export function getEffectiveStageType(stageType: string | null | undefined, stageName: string | null | undefined): StageType {
   if (stageType === StageType.WON) return StageType.WON
   if (stageType === StageType.LOST) return StageType.LOST
-  return inferStageTypeFromName(stageName)
+  return stageType ? StageType.NORMAL : inferStageTypeFromName(stageName)
 }
 
 export function getEffectiveDealStatus(stageType: string | null | undefined, stageName: string | null | undefined): DealStatus {
@@ -55,53 +50,14 @@ export function getEffectiveDealStatus(stageType: string | null | undefined, sta
   return DealStatus.OPEN
 }
 
-function buildStageNameContainsFilters(parts: string[]): StageWhereClause[] {
-  return parts.map((part) => ({
-    name: {
-      contains: part,
-      mode: INSENSITIVE_MODE,
-    },
-  }))
+export function buildWonStageWhere() {
+  return { stageType: "won" as const }
 }
 
-/**
- * Aniq stageType ustun turadi; nom bo'yicha taxmin faqat stageType "normal" bo'lganda.
- * Won nomi lost nomlariga ("muvaffaqiyatsiz", "yutqaz", "lost") mos kelsa — won emas.
- */
-export function buildWonStageWhere(): StageWhereClause {
-  return {
-    OR: [
-      { stageType: StageType.WON },
-      {
-        AND: [
-          { stageType: StageType.NORMAL },
-          { OR: buildStageNameContainsFilters(WON_STAGE_NAME_PARTS) },
-          { NOT: { OR: buildStageNameContainsFilters(LOST_STAGE_NAME_PARTS) } },
-        ],
-      },
-    ],
-  }
+export function buildLostStageWhere() {
+  return { stageType: "lost" as const }
 }
 
-export function buildLostStageWhere(): StageWhereClause {
-  return {
-    OR: [
-      { stageType: StageType.LOST },
-      {
-        AND: [
-          { stageType: StageType.NORMAL },
-          { OR: buildStageNameContainsFilters(LOST_STAGE_NAME_PARTS) },
-        ],
-      },
-    ],
-  }
-}
-
-export function buildClosedStageWhere(): StageWhereClause {
-  return {
-    OR: [
-      buildWonStageWhere(),
-      buildLostStageWhere(),
-    ],
-  }
+export function buildClosedStageWhere() {
+  return { stageType: { in: ["won", "lost"] as Array<"won" | "lost"> } }
 }

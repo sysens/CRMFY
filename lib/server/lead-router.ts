@@ -9,7 +9,8 @@ export async function distributeLead(workspaceId: string, dealId: string) {
       role: { in: [Role.custom] },
     },
     orderBy: {
-      lastAssignedAt: "asc", // Pick the one who was assigned a lead longest ago
+      // Never assigned first, then the one who was assigned a lead longest ago
+      lastAssignedAt: { sort: "asc", nulls: "first" },
     },
     include: {
       user: true,

@@ -5,6 +5,28 @@ export const PRESENCE_ACTIONS = ["CLOCK_IN", "CLOCK_OUT", "GO_AVAILABLE", "GO_AW
 export type PresenceAction = (typeof PRESENCE_ACTIONS)[number]
 export type PresenceStatus = EmployeeStatus
 
+/**
+ * Header ochiq turganda (xodim faol bo'lsa) har 60 soniyada GET /api/presence yuboradi va `updatedAt`
+ * (oxirgi ko'rilgan vaqt) yangilanadi. Shuncha vaqt so'rov kelmasa, xodim liniyada emas deb hisoblanadi (sessiya hali yopilmaydi).
+ */
+export const PRESENCE_ONLINE_WINDOW_MS = 10 * 60 * 1000
+
+export function presenceOnlineSince(now: Date): Date {
+  return new Date(now.getTime() - PRESENCE_ONLINE_WINDOW_MS)
+}
+
+/** Haqiqiy holat: brauzeri yopilgan xodim OFFLINE, ochiq sessiyasi esa oxirgi ko'rilgan vaqtgacha hisoblanadi. */
+export function resolveLivePresence(
+  presence: { status: PresenceStatus; updatedAt: Date } | undefined,
+  now: Date
+): { status: PresenceStatus; openUntil: Date } {
+  if (!presence) return { status: "OFFLINE", openUntil: now }
+  if (presence.status === "OFFLINE" || presence.updatedAt >= presenceOnlineSince(now)) {
+    return { status: presence.status, openUntil: now }
+  }
+  return { status: "OFFLINE", openUntil: presence.updatedAt }
+}
+
 export interface PresenceRecord {
   id: string
   workspaceId: string
@@ -32,6 +54,10 @@ export interface PresenceLogRecord {
     avatarUrl: string | null
   }
 }
+
+/** Workspace a'zosi va uning joriy holati (hech qachon ishga kelishni bosmagan bo'lsa — OFFLINE). */
+export type PresenceMemberRecord = Pick<PresenceLogRecord, "user"> &
+  Pick<PresenceRecord, "userId" | "status" | "clockedInAt" | "totalMinutesToday" | "updatedAt">
 
 export interface PresenceTimelineRecord {
   userId: string
@@ -96,8 +122,8 @@ export interface PresenceUpdateInput {
 export interface PresenceHistoryFilters {
   workspaceId: string
   userId: string | null
-  from?: string
-  to?: string
+  from?: Date
+  to?: Date
   limit: number
 }
 

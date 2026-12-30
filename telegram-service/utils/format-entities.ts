@@ -5,18 +5,50 @@
  */
 import { Api } from 'telegram'
 
-type InsertOp = { pos: number; str: string }
-type ReplaceOp = { start: number; end: number; replacement: string }
+type Wrap = { start: number; end: number; open: string; close: string }
 
-function getOpenClose(entity: Api.TypeMessageEntity): { open: string; close: string } | null {
-  if (entity instanceof Api.MessageEntityBold) return { open: '**', close: '**' }
-  if (entity instanceof Api.MessageEntityItalic) return { open: '*', close: '*' }
-  if (entity instanceof Api.MessageEntityUnderline) return { open: '__', close: '__' }
-  if (entity instanceof Api.MessageEntityStrike) return { open: '~', close: '~' }
-  if (entity instanceof Api.MessageEntityCode) return { open: '`', close: '`' }
-  if (entity instanceof Api.MessageEntitySpoiler) return { open: '||', close: '||' }
-  if (entity instanceof Api.MessageEntityPre) return { open: '```', close: '```' }
+const isQuote = (entity: Api.TypeMessageEntity) => entity instanceof Api.MessageEntityBlockquote
+
+function getMarker(entity: Api.TypeMessageEntity): string | null {
+  if (entity instanceof Api.MessageEntityBold) return '**'
+  if (entity instanceof Api.MessageEntityItalic) return '*'
+  if (entity instanceof Api.MessageEntityUnderline) return '__'
+  if (entity instanceof Api.MessageEntityStrike) return '~'
+  if (entity instanceof Api.MessageEntityCode) return '`'
+  if (entity instanceof Api.MessageEntitySpoiler) return '||'
   return null
+}
+
+/** One wrap per line and without outer spaces: the component reads "**Narx:** 500", not "**Narx: **500". */
+function toWraps(text: string, entity: Api.TypeMessageEntity): Wrap[] {
+  const end = entity.offset + entity.length
+  if (entity.offset < 0 || end > text.length) return []
+  if (entity instanceof Api.MessageEntityPre) return [{ start: entity.offset, end, open: '```', close: '```' }]
+
+  const linkEnd = entity instanceof Api.MessageEntityTextUrl && entity.url ? `](${entity.url})` : null
+  const marker = getMarker(entity)
+  const wraps: Wrap[] = []
+  let lineStart = entity.offset
+
+  for (const line of text.slice(entity.offset, end).split('\n')) {
+    const content = line.trim()
+    const start = lineStart + line.indexOf(content)
+    const range = { start, end: start + content.length }
+
+    if (isQuote(entity)) {
+      wraps.push({ start: lineStart, end: lineStart + line.length, open: '> ', close: '' })
+    } else if (content && linkEnd) {
+      wraps.push({ ...range, open: '[', close: linkEnd })
+    } else if (content && marker) {
+      // Inside a word, or next to the same sign, the component shows the marks as text: better no formatting.
+      const around = (text[range.start - 1] ?? '') + (text[range.end] ?? '')
+      if (!/[\p{L}\p{N}]/u.test(around) && !(around + content).includes(marker[0])) {
+        wraps.push({ ...range, open: marker, close: marker })
+      }
+    }
+    lineStart += line.length + 1
+  }
+  return wraps
 }
 
 export function formatTelegramEntitiesToMarkdown(
@@ -26,68 +58,35 @@ export function formatTelegramEntitiesToMarkdown(
   if (!text) return text
   if (!entities?.length) return text
 
-  const inserts: InsertOp[] = []
-  const replacements: ReplaceOp[] = []
+  // Outer wraps first; "> " must stay at the start of its line, before the other marks.
+  const wraps = [...entities.filter(isQuote), ...entities.filter((entity) => !isQuote(entity))]
+    .flatMap((entity) => toWraps(text, entity))
+    .sort((a, b) => a.start - b.start || b.end - a.end)
 
-  for (const entity of entities) {
-    const offset = entity.offset ?? 0
-    const length = entity.length ?? 0
-    const end = offset + length
-    if (offset < 0 || end > text.length) continue
-
-    if (entity instanceof Api.MessageEntityTextUrl && entity.url) {
-      const segment = text.slice(offset, end)
-      replacements.push({
-        start: offset,
-        end,
-        replacement: `[${segment}](${entity.url})`,
-      })
-      continue
-    }
-
-    if (entity instanceof Api.MessageEntityBlockquote) {
-      const segment = text.slice(offset, end)
-      const quoted = segment.split('\n').map((line) => '> ' + line).join('\n')
-      replacements.push({ start: offset, end, replacement: quoted })
-      continue
-    }
-
-    const wrap = getOpenClose(entity)
-    if (wrap) {
-      inserts.push({ pos: offset, str: wrap.open })
-      inserts.push({ pos: end, str: wrap.close })
+  const open: Wrap[] = []
+  let result = ''
+  let position = 0
+  const writeUntil = (end: number) => {
+    result += text.slice(position, end)
+    position = end
+  }
+  const closeUntil = (limit: number) => {
+    for (let last = open.at(-1); last && last.end <= limit; last = open.at(-1)) {
+      writeUntil(last.end)
+      result += last.close
+      open.pop()
     }
   }
 
-  // Avval replace'lar (oxiridan boshiga)
-  replacements.sort((a, b) => b.start - a.start)
-  let result = text
-  const deltas: { afterEnd: number; delta: number }[] = []
-  for (const r of replacements) {
-    deltas.push({ afterEnd: r.end, delta: r.replacement.length - (r.end - r.start) })
-    result = result.slice(0, r.start) + r.replacement + result.slice(r.end)
+  for (const wrap of wraps) {
+    closeUntil(wrap.start)
+    writeUntil(wrap.start)
+    result += wrap.open
+    // shortcut: formats that only overlap are cut at the outer one's end, split them if users notice
+    open.push({ ...wrap, end: Math.min(wrap.end, open.at(-1)?.end ?? wrap.end) })
   }
-  deltas.sort((a, b) => a.afterEnd - b.afterEnd)
-
-  function adjustPos(pos: number): number {
-    let p = pos
-    for (const { afterEnd, delta } of deltas) {
-      if (afterEnd <= pos) p += delta
-    }
-    return p
-  }
-
-  // Keyin insert'lar (o'zgartirilgan pozitsiyalar bo'yicha, oxiridan boshiga)
-  const adjustedInserts = inserts
-    .filter((op) => {
-      const insideReplacement = replacements.some((r) => op.pos >= r.start && op.pos <= r.end)
-      return !insideReplacement
-    })
-    .map((op) => ({ pos: adjustPos(op.pos), str: op.str }))
-  adjustedInserts.sort((a, b) => b.pos - a.pos)
-  for (const { pos, str } of adjustedInserts) {
-    result = result.slice(0, pos) + str + result.slice(pos)
-  }
+  closeUntil(text.length)
+  writeUntil(text.length)
 
   return result
 }

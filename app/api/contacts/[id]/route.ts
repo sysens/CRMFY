@@ -1,3 +1,4 @@
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
@@ -30,8 +31,11 @@ import {
 } from "@/lib/server/entity-preferences"
 import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/lib/server/lead-sources"
 import { validateCsrfToken } from "@/lib/server/csrf"
+import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { invalidateEntityCache } from "@/lib/server/db/cache"
-import { NotFoundError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
+import { recordTimelineEvent } from "@/lib/server/events"
+import { AppError, UnauthorizedError, ForbiddenError, ValidationError, ConflictError, handleError } from "@/lib/server/errors"
+import { isValidPhoneInput } from "@/lib/shared/phone"
 import { CustomFieldEntityType, Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 const identitySchema = z.object({
@@ -59,8 +63,8 @@ const customFieldValueSchema = z.object({
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).optional(),
-  phone: z.string().trim().min(1).optional(),
-  email: z.string().email().optional(),
+  phone: z.string().trim().min(1).nullable().optional(),
+  email: z.string().email().nullable().optional(),
   ownerId: z.string().nullable().optional(),
   serviceTypeId: z.string().trim().min(1).nullable().optional(),
   universityId: z.string().trim().min(1).nullable().optional(),
@@ -68,7 +72,7 @@ const updateSchema = z.object({
   programId: z.string().trim().min(1).nullable().optional(),
   archived: z.boolean().optional(),
   leadSource: z.string().trim().min(1).optional(),
-  leadSourceId: z.string().trim().min(1).optional(),
+  leadSourceId: z.string().trim().min(1).nullable().optional(),
   identities: z.array(identitySchema).optional(),
   customFields: z.array(customFieldValueSchema).optional(),
   randevuRegistrationNumber: z.string().optional(),
@@ -87,7 +91,7 @@ async function serializeContact(workspaceId: string, contactId: string) {
     where: { id: contactId, workspaceId, deletedAt: null },
     include: {
       identities: true,
-      owner: true,
+      owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
       leadSource: true,
       serviceType: {
         select: {
@@ -131,6 +135,18 @@ async function serializeContact(workspaceId: string, contactId: string) {
   return { ...contact, customFields }
 }
 
+const contactNotFound = () => new AppError("Kontakt topilmadi", "NOT_FOUND", 404)
+
+/** Saqlashdan oldin/keyin solishtirish uchun: forma o'zgarmagan custom fieldlarni ham qayta yuboradi */
+async function customFieldSnapshot(workspaceId: string, contactId: string): Promise<string> {
+  const rows = await prisma.customFieldValue.findMany({
+    where: { workspaceId, entityType: CustomFieldEntityType.contact, entityId: contactId },
+    select: { fieldId: true, valueString: true, valueNumber: true, valueBool: true, valueDate: true, valueJson: true },
+    orderBy: { fieldId: "asc" },
+  })
+  return JSON.stringify(rows)
+}
+
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const auth = await getAuth(req)
@@ -142,7 +158,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const { id } = await params
     const contact = await serializeContact(auth.workspace.id, id)
-    if (!contact) throw new NotFoundError("Contact", id)
+    if (!contact) throw contactNotFound()
     if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
       throw new ForbiddenError("No view access")
     }
@@ -167,7 +183,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const { id } = await params
     const workspaceId = auth.workspace.id
     const contact = await prisma.contact.findFirst({ where: { id, workspaceId, deletedAt: null } })
-    if (!contact) throw new NotFoundError("Contact", id)
+    if (!contact) throw contactNotFound()
 
     if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
       throw new ForbiddenError("No edit access")
@@ -177,15 +193,33 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const body = await req.json().catch(() => ({}))
     const parsed = updateSchema.safeParse(body)
     if (!parsed.success) {
-      throw new ValidationError(parsed.error.issues, "Invalid body")
+      throw new ValidationError(
+        parsed.error.issues,
+        parsed.error.flatten().fieldErrors.email
+          ? "Email manzil noto'g'ri. Masalan: ali@example.com"
+          : "Kiritilgan ma'lumotlar noto'g'ri"
+      )
     }
-    if (!canEditAllContacts && parsed.data.ownerId && parsed.data.ownerId !== auth.user.id) {
-      throw new ForbiddenError("Siz kontaktni boshqa xodimga biriktira olmaysiz")
+    // O'zgarmagan mas'ul qayta tekshirilmaydi: workspace'dan chiqarilgan xodimning kontakti ham tahrirlanadi
+    const nextOwnerId = parsed.data.ownerId === contact.ownerId ? undefined : parsed.data.ownerId
+    // null ham rad etiladi: mas'ulsiz qolgan kontaktni bu xodimning o'zi ham ko'ra olmay qoladi
+    if (!canEditAllContacts && nextOwnerId !== undefined && nextOwnerId !== auth.user.id) {
+      throw new ForbiddenError(
+        nextOwnerId
+          ? "Siz kontaktni boshqa xodimga biriktira olmaysiz"
+          : "Siz kontaktdan mas'ulni olib tashlay olmaysiz"
+      )
     }
 
     const phoneCountry = await getWorkspacePhoneCountry(workspaceId)
-    const normalizedEmail = body.email ? normalizeEmail(body.email) : undefined
-    const normalizedPhone = body.phone ? normalizePhone(body.phone, phoneCountry) : undefined
+    // undefined — o'zgarmaydi, null — tozalanadi
+    const normalizedEmail = parsed.data.email === undefined ? undefined : normalizeEmail(parsed.data.email)
+    // O'zgarmagan telefon tekshirilmaydi: eski noto'g'ri raqam qolgan maydonlarni tahrirlashga xalaqit bermasin
+    const nextPhone = parsed.data.phone === contact.phone ? undefined : parsed.data.phone
+    const normalizedPhone = nextPhone === undefined ? undefined : normalizePhone(nextPhone, phoneCountry)
+    if (nextPhone && !(normalizedPhone && isValidPhoneInput(nextPhone, { defaultCountry: phoneCountry }))) {
+      throw new ValidationError([], "Noto'g'ri telefon formati")
+    }
     // Xom matn saqlanadi (HTML-encode emas); bo'sh natija nomni o'chirmaydi
     const formattedName = body.name ? sanitizePlainText(formatName(body.name) ?? "", 255) || undefined : undefined
     const identityUpdates: ContactIdentityInput[] | undefined = body.identities
@@ -200,27 +234,30 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const randevuEnabled = await isWorkspaceModuleEnabled(workspaceId, "tr_residence")
 
     let leadSourceIdValue: string | null | undefined
-    if (body.leadSourceId) {
+    if (body.leadSourceId && body.leadSourceId === contact.leadSourceId) {
+      // Manba o'chirilgan bo'lsa ham kontaktning qolgan maydonlari tahrirlanadi
+      leadSourceIdValue = contact.leadSourceId
+    } else if (body.leadSourceId) {
       const source = await getLeadSourceByIdOrSlug(workspaceId, body.leadSourceId)
-      if (!source) throw new NotFoundError("Lead source", body.leadSourceId)
+      if (!source) throw new AppError("Lid manbasi topilmadi", "NOT_FOUND", 404)
       leadSourceIdValue = source.id
     } else if (body.leadSource) {
       const source = await ensureLeadSource(workspaceId, slugifyLeadSource(body.leadSource), body.leadSource)
       leadSourceIdValue = source.id
     }
 
-    if (body.ownerId) {
+    if (nextOwnerId) {
       const ownerMembership = await prisma.workspaceMember.findUnique({
         where: {
           workspaceId_userId: {
             workspaceId,
-            userId: body.ownerId,
+            userId: nextOwnerId,
           },
         },
         select: { userId: true },
       })
       if (!ownerMembership) {
-        throw new ValidationError([], "Owner not in workspace")
+        throw new ValidationError([], "Tanlangan mas'ul endi xodimlar ro'yxatida yo'q")
       }
     }
 
@@ -238,6 +275,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           universityId: body.universityId,
           facultyId: body.facultyId,
           programId: body.programId,
+          current: contact,
         })
       : {
           universityId: contact.universityId ?? null,
@@ -271,7 +309,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (formattedName !== undefined) data.name = formattedName
     if (normalizedPhone !== undefined) data.phone = normalizedPhone ?? null
     if (normalizedEmail !== undefined) data.email = normalizedEmail ?? null
-    if (body.ownerId !== undefined) data.ownerId = body.ownerId ?? null
+    if (nextOwnerId !== undefined) data.ownerId = nextOwnerId || null
     if (body.serviceTypeId !== undefined) {
       data.serviceTypeId = serviceType.id
     }
@@ -318,31 +356,61 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       serviceTypeKey: serviceType.key,
     })
 
-    if (Object.keys(data).length) {
-      await prisma.contact.update({ where: { id: contact.id, workspaceId }, data })
-      await createAuditLog({
-        action: AuditAction.UPDATE,
-        entityType: "contact",
-        entityId: contact.id,
-        userId: auth.user.id,
+    const userId = auth.user.id
+    const hasColumnChanges = Object.keys(data).length > 0
+    const customFieldsBefore = body.customFields?.length ? await customFieldSnapshot(workspaceId, contact.id) : null
+    // Bitta tranzaksiya: custom field xato bo'lsa kontakt yarim saqlanib qolmasin
+    await prisma.$transaction(async (tx: TransactionClient) => {
+      if (hasColumnChanges) {
+        await tx.contact.update({ where: { id: contact.id, workspaceId }, data })
+        await createAuditLog(
+          {
+            action: AuditAction.UPDATE,
+            entityType: "contact",
+            entityId: contact.id,
+            userId,
+            workspaceId,
+            payload: { old: contact, new: data },
+          },
+          { db: tx, strict: true }
+        )
+      }
+
+      if (identityUpdates) {
+        await upsertIdentitiesForContact(workspaceId, contact.id, identityUpdates, tx)
+      }
+
+      if (body.customFields?.length) {
+        await upsertCustomFieldValues({
+          workspaceId,
+          entityType: CustomFieldEntityType.contact,
+          entityId: contact.id,
+          values: body.customFields,
+          serviceTypeKey: serviceType.key,
+          db: tx,
+        })
+      }
+    })
+
+    const before = contact as Record<string, unknown>
+    const changedFields = Object.entries(data)
+      .filter(([key, value]) => String(before[key] ?? "") !== String(value ?? ""))
+      .map(([key]) => key)
+    if (customFieldsBefore !== null && customFieldsBefore !== (await customFieldSnapshot(workspaceId, contact.id))) {
+      changedFields.push("customFields")
+    }
+    if (identityUpdates?.length) changedFields.push("identities")
+    if (changedFields.length > 0) {
+      await recordTimelineEvent({
         workspaceId,
-        payload: { old: contact, new: data }
+        entityType: TimelineEntityType.contact,
+        entityId: contact.id,
+        type: "contact.updated",
+        payload: { fields: changedFields },
       })
     }
 
-    if (identityUpdates) {
-      await upsertIdentitiesForContact(workspaceId, contact.id, identityUpdates)
-    }
-
-    if (body.customFields?.length) {
-      await upsertCustomFieldValues({
-        workspaceId,
-        entityType: CustomFieldEntityType.contact,
-        entityId: contact.id,
-        values: body.customFields,
-        serviceTypeKey: serviceType.key,
-      })
-    }
+    await invalidateEntityCache("contacts", workspaceId)
 
     const result = await serializeContact(workspaceId, contact.id)
     return NextResponse.json({ contact: result })
@@ -350,6 +418,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (error instanceof IdentityConflictError) {
       const conflictErr = new ConflictError(error.message)
       return conflictErr.toResponse()
+    }
+    if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
+      return new ConflictError("Kontakt identifikatori allaqachon mavjud").toResponse()
     }
     if (error instanceof Error && error.name === "CustomFieldValidationError") {
       return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })
@@ -379,7 +450,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     const contact = await prisma.contact.findFirst({
       where: { id: id, workspaceId: auth.workspace.id, deletedAt: null },
     })
-    if (!contact) throw new NotFoundError("Contact", id)
+    if (!contact) throw contactNotFound()
 
     if (!(await canAccessEntity(auth, contact, "contacts:delete_all"))) {
       throw new ForbiddenError("No delete access")
@@ -397,7 +468,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
         data: { deletedAt },
       })
       if (result.count !== 1) {
-        throw new NotFoundError("Contact", contact.id)
+        throw contactNotFound()
       }
 
       await tx.timelineEvent.create({
@@ -424,6 +495,8 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
     })
 
     await invalidateEntityCache("contacts", workspaceId)
+    // Kontaktning vazifalari ham sanoqdan chiqadi
+    await bumpDashboardCacheVersion(workspaceId)
 
     return NextResponse.json({ ok: true })
   } catch (error) {

@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Check, RefreshCw, ShieldCheck, X } from "lucide-react"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -8,9 +8,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { cn } from "@/lib/utils"
 import { CustomerPortalAccessStatus, type CustomerPortalAccessStatus as AccessStatus } from "@/lib/shared/prisma-enums"
+import { formatUzDate } from "@/lib/shared/uz-date"
 
 type PortalContact = {
   id: string
@@ -33,13 +35,18 @@ type PortalRequest = {
   contact: PortalContact
 }
 
-type PortalRequestsResponse = {
-  requests?: PortalRequest[]
+type PortalRequestList = {
+  requests: PortalRequest[]
+  total: number
+  pendingCount: number
+}
+
+type PortalRequestsResponse = Partial<PortalRequestList> & {
   error?: string
 }
 
-async function fetchPortalRequests(): Promise<PortalRequest[]> {
-  const response = await fetch("/api/customer-portal/admin/access-requests", {
+async function fetchPortalPage(page: number): Promise<PortalRequestList> {
+  const response = await fetchWithNetworkError(`/api/customer-portal/admin/access-requests?page=${page}`, {
     credentials: "include",
     cache: "no-store",
   })
@@ -49,7 +56,14 @@ async function fetchPortalRequests(): Promise<PortalRequest[]> {
     throw new Error(body.error || "So'rovlar yuklanmadi")
   }
 
-  return body.requests
+  return { requests: body.requests, total: body.total ?? 0, pendingCount: body.pendingCount ?? 0 }
+}
+
+/** Holat o'zgarganda so'rov boshqa sahifaga ko'chadi, shuning uchun ochilgan sahifalar birga yangilanadi. */
+async function fetchPortalRequests(pageCount: number): Promise<PortalRequestList> {
+  const pages = await Promise.all(Array.from({ length: pageCount }, (_, index) => fetchPortalPage(index + 1)))
+  const byId = new Map(pages.flatMap((page) => page.requests).map((request) => [request.id, request]))
+  return { requests: [...byId.values()], total: pages[0]?.total ?? 0, pendingCount: pages[0]?.pendingCount ?? 0 }
 }
 
 function initials(label: string): string {
@@ -91,34 +105,24 @@ function statusClass(status: AccessStatus): string {
 }
 
 function formatDate(value: string): string {
-  return new Intl.DateTimeFormat("uz-UZ", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value))
+  return formatUzDate(value, { time: true, year: true })
 }
 
 export default function CustomerPortalAccessSettings() {
-  const [requests, setRequests] = useState<PortalRequest[]>([])
+  const [{ requests, total, pendingCount }, setList] = useState<PortalRequestList>({ requests: [], total: 0, pendingCount: 0 })
+  const [pageCount, setPageCount] = useState(1)
   const [loading, setLoading] = useState(true)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const pendingCount = useMemo(
-    () => requests.filter((request) => request.status === CustomerPortalAccessStatus.pending).length,
-    [requests]
-  )
-
-  const loadRequests = useCallback(async () => {
+  const loadRequests = useCallback(async (nextPageCount: number) => {
     setLoading(true)
     setError(null)
 
     try {
-      setRequests(await fetchPortalRequests())
+      setList(await fetchPortalRequests(nextPageCount))
+      setPageCount(nextPageCount)
     } catch (requestError) {
-      setRequests([])
       setError(requestError instanceof Error ? requestError.message : "So'rovlar yuklanmadi")
     } finally {
       setLoading(false)
@@ -128,15 +132,14 @@ export default function CustomerPortalAccessSettings() {
   useEffect(() => {
     let cancelled = false
 
-    fetchPortalRequests()
-      .then((nextRequests) => {
+    fetchPortalRequests(1)
+      .then((nextList) => {
         if (cancelled) return
-        setRequests(nextRequests)
+        setList(nextList)
         setLoading(false)
       })
       .catch((requestError) => {
         if (cancelled) return
-        setRequests([])
         setError(requestError instanceof Error ? requestError.message : "So'rovlar yuklanmadi")
         setLoading(false)
       })
@@ -151,23 +154,27 @@ export default function CustomerPortalAccessSettings() {
       setSavingId(requestId)
       setError(null)
 
-      const response = await fetchWithCsrf(`/api/customer-portal/admin/access-requests/${requestId}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ status }),
-      })
-      const body = (await response.json().catch(() => ({ error: "So'rov yangilanmadi" }))) as { error?: string }
+      try {
+        const response = await fetchWithCsrf(`/api/customer-portal/admin/access-requests/${requestId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ status }),
+        })
+        const body = (await response.json().catch(() => ({ error: "So'rov yangilanmadi" }))) as { error?: string }
 
-      if (!response.ok) {
-        setError(body.error || "So'rov holatini o'zgartirib bo'lmadi")
+        if (!response.ok) {
+          setError(body.error || "So'rov holatini o'zgartirib bo'lmadi")
+          return
+        }
+
+        await loadRequests(pageCount)
+      } catch {
+        setError("So'rov holatini o'zgartirib bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.")
+      } finally {
         setSavingId(null)
-        return
       }
-
-      await loadRequests()
-      setSavingId(null)
     },
-    [loadRequests]
+    [loadRequests, pageCount]
   )
 
   return (
@@ -176,20 +183,23 @@ export default function CustomerPortalAccessSettings() {
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldCheck className="h-4 w-4 text-orange-500" />
-              Ozpermit access so'rovlari
+              <ShieldCheck className="h-4 w-4 text-primary" />
+              Ozpermit ruxsat so'rovlari
             </CardTitle>
             <CardDescription>bitrx foydalanuvchilariga CRMFY mijoz profili uchun ruxsat.</CardDescription>
           </div>
-          <Button variant="outline" onClick={() => void loadRequests()} disabled={loading}>
+          <Button variant="outline" onClick={() => void loadRequests(pageCount)} disabled={loading}>
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             Yangilash
           </Button>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Badge variant="secondary">{requests.length} ta so'rov</Badge>
-          <Badge variant="outline">{pendingCount} ta kutilmoqda</Badge>
-        </div>
+        {/* Ro'yxat yuklanmagan bo'lsa, "0 ta" so'rov yo'qligini bildirib qo'yardi */}
+        {requests.length > 0 || (!loading && !error) ? (
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="secondary">{total} ta so'rov</Badge>
+            <Badge variant="outline">{pendingCount} ta kutilmoqda</Badge>
+          </div>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-3">
         {error ? (
@@ -198,7 +208,7 @@ export default function CustomerPortalAccessSettings() {
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && requests.length === 0 ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, index) => (
               <Skeleton key={index} className="h-20 rounded-lg" />
@@ -206,14 +216,13 @@ export default function CustomerPortalAccessSettings() {
           </div>
         ) : null}
 
-        {!loading && requests.length === 0 ? (
+        {!loading && !error && requests.length === 0 ? (
           <div className="rounded-md border border-dashed border-border px-3 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
-            Access so'rovlari yo'q
+            Ruxsat so'rovlari yo'q
           </div>
         ) : null}
 
-        {!loading
-          ? requests.map((request) => {
+        {requests.map((request) => {
               const contactName = request.contact.name || request.contact.email || request.contact.phone || "Nomsiz mijoz"
               const saving = savingId === request.id
               return (
@@ -270,8 +279,13 @@ export default function CustomerPortalAccessSettings() {
                   </div>
                 </div>
               )
-            })
-          : null}
+            })}
+
+        {requests.length < total ? (
+          <Button variant="outline" className="w-full" onClick={() => void loadRequests(pageCount + 1)} disabled={loading}>
+            {loading ? "Yuklanmoqda..." : "Yana yuklash"}
+          </Button>
+        ) : null}
       </CardContent>
     </Card>
   )

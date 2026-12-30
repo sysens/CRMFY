@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 type EmailAccount = {
   id: string
@@ -56,6 +57,7 @@ export function EmailSmtpSettings() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [connectError, setConnectError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -72,16 +74,10 @@ export function EmailSmtpSettings() {
   const [password, setPassword] = useState("")
 
   const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
-
     setRefreshing(true)
     setError(null)
     try {
-      const res = await fetch("/api/integrations/email/status", { credentials: "include" })
+      const res = await fetchWithNetworkError("/api/integrations/email/status", { credentials: "include" })
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Email statusini yuklashda xatolik")
@@ -93,16 +89,20 @@ export function EmailSmtpSettings() {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [isAdmin])
+  }, [])
 
   useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
-        const res = await fetch("/api/me", { credentials: "include" })
+        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = (await readJsonSafe(res)) as CurrentUserResponse
+        if (!active) return
         if (res.ok) {
+          const admin = body.membership?.role === "admin"
           setAdminName((body.user?.name || body.user?.email || "").trim())
-          setIsAdmin(body.membership?.role === "admin")
+          setIsAdmin(admin)
+          if (admin) void loadStatus()
           return
         }
       } catch {
@@ -111,12 +111,10 @@ export function EmailSmtpSettings() {
     }
 
     void loadMe()
-  }, [])
-
-  useEffect(() => {
-    if (isAdmin === null) return
-    void loadStatus()
-  }, [isAdmin, loadStatus])
+    return () => {
+      active = false
+    }
+  }, [loadStatus])
 
   const resetForm = () => {
     setFromEmail("")
@@ -129,10 +127,15 @@ export function EmailSmtpSettings() {
     setPassword("")
   }
 
+  const handleDialogOpenChange = (open: boolean) => {
+    setDialogOpen(open)
+    setConnectError(null)
+  }
+
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()
     setConnecting(true)
-    setError(null)
+    setConnectError(null)
     try {
       const parsedPort = Number.parseInt(smtpPort, 10)
       const res = await fetchWithCsrf("/api/integrations/email/connect", {
@@ -158,7 +161,7 @@ export function EmailSmtpSettings() {
       await loadStatus()
       setDialogOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Email ulashda xatolik")
+      setConnectError(err instanceof Error ? err.message : "Email ulashda xatolik")
     } finally {
       setConnecting(false)
     }
@@ -201,12 +204,12 @@ export function EmailSmtpSettings() {
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
-            <Mail className="h-5 w-5 text-orange-500" />
+            <Mail className="h-5 w-5 text-primary" />
             Email SMTP
           </CardTitle>
         </div>
         <div className="flex items-center gap-2">
-          <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
             <DialogTrigger asChild>
               <Button size="sm">Ulash</Button>
             </DialogTrigger>
@@ -215,6 +218,7 @@ export function EmailSmtpSettings() {
                 <DialogTitle>Workspace emailini ulash</DialogTitle>
                 <DialogDescription>
                   Robotlar emailni shu kompaniyaning SMTP akkaunti orqali yuboradi.
+                  {accounts.length > 0 ? " Yangi manzil ulansa, hozirgisi uziladi." : null}
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleConnect} className="space-y-4">
@@ -258,12 +262,17 @@ export function EmailSmtpSettings() {
                 <div className="flex items-center justify-between rounded-md border border-border p-3">
                   <div>
                     <p className="text-sm font-medium">SSL/TLS</p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400">465 uchun odatda yoqilgan, 587 uchun odatda o‘chirilgan bo‘ladi.</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400">465 uchun odatda yoqilgan, 587 uchun odatda o‘chirilgan bo‘ladi. Ikkalasida ham parol shifrlab yuboriladi.</p>
                   </div>
-                  <Switch checked={secure} onCheckedChange={setSecure} />
+                  <Switch checked={secure} onCheckedChange={setSecure} aria-label="SSL/TLS" />
                 </div>
+                {connectError && (
+                  <p role="alert" className="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                    {connectError}
+                  </p>
+                )}
                 <DialogFooter>
-                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={connecting}>
+                  <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)} disabled={connecting}>
                     Bekor qilish
                   </Button>
                   <Button type="submit" disabled={connecting}>
@@ -275,8 +284,8 @@ export function EmailSmtpSettings() {
             </DialogContent>
           </Dialog>
           {refreshing && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
-          <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing}>
-            <RefreshCw className="mr-2 h-4 w-4" />
+          <Button variant="outline" size="sm" onClick={() => void loadStatus()} disabled={refreshing} aria-label="Yangilash">
+            <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
       </CardHeader>
@@ -296,14 +305,15 @@ export function EmailSmtpSettings() {
             {accounts.map((account) => (
               <div key={account.id} className="flex items-center justify-between rounded-md border border-border p-4">
                 <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-500/10">
-                    <Mail className="h-5 w-5 text-orange-500" />
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10">
+                    <Mail className="h-5 w-5 text-primary" />
                   </div>
                   <div className="min-w-0">
                     <p className="truncate font-medium text-neutral-950 dark:text-neutral-50">{account.name}</p>
                     <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{account.fromEmail} · {account.smtpHost}:{account.smtpPort}</p>
                     <p className="flex items-center gap-1 text-xs text-orange-500">
-                      <CheckCircle className="h-3 w-3" /> {account.status}
+                      {account.status === "active" ? <CheckCircle className="h-3 w-3" /> : null}
+                      {account.status === "active" ? "Ulangan" : account.status}
                     </p>
                   </div>
                 </div>
@@ -311,6 +321,7 @@ export function EmailSmtpSettings() {
                   variant="ghost"
                   size="sm"
                   className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  aria-label={`${account.name}: uzish`}
                   onClick={() => void handleDisconnect(account.id)}
                   disabled={deleting === account.id}
                 >

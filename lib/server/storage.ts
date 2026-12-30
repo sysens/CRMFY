@@ -1,4 +1,4 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, type GetObjectCommandOutput } from "@aws-sdk/client-s3";
+import { S3Client, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, type GetObjectCommandOutput, type S3ServiceException } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomBytes } from "crypto";
 import { logger } from "./logger";
@@ -19,6 +19,9 @@ async function withRetry<T>(fn: () => Promise<T>, operation: string): Promise<T>
       return await fn();
     } catch (error) {
       lastError = error as Error;
+      // 4xx javob qayta so'ralganda ham o'zgarmaydi; 408 va 429 esa vaqtinchalik
+      const status = (error as Partial<S3ServiceException>).$metadata?.httpStatusCode ?? 0;
+      if (status >= 400 && status < 500 && status !== 408 && status !== 429) break;
         if (attempt < MAX_RETRIES) {
           const delay = RETRY_DELAY_MS * Math.pow(2, attempt - 1);
           logger.warn({ operation, attempt, maxRetries: MAX_RETRIES, delay }, `[Storage] ${operation} failed, retrying...`);
@@ -38,6 +41,9 @@ function getS3Client() {
 
   _s3Client = new S3Client({
     region: "auto",
+    // R2: keep the checksum behaviour the SDK had before it started adding CRC32 to every request
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
     endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     credentials: {
       accessKeyId: R2_ACCESS_KEY_ID || "",
@@ -105,6 +111,25 @@ export function resolveStoredObjectKey(urlOrKey: string): string {
   }
 }
 
+/** Kalit joriy workspace'ga tegishlimi: server fayllarni o'z huquqi bilan o'qiydi, tekshiruvsiz begona fayl ochiladi */
+export function canReadStorageKey(key: string, workspaceId: string): boolean {
+  const normalizedKey = key.replace(/^\/+/, "")
+  // Defense-in-depth: ba'zi S3-mos storage'lar yo'lni normallashtiradi — `..`, backslash
+  // va boshqarish belgilari bo'lgan kalitlarni umuman qabul qilmaymiz.
+  if (
+    normalizedKey.split("/").some((segment) => segment === ".." || segment === ".") ||
+    normalizedKey.includes("\\") ||
+    /[\u0000-\u001f\u007f]/.test(normalizedKey)
+  ) {
+    return false
+  }
+  return (
+    normalizedKey.startsWith(`uploads/${workspaceId}/`) ||
+    normalizedKey.startsWith(`avatars/${workspaceId}/`) ||
+    normalizedKey.startsWith("uploads/public/")
+  )
+}
+
 type StorageResponseBody = NonNullable<GetObjectCommandOutput["Body"]>
 
 async function readResponseBodyToBuffer(body: StorageResponseBody): Promise<Buffer> {
@@ -168,7 +193,8 @@ export function buildContentDisposition(
   fileName: string,
   dispositionType: "inline" | "attachment" = "inline"
 ): string {
-  const safeName = fileName.replace(/[\r\n]/g, " ").slice(0, 255)
+  // toWellFormed: 255-belgida ikkiga bo'lingan emoji encodeURIComponent'ni yiqitmasin
+  const safeName = fileName.replace(/[\r\n]/g, " ").slice(0, 255).toWellFormed()
   const encodedName = encodeURIComponent(safeName).replace(
     /['()*]/g,
     (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`

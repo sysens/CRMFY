@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, notFound } from "@/lib/server/responses"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 import { dealService } from "@/lib/server/services/deal/deal.service"
 import { parseDealBoardSearchParams } from "@/lib/server/services/deal/deal-board-query"
 import { stageService } from "@/lib/server/services/stage/stage.service"
@@ -24,7 +25,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const canViewAllDeals = await hasPermissionForAuth(auth, "deals:view_all")
 
   const { searchParams } = new URL(req.url)
-  const query = parseDealBoardSearchParams(searchParams)
+  const query = parseDealBoardSearchParams(searchParams, await getWorkspaceTimeZone(auth.workspace.id))
 
   if (!canViewAllDeals && query.ownerId && query.ownerId !== auth.user.id) {
     return forbidden("Forbidden: owner filter is not allowed")

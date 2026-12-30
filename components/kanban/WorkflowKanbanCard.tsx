@@ -1,6 +1,6 @@
 "use client"
 
-import { CheckSquare, Clock, MessageSquare, Paperclip } from "lucide-react"
+import { CheckSquare, Clock, CreditCard, MessageSquare, Paperclip } from "lucide-react"
 import Link from "next/link"
 import type { CSSProperties, ReactNode } from "react"
 
@@ -19,10 +19,12 @@ export interface WorkflowKanbanPerson {
   role: string
 }
 
+/** Berilmagan ko'rsatkich kartada chiqmaydi */
 export interface WorkflowKanbanMetrics {
-  documents: number
-  mentions: number
-  tasksLabel: string
+  documents?: number
+  mentions?: number
+  payments?: number
+  tasksLabel?: string
 }
 
 export interface WorkflowKanbanCardProps {
@@ -43,7 +45,10 @@ export interface WorkflowKanbanCardProps {
 }
 
 const BADGE_CLASS =
-  "inline-flex max-w-full items-center gap-1.5 rounded-full border border-neutral-200/65 bg-neutral-100/62 px-2 py-1 text-[10px] font-semibold leading-none text-neutral-600 shadow-sm backdrop-blur-md dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-300"
+  "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-snug"
+// Rangli badge'ga qo'shilmaydi: dark:bg-* tungi rejimda badge rangini bosib ketadi
+const NEUTRAL_BADGE_CLASS =
+  "border-neutral-200/65 bg-neutral-100/62 text-neutral-600 shadow-sm backdrop-blur-md dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-300"
 
 function getAvatarStyle(avatarUrl?: string | null): CSSProperties | undefined {
   if (!avatarUrl) return undefined
@@ -61,9 +66,9 @@ function AvatarBubble({
   reverse?: boolean
 }) {
   const textNode = (
-    <div className="min-w-0 leading-none">
+    <div className="min-w-0 leading-snug">
       <div className="truncate text-[12px] font-semibold text-neutral-950 dark:text-neutral-50">{person.name}</div>
-      <div className="mt-1 truncate text-[10px] font-medium text-neutral-500 dark:text-neutral-400">{person.role}</div>
+      <div className="truncate text-[10px] font-medium text-neutral-500 dark:text-neutral-400">{person.role}</div>
     </div>
   )
 
@@ -81,7 +86,7 @@ function AvatarBubble({
           href={person.href}
           onClick={(event) => event.stopPropagation()}
           onPointerDown={(event) => event.stopPropagation()}
-          className="min-w-0 transition-colors hover:[&_div:first-child]:text-orange-500"
+          className="min-w-0 transition-colors hover:[&_div:first-child]:text-primary"
         >
           {textNode}
         </Link>
@@ -92,20 +97,21 @@ function AvatarBubble({
   )
 }
 
+const METRIC_ICONS = {
+  documents: { Icon: Paperclip, colorClassName: "text-orange-500" },
+  mentions: { Icon: MessageSquare, colorClassName: "text-neutral-500 dark:text-neutral-300" },
+  payments: { Icon: CreditCard, colorClassName: "text-emerald-500" },
+  tasks: { Icon: CheckSquare, colorClassName: "text-emerald-500" },
+}
+
 function MetricItem({
   icon,
   label,
 }: {
-  icon: "documents" | "mentions" | "tasks"
+  icon: keyof typeof METRIC_ICONS
   label: string
 }) {
-  const Icon = icon === "documents" ? Paperclip : icon === "mentions" ? MessageSquare : CheckSquare
-  const colorClassName =
-    icon === "documents"
-      ? "text-orange-500"
-      : icon === "mentions"
-        ? "text-neutral-500 dark:text-neutral-300"
-        : "text-emerald-500"
+  const { Icon, colorClassName } = METRIC_ICONS[icon]
 
   return (
     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 transition-colors group-hover:text-neutral-900 dark:text-neutral-400 dark:group-hover:text-neutral-100">
@@ -139,42 +145,43 @@ export function WorkflowKanbanCard({
             key={`${badge.label}-${index}`}
             className={cn(
               BADGE_CLASS,
-              badge.toneClassName &&
-                "border-transparent text-white shadow-none dark:border-transparent dark:text-white",
+              badge.toneClassName ? "border-transparent text-white" : NEUTRAL_BADGE_CLASS,
               badge.toneClassName
             )}
           >
-            <span className="h-1.5 w-1.5 rounded-full bg-white/85" />
+            <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-white/85" />
             <span className="max-w-[9.5rem] truncate">{badge.label}</span>
           </div>
         ))
       ) : showFallbackBadge ? (
-        <div className={BADGE_CLASS}>
+        <div className={cn(BADGE_CLASS, NEUTRAL_BADGE_CLASS)}>
           <span className="h-1.5 w-1.5 rounded-full bg-neutral-500" />
           <span>Umumiy</span>
         </div>
       ) : null}
     </div>
   )
-  const badgesNode = renderBadges(badges)
+  // Bo'sh badge qatori kartada ortiqcha oraliq qoldiradi
+  const badgesNode = badges.length > 0 || showFallbackBadge ? renderBadges(badges) : null
   const titleBadgesNode = titleBadges?.length ? renderBadges(titleBadges) : null
 
   return (
     <div
       className={cn(
-        "group relative flex flex-col gap-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/78 p-2.5 text-neutral-950 shadow-[0_12px_30px_rgba(15,23,42,0.08)] backdrop-blur-2xl transition-all hover:border-orange-400/25 hover:bg-neutral-50/92 hover:shadow-[0_16px_36px_rgba(15,23,42,0.12)] dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-50 dark:shadow-black/25 dark:hover:bg-neutral-900/75",
+        "group relative flex flex-col gap-3 rounded-2xl border border-neutral-200/70 bg-neutral-50/78 p-2.5 text-neutral-950 shadow-[0_12px_30px_rgba(15,23,42,0.08)] backdrop-blur-2xl transition-all hover:border-primary/25 hover:bg-neutral-50/92 hover:shadow-[0_16px_36px_rgba(15,23,42,0.12)] dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-50 dark:shadow-black/25 dark:hover:bg-neutral-900/75",
         className
       )}
     >
-      {corner ? <div className="absolute right-3.5 top-3.5 z-10">{corner}</div> : null}
       {badgesPlacement === "top" ? badgesNode : null}
-      <div className={cn("flex min-w-0 items-start justify-between gap-2", corner && "pr-8")}>
-        <div className="flex">
-          <h4 className="min-w-0 truncate flex-1 pr-2 text-sm font-semibold leading-snug text-neutral-950 dark:text-neutral-50">
-          {titleContent ?? title}
+      <div className="flex min-w-0 items-start gap-2">
+        {/* Sarlavhaga kamida 60% joy qoladi: sig'magan badge'lar uning ostiga tushadi */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-start gap-x-2 gap-y-1.5">
+          <h4 className="min-w-0 flex-[1_1_60%] truncate text-sm font-semibold leading-snug text-neutral-950 dark:text-neutral-50" title={title}>
+            {titleContent ?? title}
           </h4>
-          {titleBadgesNode ? <div className="max-w-[45%] shrink-0">{titleBadgesNode}</div> : null}
+          {titleBadgesNode ? <div className="max-w-full">{titleBadgesNode}</div> : null}
         </div>
+        {corner ? <div className="shrink-0">{corner}</div> : null}
       </div>
 
       {badgesPlacement === "after-title" ? badgesNode : null}
@@ -186,9 +193,10 @@ export function WorkflowKanbanCard({
 
       <div className="flex items-end justify-between gap-3 border-t border-neutral-200/55 pt-2 dark:border-neutral-800/80">
         <div className="flex min-w-0 flex-wrap items-center gap-3">
-          <MetricItem icon="documents" label={String(metrics.documents)} />
-          <MetricItem icon="mentions" label={String(metrics.mentions)} />
-          <MetricItem icon="tasks" label={metrics.tasksLabel} />
+          {metrics.documents !== undefined ? <MetricItem icon="documents" label={String(metrics.documents)} /> : null}
+          {metrics.mentions !== undefined ? <MetricItem icon="mentions" label={String(metrics.mentions)} /> : null}
+          {metrics.payments !== undefined ? <MetricItem icon="payments" label={`${metrics.payments} ta to'lov`} /> : null}
+          {metrics.tasksLabel !== undefined ? <MetricItem icon="tasks" label={metrics.tasksLabel} /> : null}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           {stageEnteredLabel ? (
@@ -199,7 +207,7 @@ export function WorkflowKanbanCard({
           ) : null}
           <div className="flex items-center gap-1.5 rounded-full border border-neutral-200/70 bg-neutral-100/80 px-2.5 py-1 text-[11px] font-bold text-neutral-900 shadow-sm backdrop-blur-md dark:border-neutral-800/80 dark:bg-neutral-800/80 dark:text-neutral-100">
             {valueIcon ? <Clock className="h-3.5 w-3.5 text-orange-500" /> : null}
-            <span className="max-w-28 truncate">{valueLabel}</span>
+            <span className="max-w-32 truncate">{valueLabel}</span>
           </div>
         </div>
       </div>

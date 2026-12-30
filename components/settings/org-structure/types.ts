@@ -26,6 +26,7 @@ export interface OrgUnitData {
   managerUserId: string | null
   sortOrder: number
   isActive: boolean
+  address: string | null
   compatibility: {
     branchId: string | null
     departmentId: string | null

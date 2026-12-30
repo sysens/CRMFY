@@ -1,4 +1,4 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { getAuth } from "@/lib/server/auth"
@@ -34,6 +34,8 @@ import { ensureLeadSource, getLeadSourceByIdOrSlug, slugifyLeadSource } from "@/
 import { contactService } from "@/lib/server/services/contact/contact.service"
 import { serializeEntityWithCustomFields } from "@/lib/server/serialization"
 import { logger } from "@/lib/server/logger"
+import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
+import { isValidPhoneInput } from "@/lib/shared/phone"
 import {
   CustomFieldEntityType,
   TimelineEntityType,
@@ -45,7 +47,16 @@ import { contactCreateSchema, contactSearchSchema } from "@/lib/validations/sche
 
 type DbClient = TransactionClient | typeof prisma
 
-type ContactDedupedUpdateData = {
+const RANDEVU_FIELDS = [
+  "randevuRegistrationNumber",
+  "randevuDocumentNumber",
+  "randevuPhone",
+  "randevuEmail",
+] as const
+
+type RandevuFields = Partial<Record<(typeof RANDEVU_FIELDS)[number], string>>
+
+type ContactDedupedUpdateData = RandevuFields & {
   name?: string
   phone?: string | null
   email?: string | null
@@ -65,8 +76,16 @@ type ContactDedupedUpdateData = {
 
 /** Dedup topgan kontaktni joriy foydalanuvchi tahrirlay olmasa — 409 qaytariladi */
 class ContactExistsError extends Error {
-  constructor(readonly existingId: string) {
-    super("Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud")
+  /** existingId — faqat foydalanuvchi o'sha kontaktni ko'ra olsa */
+  constructor(readonly existingId: string | undefined, ownerId: string | null) {
+    super(
+      "Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud" +
+        (existingId
+          ? ""
+          : ownerId
+            ? ". U boshqa xodimga biriktirilgan"
+            : ". Unga mas'ul xodim biriktirilmagan, administratorga murojaat qiling")
+    )
     this.name = "ContactExistsError"
   }
 }
@@ -84,7 +103,7 @@ async function serializeContact(workspaceId: string, contactId: string) {
       where: { id: contactId, workspaceId },
       include: {
         identities: true,
-        owner: true,
+        owner: { select: { id: true, name: true, email: true, avatarUrl: true } },
         leadSource: true,
         serviceType: {
           select: {
@@ -120,7 +139,7 @@ async function serializeContact(workspaceId: string, contactId: string) {
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   }
 
   if (!auth.membership) {
@@ -133,7 +152,7 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url)
   const validation = contactSearchSchema.safeParse(Object.fromEntries(url.searchParams))
   if (!validation.success) {
-    return NextResponse.json({ error: "Invalid search parameters", issues: validation.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: "Qidiruv parametrlari noto'g'ri", issues: validation.error.flatten() }, { status: 400 })
   }
 
   const { q, includeArchived, page, limit, leadSource, leadSourceId, ownerId, cursor } = validation.data
@@ -176,7 +195,7 @@ export async function GET(req: NextRequest) {
   })
 }
 
-interface ContactRequestBody {
+interface ContactRequestBody extends RandevuFields {
   email?: string | null
   phone?: string | null
   name?: string | null
@@ -298,7 +317,7 @@ async function validateContactRequest(
 async function createOrUpdateContact(
   db: DbClient,
   workspaceId: string,
-  body: {
+  body: RandevuFields & {
     email?: string | null
     phone?: string | null
     name?: string | null
@@ -316,6 +335,10 @@ async function createOrUpdateContact(
   validated: Awaited<ReturnType<typeof validateContactRequest>>
 ) {
   const { email, phone, name, leadSourceIdValue, dedupedContact } = validated
+  const randevu: RandevuFields = {}
+  for (const field of RANDEVU_FIELDS) {
+    if (body[field] && !dedupedContact?.[field]) randevu[field] = body[field]
+  }
 
   let contactId: string
   let data: ContactDedupedUpdateData
@@ -333,6 +356,7 @@ async function createOrUpdateContact(
       ...(!dedupedContact.facultyId && body.facultyId ? { facultyId: body.facultyId } : {}),
       ...(!dedupedContact.programId && body.programId ? { programId: body.programId } : {}),
       ...(!dedupedContact.leadSourceId && leadSourceIdValue ? { leadSourceId: leadSourceIdValue } : {}),
+      ...randevu,
       // Arxivlangan kontakt qayta "yaratilsa" — ro'yxatda ko'rinishi uchun arxivdan chiqariladi
       ...(dedupedContact.archivedAt ? { archivedAt: null } : {}),
     }
@@ -359,6 +383,7 @@ async function createOrUpdateContact(
       utmCampaign: body.utmCampaign,
       utmTerm: body.utmTerm,
       utmContent: body.utmContent,
+      ...randevu,
     }
     const created = await db.contact.create({
       data: {
@@ -377,6 +402,7 @@ async function createOrUpdateContact(
         utmCampaign: body.utmCampaign,
         utmTerm: body.utmTerm,
         utmContent: body.utmContent,
+        ...randevu,
       },
     })
     contactId = created.id
@@ -391,6 +417,22 @@ async function createOrUpdateContact(
       ? null
       : { name: body.name, email, phone },
   }
+}
+
+/** Mavjud kontaktda to'ldirilgan custom fieldlar ustidan yozilmaydi (asosiy maydonlar kabi) */
+async function omitFilledCustomFields(
+  db: DbClient,
+  workspaceId: string,
+  contactId: string,
+  customFields: ContactRequestBody["customFields"]
+): Promise<ContactRequestBody["customFields"]> {
+  if (!customFields?.length) return customFields
+  const filled = await db.customFieldValue.findMany({
+    where: { workspaceId, entityType: CustomFieldEntityType.contact, entityId: contactId },
+    select: { fieldId: true },
+  })
+  const filledIds = new Set(filled.map((row: { fieldId: string }) => row.fieldId))
+  return customFields.filter((field) => !filledIds.has(field.fieldId))
 }
 
 /**
@@ -436,7 +478,7 @@ export async function POST(req: NextRequest) {
     keyPrefix: 'ratelimit:contacts'
   })
   if (!rl.allowed) {
-    return NextResponse.json({ error: "Too many requests" }, { status: 429 })
+    return NextResponse.json({ error: "Juda ko'p urinish. Birozdan keyin qayta urinib ko'ring." }, { status: 429 })
   }
 
   const check = await checkPermission(req, "contacts:create")
@@ -445,11 +487,15 @@ export async function POST(req: NextRequest) {
 
   const parsed = contactCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    const issues = parsed.error.flatten()
+    const error = issues.fieldErrors.email
+      ? "Email manzil noto'g'ri. Masalan: ali@example.com"
+      : "Kiritilgan ma'lumotlar noto'g'ri"
+    return NextResponse.json({ error, issues }, { status: 400 })
   }
 
   const body = toContactRequestBody(parsed.data)
-  if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace || !auth.user) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   const workspaceId = auth.workspace.id
   const canEditAllContacts = await hasPermissionForAuth(auth, "contacts:edit_all")
   // Egasiz kontakt yaratmaymiz — default: joriy foydalanuvchi
@@ -457,6 +503,19 @@ export async function POST(req: NextRequest) {
     body.ownerId = auth.user.id
   }
   const phoneCountry = await getWorkspacePhoneCountry(workspaceId)
+
+  if (body.phone && !isValidPhoneInput(body.phone, { defaultCountry: phoneCountry })) {
+    return NextResponse.json({ error: "Noto'g'ri telefon formati" }, { status: 400 })
+  }
+  const input = normalizeContactInput(body, phoneCountry)
+  if (!input.name && !input.phone && !input.email && input.identities.length === 0) {
+    return NextResponse.json({ error: "Ism, telefon yoki email kiriting" }, { status: 400 })
+  }
+
+  // PATCH kabi: randevu maydonlari faqat tr_residence moduli yoqilgan workspace'larda qabul qilinadi
+  if (RANDEVU_FIELDS.some((field) => body[field]) && !(await isWorkspaceModuleEnabled(workspaceId, "tr_residence"))) {
+    for (const field of RANDEVU_FIELDS) delete body[field]
+  }
 
   if (!canEditAllContacts && body.ownerId && body.ownerId !== auth.user.id) {
     return NextResponse.json({ error: "Siz kontaktni boshqa xodimga biriktira olmaysiz" }, { status: 403 })
@@ -472,7 +531,7 @@ export async function POST(req: NextRequest) {
       select: { userId: true },
     })
     if (!ownerMembership) {
-      return NextResponse.json({ error: "Owner not in workspace" }, { status: 400 })
+      return NextResponse.json({ error: "Tanlangan mas'ul endi xodimlar ro'yxatida yo'q" }, { status: 400 })
     }
   }
 
@@ -480,8 +539,15 @@ export async function POST(req: NextRequest) {
     const writeResult = await prisma.$transaction(async (tx: TransactionClient) => {
       const validated = await validateContactRequest(body, workspaceId, phoneCountry, tx)
       if (validated.dedupedContact && !(await canEditExistingContact(auth, validated.dedupedContact))) {
-        throw new ContactExistsError(validated.dedupedContact.id)
+        const canView = await canAccessEntity(auth, validated.dedupedContact, "contacts:view_all")
+        throw new ContactExistsError(
+          canView ? validated.dedupedContact.id : undefined,
+          validated.dedupedContact.ownerId
+        )
       }
+      const customFields = validated.dedupedContact
+        ? await omitFilledCustomFields(tx, workspaceId, validated.dedupedContact.id, body.customFields)
+        : body.customFields
       const hasServiceTypeInput = body.serviceTypeId !== undefined
       const serviceType = await resolveServiceTypeContext({
         workspaceId,
@@ -510,7 +576,7 @@ export async function POST(req: NextRequest) {
         workspaceId,
         entityType: CustomFieldEntityType.contact,
         entityId: validated.dedupedContact?.id,
-        values: body.customFields ?? [],
+        values: customFields ?? [],
         serviceTypeKey: serviceType.key,
         db: tx,
       })
@@ -532,7 +598,7 @@ export async function POST(req: NextRequest) {
         result.contactId,
         validated.identities,
         serviceType.key,
-        body.customFields
+        customFields
       )
       return result
     })
@@ -580,7 +646,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: getCustomFieldValidationMessage(err) }, { status: 400 })
     }
     if (err instanceof Error && err.message === "Lead source not found") {
-      return NextResponse.json({ error: err.message }, { status: 404 })
+      return NextResponse.json({ error: "Lid manbasi topilmadi" }, { status: 404 })
     }
     if (err instanceof Error) {
       const preferenceError = getEntityPreferenceErrorMessage(err)

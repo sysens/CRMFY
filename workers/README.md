@@ -11,11 +11,13 @@ quyidagi shutdown handlerlar ishlaydi.
 
 Navbatlar va background job'lar:
 - **outbound-messages** — Telegram/WhatsApp va boshqa kanallar orqali chiquvchi xabarlar (real-time)
-- inbound-messages, webhook delivery, app-events, time-based / delayed automation, workflow resume, PDF processing
+- inbound-messages, webhook delivery, app-events, time-based / delayed automation, workflow resume, sms-broadcast (ommaviy SMS), sip-recording (SIP/Sipuni qo'ng'iroq yozuvlari), stored-file-cleanup (butunlay o'chirilgan yozuvlarning ombordagi fayllari), utel-webhook-retry (saqlab bo'lmagan Utel webhook'lari), whatsapp-incoming-retry (saqlab bo'lmagan WhatsApp Web xabarlari)
 - Interval job'lar: Zernio inbox sync, task reminders, trash purge, lead distribution drain,
-  lead SLA monitor, salary late-penalty / daily accrual, Telegram health check / bridge
+  lead SLA monitor, eskirgan ish sessiyalarini yopish (presence), salary late-penalty / daily accrual,
+  Telegram health check / bridge
 
-Shutdown: `SIGTERM`/`SIGINT` → Telegram bridge, outbox va barcha queue worker'lar yopiladi, keyin `exit(0)`.
+Shutdown: `SIGTERM`/`SIGINT` → yangi job olinmaydi, bajarilayotgan job, outbox va interval ishlar (trash purge'dan tashqari) 50s gacha
+kutiladi (`stop_grace_period` 60s), so'ng Telegram bridge va baza ulanishi yopiladi, keyin `exit(0)`.
 
 Healthcheck: `scripts/run-worker.ts` har 15s event-loop heartbeat faylini yozadi
 (`/tmp/crmfy-worker.heartbeat`); `scripts/container-healthcheck.mjs worker` fayl 120s dan eski bo'lsa

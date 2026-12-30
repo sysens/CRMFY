@@ -5,9 +5,9 @@ import * as Sentry from '@sentry/nextjs'
 import useSWR from 'swr'
 import { useSearchParams } from 'next/navigation'
 import { toast } from 'sonner'
-import { api } from '@/lib/client/api'
+import { api, getAccessErrorMessage } from '@/lib/client/api'
 import type { Deal, DealColumn } from '../types'
-import { ERROR_LOAD_MORE_DEALS } from '../constants'
+import { ERROR_FETCH_BOARD, ERROR_LOAD_MORE_DEALS } from '../constants'
 
 interface KanbanColumnResponse {
   id: string
@@ -19,6 +19,8 @@ interface KanbanColumnResponse {
   deals?: KanbanDeal[]
   /** Joriy filtrlar bo'yicha ustundagi bitimlar soni */
   totalDeals?: number
+  /** Shulardan muddati o'tgan vazifasi borlari soni */
+  overdueDeals?: number
   /** Legacy: turli valyutalar aralash yig'indisi (cents) */
   totalValue?: number
   /** Valyuta bo'yicha yig'indi (cents) */
@@ -78,6 +80,8 @@ interface UseKanbanDataOptions {
   pipelineId: string | null
   /** true bo'lsa yopiq (won/lost) bitimlar ham serverdan yuklanadi */
   showClosed: boolean
+  /** Qidiruv serverda bajariladi: yuklanmagan kartalar va kontakt/egasi ma'lumotlari ham qamrab olinadi */
+  search: string
   onBoardUpdate?: () => void
 }
 
@@ -85,6 +89,7 @@ interface UseKanbanDataReturn {
   columns: DealColumn[]
   setColumns: React.Dispatch<React.SetStateAction<DealColumn[]>>
   isLoading: boolean
+  hasError: boolean
   fetchBoard: () => Promise<void>
   /** Bitta ustun uchun keyingi sahifani yuklab, mavjud kartalarga qo'shadi */
   loadMoreColumn: (columnId: string) => Promise<void>
@@ -99,6 +104,10 @@ interface ColumnsOverride {
 }
 
 type StageType = 'normal' | 'won' | 'lost'
+
+/** GET /api/deals/kanban: bitta ustun uchun standart va eng katta karta soni */
+const DEFAULT_COLUMN_LIMIT = 50
+const MAX_COLUMN_LIMIT = 100
 
 function resolveOwnerRole(owner?: KanbanDealOwner | null): string {
   const membership = owner?.memberships?.[0]
@@ -148,6 +157,7 @@ function mapColumn(col: KanbanColumnResponse, pipelineId: string): DealColumn {
     borderClass: 'border-t-border',
     deals: (col.deals || []).map((d: KanbanDeal) => mapDeal(d, col, pipelineId)),
     totalDeals: typeof col.totalDeals === 'number' && Number.isFinite(col.totalDeals) ? col.totalDeals : undefined,
+    overdueDeals: col.overdueDeals,
     totalsByCurrency: col.totalsByCurrency ?? undefined,
     hasMore: col.hasMore === true,
     nextCursor: col.nextCursor ?? null,
@@ -173,6 +183,7 @@ function appendColumnPage(columns: DealColumn[], columnId: string, page: DealCol
       ...col,
       deals: [...col.deals, ...appendedDeals],
       totalDeals: page.totalDeals ?? col.totalDeals,
+      overdueDeals: page.overdueDeals ?? col.overdueDeals,
       totalsByCurrency: page.totalsByCurrency ?? col.totalsByCurrency,
       hasMore: page.hasMore === true,
       nextCursor: page.nextCursor ?? null,
@@ -180,8 +191,25 @@ function appendColumnPage(columns: DealColumn[], columnId: string, page: DealCol
   })
 }
 
+/** Bitta ustunning `cursor`dan keyingi sahifasi, taxtaning joriy filtrlari bilan */
+async function requestColumnPage(
+  boardUrl: string,
+  columnId: string,
+  cursor: string,
+  limit: number
+): Promise<KanbanColumnResponse | null> {
+  const [path, query = ''] = boardUrl.split('?')
+  const params = new URLSearchParams(query)
+  params.set('stageId', columnId)
+  params.set('cursor', cursor)
+  params.set('limit', String(limit))
+
+  const response = await api.request<KanbanResponse>(`${path}?${params.toString()}`)
+  return response.columns?.find((col) => col.id === columnId) ?? response.columns?.[0] ?? null
+}
+
 export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataReturn {
-  const { pipelineId, showClosed, onBoardUpdate } = options
+  const { pipelineId, showClosed, search, onBoardUpdate } = options
   const [columnsOverride, setColumnsOverride] = useState<ColumnsOverride | null>(null)
   const [loadingMoreColumnIds, setLoadingMoreColumnIds] = useState<ReadonlySet<string>>(() => new Set())
   const loadingMoreRef = useRef<Set<string>>(new Set())
@@ -215,15 +243,61 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
     if (urlTzOffsetMinutes) params.append('tzOffsetMinutes', urlTzOffsetMinutes)
     if (urlStartDate) params.append('startDate', urlStartDate)
     if (urlEndDate) params.append('endDate', urlEndDate)
+    if (search) params.append('search', search)
     return `/api/deals/kanban?${params.toString()}`
   })()
 
-  const fetcher = useCallback((url: string) => api.request<KanbanResponse>(url), [])
+  const latestRef = useRef<{
+    key: string | null
+    data: KanbanResponse | undefined
+    baseColumns: DealColumn[]
+    columns: DealColumn[]
+    pipelineId: string | null
+  }>({ key: null, data: undefined, baseColumns: [], columns: [], pipelineId: null })
 
-  const { data, isLoading, mutate } = useSWR(key, fetcher, {
-    revalidateOnFocus: false,
+  // Yangilashda "Yana yuklash" bilan ochilgan kartalar yo'qolmasin: ustunda nechta ochiq bo'lsa, shuncha so'raymiz
+  // (API bir so'rovda 100 tagacha beradi, qolgani kursor bo'yicha yuklanadi).
+  const fetcher = useCallback(async (url: string) => {
+    const { key: loadedKey, columns: loadedColumns } = latestRef.current
+    const loadedCounts = new Map(
+      loadedKey === url ? loadedColumns.map((column): [string, number] => [column.id, column.deals.length]) : []
+    )
+    const limit = Math.min(Math.max(0, ...loadedCounts.values()), MAX_COLUMN_LIMIT)
+    const board = await api.request<KanbanResponse>(limit > DEFAULT_COLUMN_LIMIT ? `${url}&limit=${limit}` : url)
+
+    await Promise.all(
+      (board.columns ?? []).map(async (column) => {
+        const deals = new Map((column.deals ?? []).map((deal): [string, KanbanDeal] => [deal.id, deal]))
+        let missing = (loadedCounts.get(column.id) ?? 0) - deals.size
+        while (missing > 0 && column.hasMore && column.nextCursor) {
+          const page = await requestColumnPage(url, column.id, column.nextCursor, Math.min(missing, MAX_COLUMN_LIMIT))
+          page?.deals?.forEach((deal) => deals.set(deal.id, deal))
+          column.deals = [...deals.values()]
+          column.hasMore = page?.hasMore === true
+          column.nextCursor = page?.nextCursor ?? null
+          missing = (loadedCounts.get(column.id) ?? 0) - deals.size
+        }
+      })
+    )
+    return board
+  }, [])
+
+  const { data: responseData, error, isLoading, mutate } = useSWR(key, fetcher, {
+    // Realtime kanaliga ulanmaydigan xodim ham sahifaga qaytganda yangi holatni ko'radi
+    revalidateOnFocus: true,
     shouldRetryOnError: false,
+    onError: (err) => toast.error(getAccessErrorMessage(err, ERROR_FETCH_BOARD)),
   })
+
+  // Qidiruv yoki filtr o'zgarganda yangi javob kelguncha shu voronkaning oldingi taxtasi ko'rinib turadi,
+  // aks holda har bir qidiruvda taxta (va qidiruv maydoni) skeleton bilan almashib qolardi.
+  const [previous, setPrevious] = useState<{ pipelineId: string | null; data: KanbanResponse } | null>(null)
+  if (responseData && previous?.data !== responseData) {
+    setPrevious({ pipelineId, data: responseData })
+  }
+  const data =
+    responseData ??
+    (isLoading && previous && previous.pipelineId === pipelineId ? previous.data : undefined)
 
   const baseColumns = useMemo(
     () => (data && pipelineId ? mapResponseToColumns(data, pipelineId) : []),
@@ -239,14 +313,6 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
 
     return baseColumns
   }, [baseColumns, columnsOverride, data, key])
-
-  const latestRef = useRef<{
-    key: string | null
-    data: KanbanResponse | undefined
-    baseColumns: DealColumn[]
-    columns: DealColumn[]
-    pipelineId: string | null
-  }>({ key, data, baseColumns, columns, pipelineId })
 
   useEffect(() => {
     latestRef.current = { key, data, baseColumns, columns, pipelineId }
@@ -281,8 +347,9 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
   const fetchBoard = useCallback(async () => {
     if (key) {
       try {
-        setColumnsOverride(null)
         await mutate()
+        // Javob oldingisi bilan bir xil bo'lsa ham lokal o'zgarish (masalan, rad etilgan sudrash) qaytarilsin
+        setColumnsOverride(null)
       } catch (err) {
         Sentry.captureException(err, {
           tags: { component: 'useKanbanData', action: 'mutate' },
@@ -318,16 +385,9 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
     const cursor = column?.nextCursor
     if (!column || !column.hasMore || !cursor) return
 
-    const [path, query = ''] = requestKey.split('?')
-    const params = new URLSearchParams(query)
-    params.set('stageId', columnId)
-    params.set('cursor', cursor)
-
     setColumnLoadingMore(columnId, true)
     try {
-      const response = await api.request<KanbanResponse>(`${path}?${params.toString()}`)
-      const responseColumn =
-        response.columns?.find((col) => col.id === columnId) ?? response.columns?.[0] ?? null
+      const responseColumn = await requestColumnPage(requestKey, columnId, cursor, DEFAULT_COLUMN_LIMIT)
       const page = responseColumn ? mapColumn({ ...responseColumn, id: columnId }, requestPipelineId) : null
 
       const {
@@ -355,7 +415,7 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
         tags: { component: 'useKanbanData', action: 'load-more-column' },
         extra: { pipelineId: requestPipelineId, columnId },
       })
-      toast.error(ERROR_LOAD_MORE_DEALS)
+      toast.error(getAccessErrorMessage(err, ERROR_LOAD_MORE_DEALS))
     } finally {
       setColumnLoadingMore(columnId, false)
     }
@@ -365,6 +425,7 @@ export function useKanbanData(options: UseKanbanDataOptions): UseKanbanDataRetur
     columns,
     setColumns,
     isLoading: !!key && isLoading,
+    hasError: Boolean(error),
     fetchBoard,
     loadMoreColumn,
     loadingMoreColumnIds,

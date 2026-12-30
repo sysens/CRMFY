@@ -10,16 +10,17 @@ import {
   toWebformResponse,
   webformFieldSchema,
 } from "@/lib/server/webforms/admin"
+import { isClosedWebformStage } from "@/lib/server/webforms/lead-status"
 import {
   encryptWebformWebhookSecret,
   generateWebformWebhookSecret,
 } from "@/lib/server/webforms/webhook-auth"
 
 const createSchema = z.object({
-  name: z.string().trim().min(1).max(200),
-  pipelineId: z.string().min(1),
-  stageId: z.string().min(1),
-  fieldsJson: z.array(webformFieldSchema).max(50).default([
+  name: z.string().trim().min(1, "Nom kiritilishi shart").max(200, "Nom 200 belgidan oshmasin"),
+  pipelineId: z.string().min(1, "Voronkani tanlang"),
+  stageId: z.string().min(1, "Bosqichni tanlang"),
+  fieldsJson: z.array(webformFieldSchema).max(50, "Maydonlar soni 50 tadan oshmasin").default([
     { key: "name", label: "Name", type: "text", required: true },
     { key: "email", label: "Email", type: "email", required: true },
     { key: "phone", label: "Phone", type: "phone", required: false },
@@ -56,23 +57,26 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: parsed.error.issues[0].message, issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const { pipelineId, stageId, name, fieldsJson, enabled, webhookEnabled, successRedirectUrl } = parsed.data
 
   const pipeline = await prisma.pipeline.findFirst({
-    where: { id: pipelineId, workspaceId: auth.workspace.id },
+    where: { id: pipelineId, workspaceId: auth.workspace.id, deletedAt: null },
   })
   if (!pipeline) {
-    return NextResponse.json({ error: "Pipeline not found" }, { status: 404 })
+    return NextResponse.json({ error: "Voronka topilmadi" }, { status: 404 })
   }
 
   const stage = await prisma.stage.findFirst({
-    where: { id: stageId, pipelineId, workspaceId: auth.workspace.id },
+    where: { id: stageId, pipelineId, workspaceId: auth.workspace.id, deletedAt: null },
   })
   if (!stage) {
-    return NextResponse.json({ error: "Stage not found" }, { status: 404 })
+    return NextResponse.json({ error: "Bosqich topilmadi" }, { status: 404 })
+  }
+  if (isClosedWebformStage(stage)) {
+    return NextResponse.json({ error: "Yakuniy bosqichni tanlab bo'lmaydi. Ochiq bosqichni tanlang." }, { status: 400 })
   }
 
   // Webhook yoqilgan holda yaratilsa darhol secret beriladi (legacy/unsigned rejim faqat eski formalar uchun)

@@ -37,6 +37,13 @@ export class ZernioApiError extends Error {
   }
 }
 
+/** Foydalanuvchiga ko'rsatiladigan matn: Zernio javobining o'zi faqat log'da qoladi. */
+export function zernioUserErrorMessage(error: unknown): string {
+  if (error instanceof ZernioApiError && error.status === 402 && error.data?.code === "PAYMENT_REQUIRED") {
+    return "2 tadan ortiq akkaunt ulash uchun Zernio'da to'lov usulini qo'shishingiz kerak (bepul limit tugagan)."
+  }
+  return "Zernio'ga ulanib bo'lmadi. Birozdan keyin qayta urinib ko'ring, takrorlansa API kalitni tekshiring"
+}
 
 export interface ZernioAccount {
   _id: string
@@ -46,6 +53,10 @@ export interface ZernioAccount {
   displayName?: string
   profilePicture?: string
   status?: string
+  /** false — Zernio'da akkaunt bor, lekin platforma bilan ulanishi uzilgan */
+  isActive?: boolean
+  /** true — platforma tokeni o'lgan, akkauntni qayta ulash kerak (isActive hali true bo'lishi mumkin) */
+  needsReconnection?: boolean
 }
 
 export interface ZernioConnectUrlResult {
@@ -244,13 +255,15 @@ export async function getAccountsHealth(
 
 // ─── Validate API Key ────────────────────────────────────────────────────────
 
+/** false: Zernio kalitni rad etdi. Tarmoq xatosi, limit yoki Zernio'dagi uzilish esa xato bo'lib chiqadi. */
 export async function validateApiKey(
   apiKey: string
 ): Promise<boolean> {
   try {
     await listProfiles(apiKey)
     return true
-  } catch {
-    return false
+  } catch (error) {
+    if (error instanceof ZernioApiError && (error.status === 401 || error.status === 403)) return false
+    throw error
   }
 }

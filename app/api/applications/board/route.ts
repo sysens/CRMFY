@@ -30,6 +30,8 @@ type ApplicationBoardItem = {
     email: string | null
     phone: string | null
     avatarUrl: string | null
+    randevuRegistrationNumber: string | null
+    randevuDocumentNumber: string | null
   }
   university: {
     id: string
@@ -118,7 +120,7 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
   const [pipeline, applications] = await Promise.all([
     resolveDocumentsPipeline(auth),
     auth.db.application.findMany({
-      where: { workspaceId: auth.workspace.id },
+      where: { workspaceId: auth.workspace.id, contact: { deletedAt: null } },
       include: {
         contact: {
           select: {
@@ -127,6 +129,8 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
             email: true,
             phone: true,
             avatarUrl: true,
+            randevuRegistrationNumber: true,
+            randevuDocumentNumber: true,
           },
         },
         university: {
@@ -153,8 +157,11 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
     }),
   ])
 
+  // Bosqichlar holatlar bilan tartib raqami bo'yicha juftlanadi: soni mos kelmasa sarlavhalar siljib ketadi
+  const configuredStages =
+    pipeline?.stages.length === APPLICATION_WORKFLOW_STAGE_DEFINITIONS.length ? pipeline.stages : []
   const columns = APPLICATION_WORKFLOW_STAGE_DEFINITIONS.map((definition, index) => {
-    const configuredStage = pipeline?.stages[index] ?? null
+    const configuredStage = configuredStages[index] ?? null
 
     return {
       status: definition.status,
@@ -179,6 +186,8 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
             email: application.contact.email,
             phone: application.contact.phone,
             avatarUrl: application.contact.avatarUrl,
+            randevuRegistrationNumber: application.contact.randevuRegistrationNumber,
+            randevuDocumentNumber: application.contact.randevuDocumentNumber,
           },
           university: {
             id: application.university.id,

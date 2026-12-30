@@ -39,7 +39,7 @@ export const GET = withAuth<RouteParams>(
     })
 
     if (!webform) {
-      return NextResponse.json({ error: "Webform not found" }, { status: 404 })
+      return NextResponse.json({ error: "Veb-forma topilmadi" }, { status: 404 })
     }
 
     const where = { webformId: webform.id, workspaceId: auth.workspace.id }

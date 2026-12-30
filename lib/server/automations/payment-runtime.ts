@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto"
 
-import type { InputJsonValue, JsonValue as PrismaJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue, JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "../db"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import type { DealContext } from "./types"
@@ -9,7 +9,7 @@ import type {
   CreatePaymentResourceActionConfig,
 } from "./schemas"
 import { parseKeyValueText } from "./document-runtime"
-import { renderAutomationTemplate } from "./templates"
+import { renderAutomationTemplate, renderDealDetailsTemplate } from "./templates"
 
 export type DealPaymentContext = {
   id: string
@@ -62,31 +62,15 @@ export async function loadDealPaymentContext(workspaceId: string, deal: DealCont
   })
 }
 
-export function renderPaymentTemplate(template: string, deal: DealContext, details: DealPaymentContext | null): string {
-  return template.replace(/\{\{\s*(deal|contact)\.([a-zA-Z0-9_]+)\s*\}\}/g, (_token, namespace: string, key: string) => {
-    if (namespace === "contact") {
-      if (key === "id") return details?.contact?.id ?? ""
-      if (key === "name") return details?.contact?.name ?? ""
-      if (key === "phone") return details?.contact?.phone ?? ""
-      if (key === "email") return details?.contact?.email ?? ""
-      return ""
-    }
-
-    if (key === "id" || key === "dealId") return deal.id
-    if (key === "stageId") return deal.stageId
-    if (key === "pipelineId") return deal.pipelineId
-    if (key === "ownerId") return deal.ownerId ?? ""
-    if (key === "contactId") return deal.contactId ?? ""
-    if (key === "title") return details?.title ?? ""
-    if (key === "valueCents") return details ? String(details.valueCents) : ""
-    if (key === "currency") return details?.currency ?? ""
-    return ""
-  })
-}
-
-function normalizeCurrency(currency: string | undefined, fallback: string): string {
-  const value = currency?.trim().toUpperCase()
-  return value && value.length <= 8 ? value : fallback
+/** Summa bitimdan olinsa valyuta ham bitimniki: aks holda 5 000 000 UZS havolada 5 000 000 USD bo'lib qoladi. */
+export function resolveCurrency(
+  config: { amountCents: number; currency?: string },
+  details: DealPaymentContext | null
+): string {
+  const configured = config.currency?.trim().toUpperCase()
+  const dealCurrency = details?.currency || "USD"
+  if (!configured || configured.length > 8) return dealCurrency
+  return resolveAmount(config.amountCents, null) > 0 ? configured : dealCurrency
 }
 
 function resolveAmount(configAmount: number, details: DealPaymentContext | null): number {
@@ -118,36 +102,63 @@ export async function createPaymentLinkRecord(input: {
   deal: DealContext
   config: CreatePaymentLinkActionConfig
 }) {
-  const existing = await prisma.crmPaymentLink.findFirst({
-    where: {
-      workspaceId: input.workspaceId,
-      dealId: input.deal.id,
-      sourceType: input.config.sourceType,
-      status: { in: ["created", "opened"] },
-    },
-    orderBy: { createdAt: "desc" },
-  })
-  if (existing) {
-    return { paymentLink: existing, reused: true, publicUrl: existing.publicUrl }
-  }
-
   const details = await loadDealPaymentContext(input.workspaceId, input.deal)
   const amountCents = resolveAmount(input.config.amountCents, details)
-  const currency = normalizeCurrency(input.config.currency, details?.currency ?? "USD")
+  const currency = resolveCurrency(input.config, details)
+  const title = renderDealDetailsTemplate(input.config.titleTemplate, input.deal, details)
+
+  const dealLinks = await prisma.crmPaymentLink.findMany({
+    where: { workspaceId: input.workspaceId, dealId: input.deal.id },
+    orderBy: { createdAt: "desc" },
+  })
+  // Nomi yoki manbasi boshqa havola - boshqa to'lov (masalan, avans): unga tegilmaydi.
+  const openLinks = dealLinks.filter(
+    (link) =>
+      (link.status === "created" || link.status === "opened") &&
+      link.sourceType === input.config.sourceType &&
+      link.sourceId === (input.config.sourceId || null) &&
+      link.title === title
+  )
+  const reusable = openLinks.find(
+    (link) =>
+      link.amountCents === amountCents &&
+      link.currency === currency &&
+      (Boolean(link.publicUrl) || !input.config.createPublicLink) &&
+      (!link.expiresAt || link.expiresAt.getTime() > Date.now())
+  )
+  if (reusable) {
+    return { paymentLink: reusable, reused: true, publicUrl: reusable.publicUrl }
+  }
+
   const token = input.config.createPublicLink ? randomUUID() : null
   const publicUrl = token ? publicPaymentUrl(token) : null
-  const title = renderPaymentTemplate(input.config.titleTemplate, input.deal, details)
   const description = input.config.descriptionTemplate
-    ? renderPaymentTemplate(input.config.descriptionTemplate, input.deal, details)
+    ? renderDealDetailsTemplate(input.config.descriptionTemplate, input.deal, details)
     : null
   const expiresAt = input.config.expiresInMinutes
     ? new Date(Date.now() + input.config.expiresInMinutes * 60_000)
     : null
   const productsText = input.config.productsText
-    ? renderPaymentTemplate(input.config.productsText, input.deal, details)
+    ? renderDealDetailsTemplate(input.config.productsText, input.deal, details)
     : undefined
 
-  const paymentLink = await prisma.crmPaymentLink.create({
+  // Mahsulot robotlari bitimning eng yangi havolasidagi ro'yxat bilan ishlaydi: ular qo'shgan
+  // qatorlar (robot matnidan olinganlaridan farqli, amountCents'siz) yangi havolaga ko'chadi.
+  // To'langan havoladagi mahsulotlar ko'chmaydi: ular uchun qayta pul so'ralmasin.
+  const latestProducts = dealLinks[0]?.status === "paid" ? null : dealLinks[0]?.productsJson
+  const robotProducts = Array.isArray(latestProducts)
+    ? latestProducts.filter((item) => item !== null && typeof item === "object" && !("amountCents" in item))
+    : []
+
+  const cancelOutdated = prisma.crmPaymentLink.updateMany({
+    where: {
+      id: { in: openLinks.map((link) => link.id) },
+      workspaceId: input.workspaceId,
+      status: { in: ["created", "opened"] },
+    },
+    data: { status: "cancelled" },
+  })
+  const createLink = prisma.crmPaymentLink.create({
     data: {
       workspaceId: input.workspaceId,
       dealId: input.deal.id,
@@ -160,7 +171,7 @@ export async function createPaymentLinkRecord(input: {
       sourceId: input.config.sourceId || undefined,
       publicToken: token ?? undefined,
       publicUrl: publicUrl ?? undefined,
-      productsJson: parsePaymentProducts(productsText) as InputJsonValue,
+      productsJson: [...parsePaymentProducts(productsText), ...robotProducts] as InputJsonValue,
       metadataJson: ({
         autoCreatePaymentLink: input.config.autoCreatePaymentLink,
         via: "automation",
@@ -169,6 +180,7 @@ export async function createPaymentLinkRecord(input: {
       createdByUserId: input.deal.ownerId ?? undefined,
     },
   })
+  const [, paymentLink] = await prisma.$transaction([cancelOutdated, createLink])
 
   return { paymentLink, reused: false, publicUrl }
 }
@@ -180,8 +192,8 @@ export async function createPaymentResourceRecord(input: {
 }) {
   const details = await loadDealPaymentContext(input.workspaceId, input.deal)
   const amountCents = resolveAmount(input.config.amountCents, details)
-  const currency = normalizeCurrency(input.config.currency, details?.currency ?? "USD")
-  const title = renderPaymentTemplate(input.config.titleTemplate, input.deal, details)
+  const currency = resolveCurrency(input.config, details)
+  const title = renderDealDetailsTemplate(input.config.titleTemplate, input.deal, details)
   const fields = parseKeyValueText(input.config.sourceFieldsText)
 
   return prisma.crmPaymentResource.create({

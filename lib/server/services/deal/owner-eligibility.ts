@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { Role } from "@/lib/shared/workspace-role"
 
@@ -65,6 +66,27 @@ export async function canMemberOwnEntity(
   })
 
   return Boolean(allowed)
+}
+
+/** Mas'ul tanlash ro'yxati uchun `canMemberOwnEntity` bilan bir xil qoida (xodimlar filtri ko'rinishida) */
+export async function buildEligibleOwnerWhere(
+  workspaceId: string,
+  resource: OwnableEntityResource
+): Promise<Prisma.WorkspaceMemberWhereInput> {
+  const permissions = await prisma.permission.findMany({
+    where: { workspaceId, resource, action: { in: [...OWNER_ELIGIBLE_ACTIONS] }, allowed: true },
+    select: { roleId: true, role: { select: { name: true } } },
+  })
+  // Roli biriktirilmagan xodimga standart "custom" roli ruxsatlari amal qiladi
+  const defaultRoleAllowed = permissions.some((permission) => permission.role.name === Role.custom)
+
+  return {
+    OR: [
+      { role: Role.admin },
+      { customRoleId: { in: permissions.map((permission) => permission.roleId) } },
+      ...(defaultRoleAllowed ? [{ customRoleId: null }] : []),
+    ],
+  }
 }
 
 /**

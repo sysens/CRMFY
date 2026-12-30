@@ -14,6 +14,7 @@ const findWonDealsOverview = vi.fn()
 const aggregatePreviousWonDeals = vi.fn()
 const countOpenDeals = vi.fn()
 const countNewLeads = vi.fn()
+const countWonNewLeads = vi.fn()
 const findVelocityStages = vi.fn()
 const aggregateWonDealCycle = vi.fn()
 const aggregateOpenDealsByStage = vi.fn()
@@ -38,6 +39,7 @@ vi.mock("@/lib/server/services/analytics/analytics.repository", () => ({
   aggregatePreviousWonDeals,
   countOpenDeals,
   countNewLeads,
+  countWonNewLeads,
   findVelocityStages,
   aggregateWonDealCycle,
   aggregateOpenDealsByStage,
@@ -106,7 +108,6 @@ describe("analytics api service", () => {
       workspaceId: "ws-1",
       from,
       to,
-      userId: "user-1",
       orgUnitId: "org-root",
       departmentId: "dep-1",
       includeLegacyUnscoped: true,
@@ -117,7 +118,7 @@ describe("analytics api service", () => {
       workspaceId: "ws-1",
       from,
       to,
-      userId: "user-1",
+      userId: undefined,
       scope: {
         orgUnitIds: ["org-root", "org-child"],
         departmentId: "dep-1",
@@ -157,7 +158,45 @@ describe("analytics api service", () => {
     ])
 
     const cacheKey = withSWRCache.mock.calls[0]?.[0] as string
-    expect(cacheKey).toContain("analytics:calls:v1:ws-1:7:own-user-1")
+    expect(cacheKey).toContain("analytics:calls:v1:ws-1:7:all")
+  })
+
+  it("counts one employee's summary by who handled the call, not by who holds the conversation", async () => {
+    groupCallMetricsByAssignee.mockResolvedValueOnce([
+      { userId: "user-1", callType: "incoming", count: 2, durationSum: 200, durationCount: 2 },
+      { userId: "user-1", callType: "missed", count: 1, durationSum: 0, durationCount: 0 },
+    ])
+    findUsersByIds.mockResolvedValueOnce([{ id: "user-1", name: "Ali", email: "ali@example.com" }])
+
+    const { analyticsApiService } = await import("@/lib/server/services/analytics")
+    const result = await analyticsApiService.getCallAnalytics({ workspaceId: "ws-1", userId: "user-1" })
+
+    expect(getCallMetrics).not.toHaveBeenCalled()
+    const metrics = {
+      total: 3,
+      incoming: 2,
+      outgoing: 0,
+      missed: 1,
+      avgDurationSeconds: 100,
+      totalDurationSeconds: 200,
+    }
+    expect(result.summary).toEqual(metrics)
+    expect(result.employees).toEqual([{ userId: "user-1", userName: "Ali", ...metrics }])
+    expect(withSWRCache.mock.calls[0]?.[0]).toContain("analytics:calls:v1:ws-1:7:own-user-1")
+  })
+
+  it("puts cancelled and declined calls into a group so that the groups add up to the total", async () => {
+    groupCallMetricsByAssignee.mockResolvedValueOnce([
+      { userId: "user-1", callType: "incoming", count: 4, durationSum: 0, durationCount: 0 },
+      { userId: "user-1", callType: "canceled", count: 2, durationSum: 0, durationCount: 0 },
+      { userId: "user-1", callType: "declined", count: 3, durationSum: 0, durationCount: 0 },
+    ])
+    findUsersByIds.mockResolvedValueOnce([{ id: "user-1", name: "Ali", email: "ali@example.com" }])
+
+    const { analyticsApiService } = await import("@/lib/server/services/analytics")
+    const { summary } = await analyticsApiService.getCallAnalytics({ workspaceId: "ws-1", userId: "user-1" })
+
+    expect(summary).toMatchObject({ total: 9, incoming: 4, outgoing: 2, missed: 3 })
   })
 
   it("computes funnel counts with grouped queries and sums only default-currency value", async () => {
@@ -234,6 +273,31 @@ describe("analytics api service", () => {
     ])
   })
 
+  it("returns every pipeline for the selector even when the chosen one is gone", async () => {
+    findFunnelPipelinesWithStages.mockResolvedValue([
+      { id: "pipe-1", name: "Sales", stages: [] },
+      { id: "pipe-2", name: "Konsalting", stages: [] },
+    ])
+    groupDealCountsByStage.mockResolvedValue([])
+    groupDealValueByStage.mockResolvedValue([])
+    const { analyticsApiService } = await import("@/lib/server/services/analytics")
+    const load = (pipelineId: string) =>
+      analyticsApiService.getFunnelAnalytics({
+        workspaceId: "ws-1",
+        pipelineId,
+        period: "30d",
+        canViewAllDeals: true,
+        userId: "user-1",
+      })
+    const pipelines = [
+      { id: "pipe-1", name: "Sales" },
+      { id: "pipe-2", name: "Konsalting" },
+    ]
+
+    expect(await load("pipe-2")).toMatchObject({ pipeline: { id: "pipe-2" }, pipelines })
+    expect(await load("deleted")).toMatchObject({ pipeline: null, pipelines, funnel: [] })
+  })
+
   it("maps SQL heatmap buckets (DOW 0 = Sunday) to Monday-first grid and skips timeline for limited users", async () => {
     groupHeatmapMessageBuckets.mockResolvedValueOnce([
       { dow: 1, hour: 9, count: 4 }, // Dushanba
@@ -305,6 +369,7 @@ describe("analytics api service", () => {
     aggregatePreviousWonDeals.mockResolvedValueOnce({ _sum: { valueCents: 5000 } })
     countOpenDeals.mockResolvedValueOnce(3)
     countNewLeads.mockResolvedValueOnce(4)
+    countWonNewLeads.mockResolvedValueOnce(1)
 
     const { analyticsApiService } = await import("@/lib/server/services/analytics")
     const result = await analyticsApiService.getSalesOverview({
@@ -315,6 +380,7 @@ describe("analytics api service", () => {
     })
 
     expect(countNewLeads).toHaveBeenCalledWith("ws-1", expect.any(Date), "user-1")
+    expect(countWonNewLeads).toHaveBeenCalledWith("ws-1", expect.any(Date), "user-1")
     expect(countOpenDeals).toHaveBeenCalledWith("ws-1", "user-1")
     expect(result.currency).toBe("USD")
     expect(result.otherCurrencyDealCount).toBe(1)
@@ -326,7 +392,8 @@ describe("analytics api service", () => {
         avgDealValue: 100,
         activeDeals: 3,
         newLeads: 4,
-        conversionRate: 50,
+        // 2 ta yutilgan bitimdan faqat bittasi shu davr lididan
+        conversionRate: 25,
       })
     )
     expect(result.leaderboard).toEqual([{ userId: "user-1", name: "Ali", revenue: 100, deals: 2 }])
@@ -334,10 +401,12 @@ describe("analytics api service", () => {
 
   it("computes velocity from SQL aggregates using won/open stage classification", async () => {
     findVelocityStages.mockResolvedValueOnce([
-      { id: "s-new", name: "Yangi", stageType: "normal", deletedAt: null },
-      { id: "s-won", name: "Yutildi", stageType: "normal", deletedAt: null },
-      { id: "s-lost", name: "Lost", stageType: "lost", deletedAt: null },
-      { id: "s-old", name: "Closed Won (eski)", stageType: "normal", deletedAt: new Date() },
+      { id: "s-new", name: "Yangi", stageType: "normal", deletedAt: null, pipelineName: "Savdo" },
+      { id: "s-won", name: "Yutildi", stageType: "won", deletedAt: null, pipelineName: "Savdo" },
+      { id: "s-lost", name: "Lost", stageType: "lost", deletedAt: null, pipelineName: "Savdo" },
+      { id: "s-old", name: "Closed Won (eski)", stageType: "won", deletedAt: new Date(), pipelineName: "Savdo" },
+      // Lid voronkasi yoki o'chirilgan voronka bosqichi grafikka chiqmaydi
+      { id: "s-lead", name: "Yangi", stageType: "normal", deletedAt: null, pipelineName: null },
     ])
     aggregateWonDealCycle.mockResolvedValueOnce([{ count: 2, avgSeconds: 3 * 86_400 }])
     aggregateOpenDealsByStage.mockResolvedValueOnce([{ stageId: "s-new", dealCount: 2, avgSeconds: 2 * 86_400 }])
@@ -366,7 +435,7 @@ describe("analytics api service", () => {
       expect.objectContaining({ openStageIds: ["s-new"] })
     )
     expect(result.averageVelocityDays).toBe(3)
-    expect(result.stageStats.map((stage) => stage.stageId)).toEqual(["s-new", "s-won", "s-lost"])
+    expect(result.stageStats).toHaveLength(1)
     expect(result.stageStats[0]).toEqual({
       stageId: "s-new",
       stageName: "Yangi",
@@ -378,5 +447,48 @@ describe("analytics api service", () => {
       ],
     })
     expect(result.period).toEqual({ from: "2026-01-01T00:00:00.000Z", to: null })
+  })
+
+  it("never reports a negative duration when the clocks differ by a few milliseconds", async () => {
+    findVelocityStages.mockResolvedValueOnce([
+      { id: "s-new", name: "Yangi", stageType: "normal", deletedAt: null, pipelineName: "Savdo" },
+      { id: "s-won", name: "Yutildi", stageType: "won", deletedAt: null, pipelineName: "Savdo" },
+    ])
+    aggregateWonDealCycle.mockResolvedValueOnce([{ count: 1, avgSeconds: -0.004 }])
+    aggregateOpenDealsByStage.mockResolvedValueOnce([{ stageId: "s-new", dealCount: 1, avgSeconds: -0.004 }])
+    findOldestOpenDealsByStage.mockResolvedValueOnce([
+      { id: "deal-a", title: "Bitim", stageId: "s-new", ageSeconds: -0.004 },
+    ])
+
+    const { analyticsApiService } = await import("@/lib/server/services/analytics")
+    const { averageVelocityDays, stageStats } = await analyticsApiService.getSalesVelocityBoard({
+      workspaceId: "ws-1",
+      canViewAllDeals: true,
+      userId: "user-1",
+      timeZone: "UTC",
+    })
+
+    expect(averageVelocityDays).toBe(0)
+    expect(stageStats[0]).toMatchObject({ avgDaysInStage: 0, deals: [{ daysInStage: 0 }] })
+  })
+
+  it("adds the pipeline name to stages when several deal pipelines share the chart", async () => {
+    findVelocityStages.mockResolvedValueOnce([
+      { id: "s-1", name: "Yangi", stageType: "normal", deletedAt: null, pipelineName: "Savdo" },
+      { id: "s-2", name: "Yangi", stageType: "normal", deletedAt: null, pipelineName: "Konsalting" },
+    ])
+    aggregateWonDealCycle.mockResolvedValueOnce([])
+    aggregateOpenDealsByStage.mockResolvedValueOnce([])
+    findOldestOpenDealsByStage.mockResolvedValueOnce([])
+
+    const { analyticsApiService } = await import("@/lib/server/services/analytics")
+    const { stageStats } = await analyticsApiService.getSalesVelocityBoard({
+      workspaceId: "ws-1",
+      canViewAllDeals: true,
+      userId: "user-1",
+      timeZone: "UTC",
+    })
+
+    expect(stageStats.map((stage) => stage.stageName)).toEqual(["Savdo / Yangi", "Konsalting / Yangi"])
   })
 })

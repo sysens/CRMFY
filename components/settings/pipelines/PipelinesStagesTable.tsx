@@ -1,8 +1,7 @@
 'use client'
 
-import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, GripVertical, Loader2, MoreVertical, Trash } from 'lucide-react'
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Loader2, MoreVertical, Trash } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
 import {
   Table,
   TableBody,
@@ -25,11 +24,10 @@ import type { Stage } from './types'
 interface PipelinesStagesTableProps {
   stages: Stage[]
   totalCount: number
-  selectedStageIds: string[]
-  toggleStageSelection: (id: string) => void
-  toggleAllStages: () => void
-  onEditStage: (stage: Stage) => void
-  onDeleteStage: (id: string) => void
+  /** Berilmasa — bosqichlarni tahrirlashga ruxsat yo'q */
+  onEditStage?: (stage: Stage) => void
+  /** Berilmasa — bu voronka bosqichlarini o'chirib bo'lmaydi */
+  onDeleteStage?: (id: string) => void
   deletingStageId: string | null
   rowsPerPage: number
   onRowsPerPageChange: (n: number) => void
@@ -41,9 +39,6 @@ interface PipelinesStagesTableProps {
 export function PipelinesStagesTable({
   stages,
   totalCount,
-  selectedStageIds,
-  toggleStageSelection,
-  toggleAllStages,
   onEditStage,
   onDeleteStage,
   deletingStageId,
@@ -55,7 +50,6 @@ export function PipelinesStagesTable({
 }: PipelinesStagesTableProps) {
   const hasStages = stages.length > 0
   const showPagination = hasStages && totalCount > rowsPerPage
-  const allSelected = hasStages && stages.every((s) => selectedStageIds.includes(s.id))
 
   return (
     <div className="space-y-4">
@@ -63,10 +57,6 @@ export function PipelinesStagesTable({
         <Table>
           <TableHeader>
             <TableRow className="border-border hover:bg-transparent">
-              <TableHead className="w-10" />
-              <TableHead className="w-10">
-                <Checkbox checked={allSelected} onCheckedChange={toggleAllStages} />
-              </TableHead>
               <TableHead className="text-neutral-500 dark:text-neutral-400">Bosqich nomi</TableHead>
               <TableHead className="text-neutral-500 dark:text-neutral-400">Rang</TableHead>
               <TableHead className="text-neutral-500 dark:text-neutral-400">Turi</TableHead>
@@ -77,7 +67,7 @@ export function PipelinesStagesTable({
           <TableBody>
             {!hasStages ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-neutral-500 dark:text-neutral-400 text-sm py-8">
+                <TableCell colSpan={5} className="text-center text-neutral-500 dark:text-neutral-400 text-sm py-8">
                   Bosqichlar yo'q. &quot;Yangi bosqich&quot; orqali qo'shing.
                 </TableCell>
               </TableRow>
@@ -86,15 +76,6 @@ export function PipelinesStagesTable({
                 const deleting = deletingStageId === row.id
                 return (
                   <TableRow key={row.id} className="border-border hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50">
-                    <TableCell>
-                      <GripVertical className="h-4 w-4 cursor-grab text-neutral-500 dark:text-neutral-400" />
-                    </TableCell>
-                    <TableCell>
-                      <Checkbox
-                        checked={selectedStageIds.includes(row.id)}
-                        onCheckedChange={() => toggleStageSelection(row.id)}
-                      />
-                    </TableCell>
                     <TableCell>
                       <span className="font-medium text-neutral-950 dark:text-neutral-50">{row.name}</span>
                     </TableCell>
@@ -114,24 +95,30 @@ export function PipelinesStagesTable({
                     </TableCell>
                     <TableCell className="text-neutral-500 dark:text-neutral-400">{row.order}</TableCell>
                     <TableCell>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-8 w-8">
-                            <MoreVertical className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => onEditStage(row)}>Tahrirlash</DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="text-destructive"
-                            onClick={() => onDeleteStage(row.id)}
-                            disabled={deleting}
-                          >
-                            {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash className="h-4 w-4" />}
-                            <span className="ml-2">O'chirish</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      {onEditStage || onDeleteStage ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`${row.name} amallari`}>
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {onEditStage ? (
+                              <DropdownMenuItem onClick={() => onEditStage(row)}>Tahrirlash</DropdownMenuItem>
+                            ) : null}
+                            {onDeleteStage ? (
+                              <DropdownMenuItem
+                                className="text-destructive"
+                                onClick={() => onDeleteStage(row.id)}
+                                disabled={deleting}
+                              >
+                                {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash className="h-4 w-4" />}
+                                <span className="ml-2">O'chirish</span>
+                              </DropdownMenuItem>
+                            ) : null}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 )
@@ -144,7 +131,7 @@ export function PipelinesStagesTable({
       {showPagination && (
         <div className="flex items-center justify-between rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-3">
           <span className="text-sm text-neutral-500 dark:text-neutral-400">
-            {selectedStageIds.length} ta tanlangan. Jami {totalCount} ta bosqich.
+            Jami {totalCount} ta bosqich.
           </span>
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2">
@@ -156,7 +143,7 @@ export function PipelinesStagesTable({
                   onPageChange(0)
                 }}
               >
-                <SelectTrigger className="h-8 w-16">
+                <SelectTrigger className="h-8 w-20" aria-label="Sahifadagi bosqichlar soni">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

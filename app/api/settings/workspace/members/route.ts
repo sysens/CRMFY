@@ -13,13 +13,16 @@ import {
 } from "@/lib/server/custom-roles"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { AuditAction, recordAuditLog } from "@/lib/server/audit-logger"
+import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { hasResendConfig, sendEmail, type SendEmailInput } from "@/lib/server/email"
+import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE, isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
 import { orgStructureService } from "@/lib/server/services"
+import { buildEligibleOwnerWhere } from "@/lib/server/services/deal/owner-eligibility"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { ROLE_VALUES, Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
 import crypto from "crypto"
@@ -66,8 +69,12 @@ type WorkspaceMemberListRow = {
 }
 
 const INVITE_TOKEN_TTL_MINUTES = 24 * 60
-const INVITE_EMAIL_FAILED_MESSAGE =
-  "Taklif emailini yuborib bo'lmadi. Email sozlamalarini tekshirib, qayta urinib ko'ring."
+const INVITE_EMAIL_FAILED_MESSAGES = {
+  notConfigured:
+    "Taklif yuborilmadi: email yuborish sozlanmagan. Sozlamalar → Messengerlar → Email SMTP bo'limida email ulang yoki serverda RESEND_API_KEY va RESEND_FROM ni kiriting.",
+  notSent:
+    "Taklif emailini yuborib bo'lmadi. Avval email manzili to'g'ri yozilganini, keyin pochta sozlamalarini tekshirib, qayta urinib ko'ring.",
+}
 
 const memberInclude = {
   user: {
@@ -137,12 +144,22 @@ const roleInputSchema = z.union([
   z.object({
     type: z.enum(ROLE_VALUES),
     customRoleId: z.string().optional().nullable(),
-    customRoleName: z.string().trim().min(1).max(50).optional().nullable(),
+    customRoleName: z
+      .string()
+      .trim()
+      .min(1, "Yangi rol nomini kiriting")
+      .max(50, "Rol nomi 50 ta belgidan oshmasin")
+      .optional()
+      .nullable(),
   }),
 ])
 
 const addMemberSchema = z.object({
-  email: z.string().email("Invalid email format").max(254).transform(e => e.toLowerCase().trim()),
+  email: z
+    .string({ error: "Email manzilini kiriting" })
+    .email("Email manzili noto'g'ri yozilgan")
+    .max(254, "Email manzili juda uzun")
+    .transform(e => e.toLowerCase().trim()),
   role: roleInputSchema,
   branchId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
@@ -150,7 +167,7 @@ const addMemberSchema = z.object({
 })
 
 const updateMemberSchema = z.object({
-  memberId: z.string().min(1, "Member ID is required"),
+  memberId: z.string().min(1, "Xodim tanlanmagan"),
   role: roleInputSchema.optional(),
   branchId: z.string().optional().nullable(),
   departmentId: z.string().optional().nullable(),
@@ -158,7 +175,7 @@ const updateMemberSchema = z.object({
 })
 
 const memberQuerySchema = z.object({
-  purpose: z.enum(["mentions"]).optional(),
+  purpose: z.enum(["mentions", "deal_owner", "lead_owner"]).optional(),
   roleNames: z.string().trim().optional(),
   orgUnitId: z.string().trim().optional(),
 })
@@ -189,7 +206,7 @@ async function planRoleAssignment(
     if (roleInput === Role.admin) {
       return { kind: "admin" }
     }
-    throw new MemberRequestError(400, "Custom role tanlanmagan")
+    throw new MemberRequestError(400, "Rol tanlanmagan")
   }
 
   if (roleInput.type === Role.admin) {
@@ -202,13 +219,13 @@ async function planRoleAssignment(
       select: { id: true, name: true },
     })
     if (!existingRole) {
-      throw new MemberRequestError(400, "Role not found in this workspace")
+      throw new MemberRequestError(400, "Tanlangan rol topilmadi. Sahifani yangilab, rolni qayta tanlang.")
     }
     if (isAdminRoleName(existingRole.name)) {
       return { kind: "admin" }
     }
     if (isLegacyReservedRoleName(existingRole.name)) {
-      throw new MemberRequestError(400, "Role not supported")
+      throw new MemberRequestError(400, "Bu rolni biriktirib bo'lmaydi")
     }
     return { kind: "existing", customRoleId: existingRole.id }
   }
@@ -218,7 +235,7 @@ async function planRoleAssignment(
       return { kind: "admin" }
     }
     if (isLegacyReservedRoleName(roleInput.customRoleName)) {
-      throw new MemberRequestError(400, "Role name is reserved")
+      throw new MemberRequestError(400, "Bu rol nomi tizim uchun band. Boshqa nom kiriting.")
     }
 
     const existingRole = await findCustomRoleByName(workspaceId, roleInput.customRoleName)
@@ -227,7 +244,7 @@ async function planRoleAssignment(
         return { kind: "admin" }
       }
       if (isLegacyReservedRoleName(existingRole.name)) {
-        throw new MemberRequestError(400, "Role not supported")
+        throw new MemberRequestError(400, "Bu rolni biriktirib bo'lmaydi")
       }
       return { kind: "existing", customRoleId: existingRole.id }
     }
@@ -235,14 +252,14 @@ async function planRoleAssignment(
     return { kind: "create", name: roleInput.customRoleName }
   }
 
-  throw new MemberRequestError(400, "Custom role tanlanmagan")
+  throw new MemberRequestError(400, "Rol tanlanmagan")
 }
 
 async function applyRolePlan(
   workspaceId: string,
   plan: RoleAssignmentPlan,
   tx: TransactionClient
-): Promise<{ role: WorkspaceRole; customRoleId: string | null }> {
+): Promise<{ role: WorkspaceRole; customRoleId: string }> {
   if (plan.kind === "admin") {
     const adminRole = await ensureWorkspaceAdminRole(workspaceId, tx)
     return { role: Role.admin, customRoleId: adminRole.id }
@@ -319,7 +336,7 @@ async function resolveMembershipAssignment(
     if (input.orgUnitId) {
       const orgUnit = await orgStructureService.getById(workspaceId, input.orgUnitId)
       if (!orgUnit) {
-        throw new MemberRequestError(400, "Org unit topilmadi")
+        throw new MemberRequestError(400, "Bo'lim topilmadi")
       }
 
       return {
@@ -396,47 +413,72 @@ function isPendingInvitedUser(user: {
   )
 }
 
-/** Eski ishlatilmagan havolalarni bekor qilib, yangi onboarding token yaratadi. */
-async function issueOnboardingToken(db: TransactionClient, userId: string): Promise<string> {
+type IssuedOnboardingToken = { id: string; createdAt: Date; token: string }
+
+/**
+ * Yangi onboarding token yaratadi. Eski havolalar bu yerda o'chirilmaydi: email yetib bormasa ular
+ * ishlashda davom etishi kerak (qarang: revokeOlderOnboardingTokens).
+ */
+async function issueOnboardingToken(db: TransactionClient, userId: string): Promise<IssuedOnboardingToken> {
   const { token, tokenHash, expiresAt } = createResetToken(INVITE_TOKEN_TTL_MINUTES)
-  await db.onboardingToken.deleteMany({ where: { userId, usedAt: null } })
-  await db.onboardingToken.create({
+  const { id, createdAt } = await db.onboardingToken.create({
     data: {
       userId,
       tokenHash,
       expiresAt,
     },
+    select: { id: true, createdAt: true },
   })
-  return token
+  return { id, createdAt, token }
+}
+
+/** Yangi havola emailga yuborilgach, undan oldingi ishlatilmagan havolalarni bekor qiladi. */
+async function revokeOlderOnboardingTokens(db: TransactionClient, userId: string, issued: IssuedOnboardingToken) {
+  await db.onboardingToken.deleteMany({
+    where: { userId, usedAt: null, id: { not: issued.id }, createdAt: { lte: issued.createdAt } },
+  })
 }
 
 /**
- * Emailni yuboradi. Setup havolasi HECH QACHON API javobida qaytarilmaydi — faqat email orqali.
+ * Emailni Resend orqali, u sozlanmagan bo'lsa ish maydonining SMTP emaili orqali yuboradi.
+ * Yuborilmasa INVITE_EMAIL_FAILED xatosini tashlaydi.
+ * Setup havolasi HECH QACHON API javobida qaytarilmaydi — faqat email orqali.
  * Faqat lokal development'da (email provayderi sozlanmagan bo'lsa) havola server logiga yoziladi.
  */
-async function deliverEmail(input: SendEmailInput, devOnlyLink?: string): Promise<boolean> {
-  if (!hasResendConfig() && process.env.NODE_ENV === "development") {
-    logger.warn(
-      { to: input.to, link: devOnlyLink },
-      "[DEV] Email provider not configured; email not sent (link logged for local testing only)"
-    )
-    return true
+async function deliverEmail(workspaceId: string, input: SendEmailInput, devOnlyLink?: string): Promise<void> {
+  let reason: string
+  let message: string
+
+  if (hasResendConfig()) {
+    const result = await sendEmail(input)
+    if (result.success) return
+    reason = result.error
+    message = INVITE_EMAIL_FAILED_MESSAGES.notSent
+  } else {
+    const result = await sendWorkspaceEmail({ workspaceId, ...input })
+    if (result.success) return
+    if (!result.accountId && process.env.NODE_ENV === "development") {
+      logger.warn(
+        { to: input.to, link: devOnlyLink },
+        "[DEV] Email provider not configured; email not sent (link logged for local testing only)"
+      )
+      return
+    }
+    reason = result.error
+    message = result.accountId ? INVITE_EMAIL_FAILED_MESSAGES.notSent : INVITE_EMAIL_FAILED_MESSAGES.notConfigured
   }
 
-  const result = await sendEmail(input)
-  if (!result.success) {
-    logger.warn({ to: input.to, reason: result.error }, "Failed to send workspace invite email")
-    return false
-  }
-  return true
+  logger.warn({ to: input.to, reason }, "Failed to send workspace invite email")
+  throw new MemberRequestError(502, message, "INVITE_EMAIL_FAILED")
 }
 
-async function sendSetupInviteEmail(email: string, workspaceName: string, setupLink: string) {
-  const safeWorkspaceName = escapeHtml(workspaceName)
+async function sendSetupInviteEmail(workspace: { id: string; name: string }, email: string, setupLink: string) {
+  const safeWorkspaceName = escapeHtml(workspace.name)
   return deliverEmail(
+    workspace.id,
     {
       to: email,
-      subject: `Sizni ${safeWorkspaceName} jamoasiga taklif qilishdi`,
+      subject: `Sizni ${workspace.name} jamoasiga taklif qilishdi`,
       html: `
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
             <h2 style="color: #111827;">Salom!</h2>
@@ -461,17 +503,17 @@ async function sendSetupInviteEmail(email: string, workspaceName: string, setupL
   )
 }
 
-async function sendAddedToWorkspaceEmail(email: string, workspaceName: string, loginLink: string) {
-  const safeWorkspaceName = escapeHtml(workspaceName)
-  return deliverEmail({
+async function sendAddedToWorkspaceEmail(workspace: { id: string; name: string }, email: string, loginLink: string) {
+  const safeWorkspaceName = escapeHtml(workspace.name)
+  return deliverEmail(workspace.id, {
     to: email,
-    subject: `Siz ${safeWorkspaceName} jamoasiga qo'shildingiz`,
+    subject: `Siz ${workspace.name} jamoasiga qo'shildingiz`,
     html: `
         <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px;">
           <h2 style="color: #111827;">Salom!</h2>
           <p style="color: #4b5563; line-height: 1.5;">
             Siz <strong>${safeWorkspaceName}</strong> ish maydoniga a'zo sifatida qo'shildingiz.
-            Mavjud hisobingiz bilan tizimga kirib, ish maydonini tanlashingiz mumkin.
+            Mavjud hisobingiz bilan tizimga kirib, yuqori o'ng burchakdagi hisob menyusidan shu ish maydonini tanlang.
           </p>
           <div style="margin: 30px 0; text-align: center;">
             <a href="${loginLink}" style="background-color: #4f46e5; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">
@@ -484,14 +526,29 @@ async function sendAddedToWorkspaceEmail(email: string, workspaceName: string, l
   })
 }
 
-/** Email yuborilmasa — yarim holat qoldirmaslik uchun yaratilgan a'zolik (va yangi user) bekor qilinadi. */
-async function rollbackInvite(input: { memberId: string; userId: string; createdUser: boolean }) {
+/** Email yuborilmasa — yarim holat qoldirmaslik uchun shu so'rovda yaratilgan yozuvlar bekor qilinadi. */
+async function rollbackInvite(input: {
+  /** null — a'zolik oldindan bor (qayta yuborish), unga tegilmaydi */
+  memberId: string | null
+  userId: string
+  createdUser: boolean
+  onboardingTokenId: string | null
+  createdRoleId: string | null
+}) {
   try {
-    await prisma.workspaceMember.deleteMany({ where: { id: input.memberId } })
+    if (input.onboardingTokenId) {
+      await prisma.onboardingToken.deleteMany({ where: { id: input.onboardingTokenId } })
+    }
+    if (input.memberId) {
+      await prisma.workspaceMember.deleteMany({ where: { id: input.memberId } })
+    }
     if (input.createdUser) {
       await prisma.user.deleteMany({
         where: { id: input.userId, memberships: { none: {} } },
       })
+    }
+    if (input.createdRoleId) {
+      await prisma.customRole.deleteMany({ where: { id: input.createdRoleId, members: { none: {} } } })
     }
   } catch (error) {
     // Rollback muvaffaqiyatsiz bo'lsa ham qayta urinish ishlaydi: faollashtirilmagan a'zoga yangi havola yuboriladi.
@@ -528,10 +585,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
           .filter(Boolean)
       : []
     const orgUnitId = parsedQuery.data.orgUnitId || null
-    const isMentionLookup = parsedQuery.data.purpose === "mentions"
+    const isPickerLookup = parsedQuery.data.purpose !== undefined
     const canViewMembers = await hasResourceActionForAuth(auth, "members", "view")
 
-    if (!canViewMembers && roleNames.length === 0 && !orgUnitId && !isMentionLookup) {
+    if (!canViewMembers && roleNames.length === 0 && !orgUnitId && !isPickerLookup) {
       return NextResponse.json({ error: "Missing permission: members:view" }, { status: 403 })
     }
 
@@ -552,10 +609,20 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
             })),
           }
         : {}),
+      ...(parsedQuery.data.purpose === "deal_owner" || parsedQuery.data.purpose === "lead_owner"
+        ? {
+            AND: [
+              await buildEligibleOwnerWhere(
+                auth.workspace.id,
+                parsedQuery.data.purpose === "lead_owner" ? "leads" : "deals"
+              ),
+            ],
+          }
+        : {}),
     }
 
     // Mention/owner picker'lar uchun minimal ma'lumot: email va rol qaytarilmaydi.
-    if (isMentionLookup || !canViewMembers) {
+    if (isPickerLookup || !canViewMembers) {
       const members = await prisma.workspaceMember.findMany({
         where,
         select: {
@@ -609,7 +676,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const parsed = addMemberSchema.safeParse(body)
 
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+      return NextResponse.json(
+        { error: parsed.error.issues[0].message, issues: parsed.error.flatten() },
+        { status: 400 }
+      )
     }
 
     const { email, role, branchId, departmentId, orgUnitId } = parsed.data
@@ -621,7 +691,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     const actor = await resolveActorMembership(auth)
     if (!actor) {
-      return NextResponse.json({ error: "Missing workspace membership" }, { status: 403 })
+      return NextResponse.json({ error: "Siz bu ish maydoni a'zosi emassiz" }, { status: 403 })
     }
 
     // 1) Avval hamma narsa validatsiya qilinadi — hech qanday yozuvsiz.
@@ -646,9 +716,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         email: true,
         onboardingTokens: { select: { usedAt: true } },
         passwordResetTokens: { where: { usedAt: { not: null } }, select: { id: true }, take: 1 },
+        memberships: { select: { workspaceId: true } },
       },
     })
-    const pendingUser = existingUser ? isPendingInvitedUser(existingUser) : false
+    // Ish maydoni SMTP'si orqali ketgan havolani uning egasi ko'ra oladi, shuning uchun boshqa ish
+    // maydoniga ham taklif qilingan hisobning parol o'rnatish havolasi faqat Resend orqali yuboriladi.
+    const pendingUser =
+      existingUser !== null &&
+      isPendingInvitedUser(existingUser) &&
+      (hasResendConfig() ||
+        existingUser.memberships.every((membership: { workspaceId: string }) => membership.workspaceId === workspaceId))
     const appUrl = resolveAppUrl(req)
 
     if (existingUser) {
@@ -659,19 +736,46 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
       if (existingMembership) {
         if (!pendingUser) {
-          return NextResponse.json({ error: "User is already a member" }, { status: 400 })
+          return NextResponse.json({ error: "Bu foydalanuvchi allaqachon ish maydoni a'zosi" }, { status: 400 })
         }
 
+        // Taklifda tanlangan rol amaldagi a'zolikka yoziladi, shuning uchun uning hozirgi roli ham tekshiriladi.
+        await assertRoleAssignmentAllowed(auth, {
+          actorIsWorkspaceAdmin: actor.role === Role.admin,
+          isSelf: false,
+          currentRoleIsAdmin: existingMembership.role === Role.admin,
+          plan: rolePlan,
+        })
+
         // Hisobini hali faollashtirmagan a'zo (masalan oldingi email yetib bormagan) — yangi havola yuboriladi.
-        const token = await prisma.$transaction((tx: TransactionClient) => issueOnboardingToken(tx, existingUser.id))
-        const delivered = await sendSetupInviteEmail(
-          email,
-          auth.workspace.name,
-          `${appUrl}/setup-password?token=${token}`
-        )
-        if (!delivered) {
-          throw new MemberRequestError(502, INVITE_EMAIL_FAILED_MESSAGE, "INVITE_EMAIL_FAILED")
+        const issued = await prisma.$transaction((tx: TransactionClient) => issueOnboardingToken(tx, existingUser.id))
+        try {
+          await sendSetupInviteEmail(auth.workspace, email, `${appUrl}/setup-password?token=${issued.token}`)
+        } catch (error) {
+          await rollbackInvite({
+            memberId: null,
+            userId: existingUser.id,
+            createdUser: false,
+            onboardingTokenId: issued.id,
+            createdRoleId: null,
+          })
+          throw error
         }
+
+        const hasAssignmentInput = orgUnitId !== undefined || branchId !== undefined || departmentId !== undefined
+        const member = await prisma.$transaction(async (tx: TransactionClient) => {
+          await revokeOlderOnboardingTokens(tx, existingUser.id, issued)
+          const resolvedRole = await applyRolePlan(workspaceId, rolePlan, tx)
+          return tx.workspaceMember.update({
+            where: { id: existingMembership.id },
+            data: {
+              role: resolvedRole.role,
+              customRoleId: resolvedRole.customRoleId,
+              ...(hasAssignmentInput ? assignment : {}),
+            },
+            include: memberInclude,
+          })
+        })
 
         await recordAuditLog({
           workspaceId,
@@ -679,12 +783,14 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           action: AuditAction.UPDATE,
           entityType: "workspace_member_invite",
           entityId: existingMembership.id,
+          oldData: { role: existingMembership.role, customRoleId: existingMembership.customRoleId },
+          newData: { role: member.role, customRoleId: member.customRoleId },
           payload: { invitedUserId: existingUser.id, resent: true },
           req,
         })
 
         return NextResponse.json({
-          member: sanitizeCustomRoleForResponse(existingMembership),
+          member: sanitizeCustomRoleForResponse(member),
           invitation: { emailSent: true, resent: true },
         })
       }
@@ -725,24 +831,37 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         include: memberInclude,
       })
 
-      const token = createdUser || pendingUser ? await issueOnboardingToken(tx, userId) : null
+      const issued = createdUser || pendingUser ? await issueOnboardingToken(tx, userId) : null
+      const createdRoleId = rolePlan.kind === "create" ? resolvedRole.customRoleId : null
 
-      return { member, userId, createdUser, token }
+      return { member, userId, createdUser, issued, createdRoleId }
     })
 
     // 3) Email: yangi/faollashtirilmagan foydalanuvchiga setup havolasi, mavjud foydalanuvchiga xabarnoma.
-    const delivered = created.token
-      ? await sendSetupInviteEmail(email, auth.workspace.name, `${appUrl}/setup-password?token=${created.token}`)
-      : await sendAddedToWorkspaceEmail(email, auth.workspace.name, `${appUrl}/login`)
-
-    if (!delivered) {
+    try {
+      if (created.issued) {
+        await sendSetupInviteEmail(auth.workspace, email, `${appUrl}/setup-password?token=${created.issued.token}`)
+      } else {
+        await sendAddedToWorkspaceEmail(auth.workspace, email, `${appUrl}/login`)
+      }
+    } catch (error) {
       await rollbackInvite({
         memberId: created.member.id,
         userId: created.userId,
         createdUser: created.createdUser,
+        onboardingTokenId: created.issued?.id ?? null,
+        createdRoleId: created.createdRoleId,
       })
-      throw new MemberRequestError(502, INVITE_EMAIL_FAILED_MESSAGE, "INVITE_EMAIL_FAILED")
+      throw error
     }
+
+    if (created.issued && !created.createdUser) {
+      const { userId, issued } = created
+      await prisma.$transaction((tx: TransactionClient) => revokeOlderOnboardingTokens(tx, userId, issued))
+    }
+
+    // Bosh sahifadagi xodimlar ro'yxatida darhol ko'rinsin
+    await bumpDashboardCacheVersion(workspaceId)
 
     await recordAuditLog({
       workspaceId,
@@ -779,7 +898,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
     const parsed = updateMemberSchema.safeParse(body)
 
     if (!parsed.success) {
-      return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+      return NextResponse.json(
+        { error: parsed.error.issues[0].message, issues: parsed.error.flatten() },
+        { status: 400 }
+      )
     }
 
     const { memberId, role, branchId, departmentId, orgUnitId } = parsed.data
@@ -787,7 +909,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
     const actor = await resolveActorMembership(auth)
     if (!actor) {
-      return NextResponse.json({ error: "Missing workspace membership" }, { status: 403 })
+      return NextResponse.json({ error: "Siz bu ish maydoni a'zosi emassiz" }, { status: 403 })
     }
 
     const existingMember = await prisma.workspaceMember.findFirst({
@@ -803,7 +925,18 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       },
     })
     if (!existingMember) {
-      return NextResponse.json({ error: "Member not found" }, { status: 404 })
+      return NextResponse.json({ error: "Xodim topilmadi" }, { status: 404 })
+    }
+
+    const hasAssignmentOverride =
+      orgUnitId !== undefined || branchId !== undefined || departmentId !== undefined
+    // Bo'lim voronkalarga kirish doirasini belgilaydi: "Bo'limsiz" xodim barcha voronkalarni ko'radi.
+    if (hasAssignmentOverride && existingMember.userId === auth.user.id && actor.role !== Role.admin) {
+      throw new MemberRequestError(
+        403,
+        "O'zingizning bo'limingizni o'zgartira olmaysiz. Buni ish maydoni administratori qiladi.",
+        "ROLE_ASSIGNMENT_FORBIDDEN"
+      )
     }
 
     let rolePlan: RoleAssignmentPlan | null = null
@@ -826,8 +959,6 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       }
     }
 
-    const hasAssignmentOverride =
-      orgUnitId !== undefined || branchId !== undefined || departmentId !== undefined
     const nextBranchId = branchId !== undefined ? branchId : existingMember.branchId
     const nextDepartmentId =
       departmentId !== undefined
@@ -871,7 +1002,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
             where: { workspaceId, role: Role.admin },
           })
           if (adminCount <= 1) {
-            throw new MemberRequestError(400, "Cannot change the last admin")
+            throw new MemberRequestError(400, "Oxirgi administratorning rolini o'zgartirib bo'lmaydi")
           }
         }
       }
@@ -889,6 +1020,9 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
         include: memberInclude,
       })
     })
+
+    // Filiali ko'rsatilmagan bitimlar mas'ul xodimning filialiga hisoblanadi
+    if (member.branchId !== existingMember.branchId) await bumpDashboardCacheVersion(workspaceId)
 
     if (rolePlan) {
       await recordAuditLog({
@@ -920,13 +1054,13 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
     const memberId = searchParams.get("id")
 
     if (!memberId) {
-      return NextResponse.json({ error: "Member ID is required" }, { status: 400 })
+      return NextResponse.json({ error: "Xodim tanlanmagan" }, { status: 400 })
     }
 
     const workspaceId = auth.workspace.id
     const actor = await resolveActorMembership(auth)
     if (!actor) {
-      return NextResponse.json({ error: "Missing workspace membership" }, { status: 403 })
+      return NextResponse.json({ error: "Siz bu ish maydoni a'zosi emassiz" }, { status: 403 })
     }
 
     const member = await prisma.workspaceMember.findFirst({
@@ -934,11 +1068,12 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
       select: { id: true, role: true, userId: true, customRoleId: true },
     })
     if (!member) {
-      return NextResponse.json({ error: "Member not found" }, { status: 404 })
+      return NextResponse.json({ error: "Xodim topilmadi" }, { status: 404 })
     }
 
     const decision = evaluateMemberRemoval({
       actorIsWorkspaceAdmin: actor.role === Role.admin,
+      isSelf: member.userId === auth.user.id,
       targetIsAdmin: member.role === Role.admin,
     })
     if (!decision.allowed) {
@@ -951,13 +1086,28 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
         where: { workspaceId, role: Role.admin },
       })
       if (adminCount <= 1) {
-        return NextResponse.json({ error: "Cannot remove the last admin" }, { status: 400 })
+        return NextResponse.json({ error: "Oxirgi administratorni olib tashlab bo'lmaydi" }, { status: 400 })
       }
     }
 
-    await prisma.workspaceMember.delete({
-      where: { id: member.id },
+    await prisma.$transaction(async (tx: TransactionClient) => {
+      await tx.workspaceMember.delete({ where: { id: member.id } })
+      await tx.orgUnit.updateMany({
+        where: { workspaceId, managerUserId: member.userId },
+        data: { managerUserId: null },
+      })
+      // Uning extension'iga kelgan qo'ng'iroqlar endi tizimga kira olmaydigan xodimga tushmasin.
+      await tx.utelExtensionMapping.updateMany({
+        where: { workspaceId, userId: member.userId },
+        data: { userId: null, softphoneEnabled: false },
+      })
+      await tx.utelAccount.updateMany({
+        where: { workspaceId, defaultOwnerUserId: member.userId },
+        data: { defaultOwnerUserId: null },
+      })
     })
+
+    await bumpDashboardCacheVersion(workspaceId)
 
     // Faqat shu workspace sessiyalari bekor qilinadi; boshqa workspace'lardagi sessiyalar saqlanadi.
     await invalidateWorkspaceSessionsForUser(member.userId, workspaceId).catch((err: unknown) => {

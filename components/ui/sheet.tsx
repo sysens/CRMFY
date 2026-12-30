@@ -4,12 +4,17 @@ import * as React from "react"
 import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { XIcon } from "lucide-react"
 
+import { OpenersProvider, useReturnFocus } from "@/components/ui/return-focus"
 import { cn } from "@/lib/utils"
 
 function Sheet({
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Root>) {
-  return <DialogPrimitive.Root data-slot="sheet" {...props} />
+  return (
+    <OpenersProvider open={props.open}>
+      <DialogPrimitive.Root data-slot="sheet" {...props} />
+    </OpenersProvider>
+  )
 }
 
 function SheetTrigger({
@@ -65,10 +70,13 @@ function SheetContent({
   side?: keyof typeof sheetVariants
   showCloseButton?: boolean
 }) {
+  const { ref, onCloseAutoFocus } = useReturnFocus(props.onCloseAutoFocus)
+
   return (
     <SheetPortal>
       <SheetOverlay />
       <DialogPrimitive.Content
+        ref={ref}
         data-slot="sheet-content"
         className={cn(
           "bg-neutral-50 dark:bg-neutral-950 data-[state=open]:animate-in data-[state=closed]:animate-out fixed z-50 flex flex-col gap-4 overflow-hidden p-6 shadow-xl transition ease-in-out data-[state=closed]:duration-200 data-[state=open]:duration-300",
@@ -76,6 +84,7 @@ function SheetContent({
           className
         )}
         {...props}
+        onCloseAutoFocus={onCloseAutoFocus}
       >
         {children}
         {showCloseButton ? (
@@ -84,7 +93,7 @@ function SheetContent({
             className="absolute top-4 right-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none"
           >
             <XIcon className="size-4" />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">Yopish</span>
           </DialogPrimitive.Close>
         ) : null}
       </DialogPrimitive.Content>

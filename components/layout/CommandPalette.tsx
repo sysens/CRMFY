@@ -10,13 +10,18 @@ import {
   Settings,
   Mail,
   Zap,
+  CheckCircle2,
 } from "lucide-react"
 import { useHotkeys } from "react-hotkeys-hook"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
+  DialogTrigger,
 } from "@/components/ui/dialog"
 import { formatCurrencyValue } from "@/lib/currency"
+import { formatUzDate } from "@/lib/shared/uz-date"
 
 import { LucideIcon } from "lucide-react"
 
@@ -28,14 +33,23 @@ interface NavigationResult {
 
 interface LeadResult {
   id: string
-  title?: string
-  name?: string
+  title: string | null
+  name: string | null
+  phone: string | null
+  email: string | null
 }
 
 interface ContactResult {
   id: string
-  name: string
-  email?: string
+  name: string | null
+  phone: string | null
+  email: string | null
+}
+
+interface TaskResult {
+  id: string
+  title: string
+  dueAt: string | null
 }
 
 interface DealResult {
@@ -50,7 +64,7 @@ interface SearchResults {
   leads?: LeadResult[]
   contacts?: ContactResult[]
   deals?: DealResult[]
-  tasks?: unknown[]
+  tasks?: TaskResult[]
 }
 
 export function CommandPalette() {
@@ -58,58 +72,95 @@ export function CommandPalette() {
   const [query, setQuery] = React.useState("")
   const [results, setResults] = React.useState<SearchResults | null>(null)
   const [loading, setLoading] = React.useState(false)
+  const [failed, setFailed] = React.useState(false)
+  const resultsRef = React.useRef<HTMLDivElement>(null)
   const router = useRouter()
 
-  useHotkeys("ctrl+k, cmd+k", (e) => {
+  const changeQuery = (next: string) => {
+    const searches = next.length >= 2
+    setQuery(next)
+    setFailed(false)
+    // Javob kelguncha ro'yxatda oldingi so'rov natijasi turadi: Enter uni ochib yubormasin
+    setLoading(searches)
+    if (!searches) setResults(null)
+  }
+
+  const changeOpen = (next: boolean) => {
+    setOpen(next)
+    if (!next) changeQuery("")
+  }
+
+  useHotkeys("ctrl+k, meta+k", (e) => {
     e.preventDefault()
-    setOpen((prev) => !prev)
-  })
+    changeOpen(!open)
+  }, { enableOnFormTags: true })
 
   React.useEffect(() => {
-    if (!query || query.length < 2) {
-      setResults(null)
-      return
-    }
+    if (query.length < 2) return
 
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
-      setLoading(true)
       try {
-        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`)
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`, { signal: controller.signal })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const data = await res.json()
+        if (controller.signal.aborted) return
         setResults(data.results)
       } catch (error) {
+        if (controller.signal.aborted) return
         console.error("Search error:", error)
+        setResults(null)
+        setFailed(true)
       } finally {
-        setLoading(false)
+        if (!controller.signal.aborted) setLoading(false)
       }
     }, 300)
 
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [query])
 
   const onSelect = (link: string) => {
-    setOpen(false)
+    changeOpen(false)
     router.push(link)
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="p-0 overflow-hidden max-w-2xl bg-neutral-50 border-slate-200">
-        <div className="flex items-center border-b border-slate-100 px-3">
-          <Search className="h-4 w-4 text-slate-400 mr-2" />
+    <Dialog open={open} onOpenChange={changeOpen}>
+      {/* Telefonda Ctrl+K ham, tepadagi qidiruv maydoni ham yo'q */}
+      <DialogTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="Qidirish"
+          className="size-9 rounded-xl border border-border/60 bg-neutral-50 shadow-sm backdrop-blur-xl hover:bg-neutral-200 md:hidden dark:bg-neutral-900/55 dark:hover:bg-neutral-800/80"
+        >
+          <Search className="h-4 w-4" />
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="p-0 overflow-hidden max-w-2xl">
+        <DialogTitle className="sr-only">Qidirish</DialogTitle>
+        <div className="flex items-center border-b border-border/60 pl-3 pr-12">
+          <Search className="h-4 w-4 text-neutral-500 mr-2" />
           <input
             autoFocus
-            className="flex h-12 w-full bg-transparent py-3 text-sm outline-none placeholder:text-slate-400"
+            className="flex h-12 w-full bg-transparent py-3 text-sm outline-none placeholder:text-neutral-500"
+            aria-label="Qidirish"
             placeholder="Qidirish... (Ctrl+K)"
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => changeQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !loading) resultsRef.current?.querySelector("button")?.click()
+            }}
           />
         </div>
         
         <div className="max-h-100 overflow-y-auto p-2 scrollbar-thin">
           {!query && (
             <div className="p-2">
-              <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-2 px-2">Tezkor o'tish</p>
+              <p className="text-[10px] font-medium text-neutral-500 uppercase tracking-wider mb-2 px-2">Tezkor o'tish</p>
               <div className="grid grid-cols-2 gap-1">
                 <NavItem icon={LayoutDashboard} label="Ish stoli" onClick={() => onSelect("/dashboard")} />
                 <NavItem icon={Briefcase} label="Bitimlar" onClick={() => onSelect("/deals")} />
@@ -121,10 +172,15 @@ export function CommandPalette() {
             </div>
           )}
 
-          {loading && <div className="p-4 text-center text-sm text-slate-500">Yuklanmoqda...</div>}
+          {loading && <div className="p-4 text-center text-sm text-neutral-500">Yuklanmoqda...</div>}
+          {failed && (
+            <div role="alert" className="p-4 text-center text-sm text-neutral-500">
+              Qidiruvda xatolik. Birozdan keyin qayta urinib ko&apos;ring.
+            </div>
+          )}
 
           {results && (
-            <div className="space-y-4 p-2">
+            <div ref={resultsRef} className="space-y-4 p-2">
             {(results.navigation?.length ?? 0) > 0 && (
               <ResultGroup label="Sahifalar">
                 {results.navigation?.map((item: NavigationResult) => (
@@ -144,7 +200,7 @@ export function CommandPalette() {
                   <ResultItem 
                     key={item.id} 
                     icon={Zap} 
-                    title={item.title || item.name || 'Nomsiz'} 
+                    title={item.title || item.name || item.phone || item.email || 'Nomsiz'}
                     onClick={() => onSelect(`/leads?id=${item.id}`)} 
                   />
                 ))}
@@ -153,15 +209,18 @@ export function CommandPalette() {
 
             {(results.contacts?.length ?? 0) > 0 && (
               <ResultGroup label="Mijozlar">
-                {results.contacts?.map((item: ContactResult) => (
-                  <ResultItem 
-                    key={item.id} 
-                    icon={Users} 
-                    title={item.name} 
-                    subtitle={item.email}
-                    onClick={() => onSelect(`/contacts?id=${item.id}`)} 
-                  />
-                ))}
+                {results.contacts?.map((item: ContactResult) => {
+                  const [title, subtitle] = [item.name, item.phone, item.email].filter((value) => !!value)
+                  return (
+                    <ResultItem
+                      key={item.id}
+                      icon={Users}
+                      title={title || "Nomsiz mijoz"}
+                      subtitle={subtitle ?? undefined}
+                      onClick={() => onSelect(`/contacts/${item.id}`)}
+                    />
+                  )
+                })}
               </ResultGroup>
             )}
 
@@ -181,9 +240,23 @@ export function CommandPalette() {
                 ))}
               </ResultGroup>
             )}
-              
+
+            {(results.tasks?.length ?? 0) > 0 && (
+              <ResultGroup label="Vazifalar">
+                {results.tasks?.map((item: TaskResult) => (
+                  <ResultItem
+                    key={item.id}
+                    icon={CheckCircle2}
+                    title={item.title}
+                    subtitle={item.dueAt ? formatUzDate(item.dueAt, { year: true }) : undefined}
+                    onClick={() => onSelect(`/tasks?id=${item.id}`)}
+                  />
+                ))}
+              </ResultGroup>
+            )}
+
               {(!results.contacts?.length && !results.deals?.length && !results.tasks?.length && !results.leads?.length && !results.navigation?.length) && (
-                <div className="p-4 text-center text-sm text-slate-500">Hech narsa topilmadi</div>
+                <div className="p-4 text-center text-sm text-neutral-500">Hech narsa topilmadi</div>
               )}
             </div>
           )}
@@ -197,9 +270,9 @@ function NavItem({ icon: Icon, label, onClick }: { icon: LucideIcon, label: stri
   return (
     <button
       onClick={onClick}
-      className="flex items-center px-3 py-2 rounded-md hover:bg-slate-50 text-sm text-slate-600 transition-colors w-full text-left group"
+      className="flex items-center px-3 py-2 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800 text-sm transition-colors w-full text-left group"
     >
-      <Icon className="mr-3 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-hover:text-orange-500" />
+      <Icon className="mr-3 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-hover:text-primary" />
       {label}
     </button>
   )
@@ -208,7 +281,7 @@ function NavItem({ icon: Icon, label, onClick }: { icon: LucideIcon, label: stri
 function ResultGroup({ label, children }: { label: string, children: React.ReactNode }) {
   return (
     <div>
-      <p className="text-[10px] font-medium text-slate-400 uppercase tracking-wider mb-2 px-2">{label}</p>
+      <p className="text-[10px] font-medium text-neutral-500 uppercase tracking-wider mb-2 px-2">{label}</p>
       <div className="space-y-1">{children}</div>
     </div>
   )
@@ -218,14 +291,14 @@ function ResultItem({ icon: Icon, title, subtitle, onClick }: { icon: LucideIcon
   return (
     <button
       onClick={onClick}
-      className="flex items-center w-full px-3 py-2 rounded-md hover:bg-slate-50 text-sm transition-colors text-left group"
+      className="flex items-center w-full px-3 py-2 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800 text-sm transition-colors text-left group"
     >
-      <div className="h-8 w-8 rounded bg-slate-100 flex items-center justify-center mr-3 group-hover:bg-neutral-50 group-hover:shadow-sm">
-        <Icon className="h-4 w-4 text-slate-500" />
+      <div className="h-8 w-8 rounded bg-neutral-200/60 dark:bg-neutral-800 flex items-center justify-center mr-3">
+        <Icon className="h-4 w-4 text-neutral-500" />
       </div>
       <div className="flex-1 min-w-0">
-        <p className="font-medium text-slate-700 truncate">{title}</p>
-        {subtitle && <p className="text-xs text-slate-400 truncate">{subtitle}</p>}
+        <p className="font-medium truncate">{title}</p>
+        {subtitle && <p className="text-xs text-neutral-500 truncate">{subtitle}</p>}
       </div>
     </button>
   )

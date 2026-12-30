@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 import { loadEnvConfig } from "@next/env"
 import { PrismaClient } from "@prisma/client"
 
+import { createPgAdapter } from "../lib/server/db/adapter"
 import { buildE2EDatabaseUrl } from "./lib/e2e-database-url.mjs"
 
 loadEnvConfig(process.cwd())
@@ -72,7 +73,7 @@ export async function generateE2EAuthState(
   ])
 
   const prisma = new PrismaClient({
-    datasourceUrl: process.env.DIRECT_URL || process.env.DATABASE_URL,
+    adapter: createPgAdapter(process.env.DIRECT_URL || process.env.DATABASE_URL),
   })
 
   const outputPath = options.outputPath?.trim() || DEFAULT_OUTPUT_PATH
@@ -156,6 +157,17 @@ export async function generateE2EAuthState(
       E2E_SESSION_IP_ADDRESS,
       E2E_SESSION_USER_AGENT
     )
+    // Ilova bazada qatori yo'q sessiyani bekor qilingan deb hisoblaydi.
+    await prisma.session.create({
+      data: {
+        id: sessionRecord.id,
+        userId: fixture.userId,
+        workspaceId: fixture.workspaceId,
+        expiresAt: new Date(sessionRecord.expiresAt),
+        ipAddress: E2E_SESSION_IP_ADDRESS,
+        userAgent: E2E_SESSION_USER_AGENT,
+      },
+    })
     const csrfToken = generateCsrfToken()
 
     const appUrl = new URL(defaultAppUrl)
@@ -214,7 +226,8 @@ function isExecutedDirectly(): boolean {
 }
 
 if (isExecutedDirectly()) {
-  void main().catch((error: unknown) => {
+  // lib/server/db ulanishi va taymeri jarayonni ochiq ushlab turadi, shuning uchun aniq chiqiladi.
+  void main().then(() => process.exit(0)).catch((error: unknown) => {
     console.error(error)
     process.exit(1)
   })

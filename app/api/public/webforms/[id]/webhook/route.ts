@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client"
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
-import { normalizeEmail, normalizePhone } from "@/lib/server/contacts"
+import { getWorkspacePhoneCountry } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
@@ -11,14 +11,20 @@ import { logger } from "@/lib/server/logger"
 import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { getIP, rateLimit } from "@/lib/server/rate-limit"
 import { calculateLeadPriority } from "@/lib/server/scoring"
+import { getWorkspaceDefaultCurrency } from "@/lib/server/services/analytics/workspace-time-zone"
 import {
   applyWebformCustomFieldValues,
   getConfiguredWebformFieldKeys,
+  parseWebformEmail,
+  parseWebformFields,
+  parseWebformPhone,
   resolveWebformContact,
   resolveWebformCustomFieldValues,
+  resolveWebformDealStageId,
+  resolveWebformLeadTarget,
   runWithUniqueConstraintRetry,
+  stripNulCharacters,
 } from "@/lib/server/webforms/lead-intake"
-import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 import {
   WEBFORM_WEBHOOK_ID_HEADER,
   WEBFORM_WEBHOOK_MAX_BODY_BYTES,
@@ -36,7 +42,7 @@ import {
 } from "@/lib/server/webforms/webhook-ingestion"
 
 const webhookValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
-const webhookPayloadSchema = z.record(webhookValueSchema)
+const webhookPayloadSchema = z.record(z.string(), webhookValueSchema)
 
 type WebhookPayload = z.infer<typeof webhookPayloadSchema>
 type WebhookPayloadCandidate =
@@ -61,7 +67,13 @@ const CORS_HEADERS = {
   "Access-Control-Max-Age": "86400",
 }
 
-const NAME_KEYS = ["name", "fullName", "full_name", "fio", "ism", "customerName", "clientName"] as const
+const RATE_LIMIT_WINDOW_SECONDS = 600
+/** Serverdan keladigan imzolangan oqim bitta IP'dan chiqadi — shuning uchun imzosiz so'rovlardan yuqori. */
+const REQUEST_LIMIT = 600
+const UNSIGNED_REQUEST_LIMIT = 30
+
+// "ism" bu yerda yo'q: u FIRST_NAME_KEYS orqali familiya bilan birlashtiriladi
+const NAME_KEYS = ["name", "fullName", "full_name", "fio", "customerName", "clientName"] as const
 const FIRST_NAME_KEYS = ["firstName", "first_name", "ism"] as const
 const LAST_NAME_KEYS = ["lastName", "last_name", "familya"] as const
 const EMAIL_KEYS = ["email", "e_mail", "mail"] as const
@@ -219,6 +231,17 @@ async function parseAuthorizedLoadTestPayload(
   }
 }
 
+/** Limit oshgan bo'lsa 429 javobini, aks holda null qaytaradi. */
+async function enforceRateLimit(key: string, limit: number): Promise<NextResponse | null> {
+  const rate = await rateLimit({ key, limit, windowSeconds: RATE_LIMIT_WINDOW_SECONDS, onError: "deny" })
+  if (rate.isAllowed) return null
+
+  return NextResponse.json(
+    { error: "Too many requests" },
+    { status: 429, headers: { ...CORS_HEADERS, "Retry-After": String(rate.retryAfter || 60) } }
+  )
+}
+
 export function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: CORS_HEADERS })
 }
@@ -231,16 +254,8 @@ export async function POST(
   const ip = getIP(req)
   const authorizedLoadTestRequest = isAuthorizedLoadTestRequest(req.headers)
   if (!authorizedLoadTestRequest) {
-    const rate = await rateLimit({
-      key: `webform-webhook:${id}:${ip}`,
-      limit: 30,
-      windowSeconds: 600,
-      onError: "deny",
-    })
-
-    if (!rate.isAllowed) {
-      return NextResponse.json({ error: "Too many requests" }, { status: 429, headers: CORS_HEADERS })
-    }
+    const limited = await enforceRateLimit(`webform-webhook:${id}:${ip}`, REQUEST_LIMIT)
+    if (limited) return limited
   }
 
   // Ishlov berish xato bilan tugasa idempotency kalitini bo'shatamiz (retry qayta ishlanadi).
@@ -288,6 +303,12 @@ export async function POST(
       return NextResponse.json({ error: "Webhook not found or disabled" }, { status: 404, headers: CORS_HEADERS })
     }
 
+    // Imzosiz rejimda har kim lid yarata oladi — spamga qarshi qattiq limit shu yerda
+    if (accessMode !== "secret") {
+      const limited = await enforceRateLimit(`webform-webhook:unsigned:${id}:${ip}`, UNSIGNED_REQUEST_LIMIT)
+      if (limited) return limited
+    }
+
     const rawBodyResult = await readRawBodyWithLimit(req, WEBFORM_WEBHOOK_MAX_BODY_BYTES)
     if (!rawBodyResult.ok) {
       return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: CORS_HEADERS })
@@ -312,10 +333,11 @@ export async function POST(
       )
     }
 
-    const payload = await parseWebhookPayload(rawBody, req.headers.get("content-type"))
-    if (!payload) {
+    const parsedPayload = await parseWebhookPayload(rawBody, req.headers.get("content-type"))
+    if (!parsedPayload) {
       return NextResponse.json({ error: "Invalid payload. Send flat JSON or form-data values." }, { status: 400, headers: CORS_HEADERS })
     }
+    const payload = stripNulCharacters(parsedPayload)
 
     if (typeof payload["_hp_"] === "string" && payload["_hp_"].trim().length > 0) {
       logger.warn({ webformId: id }, "Spam webhook submission detected")
@@ -345,8 +367,9 @@ export async function POST(
     }
 
     const name = deriveName(payload)
-    const email = normalizeEmail(asText(payload, EMAIL_KEYS))
-    const phone = normalizePhone(asText(payload, PHONE_KEYS))
+    const email = parseWebformEmail(asText(payload, EMAIL_KEYS))
+    const phoneCountry = await getWorkspacePhoneCountry(webform.workspaceId)
+    const phone = parseWebformPhone(asText(payload, PHONE_KEYS), phoneCountry)
     const payloadJson = toPrismaJsonObject(payload)
     const priority = calculateLeadPriority({ hasEmail: Boolean(email), hasPhone: Boolean(phone) })
 
@@ -360,6 +383,10 @@ export async function POST(
       reservedKeys: RESERVED_PAYLOAD_KEYS,
     })
 
+    const leadTarget = await resolveWebformLeadTarget(webform)
+    const dealCurrency = leadTarget.createsDeal ? await getWorkspaceDefaultCurrency(webform.workspaceId) : null
+    const stageId = leadTarget.createsDeal ? await resolveWebformDealStageId(webform) : webform.stageId
+
     const result = await runWithUniqueConstraintRetry(
       () =>
         prisma.$transaction(async (tx: TransactionClient) => {
@@ -369,15 +396,18 @@ export async function POST(
             name,
             email,
             phone,
+            phoneCountry,
             leadSourceId: leadSource.id,
           })
 
-          // Webhook lead uchun ownerId: workspace'ning birinchi admin a'zosi
-          const defaultOwner = await tx.workspaceMember.findFirst({
-            where: { workspaceId: webform.workspaceId, role: "admin" },
-            orderBy: { createdAt: "asc" },
-            select: { userId: true },
-          })
+          // Markaziy taqsimotda egani navbat tanlaydi, aks holda — workspace'ning birinchi admin a'zosi
+          const defaultOwner = leadTarget.distribute
+            ? null
+            : await tx.workspaceMember.findFirst({
+                where: { workspaceId: webform.workspaceId, role: "admin" },
+                orderBy: { createdAt: "asc" },
+                select: { userId: true },
+              })
 
           const lead = await tx.lead.create({
             data: {
@@ -388,24 +418,28 @@ export async function POST(
               email,
               phone,
               leadSourceId: leadSource.id,
-              status: deriveLeadStatusFromStage(webform.stage),
+              status: leadTarget.status,
               ...(defaultOwner ? { ownerId: defaultOwner.userId } : {}),
             },
             select: { id: true },
           })
 
-          const deal = await tx.deal.create({
-            data: {
-              workspaceId: webform.workspaceId,
-              pipelineId: webform.pipelineId,
-              stageId: webform.stageId,
-              contactId,
-              leadId: lead.id,
-              title: `Webhook: ${name}`,
-              leadSourceId: leadSource.id,
-            },
-            select: { id: true },
-          })
+          const deal = dealCurrency
+            ? await tx.deal.create({
+                data: {
+                  workspaceId: webform.workspaceId,
+                  pipelineId: webform.pipelineId,
+                  stageId,
+                  contactId,
+                  leadId: lead.id,
+                  title: `Webhook: ${name}`,
+                  currency: dealCurrency,
+                  leadSourceId: leadSource.id,
+                },
+                select: { id: true },
+              })
+            : null
+          const dealId = deal?.id ?? null
 
           await tx.webformSubmission.create({
             data: {
@@ -417,8 +451,10 @@ export async function POST(
 
           const timelinePayload: Prisma.InputJsonObject = {
             contactId,
-            dealId: deal.id,
+            dealId,
             payload: payloadJson,
+            // Lid oynasi "field_3" kabi kalit o'rniga formadagi nomni ko'rsatadi
+            fieldLabels: Object.fromEntries(parseWebformFields(webform.fieldsJson).map((field) => [field.key, field.label])),
             priority,
             webformId: webform.id,
             webformName: webform.name,
@@ -439,10 +475,11 @@ export async function POST(
             webformId: webform.id,
             webformName: webform.name,
             pipelineId: webform.pipelineId,
-            stageId: webform.stageId,
+            stageId,
             contactId,
             leadId: lead.id,
-            dealId: deal.id,
+            leadStatus: leadTarget.status,
+            dealId,
             leadName: name,
             priority,
             source: "webhook",
@@ -450,7 +487,7 @@ export async function POST(
             emitFeedbackFormSubmitted: false,
           })
 
-          return { contactId, dealId: deal.id, leadId: lead.id, priority }
+          return { contactId, dealId, leadId: lead.id, priority }
         }),
       { webformId: id }
     )

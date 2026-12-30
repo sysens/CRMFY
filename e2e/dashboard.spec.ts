@@ -28,7 +28,7 @@ test.describe('Dashboard Authenticated Flow', () => {
     await page.goto('/dashboard', { waitUntil: 'domcontentloaded' })
 
     await expect(page).toHaveURL(/\/dashboard(?:\?|$)/, { timeout: 15_000 })
-    await expect(page.getByRole('button', { name: 'Galareya', exact: true })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Galereya', exact: true })).toBeVisible({ timeout: 15_000 })
     await expect(page.getByRole('button', { name: 'Moslashtirish', exact: true })).toBeVisible({ timeout: 15_000 })
   })
 

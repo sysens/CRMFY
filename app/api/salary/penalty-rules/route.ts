@@ -18,22 +18,29 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
 })
 
 const upsertSchema = z.object({
-  code: z.string().trim().min(1).max(64),
-  label: z.string().trim().min(1).max(255),
-  amountCents: z.number().int().min(0),
-  thresholdMinutes: z.number().int().min(0).nullable().optional(),
+  // salary-tasks.ts faqat shu kodlarni qo'llaydi; boshqasi hech qachon ishlamaydigan, o'chirib bo'lmaydigan qoida bo'lib qolardi
+  code: z.string().trim().max(64).regex(/^(LATE_\w+|ABSENT|EARLY_LEAVE)$/, "Noma'lum shtraf qoidasi"),
+  label: z.string().trim().min(1, "Tavsifni kiriting").max(255, "Tavsif juda uzun"),
+  amountCents: z.number().int("Shtraf summasi noto'g'ri").min(0, "Shtraf summasi manfiy bo'lishi mumkin emas"),
+  thresholdMinutes: z
+    .number()
+    .int("Daqiqa butun son bo'lishi kerak")
+    .min(0, "Daqiqa manfiy bo'lishi mumkin emas")
+    .max(1440, "Daqiqa 1440 dan oshmasin")
+    .nullable()
+    .optional(),
   enabled: z.boolean().optional().default(true),
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {
     if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-      return forbidden("Missing permission: workspace:manage")
+      return forbidden("Shtraflarni faqat workspace administratori o'zgartirishi mumkin")
     }
 
     const parsed = upsertSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten())
+      return badRequest(parsed.error.issues[0].message, parsed.error.flatten())
     }
 
     const rule = await upsertPenaltyRule({

@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client"
 
+import { createPgAdapter } from "../../lib/server/db/adapter"
+
 type SourceKey =
   | "webform"
   | "zernioInstagram"
@@ -39,7 +41,7 @@ interface VerificationRow {
   note: string
 }
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 const sourceLabels: Record<SourceKey, string> = {
   webform: "Webform",

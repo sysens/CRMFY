@@ -73,9 +73,7 @@ describe("channel-account-resolution", () => {
       externalIds: ["page-1"],
     })
 
-    expect(resolution.account).toBeNull()
-    expect(resolution.workspaceCount).toBe(2)
-    expect(resolution.matchCount).toBe(2)
+    expect(resolution).toEqual({ account: null, matchCount: 2, workspaceCount: 2, duplicateInWorkspace: false })
   })
 
   it("normalizes external ids before querying", async () => {
@@ -96,5 +94,44 @@ describe("channel-account-resolution", () => {
         }),
       })
     )
+  })
+
+  it("does not query accounts when every external id is blank", async () => {
+    const { resolveConnectedAccountResolution } = await import("@/lib/server/channel-account-resolution")
+
+    const resolution = await resolveConnectedAccountResolution({
+      provider: Provider.instagram,
+      externalIds: ["", "   "],
+    })
+
+    expect(resolution).toEqual({ account: null, matchCount: 0, workspaceCount: 0, duplicateInWorkspace: false })
+    expect(findMany).not.toHaveBeenCalled()
+  })
+
+  it("returns the only connected account of the provider", async () => {
+    const account = buildChannelAccount({ status: "active" })
+    findMany.mockResolvedValue([account])
+
+    const { resolveConnectedAccountResolution, resolveUniqueConnectedAccount } = await import(
+      "@/lib/server/channel-account-resolution"
+    )
+    const params = { provider: Provider.instagram, externalIds: ["external-1", "external-2"] }
+
+    expect(await resolveConnectedAccountResolution(params)).toEqual({
+      account,
+      matchCount: 1,
+      workspaceCount: 1,
+      duplicateInWorkspace: false,
+    })
+    expect(await resolveUniqueConnectedAccount(params)).toEqual(account)
+    // Uzilgan akkauntga xabar yo'naltirilmasligi kerak.
+    expect(findMany).toHaveBeenCalledWith({
+      where: {
+        provider: Provider.instagram,
+        status: { in: ["connected", "active"] },
+        externalId: { in: ["external-1", "external-2"] },
+      },
+      orderBy: { createdAt: "desc" },
+    })
   })
 })

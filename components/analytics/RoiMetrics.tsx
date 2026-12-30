@@ -52,6 +52,9 @@ export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading =
   const m = metrics
   const money = (value: number) => formatAnalyticsMoney(value, currency, { compact: true })
   const spendHiddenNote = "Faqat to'liq ruxsat bilan"
+  // Xarajat kiritilmagan bo'lsa 0% — natija emas: ko'rsatkichni hisoblab bo'lmaydi.
+  const hasSpend = spendVisible && m.totalSpend > 0
+  const noSpendValue = spendVisible ? 'Hisoblanmadi' : HIDDEN_VALUE
 
   const cards = [
     {
@@ -63,21 +66,21 @@ export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading =
     },
     {
       label: 'ROI',
-      value: spendVisible ? `${m.overallRoi.toFixed(1)}%` : HIDDEN_VALUE,
-      icon: !spendVisible || m.overallRoi >= 0 ? TrendingUp : TrendingDown,
-      color: !spendVisible || m.overallRoi >= 0 ? 'text-emerald-500 bg-emerald-500/10' : 'text-red-500 bg-red-500/10',
+      value: hasSpend ? `${m.overallRoi.toFixed(1)}%` : noSpendValue,
+      icon: !hasSpend || m.overallRoi >= 0 ? TrendingUp : TrendingDown,
+      color: !hasSpend || m.overallRoi >= 0 ? 'text-emerald-500 bg-emerald-500/10' : 'text-red-500 bg-red-500/10',
       subtitle: spendVisible ? `Xarajat: ${money(m.totalSpend)}` : spendHiddenNote,
     },
     {
       label: 'ROAS',
-      value: spendVisible ? `${m.roas.toFixed(2)}x` : HIDDEN_VALUE,
+      value: hasSpend ? `${m.roas.toFixed(2)}x` : noSpendValue,
       icon: BarChart3,
-      color: !spendVisible || m.roas >= 1 ? 'text-orange-500 bg-orange-500/10' : 'text-amber-500 bg-amber-500/10',
+      color: !hasSpend || m.roas >= 1 ? 'text-orange-500 bg-orange-500/10' : 'text-amber-500 bg-amber-500/10',
       subtitle: spendVisible ? 'Reklama samarasi' : spendHiddenNote,
     },
     {
       label: 'CAC',
-      value: spendVisible ? money(m.cac) : HIDDEN_VALUE,
+      value: hasSpend && m.newCustomers > 0 ? money(m.cac) : noSpendValue,
       icon: Target,
       color: 'text-violet-500 bg-violet-500/10',
       subtitle: spendVisible ? "Mijoz jalb qilish narxi" : spendHiddenNote,

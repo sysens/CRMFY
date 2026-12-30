@@ -8,13 +8,14 @@ import { orgStructureService } from "@/lib/server/services/org-structure"
 import { analyticsOwnerScopeKey, withAnalyticsCache } from "./analytics-cache"
 import { resolveAnalyticsPeriod } from "./analytics-range"
 import * as repository from "./analytics.repository"
+import { toCallMetricBucket } from "./call-type"
 import {
   buildCurrencyWhere,
   buildLostDealWhere,
   buildWonDealWhere,
   isSameCurrency,
 } from "./deal-outcome"
-import { FALLBACK_TIME_ZONE, normalizeTimeZone } from "./time-zone"
+import { FALLBACK_TIME_ZONE, normalizeTimeZone, toZonedWallClock } from "./time-zone"
 import { getWorkspaceDefaultCurrency } from "./workspace-time-zone"
 
 const DIRECT_SOURCE_KEY = "direct"
@@ -380,8 +381,8 @@ export class AnalyticsApiService {
           conversation: conversationWhere,
         }
 
-        const [summary, assigneeBuckets] = await Promise.all([
-          repository.getCallMetrics(baseWhere),
+        const [workspaceSummary, assigneeBuckets] = await Promise.all([
+          input.userId ? null : repository.getCallMetrics(baseWhere),
           repository.groupCallMetricsByAssignee({
             workspaceId: input.workspaceId,
             from: input.from,
@@ -391,16 +392,24 @@ export class AnalyticsApiService {
           }),
         ])
 
+        const emptyMetrics = { total: 0, incoming: 0, outgoing: 0, missed: 0, durationSum: 0, durationCount: 0 }
+        const toCallMetrics = (metrics: CallEmployeeAccumulator) => ({
+          total: metrics.total,
+          incoming: metrics.incoming,
+          outgoing: metrics.outgoing,
+          missed: metrics.missed,
+          avgDurationSeconds:
+            metrics.durationCount > 0 ? Math.round(metrics.durationSum / metrics.durationCount) : 0,
+          totalDurationSeconds: metrics.durationSum,
+        })
+
         const byUser = new Map<string, CallEmployeeAccumulator>()
         for (const bucket of assigneeBuckets) {
-          const current =
-            byUser.get(bucket.userId) ??
-            { total: 0, incoming: 0, outgoing: 0, missed: 0, durationSum: 0, durationCount: 0 }
+          const current = byUser.get(bucket.userId) ?? { ...emptyMetrics }
           const count = Number(bucket.count)
           current.total += count
-          if (bucket.callType === "incoming") current.incoming += count
-          else if (bucket.callType === "outgoing") current.outgoing += count
-          else if (bucket.callType === "missed") current.missed += count
+          const metric = toCallMetricBucket(bucket.callType)
+          if (metric) current[metric] += count
           current.durationSum += Number(bucket.durationSum)
           current.durationCount += Number(bucket.durationCount)
           byUser.set(bucket.userId, current)
@@ -416,18 +425,13 @@ export class AnalyticsApiService {
           return {
             userId,
             userName: user?.name || user?.email || "Noma'lum",
-            total: metrics.total,
-            incoming: metrics.incoming,
-            outgoing: metrics.outgoing,
-            missed: metrics.missed,
-            avgDurationSeconds:
-              metrics.durationCount > 0 ? Math.round(metrics.durationSum / metrics.durationCount) : 0,
-            totalDurationSeconds: metrics.durationSum,
+            ...toCallMetrics(metrics),
           }
         })
 
         return {
-          summary,
+          // Bitta xodim kesimida jami ham suhbat egasi emas, qo'ng'iroq operatori bo'yicha — qatori bilan bir xil.
+          summary: workspaceSummary ?? toCallMetrics(byUser.get(input.userId ?? "") ?? emptyMetrics),
           employees: employees.sort((left, right) => right.total - left.total),
         }
       }
@@ -469,12 +473,13 @@ export class AnalyticsApiService {
       async () => {
         const pipelines = await repository.findFunnelPipelinesWithStages({
           workspaceId: input.workspaceId,
-          pipelineId: input.pipelineId,
           orgUnitIds: scopedOrgUnitIds,
           departmentId: input.departmentId,
           includeLegacyUnscoped: input.includeLegacyUnscoped,
         })
 
+        // Tanlangan voronka topilmasa ham ro'yxat to'liq qaytadi: foydalanuvchi boshqasini tanlay oladi.
+        const pipelineOptions = pipelines.map((pipeline) => ({ id: pipeline.id, name: pipeline.name }))
         const targetPipeline = input.pipelineId
           ? pipelines.find((pipeline) => pipeline.id === input.pipelineId) ?? null
           : pipelines[0] ?? null
@@ -483,7 +488,7 @@ export class AnalyticsApiService {
           return {
             funnel: [],
             pipeline: null,
-            pipelines: [],
+            pipelines: pipelineOptions,
             totalDeals: 0,
             currency,
             otherCurrencyDealCount: 0,
@@ -542,7 +547,7 @@ export class AnalyticsApiService {
             value: stage.valueCents / 100,
           })),
           pipeline: { id: targetPipeline.id, name: targetPipeline.name },
-          pipelines: pipelines.map((pipeline) => ({ id: pipeline.id, name: pipeline.name })),
+          pipelines: pipelineOptions,
           totalDeals,
           currency,
           otherCurrencyDealCount: Math.max(0, totalDeals - dealsInCurrency),
@@ -578,11 +583,12 @@ export class AnalyticsApiService {
         const periodStart = getPeriodDate(input.period, now)
         const prevStart = new Date(periodStart.getTime() - (now - periodStart.getTime()))
 
-        const [wonDeals, prevWon, activeDeals, newLeads] = await Promise.all([
+        const [wonDeals, prevWon, activeDeals, newLeads, wonNewLeads] = await Promise.all([
           repository.findWonDealsOverview(input.workspaceId, periodStart, ownerId),
           repository.aggregatePreviousWonDeals(input.workspaceId, prevStart, periodStart, ownerId, currency),
           repository.countOpenDeals(input.workspaceId, ownerId),
           repository.countNewLeads(input.workspaceId, periodStart, ownerId),
+          repository.countWonNewLeads(input.workspaceId, periodStart, ownerId),
         ])
 
         let totalRevenueCents = 0
@@ -639,7 +645,7 @@ export class AnalyticsApiService {
           .sort((left, right) => right.revenue - left.revenue)
           .slice(0, 10)
 
-        const conversionRate = newLeads > 0 ? (wonDeals.length / newLeads) * 100 : 0
+        const conversionRate = newLeads > 0 ? (wonNewLeads / newLeads) * 100 : 0
 
         return {
           summary: {
@@ -690,22 +696,21 @@ export class AnalyticsApiService {
         const stages = await repository.findVelocityStages(input.workspaceId)
 
         const wonStageIds: string[] = []
-        const openStageIds: string[] = []
-        const visibleStages: Array<{ id: string; name: string }> = []
+        const visibleStages: Array<{ id: string; name: string; pipelineName: string }> = []
 
         for (const stage of stages) {
           const effectiveType = getEffectiveStageType(stage.stageType, stage.name)
           if (effectiveType === StageType.WON) {
             wonStageIds.push(stage.id)
           }
-          if (stage.deletedAt) {
-            continue
-          }
-          visibleStages.push({ id: stage.id, name: stage.name })
-          if (effectiveType === StageType.NORMAL) {
-            openStageIds.push(stage.id)
+          if (effectiveType === StageType.NORMAL && !stage.deletedAt && stage.pipelineName !== null) {
+            visibleStages.push({ id: stage.id, name: stage.name, pipelineName: stage.pipelineName })
           }
         }
+
+        const openStageIds = visibleStages.map((stage) => stage.id)
+        // Bir nechta voronkada bir xil nomli bosqichlar bo'ladi: voronka nomisiz ularni ajratib bo'lmaydi.
+        const showPipelineName = new Set(visibleStages.map((stage) => stage.pipelineName)).size > 1
 
         const hasOpenStages = openStageIds.length > 0
         const [wonCycleRows, stageSummaryRows, stageDealRows] = await Promise.all([
@@ -731,7 +736,8 @@ export class AnalyticsApiService {
 
         const wonCycle = wonCycleRows[0]
         const averageVelocityDays =
-          wonCycle && Number(wonCycle.count) > 0 ? Number(wonCycle.avgSeconds) / SECONDS_PER_DAY : 0
+          // Baza va ilova soati bir necha ms farq qilsa, manfiy chiqib "-0.0 kun" ko'rinardi
+          wonCycle && Number(wonCycle.count) > 0 ? Math.max(0, Number(wonCycle.avgSeconds) / SECONDS_PER_DAY) : 0
 
         const summaryByStage = new Map(stageSummaryRows.map((row) => [row.stageId, row]))
         const dealsByStage = new Map<string, Array<{ id: string; title: string; daysInStage: number }>>()
@@ -740,7 +746,7 @@ export class AnalyticsApiService {
           list.push({
             id: deal.id,
             title: deal.title || `Bitim ${deal.id.slice(0, 8)}`,
-            daysInStage: roundTo(Number(deal.ageSeconds) / SECONDS_PER_DAY, 1),
+            daysInStage: roundTo(Math.max(0, Number(deal.ageSeconds) / SECONDS_PER_DAY), 1),
           })
           dealsByStage.set(deal.stageId, list)
         }
@@ -754,8 +760,8 @@ export class AnalyticsApiService {
 
           return {
             stageId: stage.id,
-            stageName: stage.name,
-            avgDaysInStage: dealCount > 0 ? Number(summary?.avgSeconds ?? 0) / SECONDS_PER_DAY : 0,
+            stageName: showPipelineName ? `${stage.pipelineName} / ${stage.name}` : stage.name,
+            avgDaysInStage: dealCount > 0 ? Math.max(0, Number(summary?.avgSeconds ?? 0) / SECONDS_PER_DAY) : 0,
             dealCount,
             deals,
           }
@@ -800,7 +806,8 @@ export class AnalyticsApiService {
     const conversionOwnerScope = input.canViewAllDeals && input.canViewAllLeads ? undefined : input.userId
     const spendVisible = input.canViewAllDeals
     const currency = await getWorkspaceDefaultCurrency(input.workspaceId)
-    const period = resolveAnalyticsPeriod({ from: input.from, to: input.to }, normalizeTimeZone(input.timeZone))
+    const timeZone = normalizeTimeZone(input.timeZone)
+    const period = resolveAnalyticsPeriod({ from: input.from, to: input.to }, timeZone)
 
     return withAnalyticsCache(
       {
@@ -810,7 +817,12 @@ export class AnalyticsApiService {
         params: [currency, period.from.toISOString(), period.to?.toISOString()],
       },
       async () => {
-        const spendInput = { currency, from: period.from, to: period.to }
+        // Xarajat davri UTC kun chegaralari bilan saqlanadi: aks holda oldingi oy xarajati ham davrga tushib qoladi.
+        const spendInput = {
+          currency,
+          from: toZonedWallClock(period.from, timeZone),
+          to: period.to && toZonedWallClock(period.to, timeZone),
+        }
 
         const [leadSources, wonDeals, spendGroups, otherCurrencySpendCount, leads] = await Promise.all([
           repository.findLeadSources(input.workspaceId),
@@ -837,9 +849,20 @@ export class AnalyticsApiService {
         const sourceByName = new Map<string, SourceMeta>()
 
         for (const source of leadSources) {
+          if (source.deletedAt) continue
           sourceById.set(source.id, source)
           sourceBySlug.set(normalizeSourceValue(source.slug), source)
           sourceByName.set(normalizeSourceValue(source.name), source)
+        }
+        // O'chirilgan manbaning daromadi, lidlari va xarajati o'z nomida qoladi; slug/nom to'qnashsa amaldagisi ustun.
+        for (const source of leadSources) {
+          if (!source.deletedAt) continue
+          const slug = normalizeSourceValue(source.slug)
+          const name = normalizeSourceValue(source.name)
+          const meta = sourceBySlug.get(slug) ?? { ...source, name: `${source.name} (o'chirilgan)` }
+          sourceById.set(source.id, meta)
+          sourceBySlug.set(slug, meta)
+          if (!sourceByName.has(name)) sourceByName.set(name, meta)
         }
 
         const resolveDealSource = (deal: (typeof wonDeals)[number]) =>
@@ -874,16 +897,20 @@ export class AnalyticsApiService {
           return row
         }
 
-        let revenueDealCount = 0
+        // Bir mijozning bir nechta bitimi bitta mijoz; kontaktsiz bitim alohida mijoz hisoblanadi.
+        const customerIds = new Set<string>()
+        const revenueCustomerIds = new Set<string>()
         let otherCurrencyDealCount = 0
         for (const deal of wonDeals) {
           const resolved = resolveDealSource(deal)
           const aggregate = ensureRoiRow(resolved.key, resolved.label)
           aggregate.dealCount += 1
+          const customerId = deal.contactId ?? deal.id
+          customerIds.add(customerId)
 
           if (isSameCurrency(deal.currency, currency)) {
             aggregate.revenue += (deal.valueCents || 0) / 100
-            revenueDealCount += 1
+            revenueCustomerIds.add(customerId)
           } else {
             otherCurrencyDealCount += 1
           }
@@ -937,7 +964,10 @@ export class AnalyticsApiService {
           aggregate.leadCount += 1
         }
 
-        // Konversiya uchun bitimlar lidlar bilan bir xil scope'da olinadi.
+        // Konversiya uchun bitimlar lidlar bilan bir xil scope'da olinadi. Suratga faqat davrda kelgan
+        // lidlardan yutilganlari kiradi: lidsiz yaratilgan bitimlar konversiyani 100% dan oshirmaydi.
+        const leadIds = new Set(leads.map((lead) => lead.id))
+        const wonLeadIds = new Set<string>()
         for (const deal of wonDeals) {
           if (conversionOwnerScope && deal.ownerId !== conversionOwnerScope) {
             continue
@@ -945,6 +975,7 @@ export class AnalyticsApiService {
           const resolved = resolveDealSource(deal)
           const aggregate = ensureLeadRow(resolved.key, resolved.label)
           aggregate.dealCount += 1
+          if (deal.leadId && leadIds.has(deal.leadId)) wonLeadIds.add(deal.leadId)
         }
 
         const totalLeadCount = Array.from(leadMap.values()).reduce((sum, row) => sum + row.leadCount, 0)
@@ -974,10 +1005,9 @@ export class AnalyticsApiService {
         const totalProfit = totalRevenue - totalSpend
         const roas = totalSpend > 0 ? totalRevenue / totalSpend : 0
         const overallRoi = totalSpend > 0 ? (totalProfit / totalSpend) * 100 : 0
-        const newCustomers = wonDeals.length
+        const newCustomers = customerIds.size
         const cac = newCustomers > 0 ? totalSpend / newCustomers : 0
-        const avgDealValue = revenueDealCount > 0 ? totalRevenue / revenueDealCount : 0
-        const ltv = avgDealValue
+        const ltv = revenueCustomerIds.size > 0 ? totalRevenue / revenueCustomerIds.size : 0
 
         return {
           roiData,
@@ -993,7 +1023,7 @@ export class AnalyticsApiService {
             ltv: roundTo(ltv, 2),
             newCustomers,
             totalLeads: totalLeadCount,
-            conversionRate: totalLeadCount > 0 ? Math.round((totalDealCount / totalLeadCount) * 10_000) / 100 : 0,
+            conversionRate: totalLeadCount > 0 ? Math.round((wonLeadIds.size / totalLeadCount) * 10_000) / 100 : 0,
           },
           currency,
           otherCurrencyDealCount,

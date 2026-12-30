@@ -33,6 +33,7 @@ import {
   zonedDayKey,
 } from "@/lib/server/services/analytics/time-zone"
 import { DEFAULT_WORKSPACE_LOCALIZATION } from "@/lib/shared/workspace-modules"
+import { LIVE_PARENT_TASK_WHERE } from "@/lib/server/services/task/task.repository"
 import { fetchTargetStats } from "./target-stats"
 import {
   buildDashboardSpanAttributes,
@@ -122,17 +123,26 @@ export function buildTaskBaseWhere(
     workspaceId: filters.workspaceId,
     deletedAt: null,
   }
-  const andFilters: TaskWhereClause[] = []
+  const andFilters: TaskWhereClause[] = [LIVE_PARENT_TASK_WHERE]
 
   if (options.onlyOpen) {
     taskBaseWhere.isDone = false
   }
 
   if (filters.branchIdFilter) {
+    const { workspaceId, branchIdFilter: branchId } = filters
     andFilters.push({
       OR: [
-        { branchId: filters.branchIdFilter },
-        { deal: { branchId: filters.branchIdFilter } },
+        { branchId },
+        { deal: { branchId } },
+        // Filiali yozilmagan vazifa (lid, kontakt yoki oddiy vazifa) mas'ul xodimning filialiga hisoblanadi
+        {
+          branchId: null,
+          AND: [
+            { OR: [{ dealId: null }, { deal: { branchId: null } }] },
+            { owner: { memberships: { some: { workspaceId, branchId } } } },
+          ],
+        },
       ],
     })
   }
@@ -147,9 +157,7 @@ export function buildTaskBaseWhere(
     })
   }
 
-  if (andFilters.length > 0) {
-    taskBaseWhere.AND = andFilters
-  }
+  taskBaseWhere.AND = andFilters
 
   return taskBaseWhere
 }
@@ -160,9 +168,13 @@ interface DealAggregates {
   lostCount: number
   openCount: number
   openValueCents: bigint
+  /** Davrda yaratilgan barcha bitimlar (keyin yopilganlari ham) */
+  createdCount: number
+  createdValueCents: bigint
   wonByBranch: Map<string | null, bigint>
-  /** Asosiy valyutadan boshqa valyutadagi ochiq + yutilgan bitimlar soni */
-  otherCurrencyDealCount: number
+  /** Asosiy valyutadan boshqa valyutadagi (summaga qo'shilmagan) bitimlar soni */
+  otherCurrencyCreatedCount: number
+  otherCurrencyWonCount: number
 }
 
 interface DealGroupStats extends DealAggregates {
@@ -211,6 +223,7 @@ interface DashboardPipelineListRow {
 
 interface DashboardTopDealRow {
   id: string
+  pipelineId: string
   title: string
   valueCents: number
   currency: string
@@ -248,6 +261,7 @@ function accumulateGroup(
 }
 
 async function fetchDealGroupStats(
+  workspaceId: string,
   baseWhere: DealWhereClause,
   createdAtFilter: DealWhereClause,
   closedAtFilter: DealWhereClause,
@@ -278,29 +292,23 @@ async function fetchDealGroupStats(
   }
 
   const [
-    managerRows,
+    openRows,
     sourceRows,
-    branchRows,
     priorityRows,
     stageRows,
-    wonByBranchRows,
+    wonRows,
     lostCount,
+    branchMembers,
   ] = await Promise.all([
     prisma.deal.groupBy({
-      by: ["ownerId", "currency"],
+      by: ["ownerId", "branchId", "currency"],
       where: openDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.groupBy({
       by: ["leadSourceId", "currency"],
-      where: openDealsWhere,
-      _count: { _all: true },
-      _sum: { valueCents: true },
-    }),
-    prisma.deal.groupBy({
-      by: ["branchId", "currency"],
-      where: openDealsWhere,
+      where: allDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
@@ -316,35 +324,40 @@ async function fetchDealGroupStats(
       _sum: { valueCents: true },
     }),
     prisma.deal.groupBy({
-      by: ["branchId", "currency"],
+      by: ["ownerId", "branchId", "currency"],
       where: wonDealsWhere,
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
     prisma.deal.count({ where: lostDealsWhere }),
+    prisma.workspaceMember.findMany({
+      where: { workspaceId, branchId: { not: null } },
+      select: { userId: true, branchId: true },
+    }),
   ])
+
+  // buildDealBranchWhere bilan bir xil qoida: filiali yozilmagan bitim mas'ulning filialiga hisoblanadi
+  const branchByOwner = new Map<string | null, string | null>(
+    branchMembers.map((member) => [member.userId, member.branchId])
+  )
+  const resolveBranchId = (row: { branchId: string | null; ownerId: string | null }) =>
+    row.branchId ?? branchByOwner.get(row.ownerId) ?? null
 
   let openCount = 0
   let openValueCents = BigInt(0)
-  let otherCurrencyDealCount = 0
 
-  for (const row of managerRows) {
+  for (const row of openRows) {
     const matches = isSameCurrency(row.currency, currency)
     openCount += row._count._all
     if (matches) {
       openValueCents += BigInt(Math.round(Number(row._sum.valueCents || 0)))
-    } else {
-      otherCurrencyDealCount += row._count._all
     }
     accumulateGroup(managers, row.ownerId, row._count._all, row._sum.valueCents, matches)
+    accumulateGroup(branches, resolveBranchId(row), row._count._all, row._sum.valueCents, matches)
   }
 
   for (const row of sourceRows) {
     accumulateGroup(leadSources, row.leadSourceId, row._count._all, row._sum.valueCents, isSameCurrency(row.currency, currency))
-  }
-
-  for (const row of branchRows) {
-    accumulateGroup(branches, row.branchId, row._count._all, row._sum.valueCents, isSameCurrency(row.currency, currency))
   }
 
   for (const row of priorityRows) {
@@ -352,26 +365,36 @@ async function fetchDealGroupStats(
     priorities.set(priorityKey, row._count._all)
   }
 
+  let createdCount = 0
+  let createdValueCents = BigInt(0)
+  let otherCurrencyCreatedCount = 0
   for (const row of stageRows) {
     const current = stages.get(row.stageId) ?? { count: 0, valueCents: BigInt(0), pipelineId: row.pipelineId }
     current.count += row._count._all
+    createdCount += row._count._all
     if (isSameCurrency(row.currency, currency)) {
-      current.valueCents += BigInt(Math.round(Number(row._sum.valueCents || 0)))
+      const valueCents = BigInt(Math.round(Number(row._sum.valueCents || 0)))
+      current.valueCents += valueCents
+      createdValueCents += valueCents
+    } else {
+      otherCurrencyCreatedCount += row._count._all
     }
     stages.set(row.stageId, current)
   }
 
   let wonCount = 0
   let wonValueCents = BigInt(0)
-  for (const row of wonByBranchRows) {
+  let otherCurrencyWonCount = 0
+  for (const row of wonRows) {
     wonCount += row._count._all
     if (!isSameCurrency(row.currency, currency)) {
-      otherCurrencyDealCount += row._count._all
+      otherCurrencyWonCount += row._count._all
       continue
     }
     const valueCents = BigInt(Math.round(Number(row._sum.valueCents || 0)))
     wonValueCents += valueCents
-    wonByBranch.set(row.branchId, (wonByBranch.get(row.branchId) ?? BigInt(0)) + valueCents)
+    const branchId = resolveBranchId(row)
+    wonByBranch.set(branchId, (wonByBranch.get(branchId) ?? BigInt(0)) + valueCents)
   }
 
   return {
@@ -385,8 +408,11 @@ async function fetchDealGroupStats(
     lostCount,
     openCount,
     openValueCents,
+    createdCount,
+    createdValueCents,
     wonByBranch,
-    otherCurrencyDealCount,
+    otherCurrencyCreatedCount,
+    otherCurrencyWonCount,
   }
 }
 
@@ -397,35 +423,10 @@ async function fetchManagerStatsFromGrouped(
   canViewAllDeals: boolean = true,
   userId?: string
 ) {
-  if (!canViewAllDeals && userId) {
-    const member = await prisma.workspaceMember.findFirst({
-      where: {
-        workspaceId,
-        userId,
-        ...(branchIdFilter ? { branchId: branchIdFilter } : {}),
-      },
-      select: {
-        userId: true,
-        user: { select: { id: true, name: true } },
-      },
-    })
-
-    if (!member) return []
-
-    const stats = groupedStats.managers.get(member.userId)
-    return [
-      {
-        id: member.user.id,
-        name: member.user.name || "Noma'lum",
-        dealCount: stats?.count || 0,
-        totalValueCents: Number(stats?.valueCents || 0),
-      },
-    ]
-  }
-
   const members = (await prisma.workspaceMember.findMany({
     where: {
       workspaceId,
+      ...(!canViewAllDeals && userId ? { userId } : {}),
       ...(branchIdFilter ? { branchId: branchIdFilter } : {}),
     },
     select: {
@@ -434,12 +435,26 @@ async function fetchManagerStatsFromGrouped(
     },
   })) as DashboardWorkspaceMemberRow[]
 
-  return members
-    .map((member: DashboardWorkspaceMemberRow) => {
-      const stats = groupedStats.managers.get(member.userId)
+  const names = new Map<string | null, string | null>(members.map((member) => [member.userId, member.user.name]))
+  // Bitim filiali mas'ulning filialidan farq qilishi yoki mas'ul ishdan ketgan bo'lishi mumkin —
+  // ularning bitimlari ham qatorda chiqadi, aks holda jami son bitimlar kartasidan kam bo'lardi
+  const otherOwnerIds = [...groupedStats.managers.keys()].filter((id): id is string => id !== null && !names.has(id))
+  if (otherOwnerIds.length > 0) {
+    const users: { id: string; name: string | null }[] = await prisma.user.findMany({
+      where: { id: { in: otherOwnerIds } },
+      select: { id: true, name: true },
+    })
+    const nameById = new Map(users.map((user) => [user.id, user.name]))
+    for (const id of otherOwnerIds) names.set(id, nameById.get(id) ?? null)
+  }
+  if (groupedStats.managers.has(null)) names.set(null, "Mas'ulsiz")
+
+  return [...names]
+    .map(([id, name]) => {
+      const stats = groupedStats.managers.get(id)
       return {
-        id: member.user.id,
-        name: member.user.name || "Noma'lum",
+        id: id ?? "",
+        name: name || "Noma'lum",
         dealCount: stats?.count || 0,
         totalValueCents: Number(stats?.valueCents || 0),
       }
@@ -456,41 +471,20 @@ async function fetchLeadSourceStatsFromGrouped(
     (id): id is string => Boolean(id)
   )
 
-  if (!canViewAllDeals) {
-    if (visibleSourceIds.length === 0) return []
-
-    const visibleSources = (await prisma.leadSource.findMany({
-      where: {
-        workspaceId,
-        id: { in: visibleSourceIds },
-      },
-      select: { id: true, name: true },
-    })) as DashboardLeadSourceRow[]
-
-    return visibleSources
-      .map((source: DashboardLeadSourceRow) => {
-        const stats = groupedStats.leadSources.get(source.id)
-        return {
-          id: source.id,
-          name: source.name,
-          dealCount: stats?.count || 0,
-          totalValueCents: Number(stats?.valueCents || 0),
-        }
-      })
-      .sort((a, b) => b.totalValueCents - a.totalValueCents)
-  }
-
   const sources = (await prisma.leadSource.findMany({
-    where: { workspaceId },
+    where: { workspaceId, ...(canViewAllDeals ? {} : { id: { in: visibleSourceIds } }) },
     select: { id: true, name: true },
   })) as DashboardLeadSourceRow[]
 
-  return sources
-    .map((source: DashboardLeadSourceRow) => {
-      const stats = groupedStats.leadSources.get(source.id)
+  const names = new Map<string | null, string>(sources.map((source) => [source.id, source.name]))
+  if (groupedStats.leadSources.has(null)) names.set(null, "Manbasiz")
+
+  return [...names]
+    .map(([id, name]) => {
+      const stats = groupedStats.leadSources.get(id)
       return {
-        id: source.id,
-        name: source.name,
+        id: id ?? "",
+        name,
         dealCount: stats?.count || 0,
         totalValueCents: Number(stats?.valueCents || 0),
       }
@@ -510,16 +504,18 @@ async function fetchBranchStatsFromGrouped(
   
   return {
     allBranches,
-    branches: allBranches.map((branch: DashboardBranchRow) => {
-      const stats = groupedStats.branches.get(branch.id)
-      return {
-        id: branch.id,
-        name: branch.name,
-        dealCount: stats?.count || 0,
-        totalValueCents: Number(stats?.valueCents || 0),
-        wonValueCents: Number(wonByBranch.get(branch.id) || 0),
-      }
-    }),
+    branches: allBranches
+      .map((branch: DashboardBranchRow) => {
+        const stats = groupedStats.branches.get(branch.id)
+        return {
+          id: branch.id,
+          name: branch.name,
+          dealCount: stats?.count || 0,
+          totalValueCents: Number(stats?.valueCents || 0),
+          wonValueCents: Number(wonByBranch.get(branch.id) || 0),
+        }
+      })
+      .sort((a, b) => b.wonValueCents - a.wonValueCents || b.dealCount - a.dealCount),
   }
 }
 
@@ -528,21 +524,17 @@ async function fetchPipelineStatsFromGrouped(
   pipelineIdFilter: string | undefined,
   groupedStats: DealGroupStats
 ): Promise<{ pipelineStats: PipelineStats[]; allPipelines: { id: string; name: string }[] }> {
-  const pipelinesWhere: {
-    workspaceId: string
-    deletedAt: null
-    NOT: { name: { startsWith: string } }
-    id?: string
-  } = {
+  // Lid va ariza voronkalarida bitim bo'lmaydi — ular bitim voronkasi va filtrga aralashmasin
+  const dealPipelinesWhere = {
     workspaceId,
+    entityType: "deals",
     deletedAt: null,
     NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
   }
-  if (pipelineIdFilter) pipelinesWhere.id = pipelineIdFilter
 
   const [pipelines, allPipelinesList] = (await Promise.all([
     prisma.pipeline.findMany({
-      where: pipelinesWhere,
+      where: { ...dealPipelinesWhere, ...(pipelineIdFilter ? { id: pipelineIdFilter } : {}) },
       include: {
         stages: {
           where: { deletedAt: null },
@@ -552,11 +544,7 @@ async function fetchPipelineStatsFromGrouped(
       orderBy: { createdAt: "asc" },
     }),
     prisma.pipeline.findMany({
-      where: {
-        workspaceId,
-        deletedAt: null,
-        NOT: { name: { startsWith: INTERNAL_PIPELINE_NAME_PREFIX } },
-      },
+      where: dealPipelinesWhere,
       select: { id: true, name: true },
       orderBy: { createdAt: "asc" },
     }),
@@ -637,7 +625,7 @@ async function fetchPrevPeriodStats(
   prevCreatedAtFilter: DealWhereClause,
   currency: string
 ) {
-  const [prevWonRows, prevOpenCount] = await Promise.all([
+  const [prevWonRows, prevCreatedCount] = await Promise.all([
     prisma.deal.groupBy({
       by: ["currency"],
       where: {
@@ -648,13 +636,7 @@ async function fetchPrevPeriodStats(
       _count: { _all: true },
       _sum: { valueCents: true },
     }),
-    prisma.deal.count({
-      where: {
-        ...baseWhere,
-        ...prevCreatedAtFilter,
-        AND: [buildOpenDealWhere()],
-      },
-    }),
+    prisma.deal.count({ where: { ...baseWhere, ...prevCreatedAtFilter } }),
   ])
 
   let prevWonCount = 0
@@ -669,7 +651,7 @@ async function fetchPrevPeriodStats(
   return {
     prevWonCount,
     prevWonValueCents,
-    prevOpenCount,
+    prevCreatedCount,
   }
 }
 
@@ -689,6 +671,7 @@ async function fetchTopDeals(
     take: DEFAULT_TOP_DEALS_LIMIT,
     select: {
       id: true,
+      pipelineId: true,
       title: true,
       valueCents: true,
       currency: true,
@@ -700,6 +683,7 @@ async function fetchTopDeals(
 
   return topDeals.map((deal: DashboardTopDealRow) => ({
     id: deal.id,
+    pipelineId: deal.pipelineId,
     name: deal.title,
     valueCents: deal.valueCents,
     currency: deal.currency,
@@ -803,7 +787,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     topDeals,
   ] = await runDashboardSpan("dashboard.stats.primary_queries", sentryAttributes, () =>
     Promise.all([
-      fetchDealGroupStats(baseWhere, createdAtFilter, closedAtFilter, currency),
+      fetchDealGroupStats(filters.workspaceId, baseWhere, createdAtFilter, closedAtFilter, currency),
       fetchWonAvgDealDurationDays(filters, start, end),
       fetchPrevPeriodStats(baseWhere, prevClosedAtFilter, prevCreatedAtFilter, currency),
       fetchTaskStats(filters, timeZone, now),
@@ -848,7 +832,7 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     ? (dealAggregates.wonCount / (dealAggregates.wonCount + dealAggregates.lostCount)) * 100
     : 0
   const wonValueTrend = calcTrend(wonValueCents, prevPeriodStats.prevWonValueCents)
-  const totalOpenCountTrend = calcTrend(dealAggregates.openCount, prevPeriodStats.prevOpenCount)
+  const createdCountTrend = calcTrend(dealAggregates.createdCount, prevPeriodStats.prevCreatedCount)
 
   // Davr tugash nuqtasi eksklyuziv bo'lishi mumkin (kecha, o'tgan oy) — oxirgi kun ichidagi lahza
   const forecastAnchor =
@@ -868,7 +852,9 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
         now,
         periodWonValueCents: wonValueCents,
         baseWhere,
+        branchIdFilter: filters.branchIdFilter,
         currency,
+        timeZone,
         userId: filters.userId,
         canViewAllDeals: filters.canViewAllDeals,
       })
@@ -897,13 +883,16 @@ export async function fetchDashboardStatsOptimized(filters: DashboardFilters): P
     wonValueTrend,
     totalOpenValueCents: Number(dealAggregates.openValueCents),
     totalOpenCount: dealAggregates.openCount,
-    totalOpenCountTrend,
+    createdCount: dealAggregates.createdCount,
+    createdCountTrend,
+    createdValueCents: Number(dealAggregates.createdValueCents),
     winRate,
     avgDealDurationDays,
     targetStats,
     topDeals,
     currency,
-    otherCurrencyDealCount: dealAggregates.otherCurrencyDealCount,
+    otherCurrencyCreatedCount: dealAggregates.otherCurrencyCreatedCount,
+    otherCurrencyWonCount: dealAggregates.otherCurrencyWonCount,
   }
 
   const totalMs = Date.now() - startedAt

@@ -20,6 +20,9 @@ function getR2Client(): S3Client {
 
   _r2Client = new S3Client({
     region: 'auto',
+    // R2: keep the checksum behaviour the SDK had before it started adding CRC32 to every request
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
     endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     credentials: {
       accessKeyId: R2_ACCESS_KEY_ID,
@@ -37,6 +40,7 @@ export async function uploadToR2(
   key: string,
   buffer: Buffer,
   contentType: string,
+  contentDisposition?: string,
   maxRetries = 3
 ): Promise<string> {
   const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME
@@ -55,12 +59,13 @@ export async function uploadToR2(
         Key: key,
         Body: buffer,
         ContentType: contentType,
+        ContentDisposition: contentDisposition,
       })
 
       await getR2Client().send(command)
 
       const url = R2_PUBLIC_DOMAIN
-        ? `${R2_PUBLIC_DOMAIN.replace(/\/$/, '')}/${key}`
+        ? `${R2_PUBLIC_DOMAIN.replace(/\/$/, '')}/${key.split('/').map(encodeURIComponent).join('/')}`
         : key
 
       logger.info(`Uploaded to R2: ${key} (${buffer.length} bytes)`)

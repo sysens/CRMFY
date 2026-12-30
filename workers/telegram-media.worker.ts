@@ -37,9 +37,9 @@ export function startTelegramMediaWorker() {
   return worker
 }
 
-export function stopTelegramMediaWorker() {
+export async function stopTelegramMediaWorker(): Promise<void> {
   if (workerInstance) {
-    workerInstance.stop()
+    await workerInstance.close()
     logger.info("[telegram-media] Worker stopped")
   }
 }

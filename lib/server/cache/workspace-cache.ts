@@ -6,6 +6,7 @@ import { logger } from "../logger"
 import type { Prisma } from "@prisma/client"
 import type { Provider } from "@/lib/shared/prisma-enums"
 import { buildConversationScopeWhere } from "@/lib/server/services/conversation-access-scope"
+import { buildConversationSearchWhere } from "@/lib/server/inbox/search-query"
 
 const CACHE_PREFIX = "cache:"
 const DEFAULT_TTL = 300
@@ -330,7 +331,10 @@ interface ConversationCacheFilters {
   dealId?: string
   provider?: Provider
   unreadOnly?: boolean
+  /** "Arxiv" ko'rinishi: faqat arxivlangan suhbatlar. */
   includeArchived?: boolean
+  blockedOnly?: boolean
+  q?: string
   userId?: string
   restrictToCurrentUser?: boolean
   inboxRoutingMode?: "per_user" | "centralized"
@@ -356,6 +360,8 @@ function buildConversationListCacheParams(
     provider: filters.provider ?? null,
     unreadOnly: Boolean(filters.unreadOnly),
     includeArchived: Boolean(filters.includeArchived),
+    blockedOnly: Boolean(filters.blockedOnly),
+    q: filters.q ?? null,
     restricted,
     userId: restricted ? filters.userId ?? null : null,
     inboxRoutingMode: restricted ? filters.inboxRoutingMode ?? "per_user" : null,
@@ -413,12 +419,13 @@ async function fetchConversations(
   const where: Prisma.ConversationWhereInput = {
     workspaceId,
     deletedAt: null,
-    blockedAt: null,
-    ...(!filters.includeArchived && { archivedAt: null }),
+    blockedAt: filters.blockedOnly ? { not: null } : null,
+    ...(!filters.blockedOnly && { archivedAt: filters.includeArchived ? { not: null } : null }),
     ...(filters.contactId && { contactId: filters.contactId }),
     ...(filters.dealId && { dealId: filters.dealId }),
     ...(filters.unreadOnly && { unreadCount: { gt: 0 } }),
     ...(filters.provider && { channelAccount: { provider: filters.provider } }),
+    ...(filters.q && { AND: [buildConversationSearchWhere(filters.q)] }),
   }
 
   if (filters.restrictToCurrentUser && filters.userId) {
@@ -451,13 +458,14 @@ async function fetchConversations(
           },
         },
       },
-      deal: { select: { id: true, title: true } },
+      lead: { select: { id: true, title: true, deletedAt: true } },
+      deal: { select: { id: true, title: true, deletedAt: true } },
       channelAccount: { select: { id: true, name: true, provider: true } },
       messages: {
         where: { deletedAt: null },
         take: 1,
         orderBy: { createdAt: "desc" },
-        select: { id: true, text: true, direction: true, createdAt: true },
+        select: { id: true, text: true, mediaType: true, direction: true, status: true, createdAt: true },
       },
     },
   })

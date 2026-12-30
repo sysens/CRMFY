@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server"
 import { z } from "zod"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { prisma } from "@/lib/server/db"
@@ -9,6 +9,11 @@ import { forbidden, jsonSuccess, badRequest, notFound } from "@/lib/server/respo
 import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
 import { assertProgramDegreeExists, getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
+import {
+  UNSUPPORTED_CURRENCY_MESSAGE,
+  describeCatalogValidationError,
+  tuitionFeeSchema,
+} from "@/lib/server/university-catalog"
 
 const programCreateSchema = z.object({
   name: z.string().trim().min(2).max(200),
@@ -17,7 +22,7 @@ const programCreateSchema = z.object({
   language: z.string().trim().min(1).max(120).default("Turkish"),
   hasDiplomaThesis: z.boolean().optional().default(false),
   durationYears: z.number().min(0.5).max(10).default(4),
-  tuitionFee: z.number().int().optional().nullable(),
+  tuitionFee: tuitionFeeSchema,
   currency: z.string().trim().min(1).max(12).default("USD"),
   description: z.string().trim().max(4000).optional().nullable(),
   requirements: z.string().trim().max(4000).optional().nullable(),
@@ -31,12 +36,12 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
     return forbidden("Missing permission: universities:view")
   }
   const universityId = params?.id
-  if (!universityId) return badRequest("University ID required")
+  if (!universityId) return badRequest("Universitet tanlanmagan")
 
   const university = await prisma.university.findFirst({
     where: { id: universityId, workspaceId: auth.workspace.id },
   })
-  if (!university) return notFound("University not found")
+  if (!university) return notFound("Universitet topilmadi")
 
   const programs = await prisma.program.findMany({
     where: { workspaceId: auth.workspace.id, universityId },
@@ -53,14 +58,17 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   const universityId = params?.id
-  if (!universityId) return badRequest("University ID required")
+  if (!universityId) return badRequest("Universitet tanlanmagan")
 
   const parsed = programCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(
+      describeCatalogValidationError(parsed.error),
+      parsed.error.flatten() as Record<string, unknown>
+    )
   }
   if (!isSupportedCurrencyInput(parsed.data.currency)) {
-    return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
+    return badRequest(UNSUPPORTED_CURRENCY_MESSAGE)
   }
 
   let canonicalDegree: string
@@ -76,7 +84,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const university = await prisma.university.findFirst({
     where: { id: universityId, workspaceId: auth.workspace.id },
   })
-  if (!university) return notFound("University not found")
+  if (!university) return notFound("Universitet topilmadi")
 
   if (parsed.data.facultyId) {
     const faculty = await prisma.faculty.findFirst({
@@ -88,7 +96,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       select: { id: true },
     })
     if (!faculty) {
-      return badRequest("Faculty not found")
+      return badRequest("Fakultet topilmadi")
     }
   }
 
@@ -105,7 +113,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     select: { id: true },
   })
   if (existingProgram) {
-    return badRequest("Program with this name and degree already exists")
+    return badRequest("Bu nom va darajadagi dastur allaqachon mavjud")
   }
 
   let program
@@ -129,7 +137,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     })
   } catch (error) {
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return badRequest("Program with this name and degree already exists")
+      return badRequest("Bu nom va darajadagi dastur allaqachon mavjud")
     }
     throw error
   }

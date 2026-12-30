@@ -3,6 +3,7 @@ export const TITLE_ADD_STAGE = 'Yangi bosqich qo\'shish'
 export const TITLE_STAGE_AUTOMATION = 'Bosqich avtomatizatsiyasi'
 
 export const MESSAGE_NO_PIPELINE = 'Voronka mavjud emas. Iltimos, yuklanishini kuting yoki sozlamalardan yarating.'
+export const MESSAGE_REORDER_WHILE_SEARCHING = 'Qidiruv paytida kartalar tartibini o\'zgartirib bo\'lmaydi'
 export const MESSAGE_OVERDUE_TASKS = 'Muddati o\'tgan vazifasi bor bitimlar'
 
 export const LOADING_DEAL = 'Bitim ma\'lumotlari yuklanmoqda...'

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { useTheme } from 'next-themes'
 
 export type AnimationVariant = 'circle' | 'rectangle' | 'circle-blur'
@@ -44,11 +44,7 @@ export function useThemeToggle({
   blur = true,
 }: ThemeToggleOptions = {}) {
   const { resolvedTheme, setTheme, theme } = useTheme()
-  const [isDark, setIsDark] = useState(false)
-
-  useEffect(() => {
-    setIsDark(resolvedTheme === 'dark')
-  }, [resolvedTheme])
+  const isDark = resolvedTheme === 'dark'
 
   const updateStyles = useCallback((css: string) => {
     if (typeof window === 'undefined') return
@@ -65,7 +61,6 @@ export function useThemeToggle({
 
   const toggleTheme = useCallback(() => {
     const nextTheme = theme === 'dark' || resolvedTheme === 'dark' ? 'light' : 'dark'
-    setIsDark(nextTheme === 'dark')
     updateStyles(createAnimation(variant, start, blur).css)
 
     if (typeof window === 'undefined') {
@@ -84,7 +79,7 @@ export function useThemeToggle({
     viewTransitionDocument.startViewTransition(switchTheme)
   }, [blur, resolvedTheme, setTheme, start, theme, updateStyles, variant])
 
-  return { isDark, setIsDark, toggleTheme }
+  return { isDark, toggleTheme }
 }
 
 export function createAnimation(

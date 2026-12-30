@@ -234,6 +234,9 @@ export const CACHE_TTL = {
   DAY: 86400,
 } as const
 
+/** Savatchadagi elementlar shuncha kundan keyin avtomatik butunlay o'chiriladi (lib/server/trash.ts). */
+export const TRASH_RETENTION_DAYS = 30
+
 export const FILE_SIZE_LIMITS = {
   IMAGE: 5 * 1024 * 1024,
   DOCUMENT: 10 * 1024 * 1024,

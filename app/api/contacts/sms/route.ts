@@ -6,45 +6,30 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { decryptSecret } from "@/lib/server/crypto"
-import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
-import { normalizePhone } from "@/lib/server/contacts"
+import { logger } from "@/lib/server/logger"
+import { redis } from "@/lib/server/redis"
+import { enqueueSmsBroadcast, resolveSmsPhone, SMS_BROADCAST_CONTACT_SELECT } from "@/lib/server/sms-broadcast"
 import { Provider } from "@/lib/shared/prisma-enums"
 import { Role } from "@/lib/shared/workspace-role"
 
+const MAX_CONTACTS = 5000
+const MAX_TEXT_LENGTH = 1000
+
 const smsSchema = z
   .object({
-    contactIds: z.array(z.string()).max(200).optional(),
+    // Bir xil yuborish takrorlansa (ikki marta bosish, uzilgan so'rov) SMS ikkinchi marta ketmasligi uchun.
+    broadcastId: z.string().regex(/^[A-Za-z0-9-]{8,64}$/),
+    // Yuborish navbatda bo'lib-bo'lib bajariladi, shuning uchun chegara faqat so'rov hajmi uchun
+    contactIds: z.array(z.string()).max(MAX_CONTACTS).optional(),
     sendToAll: z.boolean().optional(),
-    text: z.string().trim().min(1).max(1000),
+    text: z.string().trim().min(1).max(MAX_TEXT_LENGTH),
   })
   .refine((data) => data.sendToAll || (data.contactIds && data.contactIds.length > 0), {
     message: "contactIds yoki sendToAll talab qilinadi",
     path: ["contactIds"],
   })
 
-type ContactRow = {
-  id: string
-  name: string | null
-  phone: string | null
-  identities: Array<{ phone: string | null }>
-}
-
-type SmsRecipient = {
-  contactId: string
-  name: string | null
-  phone: string
-}
-
-type SendResult = {
-  contactId: string
-  phone: string
-  success: boolean
-  error?: string
-  messageId?: string
-  requestId?: string
-}
-
-const BATCH_SIZE = 10
+const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
 
 export async function POST(req: NextRequest) {
   const csrf = await validateCsrfToken(req)
@@ -71,10 +56,16 @@ export async function POST(req: NextRequest) {
 
   const parsed = smsSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json(
+      {
+        error: `SMS yuborilmadi: matn ${MAX_TEXT_LENGTH} belgidan, tanlangan mijozlar ${MAX_CONTACTS} tadan oshmasligi kerak`,
+        issues: parsed.error.flatten(),
+      },
+      { status: 400 }
+    )
   }
 
-  const { contactIds, sendToAll, text } = parsed.data
+  const { broadcastId, contactIds, sendToAll, text } = parsed.data
   const workspaceId = auth.workspace.id
 
   const smsAccount = await prisma.channelAccount.findFirst({
@@ -101,97 +92,56 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "SMS API key topilmadi" }, { status: 400 })
   }
 
-  const creds = smsAccount.credentials as { encrypted?: boolean; phoneNumber?: string } | null
+  const creds = smsAccount.credentials as { phoneNumber?: string } | null
   const from = smsAccount.externalId || creds?.phoneNumber
   if (!from) {
     return NextResponse.json({ error: "SMS from raqami topilmadi" }, { status: 400 })
   }
 
-  const rawContacts = (await prisma.contact.findMany({
+  const contacts = await prisma.contact.findMany({
     where: {
       workspaceId,
       deletedAt: null,
       archivedAt: null,
       ...(sendToAll ? {} : { id: { in: contactIds ?? [] } }),
     },
-    select: {
-      id: true,
-      name: true,
-      phone: true,
-      identities: { select: { phone: true } },
-    },
-  })) as ContactRow[]
+    select: SMS_BROADCAST_CONTACT_SELECT,
+  })
 
-  const recipients: SmsRecipient[] = rawContacts
-    .map((contact) => {
-      const phoneCandidate =
-        contact.phone ||
-        contact.identities.find((identity) => Boolean(identity.phone))?.phone ||
-        null
-      const normalized = normalizePhone(phoneCandidate)
-      if (!normalized) return null
-      return {
-        contactId: contact.id,
-        name: contact.name,
-        phone: normalized,
-      }
-    })
-    .filter((item): item is SmsRecipient => Boolean(item))
+  // Bitta raqam bir nechta kontaktda bo'lsa ham unga bitta SMS boradi.
+  const contactIdByPhone = new Map<string, string>()
+  for (const contact of contacts) {
+    const phone = resolveSmsPhone(contact)
+    if (phone && !contactIdByPhone.has(phone)) contactIdByPhone.set(phone, contact.id)
+  }
 
-  if (recipients.length === 0) {
+  const queuedCount = contactIdByPhone.size
+  if (queuedCount === 0) {
     return NextResponse.json({ error: "Telefon raqami bo'lgan kontakt topilmadi" }, { status: 400 })
   }
 
-  const results: SendResult[] = []
-  let successCount = 0
-  let errorCount = 0
-
-  for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
-    const batch = recipients.slice(i, i + BATCH_SIZE)
-    const batchResults = await Promise.allSettled(
-      batch.map(async (recipient) => {
-        const requestId = `sms-${recipient.contactId}-${Date.now()}`
-        const response = await sendHttpsmsMessage({
-          apiKey,
-          from,
-          to: recipient.phone,
-          content: text,
-          encrypted: Boolean(creds?.encrypted),
-          requestId,
-        })
-        return {
-          contactId: recipient.contactId,
-          phone: recipient.phone,
-          success: true,
-          messageId: response.id,
-          requestId: response.requestId ?? requestId,
-        } satisfies SendResult
-      })
-    )
-
-    batchResults.forEach((result, idx) => {
-      if (result.status === "fulfilled") {
-        results.push(result.value)
-        successCount += 1
-        return
-      }
-
-      const fallback = batch[idx]
-      const errorMessage = result.reason instanceof Error ? result.reason.message : "Unknown error"
-      results.push({
-        contactId: fallback.contactId,
-        phone: fallback.phone,
-        success: false,
-        error: errorMessage,
-      })
-      errorCount += 1
+  const idempotencyKey = `idem:sms-broadcast:${workspaceId}:${broadcastId}`
+  try {
+    const acquired = await redis.set(idempotencyKey, String(queuedCount), { nx: true, ex: IDEMPOTENCY_TTL_SECONDS })
+    if (acquired !== "OK") {
+      return NextResponse.json({ queuedCount: Number(await redis.get(idempotencyKey)) }, { status: 202 })
+    }
+    await enqueueSmsBroadcast({
+      workspaceId,
+      userId: auth.user.id,
+      broadcastId,
+      text,
+      contactIds: Array.from(contactIdByPhone.values()),
+      sentCount: 0,
+      failedPhones: [],
+    }).catch(async (error: unknown) => {
+      await redis.del(idempotencyKey).catch(() => undefined)
+      throw error
     })
+  } catch (error) {
+    logger.error({ err: error, workspaceId }, "[sms-broadcast] failed to enqueue")
+    return NextResponse.json({ error: "Xizmat vaqtincha mavjud emas, keyinroq qayta urining" }, { status: 503 })
   }
 
-  return NextResponse.json({
-    successCount,
-    errorCount,
-    total: recipients.length,
-    results,
-  })
+  return NextResponse.json({ queuedCount }, { status: 202 })
 }

@@ -10,6 +10,7 @@ import {
   listProgramDegrees,
 } from "@/lib/server/program-degrees"
 import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
+import { describeCatalogValidationError } from "@/lib/server/university-catalog"
 
 const createProgramDegreeSchema = z.object({
   name: z.string().trim().min(1).max(120),
@@ -36,7 +37,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createProgramDegreeSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten())
+    return badRequest(describeCatalogValidationError(parsed.error), parsed.error.flatten())
   }
 
   try {

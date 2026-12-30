@@ -7,14 +7,14 @@ import { leadSourceService, slugifyLeadSource } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 const createSchema = z.object({
-  name: z.string().trim().min(1),
+  name: z.string().trim().min(1, "Manba nomini kiriting"),
   slug: z.string().trim().min(1).optional(),
   active: z.boolean().optional(),
 })
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
 
   const url = new URL(req.url)
   const includeCounts = url.searchParams.get("includeCounts") === "true"
@@ -32,7 +32,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
@@ -43,17 +43,18 @@ export async function POST(req: NextRequest) {
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: parsed.error.issues[0].message, issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const { name, slug, active = true } = parsed.data
   const normalizedSlug = slugifyLeadSource(slug ?? name)
+  if (!normalizedSlug) {
+    return NextResponse.json({ error: "Manba nomida kamida bitta harf yoki raqam bo'lishi kerak" }, { status: 400 })
+  }
 
-  const source = await leadSourceService.ensureLeadSource(auth.workspace.id, normalizedSlug, name)
-  
-  if (source.active !== active) {
-    const updated = await leadSourceService.update(source.id, auth.workspace.id, { active })
-    return NextResponse.json({ source: updated }, { status: 201 })
+  const source = await leadSourceService.create({ workspaceId: auth.workspace.id, slug: normalizedSlug, name, active })
+  if (!source) {
+    return NextResponse.json({ error: `"${normalizedSlug}" slugli manba allaqachon mavjud` }, { status: 409 })
   }
 
   return NextResponse.json({ source }, { status: 201 })

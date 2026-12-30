@@ -32,19 +32,28 @@ import {
 } from '../constants'
 
 interface CustomFieldInputProps {
+  /** Ko'rinib turgan `<label htmlFor>` bilan bog'lash uchun */
+  id?: string
   field: CustomFieldDefinition
   value: EditableCustomFieldValue
   disabled: boolean
-  onChange: (value: EditableCustomFieldValue) => void
+  /** `isInvalid`: maydondagi matn raqam emas, qiymat esa shuning uchun bo'sh */
+  onChange: (value: EditableCustomFieldValue, isInvalid?: boolean) => void
   onSave?: () => void
+  /** Fayl yuklanishi boshlanganda `true`, tugaganda `false` */
+  onUploadingChange?: (uploading: boolean) => void
 }
 
+const EMPTY_SELECT_VALUE = '__none__'
+
 export function CustomFieldInput({
+  id,
   field,
   value,
   disabled,
   onChange,
   onSave,
+  onUploadingChange,
 }: CustomFieldInputProps) {
   const { uploading, uploadFile } = useFileUpload()
 
@@ -57,23 +66,28 @@ export function CustomFieldInput({
       const file = e.target.files?.[0]
       if (!file) return
 
+      onUploadingChange?.(true)
       const result = await uploadFile(file)
       if (result) {
         onChange({ url: result.url, text: result.text })
         onSave?.()
       }
+      onUploadingChange?.(false)
 
       // Reset input
       e.target.value = ''
     },
-    [uploadFile, onChange, onSave]
+    [uploadFile, onChange, onSave, onUploadingChange]
   )
 
   // Text-based fields
   if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
     return (
       <Input
-        type={field.type === 'email' ? 'email' : 'text'}
+        id={id}
+        // type="email" emas: brauzer kiritilgan matnni o'zi rad etmasin, format serverda o'zbekcha xabar bilan tekshiriladi
+        type="text"
+        inputMode={field.type === 'phone' ? 'tel' : field.type === 'email' ? 'email' : undefined}
         value={getStringValue(value)}
         onChange={(e) => onChange(e.target.value)}
         onBlur={handleSave}
@@ -89,9 +103,10 @@ export function CustomFieldInput({
   if (field.type === 'number') {
     return (
       <Input
+        id={id}
         type="number"
         value={getStringValue(value)}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => onChange(e.target.value, e.target.validity.badInput)}
         onBlur={handleSave}
         placeholder={`${field.label} kiriting`}
         className="h-8 text-sm"
@@ -105,12 +120,11 @@ export function CustomFieldInput({
   if (field.type === 'date') {
     return (
       <Input
+        id={id}
         type="date"
         value={getStringValue(value)}
-        onChange={(e) => {
-          onChange(e.target.value)
-          onSave?.()
-        }}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={handleSave}
         className="h-8 text-sm"
         disabled={disabled}
         aria-label={field.label}
@@ -124,6 +138,7 @@ export function CustomFieldInput({
     return (
       <label className="flex items-center gap-2 cursor-pointer">
         <Checkbox
+          id={id}
           checked={boolValue}
           onCheckedChange={(checked) => {
             onChange(checked === true)
@@ -144,15 +159,18 @@ export function CustomFieldInput({
       <Select
         value={getStringValue(value)}
         onValueChange={(nextValue) => {
-          onChange(nextValue)
+          onChange(nextValue === EMPTY_SELECT_VALUE ? null : nextValue)
           onSave?.()
         }}
         disabled={disabled}
       >
-        <SelectTrigger className="h-8 w-full text-sm" aria-label={field.label}>
+        <SelectTrigger id={id} className="h-8 w-full text-sm" aria-label={field.label}>
           <SelectValue placeholder={PLACEHOLDER_SELECT} />
         </SelectTrigger>
         <SelectContent>
+        {!field.required && getStringValue(value) ? (
+          <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem>
+        ) : null}
         {field.optionsJson?.map((opt) => (
           <SelectItem key={opt} value={opt}>
             {opt}
@@ -167,7 +185,7 @@ export function CustomFieldInput({
   if (field.type === 'multi_select') {
     const arrayValue = getArrayValue(value)
     return (
-      <div className="flex flex-wrap gap-1">
+      <div id={id} role="group" aria-label={field.label} className="flex flex-wrap gap-1">
         {field.optionsJson?.map((opt, idx) => {
           const isSelected = arrayValue.includes(opt)
           return (
@@ -184,7 +202,7 @@ export function CustomFieldInput({
               className={cn(
                 'px-2 py-1 text-xs rounded-full border transition-colors',
                 isSelected
-                  ? 'bg-orange-500 text-white border-orange-500'
+                  ? 'bg-primary text-white border-primary'
                   : 'bg-neutral-200 dark:bg-neutral-800 border-border hover:bg-neutral-200/80 dark:hover:bg-neutral-800/80'
               )}
               disabled={disabled}
@@ -204,15 +222,15 @@ export function CustomFieldInput({
     return (
       <div className="space-y-2">
         {fileValue?.url ? (
-          <div className="rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2 group">
+          <div className="rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2">
             <div className="flex items-center justify-between gap-2">
               <a
                 href={fileValue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-orange-500 hover:underline truncate max-w-45 font-medium"
+                className="text-xs text-primary hover:underline truncate max-w-45 font-medium"
               >
-                {getFilenameFromUrl(fileValue.url)}
+                {fileValue.text || getFilenameFromUrl(fileValue.url)}
               </a>
               <button
                 type="button"
@@ -220,7 +238,7 @@ export function CustomFieldInput({
                   onChange(null)
                   onSave?.()
                 }}
-                className="text-neutral-500 dark:text-neutral-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                className="text-neutral-500 dark:text-neutral-400 hover:text-red-500"
                 disabled={disabled}
                 aria-label="Faylni o'chirish"
               >
@@ -231,7 +249,7 @@ export function CustomFieldInput({
               <button
                 type="button"
                 onClick={() => downloadFile(fileValue.url, fileValue.text)}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
               >
                 <Download size={12} aria-hidden="true" />
                 Yuklab olish
@@ -239,7 +257,7 @@ export function CustomFieldInput({
               <button
                 type="button"
                 onClick={() => printFile(fileValue.url, fileValue.text)}
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-[11px] text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
               >
                 <Printer size={12} aria-hidden="true" />
                 Chop etish
@@ -252,14 +270,16 @@ export function CustomFieldInput({
               type="file"
               accept={UPLOAD_FILE_INPUT_ACCEPT}
               onChange={handleFileUpload}
-              className="hidden"
-              id={`file-${field.id}`}
+              // `hidden` maydonga klaviatura bilan yetib bo'lmaydi
+              className="peer sr-only"
+              aria-label={`${field.label}: fayl yuklash`}
+              id={id ?? `file-${field.id}`}
               disabled={disabled || uploading}
             />
             <label
-              htmlFor={`file-${field.id}`}
+              htmlFor={id ?? `file-${field.id}`}
               className={cn(
-                'flex items-center justify-center w-full h-8 border border-dashed border-border rounded-md cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium',
+                'peer-focus-visible:ring-2 peer-focus-visible:ring-primary flex items-center justify-center w-full h-8 border border-dashed border-border rounded-md cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium',
                 (disabled || uploading) && 'opacity-50 cursor-not-allowed'
               )}
             >

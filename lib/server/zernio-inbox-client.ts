@@ -85,6 +85,7 @@ export interface ZernioInboxMessage {
   isDeleted?: boolean
   deletedAt?: string
   deliveryStatus?: string
+  readAt?: string
   sentAt?: string
   deliveryError?: { code?: number; title?: string; message?: string }
 }
@@ -118,6 +119,11 @@ export interface ZernioUploadMediaResponse {
 export interface ZernioSendMessageResponse {
   success: boolean
   data?: { messageId?: string; conversationId?: string; sentAt?: string }
+}
+
+/** HTTP statusli xato: chaqiruvchi doimiy rad javobini vaqtinchalik xatodan ajratadi. */
+function zernioApiError(status: number, detail: string): Error & { status: number } {
+  return Object.assign(new Error(`Zernio inbox API error (${status}): ${detail}`), { status })
 }
 
 const ZERNIO_MAX_RETRY_ATTEMPTS = 3
@@ -277,7 +283,7 @@ async function zernioInboxFetch<T>(
     }
 
     if (res.status >= 500 && attempt < maxAttempts) {
-      lastError = new Error(`Zernio inbox API error (${res.status}): ${bodyText || res.statusText}`)
+      lastError = zernioApiError(res.status, bodyText || res.statusText)
       logger.warn({ status: res.status, path, method, attempt }, "Zernio inbox 5xx — retrying")
       await delay(networkBackoffMs(attempt))
       continue
@@ -285,7 +291,7 @@ async function zernioInboxFetch<T>(
 
     if (!res.ok) {
       logger.error({ status: res.status, body: bodyText, path }, "Zernio inbox API error")
-      throw new Error(`Zernio inbox API error (${res.status}): ${bodyText || res.statusText}`)
+      throw zernioApiError(res.status, bodyText || res.statusText)
     }
 
     return (bodyText ? JSON.parse(bodyText) : {}) as T
@@ -333,11 +339,29 @@ export async function listInboxConversationMessages(
 ) {
   return zernioInboxFetch<{
     messages: ZernioInboxMessage[]
-    pagination?: { hasMore?: boolean; nextCursor?: string }
+    pagination?: { hasMore?: boolean; nextCursor?: string | null }
   }>(
     apiKey,
     appendQuery(`/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, query)
   )
+}
+
+/** Muddati o'tgan media havolasi o'rniga hozir ishlaydiganini qaytaradi (havola baribir vaqtinchalik). */
+export async function getInboxMessageAttachmentUrl(
+  apiKey: string,
+  conversationId: string,
+  messageId: string,
+  attachmentIndex: number,
+  accountId: string
+): Promise<string | null> {
+  const response = await zernioInboxFetch<{ url?: string }>(
+    apiKey,
+    appendQuery(
+      `/inbox/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/attachments/${attachmentIndex}`,
+      { accountId, format: "json" }
+    )
+  )
+  return response.url ?? null
 }
 
 export async function getInboxConversation(
@@ -373,10 +397,12 @@ export async function createInboxConversation(
 export async function sendInboxMessage(
   apiKey: string,
   conversationId: string,
-  body: ZernioSendMessageInput
+  body: ZernioSendMessageInput,
+  idempotencyKey?: string
 ) {
   return zernioInboxFetch<ZernioSendMessageResponse>(apiKey, `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`, {
     method: "POST",
+    headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     body: JSON.stringify(body),
   })
 }

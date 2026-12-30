@@ -131,7 +131,7 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                       exit={{ opacity: 0, x: -5 }}
                       transition={{ duration: 0.15 }}
                       placeholder={searchPlaceholder}
-                      className="bg-transparent border-none outline-none w-full text-sm font-medium ml-2 text-neutral-950 dark:text-neutral-50 placeholder:text-neutral-500 dark:text-neutral-400"
+                      className="bg-transparent border-none outline-none w-full text-sm font-medium ml-2 text-neutral-950 dark:text-neutral-50 placeholder:text-neutral-500 dark:placeholder:text-neutral-400"
                       value={currentSearchValue}
                       onChange={(e) => updateSearchValue(e.target.value)}
                     />
@@ -141,6 +141,8 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
                 {!isSearching && (
                   <motion.button
                     layoutId="search-click-overlay"
+                    type="button"
+                    aria-label={searchPlaceholder}
                     className="absolute inset-0 z-10 w-full h-full"
                     onClick={() => setSearching(true)}
                   />

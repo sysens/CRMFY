@@ -90,6 +90,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   const update = parsed.data
   const message = update.message!
 
+  // Only a private chat is a customer: a group would become a contact and a lead.
+  if (message.chat.type && message.chat.type !== "private") {
+    return NextResponse.json({ ok: true })
+  }
+
   const rawChatId = message.chat.id
   if (typeof rawChatId !== 'number' || !Number.isFinite(rawChatId)) {
     return NextResponse.json({ ok: true })
@@ -168,8 +173,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ sec
   }
 
   const contactName =
-    message.chat.username ||
     [message.chat.first_name, message.chat.last_name].filter(Boolean).join(" ") ||
+    message.chat.username ||
     `Telegram ${chatId}`
 
   try {

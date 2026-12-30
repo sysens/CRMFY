@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => {
       findUnique: vi.fn(),
     },
     permission: { deleteMany: vi.fn(), createMany: vi.fn() },
+    workspace: { updateMany: vi.fn() },
     orgUnit: { findMany: vi.fn() },
     $transaction: vi.fn(),
   }
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => {
     ensureCustomRole: vi.fn(),
     findCustomRoleByName: vi.fn(),
     recordAuditLog: vi.fn(),
+    getWorkspaceSettings: vi.fn(),
   }
 })
 
@@ -65,6 +67,10 @@ vi.mock("@/lib/server/permissions", () => ({
   hasResourceActionForAuth: mocks.hasResourceActionForAuth,
 }))
 
+vi.mock("@/lib/server/workspace-settings", () => ({
+  getWorkspaceSettings: mocks.getWorkspaceSettings,
+}))
+
 vi.mock("@/lib/server/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
@@ -92,7 +98,57 @@ describe("roles route — RBAC hardening", () => {
     prisma.orgUnit.findMany.mockResolvedValue([])
     prisma.permission.deleteMany.mockResolvedValue({ count: 0 })
     prisma.permission.createMany.mockResolvedValue({ count: 0 })
+    mocks.getWorkspaceSettings.mockResolvedValue({ enabledModules: ["education"] })
     setActor("custom", "role-manager")
+  })
+
+  it("hides resources of disabled modules and keeps their saved permissions", async () => {
+    mocks.getWorkspaceSettings.mockResolvedValue({ enabledModules: [] })
+    prisma.customRole.findMany.mockResolvedValue([])
+    prisma.customRole.findFirst.mockResolvedValue({ id: "role-seller", workspaceId: "ws-1", name: "Sotuvchi" })
+    const { GET, PATCH } = await import("@/app/api/roles/route")
+
+    const { resources } = await (await GET(request("GET", "http://localhost:3000/api/roles"))).json()
+    expect(resources).toContain("deals")
+    expect(resources).not.toContain("applications")
+    expect(resources).not.toContain("universities")
+
+    const response = await PATCH(
+      request("PATCH", "http://localhost:3000/api/roles?id=role-seller&action=permissions", {
+        permissions: [{ resource: "deals", action: "view", allowed: true }],
+      })
+    )
+    expect(response.status).toBe(200)
+    expect(prisma.permission.deleteMany).toHaveBeenCalledWith({
+      where: {
+        roleId: "role-seller",
+        workspaceId: "ws-1",
+        resource: { notIn: ["applications", "universities"] },
+      },
+    })
+  })
+
+  it("does not leave template permissions of hidden modules on a new role", async () => {
+    mocks.getWorkspaceSettings.mockResolvedValue({ enabledModules: [] })
+    mocks.findCustomRoleByName.mockResolvedValue(null)
+    mocks.ensureCustomRole.mockResolvedValue({ id: "role-new", name: "Kuryer" })
+    prisma.customRole.findUnique.mockResolvedValue({ id: "role-new", name: "Kuryer", permissions: [] })
+    const { POST } = await import("@/app/api/roles/route")
+
+    const response = await POST(
+      request("POST", "http://localhost:3000/api/roles", {
+        name: "Kuryer",
+        permissions: [{ resource: "tasks", action: "view", allowed: true }],
+      })
+    )
+
+    expect(response.status).toBe(201)
+    expect(prisma.permission.deleteMany).toHaveBeenCalledWith({
+      where: { roleId: "role-new", workspaceId: "ws-1", resource: { notIn: [] } },
+    })
+    expect(prisma.permission.createMany).toHaveBeenCalledWith({
+      data: [{ workspaceId: "ws-1", roleId: "role-new", resource: "tasks", action: "view", allowed: true }],
+    })
   })
 
   it("GET has no destructive side effects and flags locked roles", async () => {
@@ -113,6 +169,22 @@ describe("roles route — RBAC hardening", () => {
     expect(byId["role-admin"]).toMatchObject({ isSystem: true, isLocked: true })
     expect(byId["role-manager"]).toMatchObject({ isCurrentUserRole: true, isLocked: true })
     expect(byId["role-seller"]).toMatchObject({ isSystem: false, isLocked: false })
+  })
+
+  it("lists roles for members:view without the permission matrix and rejects users with neither right", async () => {
+    let granted = "members"
+    mocks.hasResourceActionForAuth.mockImplementation(async (_auth: unknown, resource: string) => resource === granted)
+    prisma.customRole.findMany.mockResolvedValue([{ id: "role-seller", workspaceId: "ws-1", name: "Sotuvchi" }])
+    const { GET } = await import("@/app/api/roles/route")
+    const url = "http://localhost:3000/api/roles?includePermissions=true"
+
+    const allowed = await GET(request("GET", url))
+    expect(allowed.status).toBe(200)
+    expect((await allowed.json()).roles[0]).toMatchObject({ id: "role-seller", name: "Sotuvchi" })
+    expect(prisma.customRole.findMany).toHaveBeenCalledWith(expect.objectContaining({ include: undefined }))
+
+    granted = "deals"
+    expect((await GET(request("GET", url))).status).toBe(403)
   })
 
   it("rejects edits to the admin role permissions", async () => {
@@ -175,6 +247,38 @@ describe("roles route — RBAC hardening", () => {
     expect(prisma.permission.createMany).toHaveBeenCalledWith({
       data: [{ workspaceId: "ws-1", roleId: "role-seller", resource: "deals", action: "view", allowed: false }],
     })
+  })
+
+  it("keeps lead distribution pointed at a renamed role", async () => {
+    prisma.customRole.findFirst.mockResolvedValue({ id: "role-seller", workspaceId: "ws-1", name: "Operator" })
+    prisma.customRole.update.mockResolvedValue({ id: "role-seller", name: "Sotuv operatori" })
+    const { PATCH } = await import("@/app/api/roles/route")
+    const patch = (body: unknown) => PATCH(request("PATCH", "http://localhost:3000/api/roles?id=role-seller", body))
+
+    expect((await patch({ description: "Izoh" })).status).toBe(200)
+    expect(prisma.workspace.updateMany).not.toHaveBeenCalled()
+
+    expect((await patch({ name: "Sotuv operatori" })).status).toBe(200)
+    expect(prisma.workspace.updateMany).toHaveBeenCalledWith({
+      where: { id: "ws-1", leadDistributionRoleName: { equals: "Operator", mode: "insensitive" } },
+      data: { leadDistributionRoleName: "Sotuv operatori" },
+    })
+  })
+
+  it("deletes a role together with the audit entry that keeps presets from coming back", async () => {
+    prisma.customRole.findFirst.mockResolvedValue({ id: "role-op", workspaceId: "ws-1", name: "Operator" })
+    prisma.workspaceMember.count.mockResolvedValue(0)
+    mocks.recordAuditLog.mockRejectedValueOnce(new Error("db down"))
+
+    const { DELETE } = await import("@/app/api/roles/route")
+    const remove = () => DELETE(request("DELETE", "http://localhost:3000/api/roles?id=role-op"))
+
+    await expect(remove()).rejects.toThrow("db down")
+    expect((await remove()).status).toBe(200)
+    expect(mocks.recordAuditLog).toHaveBeenLastCalledWith(
+      expect.objectContaining({ action: "DELETE", entityType: "custom_role", payload: { name: "Operator" } }),
+      { db: prisma, strict: true }
+    )
   })
 
   it("prevents deleting the admin role", async () => {

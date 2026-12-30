@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Phone } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { Conversation } from '@/lib/types/inbox';
 
@@ -11,11 +12,18 @@ const PROVIDER_META: Record<string, { label: string; shortLabel: string; classNa
   whatsapp: { label: 'WhatsApp', shortLabel: 'WA', className: 'bg-[#25D366]' },
   tiktok: { label: 'TikTok', shortLabel: 'TT', className: 'bg-black dark:bg-white dark:text-black' },
   httpsms: { label: 'SMS', shortLabel: 'SMS', className: 'bg-amber-500' },
+  sip: { label: 'SIP telefoniya', shortLabel: 'SIP', className: 'bg-sky-600' },
+  utel: { label: 'Utel', shortLabel: 'UT', className: 'bg-sky-600' },
 };
 
 export function getProviderLabel(provider: string): string {
   const normalized = provider.trim().toLowerCase();
   return PROVIDER_META[normalized]?.label ?? provider;
+}
+
+/** Telefoniya suhbatida faqat qo'ng'iroqlar tarixi bor: server unga xabar yuborishni rad etadi */
+export function isCallOnlyConversation(conversation: Conversation): boolean {
+  return ['sip', 'utel'].includes(conversation.channel?.provider?.trim().toLowerCase() ?? '');
 }
 
 type ConversationIdentity = NonNullable<
@@ -266,6 +274,8 @@ export function PlatformIcon({ provider, className }: { provider: string, classN
     IconComponent = <WhatsAppIcon className={iconClass} />;
   } else if (normalizedProvider === 'tiktok') {
     IconComponent = <TikTokIcon className={iconClass} />;
+  } else if (normalizedProvider === 'sip' || normalizedProvider === 'utel') {
+    IconComponent = <Phone className="h-3 w-3 text-white" />;
   }
 
   return (

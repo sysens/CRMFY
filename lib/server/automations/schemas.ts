@@ -1,5 +1,6 @@
 import { z } from "zod"
-import { isIP } from "net"
+import { DEAL_STATUS_LABELS } from "@/lib/constants"
+import { validateWebhookTargetUrl } from "@/lib/server/webhook-url"
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 
 const TASK_TYPES = ["call", "meet", "message", "email"] as const
@@ -153,7 +154,7 @@ export const deliveryActivityTriggerSchema = z.object({
   trackingNumber: z.string().trim().min(1).optional(),
 })
 
-export const triggerConfigSchemas: Record<TriggerType, z.ZodTypeAny> = {
+export const triggerConfigSchemas: Record<TriggerType, z.ZodType<any>> = {
   stage_entry: stageEntryTriggerSchema,
   lead_created: leadCreatedTriggerSchema,
   message_received: messageReceivedTriggerSchema,
@@ -223,6 +224,9 @@ export const assignRoundRobinOnlineActionSchema = z.object({
 export const changeFieldActionSchema = z.object({
   field: z.enum(["ownerId", "leadSource", "status", "stageId", "valueCents"]),
   value: z.union([z.string(), z.number()]),
+}).refine(({ field, value }) => (field === "status" ? Object.hasOwn(DEAL_STATUS_LABELS, value) : String(value).trim() !== ""), {
+  path: ["value"],
+  error: "Maydon qiymati noto'g'ri",
 })
 
 export const completeTaskActionSchema = z.object({
@@ -247,43 +251,16 @@ export const scheduleActivityActionSchema = z.object({
 })
 
 export const sendEmailActionSchema = z.object({
-  to: z.union([z.string().email(), z.literal("")]).optional(),
+  // Token ham bo'lishi mumkin: {{contact.email}}
+  to: z.union([z.string().email(), z.literal(""), z.string().trim().regex(/^\{\{[^{}]+\}\}$/)]).optional(),
   subject: z.string().optional(),
   body: z.string().min(1),
 })
 
-function isPrivateOrRestrictedUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url)
-    const hostname = parsed.hostname.toLowerCase()
-    
-    const blockedHostnames = [
-      "localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]",
-      "metadata.google.internal", "metadata.gcp.internal",
-      "169.254.169.254",
-    ]
-    if (blockedHostnames.includes(hostname)) return true
-    if (hostname.endsWith(".internal") || hostname.endsWith(".local")) return true
-
-    if (isIP(parsed.hostname)) {
-      const ip = parsed.hostname
-      if (ip.startsWith("10.") || ip.startsWith("192.168.") || ip.startsWith("127.") || ip.startsWith("0.")) return true
-      if (ip.startsWith("172.")) {
-        const secondOctet = Number.parseInt(ip.split(".")[1])
-        if (secondOctet >= 16 && secondOctet <= 31) return true
-      }
-      if (ip.startsWith("169.254.") || ip === "255.255.255.255") return true
-    }
-
-    return false
-  } catch {
-    return true
-  }
-}
-
 export const sendWebhookActionSchema = z.object({
-  url: z.string().url().refine((url) => !isPrivateOrRestrictedUrl(url), {
-    message: "Invalid or restricted URL (private IPs, localhost, metadata endpoints blocked)"
+  url: z.string().url().superRefine((url, ctx) => {
+    const validation = validateWebhookTargetUrl(url)
+    if (!validation.ok) ctx.addIssue({ code: "custom", message: validation.error })
   }),
   secret: z.string().optional(),
 })
@@ -459,11 +436,14 @@ export const getEntityDetailsValuesActionSchema = z.object({
   writeToTimeline: z.boolean().default(true),
 })
 
+/** Bo'sh bo'lsa bitim valyutasi olinadi. */
+const paymentCurrencySchema = z.string().trim().max(8).optional()
+
 export const createPaymentLinkActionSchema = z.object({
   titleTemplate: z.string().trim().min(1),
   descriptionTemplate: z.string().trim().optional(),
   amountCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  currency: z.string().trim().min(1).max(8).default("USD"),
+  currency: paymentCurrencySchema,
   sourceType: z.enum(PAYMENT_LINK_SOURCE_TYPES).default("order"),
   sourceId: optionalTrimmedStringSchema,
   productsText: z.string().trim().optional(),
@@ -474,7 +454,7 @@ export const createPaymentLinkActionSchema = z.object({
 
 export const processAutoPaymentActionSchema = z.object({
   amountCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  currency: z.string().trim().min(1).max(8).default("USD"),
+  currency: paymentCurrencySchema,
   provider: optionalTrimmedStringSchema,
   paymentMethodToken: optionalTrimmedStringSchema,
   descriptionTemplate: z.string().trim().optional(),
@@ -492,7 +472,7 @@ export const createPaymentResourceActionSchema = z.object({
   resourceType: z.enum(PAYMENT_RESOURCE_TYPES).default("invoice"),
   titleTemplate: z.string().trim().min(1),
   amountCents: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  currency: z.string().trim().min(1).max(8).default("USD"),
+  currency: paymentCurrencySchema,
   sourceFieldsText: z.string().trim().optional(),
 })
 
@@ -611,10 +591,16 @@ export const getListItemInformationActionSchema = z.object({
   writeToTimeline: z.boolean().default(true),
 })
 
+/** Son yoki token ({{deal.value}}, {{var.kalit}}) */
+const mathOperandSchema = z.union([
+  z.number(),
+  z.string().trim().regex(/^-?\d+(\.\d+)?$|\{\{.+\}\}/, "Son yoki {{...}} tokeni kiriting"),
+])
+
 export const calculateMathOperationActionSchema = z.object({
   operation: z.enum(["add", "subtract", "multiply", "divide"]).default("add"),
-  left: z.number(),
-  right: z.number(),
+  left: mathOperandSchema,
+  right: mathOperandSchema,
   resultKey: z.string().trim().min(1).default("result"),
 })
 
@@ -720,7 +706,8 @@ export const validateApplicationDocumentsActionSchema = z.object({
   /** Talab qilinadigan hujjat statuslari (boshqa statusdagilar hisoblanmaydi). */
   acceptableDocumentStatuses: z
     .array(z.string().trim().min(1))
-    .default(["signed", "all_signed", "completed"]),
+    // Mijoz imzolagan hujjat "recipient_signed" bo'ladi: kompaniya tomoni tizimda imzo qo'ymaydi.
+    .default(["recipient_signed", "signed", "all_signed", "completed"]),
   /** Mijozdan to'lov (depozit) talab qilinadimi? */
   requireDepositPayment: z.boolean().default(true),
   /** Hujjatlar to'liq bo'lganda ko'chiriladigan stage. */
@@ -742,7 +729,7 @@ export const sendTelegramToEmployeeActionSchema = recipientConfigBaseSchema.exte
   fallbackInAppNotification: z.boolean().default(true),
 })
 
-export const actionConfigSchemas: Record<ActionType, z.ZodTypeAny> = {
+export const actionConfigSchemas: Record<ActionType, z.ZodType<any>> = {
   create_task: createTaskActionSchema,
   add_tag: addTagActionSchema,
   remove_tag: removeTagActionSchema,

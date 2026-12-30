@@ -47,30 +47,41 @@ const TYPE_LABELS: Record<string, string> = {
   close: 'Yopish',
 }
 
+/** Oldingisi o'chirilgan qadam ham boshlanish hisoblanadi: eski skriptlar bo'sh ochilmasin */
+function findFirstNodeId(nodes: ScriptNode[]): string | null {
+  const ids = new Set(nodes.map(n => n.id))
+  const roots = nodes.filter(n => !n.parentId || !ids.has(n.parentId)).sort((a, b) => a.order - b.order)
+  return roots[0]?.id ?? null
+}
+
 export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
   const [scripts, setScripts] = useState<SalesScript[]>([])
   const [activeScript, setActiveScript] = useState<SalesScript | null>(null)
   const [currentNodeId, setCurrentNodeId] = useState<string | null>(null)
   const [history, setHistory] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
     fetch('/api/sales-scripts?activeOnly=true')
-      .then(r => r.json())
+      .then(r => {
+        if (!r.ok) throw new Error(`sales-scripts ${r.status}`)
+        return r.json()
+      })
       .then(data => {
         setScripts(data.scripts || [])
         setLoading(false)
       })
-      .catch(() => setLoading(false))
+      .catch(() => {
+        setLoadFailed(true)
+        setLoading(false)
+      })
   }, [])
 
   const startScript = useCallback((script: SalesScript) => {
     setActiveScript(script)
-    const rootNodes = script.nodes.filter(n => !n.parentId).sort((a, b) => a.order - b.order)
-    if (rootNodes.length > 0) {
-      setCurrentNodeId(rootNodes[0].id)
-      setHistory([])
-    }
+    setCurrentNodeId(findFirstNodeId(script.nodes))
+    setHistory([])
   }, [])
 
   const goToNode = useCallback((nodeId: string) => {
@@ -88,12 +99,16 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
 
   const reset = useCallback(() => {
     if (!activeScript) return
-    const rootNodes = activeScript.nodes.filter(n => !n.parentId).sort((a, b) => a.order - b.order)
-    setCurrentNodeId(rootNodes[0]?.id ?? null)
+    setCurrentNodeId(findFirstNodeId(activeScript.nodes))
     setHistory([])
   }, [activeScript])
 
   const currentNode = activeScript?.nodes.find(n => n.id === currentNodeId)//?? null
+  const options = Array.isArray(currentNode?.options) ? currentNode.options : []
+  // Variant orqali ochiladigan qadam ikkinchi marta ko'rsatilmaydi
+  const childNodes = (activeScript?.nodes ?? [])
+    .filter(n => currentNode && n.parentId === currentNode.id && !options.some(opt => opt.nextNodeId === n.id))
+    .sort((a, b) => a.order - b.order)
 
   // Script selection screen
   if (!activeScript) {
@@ -101,10 +116,10 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
       <div className="flex h-full flex-col border-l border-border bg-neutral-50 dark:bg-neutral-950">
         <div className="flex h-11 items-center justify-between border-b border-border px-3">
           <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-orange-500" />
+            <BookOpen className="h-4 w-4 text-primary" />
             <span className="text-xs font-semibold">Skriptlar</span>
           </div>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose}>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onClose} aria-label="Yopish">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -112,6 +127,8 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
           <div className="p-3 space-y-2">
             {loading ? (
               <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-6">Yuklanmoqda...</p>
+            ) : loadFailed ? (
+              <p role="alert" className="text-xs text-red-500 text-center py-6">Skriptlarni yuklab bo'lmadi</p>
             ) : scripts.length === 0 ? (
               <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center py-6">Skriptlar yo'q</p>
             ) : (
@@ -119,7 +136,7 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
                 <button
                   key={script.id}
                   onClick={() => startScript(script)}
-                  className="w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                  className="w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
                 >
                   <p className="text-sm font-medium">{script.name}</p>
                   {script.description && (
@@ -142,14 +159,14 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
     <div className="flex h-full flex-col border-l border-border bg-neutral-50 dark:bg-neutral-950">
       <div className="flex h-11 items-center justify-between border-b border-border px-3">
         <div className="flex items-center gap-2 min-w-0">
-          <BookOpen className="h-4 w-4 shrink-0 text-orange-500" />
+          <BookOpen className="h-4 w-4 shrink-0 text-primary" />
           <span className="text-xs font-semibold truncate">{activeScript.name}</span>
         </div>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={reset} title="Boshidan boshlash">
             <RotateCcw className="h-3.5 w-3.5" />
           </Button>
-          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setActiveScript(null); setCurrentNodeId(null) }}>
+          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => { setActiveScript(null); setCurrentNodeId(null) }} aria-label="Skriptni yopish">
             <X className="h-3.5 w-3.5" />
           </Button>
         </div>
@@ -173,16 +190,17 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
               </div>
 
               {/* Options / next steps */}
-              {currentNode.options && Array.isArray(currentNode.options) && currentNode.options.length > 0 && (
+              {options.length > 0 && (
                 <div className="space-y-1.5">
                   <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Variantlar:</p>
-                  {(currentNode.options as ScriptOption[]).map((opt, i) => (
+                  {options.map((opt, i) => (
                     <button
                       key={i}
+                      disabled={!activeScript.nodes.some(n => n.id === opt.nextNodeId)}
                       onClick={() => opt.nextNodeId && goToNode(opt.nextNodeId)}
-                      className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                      className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-neutral-200 disabled:pointer-events-none disabled:opacity-60 dark:bg-neutral-800"
                     >
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-orange-500" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-primary" />
                       <span>{opt.label}</span>
                     </button>
                   ))}
@@ -190,21 +208,18 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
               )}
 
               {/* Auto-navigate to child nodes */}
-              {(!currentNode.options || (currentNode.options as ScriptOption[]).length === 0) && (
+              {childNodes.length > 0 && (
                 <div className="space-y-1.5">
-                  {activeScript.nodes
-                    .filter(n => n.parentId === currentNode.id)
-                    .sort((a, b) => a.order - b.order)
-                    .map(child => (
-                      <button
-                        key={child.id}
-                        onClick={() => goToNode(child.id)}
-                        className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
-                      >
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
-                        <span>{child.title}</span>
-                      </button>
-                    ))}
+                  {childNodes.map(child => (
+                    <button
+                      key={child.id}
+                      onClick={() => goToNode(child.id)}
+                      className="flex w-full items-center gap-2 rounded-md border border-border p-2.5 text-left text-xs transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                    >
+                      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-neutral-500 dark:text-neutral-400" />
+                      <span>{child.title}</span>
+                    </button>
+                  ))}
                 </div>
               )}
             </>

@@ -1,24 +1,13 @@
 import { z } from "zod"
 
-import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations"
+import { automationCatalogGroups } from "@/lib/server/automations/catalog"
+import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations/schemas"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import type { ActionType, AutomationCatalogGroupKey, AutomationRuleKind, TriggerType } from "@/lib/types/automation"
 
 const actionTypes = Object.keys(actionConfigSchemas) as ActionType[]
 const triggerTypes = Object.keys(triggerConfigSchemas) as TriggerType[]
-const groupKeys: AutomationCatalogGroupKey[] = [
-  "new",
-  "recent",
-  "customer_communication",
-  "employee_alerts",
-  "employee_monitoring",
-  "documents",
-  "payments",
-  "delivery",
-  "routing_control",
-  "tasks",
-  "webhook",
-]
+const groupKeys: AutomationCatalogGroupKey[] = automationCatalogGroups.map((group) => group.key)
 
 function isActionType(value: string): value is ActionType {
   return actionTypes.includes(value as ActionType)

@@ -33,7 +33,8 @@ export const CRON_JOBS = Object.freeze([
   // Retention: eski sessiya/token, outbox, o'qilgan bildirishnoma va webhook loglarini o'chiradi
   // (timeline va trash'ga tegmaydi). Retention siyosati tasdiqlanguncha opt-in (CRON_ENABLE_CLEANUP=true).
   { name: "cleanup", path: "/api/cron/cleanup", schedule: "0 3 * * *", timeoutMs: 600_000, optInEnv: "CRON_ENABLE_CLEANUP" },
-  { name: "weekly-reports", path: "/api/cron/weekly-reports", schedule: "0 8 * * 1", timeoutMs: 600_000 },
+  // Hisobot har bir administratorga haftada bir marta boradi; keyingi soatlar faqat xat yetib bormaganlar uchun
+  { name: "weekly-reports", path: "/api/cron/weekly-reports", schedule: "0 8-12 * * 1", timeoutMs: 600_000 },
 ])
 
 const FIELD_RANGES = [

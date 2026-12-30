@@ -1,11 +1,14 @@
 import { usePusher } from '@/lib/client/use-pusher'
+import type { Message } from '@/lib/types/inbox'
 import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
 
 interface RealtimeEventPayload {
   messageId?: string
   messageIds?: string[]
-  status?: 'sent' | 'read' | 'failed'
+  status?: Message['status']
+  failureReason?: string | null
   conversationId?: string
+  muted?: boolean
   message?: {
     id?: string
     text?: string
@@ -24,7 +27,7 @@ interface RealtimeEventData {
   type?: string
   payload?: RealtimeEventPayload
   messageId?: string
-  status?: 'sent' | 'read' | 'failed'
+  status?: Message['status']
   conversationId?: string
   message?: RealtimeEventPayload['message']
 }
@@ -32,13 +35,14 @@ interface RealtimeEventData {
 interface RealtimeMessageEvent {
   conversationId: string
   messageId?: string
+  muted?: boolean
   message?: RealtimeEventPayload['message']
   type?: string
 }
 
 interface UseRealtimeEventsOptions {
   onMessageReceived: (event: RealtimeMessageEvent) => void
-  onMessageSent: (messageId: string, status: 'sent' | 'read' | 'failed') => void
+  onMessageSent: (messageId: string, status: Message['status'], failureReason?: string | null) => void
   onConversationUpdated?: (event: ConversationUpdatedEvent) => void
   onUserStatus?: (data: UserStatusEvent) => void
   workspaceId: string | null
@@ -77,7 +81,7 @@ export function useRealtimeEvents({
         return
       }
       if (messageId && status) {
-        onMessageSent(messageId, status)
+        onMessageSent(messageId, status, payload?.failureReason)
       }
       return
     }
@@ -93,6 +97,7 @@ export function useRealtimeEvents({
     onMessageReceived({
       conversationId: convId,
       messageId: payload?.messageId ?? data?.messageId,
+      muted: payload?.muted,
       message,
       type,
     })

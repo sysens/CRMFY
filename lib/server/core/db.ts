@@ -11,8 +11,6 @@ export {
 export {
   runWithDbRequestScope,
   getDbRequestScope,
-  enterDbRequestScope,
-  clearDbRequestScope,
   type DbRequestScope,
 } from "../db/request-scope"
 

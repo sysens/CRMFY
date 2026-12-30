@@ -147,7 +147,7 @@ export function UtelDialpad() {
           variant="outline"
           className={cn(
             "h-10 rounded-md",
-            softphone.muted && "border-orange-500/60 bg-orange-500/10 text-orange-600",
+            softphone.muted && "border-primary/60 bg-primary/10 text-primary-strong",
           )}
           disabled={softphone.status !== "in-call"}
           onClick={() => softphone.toggleMute()}
@@ -174,7 +174,7 @@ export function UtelDialpad() {
             onClick={startCall}
           >
             <Phone className="mr-2 h-4 w-4" />
-            Call
+            Qo&apos;ng&apos;iroq
           </Button>
         )}
 

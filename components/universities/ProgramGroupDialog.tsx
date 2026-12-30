@@ -8,11 +8,10 @@ import { ProgramLanguageSelect } from './ProgramLanguageSelect'
 import {
   createEmptyProgramGroup,
   joinProgramLanguages,
-  normalizeDegreeSelection,
   parseDurationYears,
   parseTuitionFee,
-  sanitizeNumericInput,
   sanitizeDurationInput,
+  sanitizeFeeInput,
   splitProgramLanguages,
 } from './program-group-utils'
 import type {
@@ -47,6 +46,7 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
+import { currencyToSelectValue } from '@/lib/currency'
 
 interface ProgramGroupDialogProps {
   open: boolean
@@ -56,9 +56,9 @@ interface ProgramGroupDialogProps {
   degreeOptions: ProgramDegreeOption[]
   facultyOptions: FacultySelectOption[]
   initialValue?: ProgramGroupDraft | null
-  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
-  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
-  onDeleteProgramDegree: (id: string) => Promise<boolean>
+  onCreateProgramDegree?: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree?: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree?: (id: string) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   onSubmit: (value: ProgramGroupDraft) => Promise<boolean>
 }
@@ -77,10 +77,10 @@ function createFormState(
 
   return {
     ...base,
-    degrees: normalizeDegreeSelection(base.degrees, fallbackDegreeName),
     language: joinProgramLanguages(splitProgramLanguages(base.language)),
     languageValues: splitProgramLanguages(base.language),
     hasDiplomaThesis: base.hasDiplomaThesis ?? false,
+    currency: currencyToSelectValue(base.currency),
     durationYearsInput: String(
       typeof base.durationYears === 'number' && Number.isFinite(base.durationYears)
         ? base.durationYears
@@ -117,8 +117,9 @@ export function ProgramGroupDialog({
     [degreeOptions]
   )
   return (
+    // Daraja nomi yoki guruh id'si ochiq oynada o'zgarishi mumkin: key'ga kirsa forma tozalanib ketadi
     <ProgramGroupDialogContent
-      key={`${open ? 'open' : 'closed'}:${initialValue?.id ?? 'new'}:${fallbackDegreeName}`}
+      key={open ? 'open' : 'closed'}
       open={open}
       title={title}
       description={description}
@@ -145,9 +146,9 @@ interface ProgramGroupDialogContentProps {
   facultyOptions: FacultySelectOption[]
   fallbackDegreeName: string
   initialValue?: ProgramGroupDraft | null
-  onCreateProgramDegree: (name: string) => Promise<ProgramDegreeOption | null>
-  onUpdateProgramDegree: (id: string, name: string) => Promise<ProgramDegreeOption | null>
-  onDeleteProgramDegree: (id: string) => Promise<boolean>
+  onCreateProgramDegree?: (name: string) => Promise<ProgramDegreeOption | null>
+  onUpdateProgramDegree?: (id: string, name: string) => Promise<ProgramDegreeOption | null>
+  onDeleteProgramDegree?: (id: string) => Promise<boolean>
   onOpenChange: (open: boolean) => void
   onSubmit: (value: ProgramGroupDraft) => Promise<boolean>
 }
@@ -183,7 +184,23 @@ function ProgramGroupDialogContent({
       return
     }
 
-    const selectedDegrees = normalizeDegreeSelection(formState.degrees, fallbackDegreeName)
+    if (formState.degrees.length === 0) {
+      setFormError('Kamida bitta darajani tanlang')
+      return
+    }
+
+    const durationYears = parseDurationYears(formState.durationYearsInput)
+    if (durationYears === null) {
+      setFormError("Davomiylikni 0.5 dan 10 yilgacha bo'lgan son bilan kiriting")
+      return
+    }
+
+    const tuitionFee = parseTuitionFee(formState.tuitionFeeInput)
+    if (tuitionFee === null && formState.tuitionFeeInput) {
+      setFormError("To'lovni to'g'ri kiriting. Masalan: 5000 yoki 5000.50")
+      return
+    }
+
     const normalizedLanguage = joinProgramLanguages(formState.languageValues)
     if (normalizedLanguage.length > 120) {
       setFormError("Tanlangan tillar juda uzun. Iltimos, qisqartiring.")
@@ -199,11 +216,11 @@ function ProgramGroupDialogContent({
       name: trimmedName,
       facultyValue: formState.facultyValue,
       facultyLabel,
-      degrees: selectedDegrees,
+      degrees: formState.degrees,
       language: normalizedLanguage,
       hasDiplomaThesis: formState.hasDiplomaThesis,
-      durationYears: parseDurationYears(formState.durationYearsInput),
-      tuitionFee: parseTuitionFee(formState.tuitionFeeInput),
+      durationYears,
+      tuitionFee,
       currency: formState.currency,
       description: formState.description?.trim() || null,
       requirements: formState.requirements?.trim() || null,
@@ -211,7 +228,7 @@ function ProgramGroupDialogContent({
     })
     setSubmitting(false)
 
-    if (isSuccessful && !initialValue?.id) {
+    if (isSuccessful) {
       onOpenChange(false)
     }
   }
@@ -227,12 +244,6 @@ function ProgramGroupDialogContent({
         <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <div className="space-y-5">
-              {formError ? (
-                <div className="rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {formError}
-                </div>
-              ) : null}
-
               <Card className="rounded-3xl border-border/70 shadow-none">
                 <CardHeader>
                   <CardTitle className="text-base">Dastur ma&apos;lumotlari</CardTitle>
@@ -242,8 +253,9 @@ function ProgramGroupDialogContent({
                 </CardHeader>
                 <CardContent className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
-                    <Label>Dastur nomi</Label>
+                    <Label htmlFor="program-name">Dastur nomi</Label>
                     <Input
+                      id="program-name"
                       value={formState.name}
                       onChange={(event) =>
                         setFormState((current) => ({ ...current, name: event.target.value }))
@@ -252,7 +264,7 @@ function ProgramGroupDialogContent({
                     />
                   </div>
                   <div className="min-w-0 space-y-2">
-                    <Label>Fakultet</Label>
+                    <Label htmlFor="program-faculty">Fakultet</Label>
                     <Select
                       value={formState.facultyValue || '__none__'}
                       onValueChange={(value) =>
@@ -262,7 +274,7 @@ function ProgramGroupDialogContent({
                         }))
                       }
                     >
-                      <SelectTrigger className="w-full min-w-0 [&>span]:truncate">
+                      <SelectTrigger id="program-faculty" className="w-full min-w-0 [&>span]:truncate">
                         <SelectValue placeholder="Bog'lanmagan" />
                       </SelectTrigger>
                       <SelectContent>
@@ -276,15 +288,16 @@ function ProgramGroupDialogContent({
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label>Darajalar</Label>
+                    <Label htmlFor="program-degrees">Darajalar</Label>
                     <ProgramDegreeSelect
+                      id="program-degrees"
                       multiple
                       options={degreeOptions}
                       value={formState.degrees}
                       onChange={(value) =>
                         setFormState((current) => ({
                           ...current,
-                          degrees: normalizeDegreeSelection(value, fallbackDegreeName),
+                          degrees: value,
                         }))
                       }
                       onCreateOption={onCreateProgramDegree}
@@ -293,8 +306,9 @@ function ProgramGroupDialogContent({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Til</Label>
+                    <Label htmlFor="program-languages">Til</Label>
                     <ProgramLanguageSelect
+                      id="program-languages"
                       value={formState.languageValues}
                       onChange={(value) =>
                         setFormState((current) => ({
@@ -318,8 +332,9 @@ function ProgramGroupDialogContent({
                 <CardContent className="space-y-4">
                   <div className="grid gap-4 md:grid-cols-2">
                     <div className="space-y-2">
-                      <Label>Davomiyligi (yil)</Label>
+                      <Label htmlFor="program-duration">Davomiyligi (yil)</Label>
                       <Input
+                        id="program-duration"
                         inputMode="decimal"
                         value={formState.durationYearsInput}
                         onChange={(event) =>
@@ -335,7 +350,7 @@ function ProgramGroupDialogContent({
                       </p>
                     </div>
                     <div className="space-y-2">
-                      <Label>Diplom ishi yoqlanadimi?</Label>
+                      <Label htmlFor="program-thesis">Diplom ishi yoqlanadimi?</Label>
                       <Select
                         value={formState.hasDiplomaThesis ? 'yes' : 'no'}
                         onValueChange={(value) =>
@@ -345,7 +360,7 @@ function ProgramGroupDialogContent({
                           }))
                         }
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="program-thesis">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -355,15 +370,16 @@ function ProgramGroupDialogContent({
                       </Select>
                     </div>
                     <div className="space-y-2">
-                      <Label>To'lov / valyuta</Label>
+                      <Label htmlFor="program-fee">To'lov / valyuta</Label>
                       <div className="flex min-w-0">
                         <Input
-                          inputMode="numeric"
+                          id="program-fee"
+                          inputMode="decimal"
                           value={formState.tuitionFeeInput}
                           onChange={(event) =>
                             setFormState((current) => ({
                               ...current,
-                              tuitionFeeInput: sanitizeNumericInput(event.target.value, 12),
+                              tuitionFeeInput: sanitizeFeeInput(event.target.value, 16),
                             }))
                           }
                           className="min-w-0 flex-1 rounded-r-none border-r-0"
@@ -375,7 +391,7 @@ function ProgramGroupDialogContent({
                             setFormState((current) => ({ ...current, currency: value }))
                           }
                         >
-                          <SelectTrigger className="w-24 shrink-0 rounded-l-none bg-neutral-50 dark:bg-neutral-950">
+                          <SelectTrigger aria-label="Valyuta" className="w-24 shrink-0 rounded-l-none bg-neutral-50 dark:bg-neutral-950">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -400,6 +416,7 @@ function ProgramGroupDialogContent({
                       </p>
                     </div>
                     <Switch
+                      aria-label="Faol dastur"
                       checked={formState.isActive}
                       onCheckedChange={(checked) =>
                         setFormState((current) => ({ ...current, isActive: checked }))
@@ -418,8 +435,9 @@ function ProgramGroupDialogContent({
                 </CardHeader>
                 <CardContent className="grid gap-4">
                   <div className="space-y-2">
-                    <Label>Tavsif</Label>
+                    <Label htmlFor="program-description">Tavsif</Label>
                     <Textarea
+                      id="program-description"
                       value={formState.description ?? ''}
                       onChange={(event) =>
                         setFormState((current) => ({ ...current, description: event.target.value }))
@@ -429,8 +447,9 @@ function ProgramGroupDialogContent({
                     />
                   </div>
                   <div className="space-y-2">
-                    <Label>Talablar</Label>
+                    <Label htmlFor="program-requirements">Talablar</Label>
                     <Textarea
+                      id="program-requirements"
                       value={formState.requirements ?? ''}
                       onChange={(event) =>
                         setFormState((current) => ({ ...current, requirements: event.target.value }))
@@ -443,6 +462,15 @@ function ProgramGroupDialogContent({
               </Card>
             </div>
           </div>
+
+          {formError ? (
+            <div
+              role="alert"
+              className="mx-6 mb-3 rounded-2xl border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
+              {formError}
+            </div>
+          ) : null}
 
           <div className="flex justify-end gap-3 border-t border-border/70 px-6 py-4">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

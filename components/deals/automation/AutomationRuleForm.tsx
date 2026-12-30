@@ -1,34 +1,50 @@
 "use client"
 
+import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { Textarea } from "@/components/ui/textarea"
+import {
+  BooleanSwitch,
+  CommaListInput,
+  NumberField,
+  SelectField,
+  TextAreaField,
+  TextField,
+  parseNumberInput,
+  readString,
+  readStringArray,
+} from "./advancedAutomationFieldUtils"
 import { DeliveryActionFields, DeliveryTriggerFields, isDeliveryAction } from "./DeliveryAutomationFields"
 import { DocumentActionFields, DocumentTriggerFields, isDocumentAction } from "./DocumentAutomationFields"
 import { EmployeeAlertActionFields, isEmployeeAlertAction } from "./EmployeeAlertActionFields"
 import { PaymentActionFields, PaymentTriggerFields, isPaymentAction } from "./PaymentAutomationFields"
 import { CrmRobotActionFields, CrmRobotTriggerFields, isCrmRobotAction } from "./CrmRobotAutomationFields"
 import { AdvancedRobotActionFields, AdvancedRobotTriggerFields, isAdvancedRobotAction } from "./AdvancedRobotAutomationFields"
+import { SettingsActionFields } from "./SettingsActionFields"
+import { StageField } from "./automationPickers"
 import {
   appendTemplateToken,
   getAutomationTemplateTokens,
   getPrimaryTemplateField,
   type AutomationEntityType,
 } from "./automationEntityContext"
-import type { AutomationConfigRecord, AutomationConfigValue, AutomationDraft, AutomationStage } from "./types"
+import type { AutomationConfigValue, AutomationDraft, AutomationStage } from "./types"
 
 interface AutomationRuleFormProps {
   draft: AutomationDraft
   stage: AutomationStage
   saving: boolean
-  onDraftChange: (draft: AutomationDraft) => void
+  /** Funksiya qabul qiladi: bitta hodisada ikki maydon o'zgarsa, birinchisi yo'qolmasin */
+  onDraftChange: (update: (current: AutomationDraft) => AutomationDraft) => void
   onCancel: () => void
   onSave: () => void
   /** Qaysi CRM elementi uchun robot: shablon tokenlari ro'yxati shunga bog'liq */
   entityType?: AutomationEntityType
+  /** Forma faqat birinchi amalni ko'rsatadi: Sozlamalarda yaratilgan qoidada ular ko'proq bo'lishi mumkin */
+  hiddenActionCount?: number
 }
 
 function TemplateTokenPicker({
@@ -44,7 +60,7 @@ function TemplateTokenPicker({
 
   return (
     <div className="space-y-2 md:col-span-2">
-      <Label>Shablon tokenlari</Label>
+      <p className="text-sm font-medium leading-none">Shablon tokenlari</p>
       <div className="flex flex-wrap gap-1.5">
         {tokens.map((item) => (
           <Button
@@ -67,36 +83,64 @@ function TemplateTokenPicker({
   )
 }
 
-function readString(config: AutomationConfigRecord, key: string): string {
-  const value = config[key]
-  return typeof value === "string" || typeof value === "number" ? String(value) : ""
-}
+const TASK_TYPES: Array<[string, string]> = [
+  ["call", "Qo‘ng‘iroq"],
+  ["meet", "Uchrashuv"],
+  ["message", "Xabar"],
+  ["email", "Email"],
+]
 
-function readBoolean(config: AutomationConfigRecord, key: string, fallback = false): boolean {
-  const value = config[key]
-  return typeof value === "boolean" ? value : fallback
-}
+const DELAY_UNITS = [
+  { minutes: 1440, label: "Kun" },
+  { minutes: 60, label: "Soat" },
+  { minutes: 1, label: "Daqiqa" },
+]
 
-function readStringArray(config: AutomationConfigRecord, key: string): string[] {
-  const value = config[key]
-  if (!Array.isArray(value)) return []
-  return value.filter((item): item is string => typeof item === "string")
-}
+/** Muddat daqiqada saqlanadi, lekin kun yoki soatda kiritilishi mumkin */
+function DelayField({ minutes, onChange }: { minutes: string; onChange: (minutes: number | "") => void }) {
+  const [unit, setUnit] = useState(
+    () => DELAY_UNITS.find((item) => Number(minutes) > 0 && Number(minutes) % item.minutes === 0)?.minutes ?? 1
+  )
+  const [amount, setAmount] = useState(() => (minutes ? String(Number(minutes) / unit) : ""))
 
-function updateConfig(config: AutomationConfigRecord, key: string, value: AutomationConfigValue): AutomationConfigRecord {
-  return { ...config, [key]: value }
-}
+  const update = (nextAmount: string, nextUnit: number) => {
+    setAmount(nextAmount)
+    setUnit(nextUnit)
+    onChange(nextAmount === "" ? "" : Math.round(Number(nextAmount) * nextUnit))
+  }
 
-function parseCommaSeparatedList(value: string): string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0)
+  return (
+    <div className="space-y-2">
+      <Label htmlFor="automation-delay">Bosqichga o‘tgandan keyin kutish vaqti</Label>
+      <div className="flex gap-2">
+        <Input
+          id="automation-delay"
+          type="number"
+          min={1}
+          value={amount}
+          onChange={(event) => update(event.target.value, unit)}
+        />
+        <Select value={String(unit)} onValueChange={(value) => update(amount, Number(value))}>
+          <SelectTrigger className="w-32 shrink-0" aria-label="Vaqt birligi">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DELAY_UNITS.map((item) => (
+              <SelectItem key={item.minutes} value={String(item.minutes)}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+  )
 }
 
 export function AutomationRuleForm({
   draft,
   entityType = "deal",
+  hiddenActionCount = 0,
   onCancel,
   onDraftChange,
   onSave,
@@ -107,15 +151,16 @@ export function AutomationRuleForm({
   const triggerConfig = draft.triggerConfigJson
   const primaryTemplateField = getPrimaryTemplateField(draft.actionType)
   const setActionConfig = (key: string, value: AutomationConfigValue) => {
-    onDraftChange({ ...draft, actionConfigJson: updateConfig(config, key, value) })
+    onDraftChange((current) => ({ ...current, actionConfigJson: { ...current.actionConfigJson, [key]: value } }))
   }
   const setTriggerConfig = (key: string, value: AutomationConfigValue) => {
-    onDraftChange({ ...draft, triggerConfigJson: updateConfig(triggerConfig, key, value) })
+    onDraftChange((current) => ({ ...current, triggerConfigJson: { ...current.triggerConfigJson, [key]: value } }))
   }
 
   return (
     <div className="bg-neutral-50 p-5 dark:bg-neutral-950">
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+      {/* pr-10: dialogning yopish tugmasi "Faol" ustiga tushmasin */}
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3 pr-10">
         <div>
           <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">{stage.name} bosqichi uchun sozlash</p>
           <p className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -124,27 +169,48 @@ export function AutomationRuleForm({
         </div>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-neutral-500 dark:text-neutral-400">Faol</span>
-          <Switch checked={draft.enabled} onCheckedChange={(enabled) => onDraftChange({ ...draft, enabled })} />
+          <Switch
+            aria-label="Faol"
+            checked={draft.enabled}
+            onCheckedChange={(enabled) => onDraftChange((current) => ({ ...current, enabled }))}
+          />
         </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">
-          <Label>Nomi</Label>
-          <Input value={draft.name} onChange={(event) => onDraftChange({ ...draft, name: event.target.value })} />
+          <Label htmlFor="automation-name">Nomi</Label>
+          <Input
+            id="automation-name"
+            maxLength={120}
+            value={draft.name}
+            onChange={(event) => {
+              const name = event.target.value
+              onDraftChange((current) => ({ ...current, name }))
+            }}
+          />
         </div>
         <div className="space-y-2">
-          <Label>Turi</Label>
-          <Select value={draft.kind} onValueChange={(kind: AutomationDraft["kind"]) => onDraftChange({ ...draft, kind })}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="rule">Robot</SelectItem>
-              <SelectItem value="trigger">Trigger</SelectItem>
-            </SelectContent>
-          </Select>
+          <p className="text-sm font-medium leading-none">Turi</p>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">
+            {draft.kind === "trigger"
+              ? `Trigger — shart bajarilsa, ${entityType === "lead" ? "lidni" : "bitimni"} «${stage.name}» bosqichiga o‘tkazadi`
+              : "Robot — shart bajarilsa, quyidagi amalni bajaradi"}
+          </p>
+          {hiddenActionCount > 0 ? (
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Bu qoidada bu yerda ko‘rinmaydigan yana {hiddenActionCount} ta amal bor. Ular saqlanib qoladi va
+              Sozlamalarda o‘zgartiriladi.
+            </p>
+          ) : null}
         </div>
+
+        {draft.triggerType === "time_based" ? (
+          <DelayField
+            minutes={readString(triggerConfig, "afterMinutes")}
+            onChange={(minutes) => setTriggerConfig("afterMinutes", minutes)}
+          />
+        ) : null}
 
         {isEmployeeAlertAction(draft.actionType) ? (
           <EmployeeAlertActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
@@ -152,6 +218,34 @@ export function AutomationRuleForm({
 
         {isDocumentAction(draft.actionType) ? (
           <DocumentActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+        ) : null}
+
+        {draft.actionType === "validate_application_documents" ? (
+          <>
+            <div className="space-y-2">
+              <StageField
+                label="Hujjatlar to‘liq bo‘lsa, o‘tkaziladigan bosqich"
+                noneLabel="Tanlanmagan"
+                field="targetStageId"
+                config={config}
+                setConfig={setActionConfig}
+              />
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Tanlanmasa, bitim joyida qoladi: robot faqat hujjatlarni tekshiradi.
+              </p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="minimumDocumentCount">Kamida nechta imzolangan hujjat kerak</Label>
+              <Input
+                id="minimumDocumentCount"
+                type="number"
+                min={0}
+                value={readString(config, "minimumDocumentCount")}
+                onChange={(event) => setActionConfig("minimumDocumentCount", parseNumberInput(event.target.value))}
+                placeholder="3"
+              />
+            </div>
+          </>
         ) : null}
 
         {isPaymentAction(draft.actionType) ? (
@@ -170,246 +264,95 @@ export function AutomationRuleForm({
           <AdvancedRobotActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
         ) : null}
 
+        <SettingsActionFields actionType={draft.actionType} config={config} setActionConfig={setActionConfig} />
+
         {draft.actionType === "send_sms" ? (
           <>
             <div className="space-y-2">
-              <Label>Telefon (ixtiyoriy)</Label>
-              <Input
-                value={readString(config, "phone")}
-                onChange={(event) => setActionConfig("phone", event.target.value)}
-                placeholder="Bo‘sh qoldirilsa — mijoz telefoni"
-              />
+              <TextField label="Telefon (ixtiyoriy)" field="phone" config={config} setConfig={setActionConfig} placeholder="Bo‘sh qoldirilsa — mijoz telefoni" />
               <p className="text-xs text-neutral-500 dark:text-neutral-400">
                 Bo‘sh qoldirilsa SMS mijoz telefoniga yuboriladi. Boshqa raqam yoki {"{{contact.phone}}"} kabi token kiritish mumkin.
               </p>
             </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>SMS matni</Label>
-              <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
-            </div>
+            <TextAreaField label="SMS matni" field="body" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
         {draft.actionType === "send_email" ? (
           <>
-            <div className="space-y-2">
-              <Label>Email</Label>
-              <Input value={readString(config, "to")} onChange={(event) => setActionConfig("to", event.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Mavzu</Label>
-              <Input value={readString(config, "subject")} onChange={(event) => setActionConfig("subject", event.target.value)} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Email matni</Label>
-              <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
-            </div>
+            <TextField label="Email (ixtiyoriy)" field="to" config={config} setConfig={setActionConfig} placeholder="Bo‘sh qoldirilsa — mijoz emaili" />
+            <TextField label="Mavzu" field="subject" config={config} setConfig={setActionConfig} />
+            <TextAreaField label="Email matni" field="body" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
         {draft.actionType === "send_webhook" ? (
-          <div className="space-y-2 md:col-span-2">
-            <Label>Webhook URL</Label>
-            <Input value={readString(config, "url")} onChange={(event) => setActionConfig("url", event.target.value)} />
+          <div className="md:col-span-2">
+            <TextField label="Webhook URL" field="url" config={config} setConfig={setActionConfig} />
           </div>
         ) : null}
 
-        {draft.actionType === "send_message" || draft.actionType === "add_timeline_comment" ? (
-          <div className="space-y-2 md:col-span-2">
-            <Label>{draft.actionType === "send_message" ? "Xabar matni" : "Izoh"}</Label>
-            <Textarea
-              value={readString(config, draft.actionType === "send_message" ? "body" : "comment")}
-              onChange={(event) => setActionConfig(draft.actionType === "send_message" ? "body" : "comment", event.target.value)}
-            />
-          </div>
+        {draft.actionType === "send_message" ? (
+          <TextAreaField label="Xabar matni" field="body" config={config} setConfig={setActionConfig} />
+        ) : null}
+
+        {draft.actionType === "add_timeline_comment" ? (
+          <TextAreaField label="Izoh" field="comment" config={config} setConfig={setActionConfig} />
         ) : null}
 
         {draft.actionType === "send_whatsapp_message" ? (
-          <>
-            <div className="space-y-2 md:col-span-2">
-              <Label>WhatsApp xabar matni</Label>
-              <Textarea value={readString(config, "body")} onChange={(event) => setActionConfig("body", event.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Shablon nomi</Label>
-              <Input
-                value={readString(config, "templateName")}
-                onChange={(event) => setActionConfig("templateName", event.target.value)}
-                placeholder="Ixtiyoriy"
-              />
-            </div>
-          </>
+          <TextAreaField label="WhatsApp xabar matni" field="body" config={config} setConfig={setActionConfig} />
         ) : null}
 
         {draft.actionType === "make_call" ? (
           <>
-            <div className="space-y-2">
-              <Label>Telefon</Label>
-              <Input
-                value={readString(config, "phone")}
-                onChange={(event) => setActionConfig("phone", event.target.value)}
-                placeholder="Ixtiyoriy"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Necha daqiqadan keyin</Label>
-              <Input
-                type="number"
-                min={0}
-                value={readString(config, "dueInMinutes")}
-                onChange={(event) => setActionConfig("dueInMinutes", Number.parseInt(event.target.value || "0", 10))}
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Qo‘ng‘iroq skripti</Label>
-              <Textarea value={readString(config, "script")} onChange={(event) => setActionConfig("script", event.target.value)} />
-            </div>
+            <TextField label="Telefon" field="phone" config={config} setConfig={setActionConfig} placeholder="Ixtiyoriy" />
+            <NumberField label="Necha daqiqadan keyin" field="dueInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <TextAreaField label="Qo‘ng‘iroq skripti" field="script" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
         {draft.actionType === "create_task" ? (
           <>
-            <div className="space-y-2">
-              <Label>Vazifa nomi</Label>
-              <Input
-                value={readString(config, "title")}
-                onChange={(event) => setActionConfig("title", event.target.value)}
-                placeholder="Masalan: Mijoz bilan bog‘lanish"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Vazifa turi</Label>
-              <Select value={readString(config, "type") || "call"} onValueChange={(value) => setActionConfig("type", value)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="call">Qo‘ng‘iroq</SelectItem>
-                  <SelectItem value="meet">Uchrashuv</SelectItem>
-                  <SelectItem value="message">Xabar</SelectItem>
-                  <SelectItem value="email">Email</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Necha daqiqadan keyin</Label>
-              <Input
-                type="number"
-                min={0}
-                value={readString(config, "dueInMinutes")}
-                onChange={(event) => setActionConfig("dueInMinutes", Number.parseInt(event.target.value || "0", 10))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Eslatma, deadline’dan necha daqiqa oldin</Label>
-              <Input
-                type="number"
-                min={0}
-                value={readString(config, "reminderInMinutes")}
-                onChange={(event) => setActionConfig("reminderInMinutes", Number.parseInt(event.target.value || "0", 10))}
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Vazifa tavsifi</Label>
-              <Textarea value={readString(config, "description")} onChange={(event) => setActionConfig("description", event.target.value)} />
-            </div>
+            <TextField label="Vazifa nomi" field="title" config={config} setConfig={setActionConfig} placeholder="Masalan: Mijoz bilan bog‘lanish" />
+            <SelectField label="Vazifa turi" field="type" config={config} setConfig={setActionConfig} options={TASK_TYPES} />
+            <NumberField label="Necha daqiqadan keyin" field="dueInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <NumberField label="Eslatma, deadline’dan necha daqiqa oldin" field="reminderInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <TextAreaField label="Vazifa tavsifi" field="description" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
         {draft.actionType === "complete_deal_tasks" ? (
           <>
-            <div className="space-y-2">
-              <Label>Vazifa turi</Label>
-              <Select value={readString(config, "taskType") || "__all__"} onValueChange={(value) => setActionConfig("taskType", value === "__all__" ? null : value)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__all__">Barcha turlar</SelectItem>
-                  <SelectItem value="call">Qo‘ng‘iroq</SelectItem>
-                  <SelectItem value="meet">Uchrashuv</SelectItem>
-                  <SelectItem value="message">Xabar</SelectItem>
-                  <SelectItem value="email">Email</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2 pt-7">
-              <Switch
-                checked={readBoolean(config, "onlyAutomationTasks", true)}
-                onCheckedChange={(checked) => setActionConfig("onlyAutomationTasks", checked)}
-              />
-              <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat robot yaratgan vazifalar</span>
-            </div>
+            <SelectField
+              label="Vazifa turi"
+              field="taskType"
+              config={config}
+              setConfig={(key, value) => setActionConfig(key, value === "__all__" ? null : value)}
+              options={[["__all__", "Barcha turlar"], ...TASK_TYPES]}
+            />
+            <BooleanSwitch label="Faqat robot yaratgan vazifalar" field="onlyAutomationTasks" fallback className="pt-7" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
         {draft.actionType === "schedule_activity" ? (
           <>
-            <div className="space-y-2">
-              <Label>Faoliyat nomi</Label>
-              <Input value={readString(config, "title")} onChange={(event) => setActionConfig("title", event.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Faoliyat turi</Label>
-              <Select value={readString(config, "type") || "meet"} onValueChange={(value) => setActionConfig("type", value)}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="call">Qo‘ng‘iroq</SelectItem>
-                  <SelectItem value="meet">Uchrashuv</SelectItem>
-                  <SelectItem value="message">Xabar</SelectItem>
-                  <SelectItem value="email">Email</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Necha daqiqadan keyin</Label>
-              <Input
-                type="number"
-                min={0}
-                value={readString(config, "dueInMinutes")}
-                onChange={(event) => setActionConfig("dueInMinutes", Number.parseInt(event.target.value || "0", 10))}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Eslatma, deadline’dan necha daqiqa oldin</Label>
-              <Input
-                type="number"
-                min={0}
-                value={readString(config, "reminderInMinutes")}
-                onChange={(event) => setActionConfig("reminderInMinutes", Number.parseInt(event.target.value || "0", 10))}
-              />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Faoliyat tavsifi</Label>
-              <Textarea value={readString(config, "description")} onChange={(event) => setActionConfig("description", event.target.value)} />
-            </div>
+            <TextField label="Faoliyat nomi" field="title" config={config} setConfig={setActionConfig} />
+            <SelectField label="Faoliyat turi" field="type" fallback="meet" config={config} setConfig={setActionConfig} options={TASK_TYPES} />
+            <NumberField label="Necha daqiqadan keyin" field="dueInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <NumberField label="Eslatma, deadline’dan necha daqiqa oldin" field="reminderInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <TextAreaField label="Faoliyat tavsifi" field="description" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
         {draft.actionType === "wait_delay" ? (
-          <div className="space-y-2">
-            <Label>Kutish vaqti, daqiqa</Label>
-            <Input
-              type="number"
-              min={1}
-              value={readString(config, "delayMinutes")}
-              onChange={(event) => setActionConfig("delayMinutes", Number.parseInt(event.target.value || "1", 10))}
-            />
-          </div>
+          <NumberField label="Kutish vaqti, daqiqa" field="delayMinutes" min={1} config={config} setConfig={setActionConfig} />
         ) : null}
 
         {draft.actionType === "assign_round_robin_online" ? (
           <>
-            <div className="space-y-2">
-              <Label>Rol nomi</Label>
-              <Input value={readString(config, "roleName") || "Operator"} onChange={(event) => setActionConfig("roleName", event.target.value)} />
-            </div>
-            <div className="flex items-center gap-2 pt-7">
-              <Switch checked={readBoolean(config, "requireOnline", true)} onCheckedChange={(checked) => setActionConfig("requireOnline", checked)} />
-              <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat liniyadagi xodimlar</span>
-            </div>
+            <TextField label="Rol nomi" field="roleName" config={config} setConfig={setActionConfig} placeholder="Operator" />
+            <BooleanSwitch label="Faqat liniyadagi xodimlar" field="requireOnline" fallback className="pt-7" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
 
@@ -429,82 +372,40 @@ export function AutomationRuleForm({
         {draft.triggerType === "customer_message_keyword" ? (
           <>
             <div className="space-y-2 md:col-span-2">
-              <Label>Kalit so‘zlar</Label>
-              <Input
-                value={readStringArray(triggerConfig, "keywords").join(", ")}
-                onChange={(event) => setTriggerConfig("keywords", parseCommaSeparatedList(event.target.value))}
+              <Label htmlFor="automation-keywords">Kalit so‘zlar</Label>
+              <CommaListInput
+                id="automation-keywords"
+                value={readStringArray(triggerConfig, "keywords")}
+                onChange={(keywords) => setTriggerConfig("keywords", keywords)}
                 placeholder="narx, kontrakt, to‘lov"
               />
             </div>
-            <div className="space-y-2">
-              <Label>Moslash tartibi</Label>
-              <Select
-                value={readString(triggerConfig, "matchMode") || "any"}
-                onValueChange={(value) => setTriggerConfig("matchMode", value)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="any">Kamida bittasi</SelectItem>
-                  <SelectItem value="all">Hammasi</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex items-center gap-2 pt-7">
-              <Switch
-                checked={readBoolean(triggerConfig, "caseSensitive", false)}
-                onCheckedChange={(checked) => setTriggerConfig("caseSensitive", checked)}
-              />
-              <span className="text-sm text-neutral-500 dark:text-neutral-400">Katta-kichik harfni ajratish</span>
-            </div>
+            <SelectField
+              label="Moslash tartibi"
+              field="matchMode"
+              config={triggerConfig}
+              setConfig={setTriggerConfig}
+              options={[["any", "Kamida bittasi"], ["all", "Hammasi"]]}
+            />
+            <BooleanSwitch label="Katta-kichik harfni ajratish" field="caseSensitive" className="pt-7" config={triggerConfig} setConfig={setTriggerConfig} />
           </>
         ) : null}
 
         {draft.triggerType === "chat_accept_timeout" ? (
-          <div className="space-y-2">
-            <Label>Javob kutish vaqti, daqiqa</Label>
-            <Input
-              type="number"
-              min={1}
-              value={readString(triggerConfig, "afterMinutes")}
-              onChange={(event) => setTriggerConfig("afterMinutes", Number.parseInt(event.target.value || "15", 10))}
-            />
-          </div>
+          <NumberField label="Javob kutish vaqti, daqiqa" field="afterMinutes" min={1} config={triggerConfig} setConfig={setTriggerConfig} placeholder="15" />
         ) : null}
 
         {draft.triggerType === "task_status_changed" ? (
           <>
-            <div className="space-y-2">
-              <Label>Vazifa holati</Label>
-              <Select
-                value={readString(triggerConfig, "status") || "completed"}
-                onValueChange={(value) => setTriggerConfig("status", value)}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="completed">Yakunlandi</SelectItem>
-                  <SelectItem value="reopened">Qayta ochildi</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Vazifa nomida bo‘lishi kerak</Label>
-              <Input
-                value={readString(triggerConfig, "titleContains")}
-                onChange={(event) => setTriggerConfig("titleContains", event.target.value)}
-                placeholder="Ixtiyoriy"
-              />
-            </div>
-            <div className="flex items-center gap-2 pt-7">
-              <Switch
-                checked={readBoolean(triggerConfig, "onlyAutomationTasks", false)}
-                onCheckedChange={(checked) => setTriggerConfig("onlyAutomationTasks", checked)}
-              />
-              <span className="text-sm text-neutral-500 dark:text-neutral-400">Faqat robot yaratgan vazifalar</span>
-            </div>
+            <SelectField
+              label="Vazifa holati"
+              field="status"
+              config={triggerConfig}
+              setConfig={setTriggerConfig}
+              options={[["completed", "Yakunlandi"], ["reopened", "Qayta ochildi"]]}
+            />
+            <TextField label="Vazifa nomida bo‘lishi kerak" field="titleContains" config={triggerConfig} setConfig={setTriggerConfig} placeholder="Ixtiyoriy" />
+            <BooleanSwitch label="Faqat robot yaratgan vazifalar" field="onlyAutomationTasks" className="pt-7" config={triggerConfig} setConfig={setTriggerConfig} />
           </>
         ) : null}
 

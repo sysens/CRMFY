@@ -13,7 +13,7 @@ vi.mock("@/lib/server/auth", () => ({
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
-    $queryRaw: vi.fn(() => Promise.resolve([{ version: "PostgreSQL 16" }])),
+    $queryRaw: vi.fn(() => Promise.resolve([{ version: "PostgreSQL 16.4 (Debian 16.4-1) on x86_64" }])),
     user: { count: vi.fn(() => Promise.resolve(1)) },
     workspace: { count: vi.fn(() => Promise.resolve(1)) },
     deal: { count: vi.fn(() => Promise.resolve(1)) },
@@ -29,6 +29,7 @@ vi.mock("@/lib/server/redis", () => ({
   redis: {
     get: vi.fn(() => Promise.resolve(null)),
   },
+  healthCheck: vi.fn(() => Promise.resolve(false)),
 }))
 
 describe("admin metrics route", () => {
@@ -54,5 +55,17 @@ describe("admin metrics route", () => {
     const response = await GET(new NextRequest("http://localhost:3000/api/admin/metrics"))
 
     expect(response.status).toBe(403)
+  })
+
+  it("reports an unreachable cache and the database version number", async () => {
+    getAuthMock.mockResolvedValueOnce({ user: { id: "admin-1", isAdmin: true } })
+
+    const { GET } = await import("@/app/api/admin/metrics/route")
+    const response = await GET(new NextRequest("http://localhost:3000/api/admin/metrics"))
+    const body = await response.json()
+
+    expect(response.status).toBe(200)
+    expect(body.cache.connected).toBe(false)
+    expect(body.database.version).toBe("PostgreSQL 16.4")
   })
 })

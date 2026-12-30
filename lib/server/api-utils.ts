@@ -3,8 +3,9 @@ import { getAuth, AuthContext } from "./auth"
 import { logger } from "./logger"
 import { ZodSchema, ZodError } from "zod"
 import { prisma, runWithDbRequestScope } from "./db"
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { isMutatingMethod, validateCsrfToken } from "./csrf"
+import { forbidden, localizeErrorResponse } from "./responses"
 
 export interface ApiContext {
   auth: NonNullable<AuthContext>
@@ -61,7 +62,7 @@ export function createHandler<T = unknown>(
         const csrf = await validateCsrfToken(req)
         if (!csrf.valid) {
           logger.warn({ userId: auth?.user?.id, path: req.nextUrl.pathname }, "CSRF validation failed")
-          return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
+          return forbidden("Invalid CSRF token")
         }
       }
 
@@ -70,10 +71,12 @@ export function createHandler<T = unknown>(
       const workspaceId = auth?.workspace?.id
       if (workspaceId) {
         // Workspace-scoped Prisma himoyasi uchun so'rov doirasini o'rnatamiz (withAuth'dagi kabi).
-        return await runWithDbRequestScope({ workspaceId }, () => handler(req, { auth: auth!, params }))
+        return await localizeErrorResponse(
+          await runWithDbRequestScope({ workspaceId }, () => handler(req, { auth: auth!, params }))
+        )
       }
 
-      return await handler(req, { auth: auth!, params })
+      return await localizeErrorResponse(await handler(req, { auth: auth!, params }))
     } catch (error) {
       return handleApiError(error, req.url)
     }
@@ -83,7 +86,7 @@ export function createHandler<T = unknown>(
 export function handleApiError(error: unknown, context?: string): NextResponse {
   if (error instanceof ZodError) {
     const issues: Record<string, string[]> = {}
-    error.errors.forEach((err) => {
+    error.issues.forEach((err) => {
       const path = err.path.join(".")
       if (!issues[path]) issues[path] = []
       issues[path].push(err.message)

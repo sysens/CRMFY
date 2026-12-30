@@ -124,7 +124,7 @@ function ResetPasswordForm() {
           </CardDescription>
         </CardHeader>
         <CardFooter>
-          <Link href="/forgot-password" className="text-sm text-orange-500 hover:underline">
+          <Link href="/forgot-password" className="text-sm text-primary hover:underline">
             Yangi havola so&#39;rash
           </Link>
         </CardFooter>
@@ -137,11 +137,11 @@ function ResetPasswordForm() {
       <CardHeader>
         <CardTitle>Yangi parol o&#39;rnating</CardTitle>
         <CardDescription>
-          Kamida 8 ta belgi, katta-kichik harf, raqam va maxsus belgi bo&#39;lishi kerak.
+          Kamida 12 ta belgi, katta-kichik harf, raqam va maxsus belgi bo&#39;lishi kerak.
         </CardDescription>
       </CardHeader>
 
-      <form onSubmit={handleSubmit} noValidate>
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <CardContent className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="password">Yangi parol</Label>
@@ -151,7 +151,7 @@ function ResetPasswordForm() {
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
-              minLength={8}
+              minLength={12}
               maxLength={128}
               required
               disabled={isFormLocked}
@@ -166,7 +166,7 @@ function ResetPasswordForm() {
               autoComplete="new-password"
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
-              minLength={8}
+              minLength={12}
               maxLength={128}
               required
               disabled={isFormLocked}
@@ -174,7 +174,7 @@ function ResetPasswordForm() {
           </div>
 
           {errorMessage ? (
-            <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {errorMessage}
             </div>
           ) : null}
@@ -201,10 +201,14 @@ function ResetPasswordForm() {
           </Button>
 
           {isSuccess ? (
-            <Link href={redirectTarget} className="text-sm text-orange-500 hover:underline">
+            <Link href={redirectTarget} className="text-sm text-primary hover:underline">
               Agar yo&#39;naltirilmasa, qo&#39;lda kirish sahifasiga o&#39;ting
             </Link>
-          ) : null}
+          ) : (
+            <Link href="/forgot-password" className="text-sm text-primary hover:underline">
+              Yangi havola so&#39;rash
+            </Link>
+          )}
 
           <Link href="/login" className="text-sm text-neutral-500 dark:text-neutral-400 hover:underline">
             Kirish sahifasiga qaytish

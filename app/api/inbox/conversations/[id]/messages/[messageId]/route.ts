@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { conversationErrorResponse, INVALID_CONVERSATION_INPUT } from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
 import {
@@ -30,7 +31,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
   const parsed = editSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid body", issues: parsed.error.flatten() },
+      { error: INVALID_CONVERSATION_INPUT, issues: parsed.error.flatten() },
       { status: 400 }
     )
   }
@@ -60,11 +61,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
 
     return NextResponse.json({ success: edited })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Message edit failed"
-    return NextResponse.json(
-      { error: message },
-      { status: message === "Forbidden" ? 403 : message.includes("not found") ? 404 : 400 }
-    )
+    return conversationErrorResponse(error)
   }
 })
 
@@ -97,10 +94,6 @@ export const DELETE = withAuth<RouteParams>(async (_req, auth, params) => {
 
     return NextResponse.json({ success: deleted })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Message delete failed"
-    return NextResponse.json(
-      { error: message },
-      { status: message === "Forbidden" ? 403 : message.includes("not found") ? 404 : 400 }
-    )
+    return conversationErrorResponse(error)
   }
 })

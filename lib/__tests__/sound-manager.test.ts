@@ -118,4 +118,29 @@ describe("sound manager", () => {
     expect(NotificationMock.instances).toHaveLength(1)
     expect(NotificationMock.instances[0]?.title).toBe("Yangi xabar")
   })
+
+  it("asks for the notification permission on the first click, not on load", async () => {
+    const page = new EventTarget()
+    Object.assign(window, {
+      addEventListener: page.addEventListener.bind(page),
+      removeEventListener: page.removeEventListener.bind(page),
+    })
+    const request = vi.spyOn(NotificationMock, "requestPermission")
+    const soundManager = await import("@/lib/client/sound-manager")
+
+    NotificationMock.permission = "default"
+    const stop = soundManager.requestNotificationPermission()
+    soundManager.requestNotificationPermission()()
+    expect(request).not.toHaveBeenCalled()
+
+    page.dispatchEvent(new Event("click"))
+    page.dispatchEvent(new Event("click"))
+    expect(request).toHaveBeenCalledTimes(1)
+    stop()
+
+    NotificationMock.permission = "granted"
+    soundManager.requestNotificationPermission()
+    page.dispatchEvent(new Event("click"))
+    expect(request).toHaveBeenCalledTimes(1)
+  })
 })

@@ -1,5 +1,41 @@
+import type { Prisma } from "@prisma/client"
+
+export const CONVERSATION_SEARCH_MAX_QUERY_LENGTH = 100
 export const MESSAGE_SEARCH_MAX_QUERY_LENGTH = 200
 const MESSAGE_SEARCH_MAX_TOKENS = 8
+
+/**
+ * Inbox ro'yxati qidiruvi: kontakt ismi, telefoni, username, chat ID va bitim nomi.
+ * Natija `OR` qaytaradi, scope where'i ham `OR` — shuning uchun chaqiruvchi uni
+ * albatta `AND` ichiga qo'yadi, aks holda biri ikkinchisini bekor qiladi.
+ */
+export function buildConversationSearchWhere(raw: string): Prisma.ConversationWhereInput {
+  const query = raw.trim().slice(0, CONVERSATION_SEARCH_MAX_QUERY_LENGTH)
+  const text = { contains: query, mode: "insensitive" as const }
+  const username = { contains: query.replace(/^@(?=.)/, ""), mode: "insensitive" as const }
+  // "+998 90 123-45-67" ham bazadagi "+998901234567" ga mos kelishi kerak
+  const phone = { contains: /^\+?[\d\s()-]*\d[\d\s()-]*$/.test(query) ? query.replace(/\D/g, "") : query }
+
+  return {
+    OR: [
+      { externalChatId: phone },
+      { deal: { title: text } },
+      {
+        contact: {
+          OR: [
+            { name: text },
+            { phone },
+            {
+              identities: {
+                some: { OR: [{ username }, { phone }, { firstName: text }, { lastName: text }] },
+              },
+            },
+          ],
+        },
+      },
+    ],
+  }
+}
 
 /**
  * Foydalanuvchi kiritgan matndan xavfsiz Postgres tsquery quradi.

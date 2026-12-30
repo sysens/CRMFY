@@ -8,13 +8,19 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 import { WORKSPACE_MODULES, type WorkspaceModuleKey } from "@/lib/shared/workspace-modules"
 
+/** Login'dan keyin foydalanuvchi ochmoqchi bo'lgan sahifaga qaytadi (manzilni proxy.ts yozadi) */
+export function redirectToLogin(requestHeaders: Pick<Headers, "get">): never {
+  const returnUrl = requestHeaders.get("x-return-url")
+  redirect(returnUrl ? `/login?returnUrl=${encodeURIComponent(returnUrl)}` : "/login")
+}
+
 async function resolveDashboardAuth() {
   const cookieStore = await cookies()
   const requestHeaders = await headers()
   const sessionId = cookieStore.get(SESSION_COOKIE_NAME)?.value
 
   if (!sessionId) {
-    redirect("/login")
+    redirectToLogin(requestHeaders)
   }
 
   const auth = await getAuthBySessionId(
@@ -23,7 +29,7 @@ async function resolveDashboardAuth() {
   )
 
   if (!auth) {
-    redirect("/login")
+    redirectToLogin(requestHeaders)
   }
 
   if (!auth.workspace) {
@@ -36,6 +42,11 @@ async function resolveDashboardAuth() {
 export async function canOpenDashboardResource(resource: string, action = "view"): Promise<boolean> {
   const auth = await resolveDashboardAuth()
   return hasResourceActionForAuth(auth, resource, action)
+}
+
+export async function isDashboardAdmin(): Promise<boolean> {
+  const auth = await resolveDashboardAuth()
+  return auth.user.isAdmin || auth.membership?.role === "admin"
 }
 
 export async function isDashboardModuleEnabled(module: WorkspaceModuleKey): Promise<boolean> {

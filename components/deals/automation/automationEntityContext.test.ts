@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { getAutomationCatalogForModules } from '@/lib/server/automations/catalog'
 import { renderTemplateWithVars, type AutomationTemplateVars } from '@/lib/server/automations/templates'
 import {
   LEAD_SAFE_ACTION_TYPES,
@@ -8,6 +9,7 @@ import {
   getAutomationTemplateTokens,
   getPrimaryTemplateField,
   isCatalogItemAvailable,
+  toEntityCatalogItem,
 } from './automationEntityContext'
 import type { AutomationCatalogItem } from './types'
 
@@ -54,6 +56,16 @@ describe('lead-safe automation catalog', () => {
     expect(isCatalogItemAvailable(catalogItem({ actionType: 'send_email' }), 'lead')).toBe(false)
     expect(isCatalogItemAvailable(catalogItem({ triggerType: 'time_based' }), 'lead')).toBe(false)
     expect(isCatalogItemAvailable(catalogItem({ kind: 'trigger', actionType: undefined }), 'lead')).toBe(false)
+  })
+})
+
+describe('toEntityCatalogItem', () => {
+  it('does not suggest deal texts on a lead board', () => {
+    const items = getAutomationCatalogForModules(['education']).items.filter((item) => isCatalogItemAvailable(item, 'lead'))
+    expect(items.length).toBeGreaterThan(0)
+    expect(JSON.stringify(items)).toMatch(/bitim/i)
+    expect(JSON.stringify(items.map((item) => toEntityCatalogItem(item, 'lead')))).not.toMatch(/bitim/i)
+    expect(toEntityCatalogItem(items[0], 'deal')).toBe(items[0])
   })
 })
 

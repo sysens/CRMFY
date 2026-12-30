@@ -11,7 +11,11 @@ import { processOutboxEventsOnce, type OutboxProcessResult } from "@/lib/server/
 import { processOutboundMessage } from "@/lib/server/outbound"
 import { processInboundMessage } from "@/lib/server/inbound"
 import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
-import { PDF_PROCESSING_QUEUE, processPdfProcessingJob } from "@/lib/server/pdf-processing"
+import { processSmsBroadcastJob, SMS_BROADCAST_QUEUE } from "@/lib/server/sms-broadcast"
+import { processStoredFileCleanupJob, STORED_FILE_CLEANUP_QUEUE } from "@/lib/server/stored-file-cleanup"
+import { processSipRecordingJob, SIP_RECORDING_QUEUE } from "@/lib/server/telephony/sip-recording"
+import { processPendingUtelRecordings } from "@/lib/server/utel/webhook-handler"
+import { processUtelWebhookRetryJob, UTEL_WEBHOOK_RETRY_QUEUE } from "@/lib/server/utel/webhook-retry"
 import { deliverWebhook, WEBHOOK_DELIVERY_QUEUE, type WebhookDeliveryPayload } from "@/lib/server/webhooks"
 import { APP_EVENTS_QUEUE } from "@/lib/server/events"
 import { DELAYED_AUTOMATION_QUEUE } from "@/lib/server/automations/types"
@@ -111,7 +115,11 @@ export async function GET(req: NextRequest) {
     webhook: 0,
     automation: 0,
     telegramMedia: 0,
-    pdf: 0,
+    smsBroadcast: 0,
+    sipRecordings: 0,
+    storedFileCleanups: 0,
+    utelWebhookRetries: 0,
+    utelRecordings: 0,
     outbound: 0,
     inbound: 0,
     outboxEvents: emptyOutboxProcessResult(),
@@ -128,7 +136,6 @@ export async function GET(req: NextRequest) {
       webhook: 0,
       automation: 0,
       telegramMedia: 0,
-      pdf: 0,
     },
     errors: [] as string[],
   }
@@ -245,16 +252,43 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    results.recovered.pdf = await requeueTimedOutProcessingJobs(PDF_PROCESSING_QUEUE)
-    results.pdf = await processQueueOnce(
-      PDF_PROCESSING_QUEUE,
-      processPdfProcessingJob,
-      3,
-    )
+    results.smsBroadcast = await processQueueOnce(SMS_BROADCAST_QUEUE, processSmsBroadcastJob, 2)
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Unknown error"
-    results.errors.push(`pdf-processing: ${msg}`)
-    logger.error({ err }, "Failed to process pdf-processing queue")
+    results.errors.push(`sms-broadcast: ${msg}`)
+    logger.error({ err }, "Failed to process sms-broadcast queue")
+  }
+
+  try {
+    results.utelWebhookRetries = await processQueueOnce(UTEL_WEBHOOK_RETRY_QUEUE, processUtelWebhookRetryJob, 20)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`utel-webhook-retry: ${msg}`)
+    logger.error({ err }, "Failed to process utel-webhook-retry queue")
+  }
+
+  try {
+    results.sipRecordings =await processQueueOnce(SIP_RECORDING_QUEUE, processSipRecordingJob, 3)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`sip-recording: ${msg}`)
+    logger.error({ err }, "Failed to process sip-recording queue")
+  }
+
+  try {
+    results.storedFileCleanups = await processQueueOnce(STORED_FILE_CLEANUP_QUEUE, processStoredFileCleanupJob, 3)
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`stored-file-cleanup: ${msg}`)
+    logger.error({ err }, "Failed to process stored-file-cleanup queue")
+  }
+
+  try {
+    results.utelRecordings = await processPendingUtelRecordings()
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "Unknown error"
+    results.errors.push(`utel-recordings: ${msg}`)
+    logger.error({ err }, "Failed to process pending Utel recordings")
   }
 
   const totalProcessed =
@@ -262,7 +296,10 @@ export async function GET(req: NextRequest) {
     results.webhook +
     results.automation +
     results.telegramMedia +
-    results.pdf +
+    results.smsBroadcast +
+    results.sipRecordings +
+    results.utelWebhookRetries +
+    results.utelRecordings +
     results.outbound +
     results.inbound +
     results.outboxEvents.processed +

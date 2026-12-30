@@ -56,7 +56,7 @@ export async function startTelegramHealthCheck() {
     try {
       await checkTelegramSessions()
     } catch (error) {
-      logger.error({ error }, "Telegram health check failed")
+      logger.error({ err: error }, "Telegram health check failed")
     }
   }, HEALTH_CHECK_INTERVAL_MS + Math.floor(Math.random() * BACKGROUND_JOB_JITTER_MS))
   
@@ -77,7 +77,7 @@ export async function stopTelegramHealthCheck() {
       await healthCheckSubscriber.quit()
       healthCheckSubscriber = null
     } catch (error) {
-      logger.error({ error }, "Failed to cleanup health check subscriber")
+      logger.error({ err: error }, "Failed to cleanup health check subscriber")
     }
   }
 }

@@ -32,6 +32,33 @@ export type ZernioConnectedAccountInfo = {
   displayName?: string | null
 }
 
+/**
+ * The account Zernio just connected. No match means no guess: taking any other account of the
+ * same API key would bind somebody else's inbox to this workspace.
+ */
+export function findZernioConnectedAccount<T extends ZernioConnectedAccountInfo>(
+  accounts: T[],
+  callback: { accountId?: string | null; username?: string | null }
+): T | undefined {
+  const accountId = callback.accountId?.trim()
+  const username = callback.username?.trim()
+  return (
+    accounts.find((account) => accountId && (account._id === accountId || account.accountId === accountId)) ??
+    accounts.find((account) => username && account.username === username)
+  )
+}
+
+const ZERNIO_CONNECT_ERROR_MESSAGES = new Map([
+  ["oauth_denied", "Ulash bekor qilindi yoki kerakli ruxsat berilmadi"],
+  ["no_facebook_pages", "Ulash uchun Facebook sahifasi topilmadi"],
+  ["platform_account_limit", "Zernio'da bu platforma uchun akkauntlar limiti tugagan"],
+])
+
+/** Text for the `error` code Zernio adds to the callback URL when the connection failed. */
+export function zernioConnectErrorMessage(code: string): string {
+  return ZERNIO_CONNECT_ERROR_MESSAGES.get(code) ?? "Zernio akkauntni ulay olmadi. Qaytadan urinib ko'ring"
+}
+
 export type FinalizeZernioConnectionResult =
   | { ok: true; account: ChannelAccount }
   | { ok: false; status: number; error: string }
@@ -94,7 +121,11 @@ export async function finalizeZernioConnection(params: {
     return { ok: true, account: reused }
   }
 
-  if (!sameExternal && setupAccount.externalId && setupAccount.externalId !== externalId) {
+  // Zernio'da o'chirilib qayta ulangan akkaunt yangi ID oladi, lekin username o'sha: tarix bitta qatorda qoladi.
+  const sameUsername =
+    Boolean(connected.username) && asJsonObject(setupAccount.credentials).zernioUsername === connected.username
+
+  if (!sameExternal && !sameUsername && setupAccount.externalId && setupAccount.externalId !== externalId) {
     const created = await prisma.channelAccount.create({
       data: {
         workspaceId,

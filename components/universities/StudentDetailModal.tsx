@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
+import { getApplicationWorkflowStageDefinition } from '@/lib/shared/application-workflow'
 
 import type { ApplicationTableRow } from './table-types'
 
@@ -51,7 +52,9 @@ export function StudentDetailModal({
           <DetailRow label="Daraja" value={application.program.degree} />
           <div className="flex flex-col gap-1">
             <span className="text-xs text-neutral-500 dark:text-neutral-400">Ariza holati</span>
-            <Badge variant="outline">{application.status}</Badge>
+            <Badge variant="outline">
+              {getApplicationWorkflowStageDefinition(application.status).name}
+            </Badge>
           </div>
           {stage ? (
             <div className="flex flex-col gap-1">

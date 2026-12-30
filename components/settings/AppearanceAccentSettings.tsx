@@ -37,6 +37,7 @@ export function AppearanceAccentSettings({
               key={item.value}
               type="button"
               aria-label={`${item.label} rangi`}
+              aria-pressed={selectedColor === item.value}
               title={item.label}
               className={cn(
                 "h-7 w-7 rounded-full border border-white/30 shadow-sm ring-offset-background transition-transform hover:scale-110",

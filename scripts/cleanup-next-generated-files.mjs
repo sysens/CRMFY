@@ -8,18 +8,16 @@ const generatedDistDirPrefixes = [".next-e2e-local-", ".next-e2e-"]
 
 function sanitizeNextEnv(contents) {
   return contents
-    .split(/\r?\n/)
-    .filter((line) => !line.includes(".next-e2e-local-") && !line.includes(".next-e2e-"))
-    .join("\n")
+    .replace(/\r\n/g, "\n")
+    .replace(/\.next-e2e-[^/"]+/g, ".next")
     .trimEnd()
     .concat("\n")
 }
 
 function sanitizeTsconfig(contents) {
-  return contents.replace(
-    /\s*"\.next-e2e(?:-local)?-[^"]+\/(?:dev\/)?types\/\*\*\/\*\.ts",?\r?\n/g,
-    ""
-  )
+  return contents
+    .replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*"\.next-e2e(?:-local)?-[^"]+\/(?:dev\/)?types\/\*\*\/\*\.ts",?\n/gm, "")
 }
 
 function rewriteIfNeeded(filePath, nextContents) {

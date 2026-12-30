@@ -7,22 +7,20 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { User } from './types'
+import { formatUzDate } from '@/lib/shared/uz-date'
+import { User, WorkspaceSummary } from './types'
 
 interface UserListProps {
+  workspaces: WorkspaceSummary[]
   users: User[]
   onDelete: (user: User) => void
   onTogglePayment: (workspaceId: string, currentStatus: boolean) => Promise<void>
 }
 
-interface WorkspaceGroup {
-  id: string
-  name: string
-  isPaid: boolean
-  trialEndsAt: string | null
+interface WorkspaceGroup extends WorkspaceSummary {
   users: User[]
 }
 
@@ -38,34 +36,18 @@ function getUserInitials(user: User): string {
 }
 
 function formatCreatedAt(value: string): string {
-  return new Intl.DateTimeFormat('uz-UZ', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  }).format(new Date(value))
+  return formatUzDate(value, { year: true })
 }
 
-export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
+export function UserList({ workspaces, users, onDelete, onTogglePayment }: UserListProps) {
   const workspaceGroups = useMemo<WorkspaceGroup[]>(() => {
-    const grouped = new Map<string, WorkspaceGroup>()
+    const grouped = new Map<string, WorkspaceGroup>(
+      workspaces.map((workspace) => [workspace.id, { ...workspace, users: [] }])
+    )
 
     for (const user of users) {
       for (const membership of user.memberships) {
-        const { workspace } = membership
-        const existing = grouped.get(workspace.id)
-
-        if (existing) {
-          existing.users.push(user)
-          continue
-        }
-
-        grouped.set(workspace.id, {
-          id: workspace.id,
-          name: workspace.name,
-          isPaid: workspace.isPaid,
-          trialEndsAt: workspace.trialEndsAt,
-          users: [user],
-        })
+        grouped.get(membership.workspace.id)?.users.push(user)
       }
     }
 
@@ -79,16 +61,18 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
         }),
       }))
       .sort((left, right) => left.name.localeCompare(right.name))
-  }, [users])
+  }, [users, workspaces])
 
-  if (users.length === 0) {
+  const usersWithoutWorkspace = users.filter((user) => !user.isAdmin && user.memberships.length === 0)
+
+  if (workspaceGroups.length === 0 && usersWithoutWorkspace.length === 0) {
     return (
       <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
         <CardHeader>
           <CardTitle>Kompaniyalar</CardTitle>
         </CardHeader>
         <CardContent className="py-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
-          Hech qanday foydalanuvchi topilmadi
+          Hech qanday kompaniya topilmadi
         </CardContent>
       </Card>
     )
@@ -97,54 +81,59 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
   return (
     <Card className="border-border/70 bg-neutral-50/85 dark:bg-neutral-900/65">
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle>Kompaniyalar</CardTitle>
-        <Badge variant="secondary">{workspaceGroups.length} ta workspace</Badge>
+        <div className="space-y-1">
+          <CardTitle>Kompaniyalar</CardTitle>
+          <CardDescription>
+            Pro va Trial — faqat to&apos;lov belgisi. Trial muddati tugasa ham kompaniyaning kirishi cheklanmaydi.
+          </CardDescription>
+        </div>
+        <Badge variant="secondary" className="shrink-0">{workspaceGroups.length} ta workspace</Badge>
       </CardHeader>
       <CardContent>
         <ScrollArea className="h-[600px] rounded-xl border border-border/70">
           <Accordion type="multiple" className="divide-y divide-border/70">
             {workspaceGroups.map((workspace) => (
               <AccordionItem key={workspace.id} value={workspace.id} className="border-b-0">
-                <AccordionTrigger className="px-4 py-3 hover:no-underline">
-                  <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="rounded-lg border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 p-2">
-                        <Building2 className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
-                      </div>
-                      <div className="min-w-0 text-left">
-                        <div className="truncate text-sm font-medium text-neutral-950 dark:text-neutral-50">
-                          {workspace.name}
+                {/* Pro/Trial tugmasi trigger'dan tashqarida: button ichida button bo'lmaydi */}
+                <div className="flex items-center gap-3 pr-4">
+                  <div className="min-w-0 flex-1">
+                    <AccordionTrigger className="min-w-0 px-4 py-3 hover:no-underline">
+                      <div className="flex min-w-0 flex-1 items-center justify-between gap-4">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="rounded-lg border border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 p-2">
+                            <Building2 className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />
+                          </div>
+                          <div className="min-w-0 text-left">
+                            <div className="truncate text-sm font-medium text-neutral-950 dark:text-neutral-50">
+                              {workspace.name}
+                            </div>
+                            <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+                              <span className="inline-flex items-center gap-1">
+                                <Users className="h-3.5 w-3.5" />
+                                {workspace.users.length} foydalanuvchi
+                              </span>
+                              {!workspace.isPaid && workspace.trialEndsAt ? (
+                                <span>Trial: {formatCreatedAt(workspace.trialEndsAt)}</span>
+                              ) : null}
+                            </div>
+                          </div>
                         </div>
-                        <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="h-3.5 w-3.5" />
-                            {workspace.users.length} foydalanuvchi
-                          </span>
-                          {workspace.trialEndsAt ? (
-                            <span>Trial: {formatCreatedAt(workspace.trialEndsAt)}</span>
-                          ) : null}
-                        </div>
+                        <Badge variant={workspace.isPaid ? 'default' : 'secondary'} className="shrink-0">
+                          {workspace.isPaid ? 'Pro' : 'Trial'}
+                        </Badge>
                       </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Badge variant={workspace.isPaid ? 'default' : 'secondary'}>
-                        {workspace.isPaid ? 'Pro' : 'Trial'}
-                      </Badge>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={(event) => {
-                          event.preventDefault()
-                          event.stopPropagation()
-                          void onTogglePayment(workspace.id, workspace.isPaid)
-                        }}
-                      >
-                        {workspace.isPaid ? 'Trial qilish' : 'Pro qilish'}
-                      </Button>
-                    </div>
+                    </AccordionTrigger>
                   </div>
-                </AccordionTrigger>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    aria-label={`${workspace.name}: ${workspace.isPaid ? 'Trial qilish' : 'Pro qilish'}`}
+                    onClick={() => void onTogglePayment(workspace.id, workspace.isPaid)}
+                  >
+                    {workspace.isPaid ? 'Trial qilish' : 'Pro qilish'}
+                  </Button>
+                </div>
                 <AccordionContent className="px-4 pb-4">
                   <div className="overflow-hidden rounded-lg border border-border/70">
                     <Table>
@@ -157,6 +146,13 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
+                        {workspace.users.length === 0 ? (
+                          <TableRow className="hover:bg-transparent">
+                            <TableCell colSpan={4} className="py-6 text-center text-neutral-500 dark:text-neutral-400">
+                              Bu kompaniyada foydalanuvchi qolmagan
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
                         {workspace.users.map((user) => (
                           <TableRow key={`${workspace.id}-${user.id}`}>
                             <TableCell>
@@ -186,15 +182,20 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
                               {formatCreatedAt(user.createdAt)}
                             </TableCell>
                             <TableCell className="text-right">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="text-destructive hover:text-destructive"
-                                onClick={() => onDelete(user)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
+                              {user.isAdmin ? (
+                                <Badge variant="outline">Platforma administratori</Badge>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-destructive hover:text-destructive"
+                                  onClick={() => onDelete(user)}
+                                  aria-label={`${user.name || user.email} foydalanuvchisini o'chirish`}
+                                >
+                                  <Trash2 className="h-4 w-4" />
+                                </Button>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -206,6 +207,25 @@ export function UserList({ users, onDelete, onTogglePayment }: UserListProps) {
             ))}
           </Accordion>
         </ScrollArea>
+        {usersWithoutWorkspace.length > 0 ? (
+          <div className="mt-6">
+            <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
+              Kompaniyasi yo&apos;q foydalanuvchilar ({usersWithoutWorkspace.length})
+            </h3>
+            <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
+              Hisobi saqlangan, lekin hech qaysi kompaniyaga a&apos;zo emas. Qayta ulash uchun yuqoridagi formada shu
+              email bilan yangi kompaniya yarating.
+            </p>
+            <ul className="mt-3 divide-y divide-border/70 rounded-lg border border-border/70">
+              {usersWithoutWorkspace.map((user) => (
+                <li key={user.id} className="flex items-center justify-between gap-4 px-4 py-2 text-sm">
+                  <span className="truncate text-neutral-950 dark:text-neutral-50">{user.name || 'Ismsiz'}</span>
+                  <span className="truncate text-neutral-500 dark:text-neutral-400">{user.email}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   )

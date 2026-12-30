@@ -1,5 +1,7 @@
 import { existsSync } from "node:fs"
 
+import { nextRestartDelayMs } from "./lib/restart-delay"
+
 type ServiceConfig = {
   name: string
   script: string
@@ -42,7 +44,8 @@ const services: ServiceConfig[] = [
   },
   {
     name: "telegram",
-    script: "dev:telegram:raw",
+    // `tsx watch` yiqilgan servisni fayl o'zgarguncha kutib turadi — chiqmaydi va qayta ishga tushirilmaydi.
+    script: useBuiltWeb ? "telegram-service" : "dev:telegram:raw",
     env: {
       PORT: "3002",
     },
@@ -57,6 +60,20 @@ const services: ServiceConfig[] = [
     },
   },
 ]
+
+if (process.env.CRON_SECRET?.trim()) {
+  services.push({
+    name: "cron",
+    script: "cron:runner",
+    env: {
+      CRON_TARGET_URL: "http://127.0.0.1:3000",
+    },
+  })
+} else {
+  process.stderr.write(
+    "[dev] DIQQAT: .env da CRON_SECRET yo'q, shuning uchun jadvalli ishlar ishlamaydi: SLA ogohlantirishlari, harakatsiz bitimlar haqida bildirishnomalar, haftalik hisobotlar\n"
+  )
+}
 
 function writePrefixed(prefix: string, chunk: string) {
   for (const line of chunk.split(/\r?\n/)) {
@@ -127,12 +144,33 @@ if (ensurePrisma.exitCode !== 0) {
   process.exit(ensurePrisma.exitCode)
 }
 
-const running = services.map((service) => ({
-  service,
-  process: startService(service),
-}))
+const running = new Map<string, ReturnType<typeof startService>>()
 
 let shuttingDown = false
+
+/** Web to'xtasa hammasi to'xtaydi; qolgan servislar (worker xatoda ataylab chiqadi) qayta ishga tushiriladi. */
+function superviseService(service: ServiceConfig, previousDelayMs = 0) {
+  const startedAt = Date.now()
+  const child = startService(service)
+  running.set(service.name, child)
+
+  void child.exited.then((code) => {
+    if (shuttingDown) return
+
+    const normalizedCode = typeof code === "number" ? code : 1
+    process.stdout.write(`[dev] ${service.name} exited with code ${normalizedCode}\n`)
+    if (service.name === "web") {
+      void shutdown("web exited", normalizedCode)
+      return
+    }
+
+    const delayMs = nextRestartDelayMs(previousDelayMs, Date.now() - startedAt)
+    process.stdout.write(`[dev] Restarting ${service.name} in ${delayMs / 1000}s\n`)
+    setTimeout(() => {
+      if (!shuttingDown) superviseService(service, delayMs)
+    }, delayMs)
+  })
+}
 
 async function shutdown(reason: string, exitCode = 0) {
   if (shuttingDown) return
@@ -140,25 +178,20 @@ async function shutdown(reason: string, exitCode = 0) {
 
   process.stdout.write(`[dev] Stopping services (${reason})...\n`)
 
-  for (const { process: child } of running) {
+  const children = [...running.values()]
+  for (const child of children) {
     child.kill()
   }
 
-  await Promise.allSettled(running.map(({ process: child }) => child.exited))
+  await Promise.allSettled(children.map((child) => child.exited))
   process.exit(exitCode)
 }
 
-process.stdout.write("[dev] Starting web on http://127.0.0.1:3000, whatsapp-service on http://127.0.0.1:3001, telegram-service on http://127.0.0.1:3002 and worker\n")
+process.stdout.write(`[dev] Starting web on http://127.0.0.1:3000, whatsapp-service on http://127.0.0.1:3001, telegram-service on http://127.0.0.1:3002 and ${services.slice(3).map((service) => service.name).join(", ")}\n`)
 if (!useBuiltWeb) process.stdout.write("[dev] Web service runs with webpack in development because Next.js 16.1.6 Turbopack resolves /api/auth/* GET routes as 404 in this repo. Use `bun run dev:web:turbopack` only for isolated debugging.\n")
 
-for (const { service, process: child } of running) {
-  void child.exited.then((code) => {
-    if (shuttingDown) return
-
-    const normalizedCode = typeof code === "number" ? code : 1
-    process.stdout.write(`[dev] ${service.name} exited with code ${normalizedCode}\n`)
-    void shutdown(`${service.name} exited`, normalizedCode)
-  })
+for (const service of services) {
+  superviseService(service)
 }
 
 process.on("SIGINT", () => {
@@ -168,5 +201,3 @@ process.on("SIGINT", () => {
 process.on("SIGTERM", () => {
   void shutdown("SIGTERM")
 })
-
-await Promise.all(running.map(({ process: child }) => child.exited))

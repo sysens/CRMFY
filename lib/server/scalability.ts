@@ -1,10 +1,10 @@
-import { redis, mget, invalidateLocalCache } from "./redis"
-import { prisma, getReadReplica, cachedQuery, invalidateCacheByTag } from "./db"
+import { redis, mget, invalidateLocalCache, healthCheck } from "./redis"
+import { prisma, getReadReplica, cachedQuery, invalidateCacheByTag, getConnectionMetrics } from "./db"
 import { logger } from "./logger"
+import { sessionManager } from "./telegram-session-manager"
 import { PrismaClient } from "@prisma/client"
 
 const DISTRIBUTED_LOCK_PREFIX = "lock:"
-const TELEGRAM_SESSION_PREFIX = "tg:session:"
 const CACHE_INVALIDATION_CHANNEL = "cache:invalidate"
 const WORKSPACE_PARTITION_PREFIX = "ws:partition:"
 
@@ -63,30 +63,6 @@ export async function withLock<T>(
   }
 
   throw new Error(`Failed to acquire lock for ${resource} within ${waitMs}ms`)
-}
-
-export interface TelegramSessionState {
-  workerId: string
-  connectedAt: number
-  lastHeartbeat: number
-  status: "connected" | "disconnected" | "connecting"
-}
-
-export async function getAllTelegramSessions(): Promise<Array<TelegramSessionState & { channelAccountId: string }>> {
-  const pattern = `${TELEGRAM_SESSION_PREFIX}*`
-  const keys = await scanKeys(pattern)
-  
-  if (keys.length === 0) return []
-
-  const sessions: Array<TelegramSessionState & { channelAccountId: string }> = []
-  for (const key of keys) {
-    const state = await redis.get<TelegramSessionState>(key as string)
-    if (state) {
-      const channelAccountId = (key as string).replace(TELEGRAM_SESSION_PREFIX, "")
-      sessions.push({ ...state, channelAccountId })
-    }
-  }
-  return sessions
 }
 
 export interface CacheInvalidationEvent {
@@ -357,32 +333,6 @@ export async function bulkUpdate<T extends { id: string }>(
   return result
 }
 
-const queryStatsMap = new Map<string, { count: number; totalMs: number; maxMs: number }>()
-
-export function recordQueryStats(queryKey: string, durationMs: number): void {
-  const existing = queryStatsMap.get(queryKey) || { count: 0, totalMs: 0, maxMs: 0 }
-  existing.count++
-  existing.totalMs += durationMs
-  existing.maxMs = Math.max(existing.maxMs, durationMs)
-  queryStatsMap.set(queryKey, existing)
-}
-
-export function getQueryStats(): Map<string, { count: number; avgMs: number; maxMs: number }> {
-  const result = new Map<string, { count: number; avgMs: number; maxMs: number }>()
-  for (const [key, stats] of queryStatsMap) {
-    result.set(key, {
-      count: stats.count,
-      avgMs: Math.round(stats.totalMs / stats.count),
-      maxMs: stats.maxMs,
-    })
-  }
-  return result
-}
-
-export function resetQueryStats(): void {
-  queryStatsMap.clear()
-}
-
 export async function preloadWorkspaceData(workspaceId: string): Promise<void> {
     await Promise.all([
       cachedQuery(
@@ -444,60 +394,43 @@ export async function cleanupStaleData(workspaceId: string, options: {
 }
 
 export interface ScalabilityMetrics {
+  /** null — bazadan o'qib bo'lmadi */
   telegramSessions: {
     total: number
     connected: number
     disconnected: number
-  }
+  } | null
   cache: {
-    localCacheSize: number
     redisConnected: boolean
   }
   database: {
     primaryConnected: boolean
-    replicaConnected: boolean
+    /** null — replika sozlanmagan */
+    replicaConnected: boolean | null
     activeConnections: number
-  }
-  queryStats: {
-    totalQueries: number
-    avgResponseTimeMs: number
+    idleConnections: number
   }
 }
 
 export async function getScalabilityMetrics(): Promise<ScalabilityMetrics> {
-  const [telegramSessions, redisHealth, dbHealth] = await Promise.all([
-    getAllTelegramSessions(),
-    redis.ping().then(() => true).catch(() => false),
-    prisma.$queryRaw`SELECT 1`.then(() => true).catch(() => false),
+  const [sessions, database, redisConnected] = await Promise.all([
+    sessionManager.getMetrics().catch(() => null),
+    getConnectionMetrics(),
+    healthCheck(),
   ])
 
-  const queryStats = getQueryStats()
-  let totalQueries = 0
-  let totalMs = 0
-
-  for (const [, stats] of queryStats) {
-    totalQueries += stats.count
-    totalMs += stats.avgMs * stats.count
-  }
-
   return {
-    telegramSessions: {
-      total: telegramSessions.length,
-      connected: telegramSessions.filter((s) => s.status === "connected").length,
-      disconnected: telegramSessions.filter((s) => s.status === "disconnected").length,
+    telegramSessions: sessions && {
+      total: sessions.total_sessions,
+      connected: sessions.valid_sessions,
+      disconnected: sessions.invalid_sessions,
     },
-    cache: {
-      localCacheSize: 0,
-      redisConnected: redisHealth,
-    },
+    cache: { redisConnected },
     database: {
-      primaryConnected: dbHealth,
-      replicaConnected: dbHealth,
-      activeConnections: 0,
-    },
-    queryStats: {
-      totalQueries,
-      avgResponseTimeMs: totalQueries > 0 ? Math.round(totalMs / totalQueries) : 0,
+      primaryConnected: database.primary,
+      replicaConnected: process.env.DATABASE_READ_REPLICA_URL ? database.replica : null,
+      activeConnections: database.activeConnections ?? 0,
+      idleConnections: database.idleConnections ?? 0,
     },
   }
 }

@@ -12,6 +12,7 @@ import {
   type ConversationScopePermission,
 } from "@/lib/server/services/conversation-access"
 import { buildConversationScopeWhere } from "@/lib/server/services/conversation-access-scope"
+import { buildConversationSearchWhere } from "@/lib/server/inbox/search-query"
 import * as repository from "@/lib/server/services/conversation.repository"
 import { getTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
@@ -30,6 +31,8 @@ interface ConversationWhereOptions {
   provider?: Provider
   unreadOnly: boolean
   includeArchived: boolean
+  blockedOnly?: boolean
+  q?: string
   restrictToCurrentUser: boolean
   userId?: string
   inboxRoutingMode?: InboxRoutingMode
@@ -52,6 +55,8 @@ export interface ConversationListInput {
   provider?: Provider
   unreadOnly: boolean
   includeArchived: boolean
+  blockedOnly?: boolean
+  q?: string
   includeStatus: boolean
 }
 
@@ -62,7 +67,9 @@ export interface ConversationListResult {
     unreadCount: number
     lastMessageAt: Date | null
     archivedAt: string | null
+    blockedAt: string | null
     contact: CachedConversationRow["contact"] | null
+    lead: CachedConversationRow["lead"] | null
     deal: CachedConversationRow["deal"] | null
     channel: CachedConversationRow["channelAccount"]
     lastMessage: CachedConversationRow["messages"][number] | null
@@ -104,6 +111,8 @@ function buildConversationWhere({
   provider,
   unreadOnly,
   includeArchived,
+  blockedOnly,
+  q,
   restrictToCurrentUser,
   userId,
   inboxRoutingMode,
@@ -111,12 +120,13 @@ function buildConversationWhere({
   const baseWhere = {
     workspaceId,
     deletedAt: null,
-    blockedAt: null,
-    ...(includeArchived ? {} : { archivedAt: null }),
+    blockedAt: blockedOnly ? { not: null } : null,
+    ...(blockedOnly ? {} : { archivedAt: includeArchived ? { not: null } : null }),
     ...(contactId ? { contactId } : {}),
     ...(dealId ? { dealId } : {}),
     ...(provider ? { channelAccount: { provider } } : {}),
     ...(unreadOnly ? { unreadCount: { gt: 0 } } : {}),
+    ...(q ? { AND: [buildConversationSearchWhere(q)] } : {}),
   }
 
   if (!restrictToCurrentUser || !userId) {
@@ -140,6 +150,11 @@ function toIsoStringOrNull(value: Date | string | null | undefined): string | nu
   if (value instanceof Date) return value.toISOString()
   // Redis keshidan kelgan qatorlarda sanalar JSON string ko'rinishida bo'ladi.
   return value
+}
+
+/** Savatdagi lid yoki bitim chatda bog'langan deb ko'rsatilmaydi; tiklansa bog'lanish o'zi qaytadi */
+function activeLink<T extends { deletedAt: Date | null }>(link: T | null): T | null {
+  return link && !link.deletedAt ? link : null
 }
 
 async function fetchAvailableProviders(where: ReturnType<typeof buildConversationWhere>): Promise<string[]> {
@@ -180,6 +195,8 @@ export class ConversationService {
       provider: input.provider,
       unreadOnly: input.unreadOnly,
       includeArchived: input.includeArchived,
+      blockedOnly: input.blockedOnly,
+      q: input.q,
       restrictToCurrentUser,
       userId: restrictToCurrentUser ? auth.user.id : undefined,
       inboxRoutingMode,
@@ -191,6 +208,8 @@ export class ConversationService {
       provider: input.provider,
       unreadOnly: false,
       includeArchived: input.includeArchived,
+      blockedOnly: input.blockedOnly,
+      q: input.q,
       restrictToCurrentUser,
       userId: restrictToCurrentUser ? auth.user.id : undefined,
       inboxRoutingMode,
@@ -201,6 +220,7 @@ export class ConversationService {
       dealId: input.dealId,
       unreadOnly: false,
       includeArchived: input.includeArchived,
+      blockedOnly: input.blockedOnly,
       restrictToCurrentUser,
       userId: restrictToCurrentUser ? auth.user.id : undefined,
       inboxRoutingMode,
@@ -214,6 +234,7 @@ export class ConversationService {
       contactId: input.contactId ?? null,
       dealId: input.dealId ?? null,
       includeArchived: input.includeArchived,
+      blockedOnly: Boolean(input.blockedOnly),
     }
 
     const [{ conversations, nextCursor }, availableProviders, counts] = await Promise.all([
@@ -225,6 +246,8 @@ export class ConversationService {
           provider: input.provider,
           unreadOnly: input.unreadOnly,
           includeArchived: input.includeArchived,
+          blockedOnly: input.blockedOnly,
+          q: input.q,
           userId: restrictToCurrentUser ? auth.user.id : undefined,
           restrictToCurrentUser: restrictToCurrentUser || undefined,
           inboxRoutingMode,
@@ -239,7 +262,7 @@ export class ConversationService {
       ),
       getCachedConversationListMeta(
         auth.workspace.id,
-        { kind: "counts", ...metaScope, provider: input.provider ?? null },
+        { kind: "counts", ...metaScope, provider: input.provider ?? null, q: input.q ?? null },
         () => fetchConversationCounts(countWhere)
       ),
     ])
@@ -271,13 +294,15 @@ export class ConversationService {
           unreadCount: conversation.unreadCount,
           lastMessageAt: conversation.lastMessageAt,
           archivedAt: toIsoStringOrNull(conversation.archivedAt),
+          blockedAt: toIsoStringOrNull(conversation.blockedAt),
           contact: conversation.contact
             ? {
                 ...conversation.contact,
                 avatarUrl: normalizePublicFileUrl(conversation.contact.avatarUrl),
               }
             : null,
-          deal: conversation.deal,
+          lead: activeLink(conversation.lead),
+          deal: activeLink(conversation.deal),
           channel: conversation.channelAccount,
           lastMessage: conversation.messages[0] ?? null,
           contactStatus: contactStatus ?? undefined,
@@ -312,6 +337,8 @@ export class ConversationService {
             avatarUrl: normalizePublicFileUrl(conversationBase.contact.avatarUrl),
           }
         : null,
+      lead: activeLink(conversationBase.lead),
+      deal: activeLink(conversationBase.deal),
       channel: {
         id: channelAccount.id,
         name: channelAccount.name,
@@ -422,7 +449,13 @@ export class ConversationService {
       }
     }
 
-    return repository.updateConversationLinks(id, { contactId, dealId })
+    const updated = await repository.updateConversationLinks(id, { contactId, dealId })
+    await invalidateConversationsCache(auth.workspace.id)
+    await broadcastConversationUpdated(auth.workspace.id, id, {
+      contactId: updated.contact?.id ?? null,
+      dealId: updated.deal?.id ?? null,
+    })
+    return updated
   }
 
   async markRead(auth: AuthenticatedContext, id: string, lastMessageAt?: string | null) {

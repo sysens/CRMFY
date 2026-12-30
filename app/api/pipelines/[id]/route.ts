@@ -6,7 +6,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { pipelineService } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
-import { ensurePipelineScope } from "@/lib/server/pipeline-scope"
+import { canAccessPipelineScope, ensurePipelineScope } from "@/lib/server/pipeline-scope"
 import { PipelineDeletionBlockedError } from "@/lib/server/services/pipeline/pipeline.service"
 import { PIPELINE_ENTITY_TYPES } from "@/lib/server/services/pipeline/pipeline.types"
 
@@ -57,6 +57,13 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
   }
 
+  if (parsed.data.orgUnitId !== undefined || parsed.data.departmentId !== undefined) {
+    const targetScope = { orgUnitId: parsed.data.orgUnitId ?? null, departmentId: parsed.data.departmentId ?? null }
+    if (!(await canAccessPipelineScope(auth, auth.workspace.id, targetScope))) {
+      return NextResponse.json({ error: "Voronkani bu bo'limga o'tkazishga ruxsatingiz yo'q" }, { status: 403 })
+    }
+  }
+
   if (
     parsed.data.entityType !== undefined &&
     parsed.data.entityType !== "deals" &&
@@ -69,6 +76,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           error: `Voronkada ${activeDealsCount} ta faol bitim bor — uning turini o'zgartirib bo'lmaydi`,
           code: "PIPELINE_HAS_ACTIVE_DEALS",
           activeDealsCount,
+        },
+        { status: 409 }
+      )
+    }
+  }
+
+  if (
+    parsed.data.entityType !== undefined &&
+    parsed.data.entityType !== "leads" &&
+    existing.entityType === "leads"
+  ) {
+    const leadsCount = await pipelineService.countLeads(id, auth.workspace.id)
+    if (leadsCount > 0) {
+      return NextResponse.json(
+        {
+          error: `Voronkada ${leadsCount} ta lid bor — uning turini o'zgartirib bo'lmaydi`,
+          code: "PIPELINE_HAS_LEADS",
+          leadsCount,
         },
         { status: 409 }
       )
@@ -148,7 +173,12 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   } catch (error) {
     if (error instanceof PipelineDeletionBlockedError) {
       return NextResponse.json(
-        { error: error.message, code: error.code, activeDealsCount: error.activeDealsCount },
+        {
+          error: error.message,
+          code: error.code,
+          activeDealsCount: error.activeDealsCount,
+          leadsCount: error.leadsCount,
+        },
         { status: 409 }
       )
     }

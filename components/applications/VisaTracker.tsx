@@ -1,9 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import useSWR, { mutate } from 'swr'
-import { 
-  Plane, Calendar, MapPin, Clock, Check, X, Plus, Loader2, AlertCircle 
+import useSWR from 'swr'
+import {
+  Plane, Calendar, MapPin, Clock, Check, X, Plus, Loader2, AlertCircle, Pencil
 } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,8 +17,10 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { toast } from 'sonner'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { VisaAppStatus } from '@/lib/shared/prisma-enums'
+import { formatUzDate } from '@/lib/shared/uz-date'
 
 interface VisaTrackerResponse {
   visaApplication: VisaApplication | null
@@ -29,7 +31,7 @@ interface ErrorPayload {
 }
 
 async function fetchVisaApplication(url: string): Promise<VisaTrackerResponse> {
-  const response = await fetch(url)
+  const response = await fetchWithNetworkError(url)
   if (!response.ok) {
     const payload = (await response.json().catch(() => ({ error: "Viza ma'lumotlari yuklanmadi" }))) as ErrorPayload
     throw new Error(payload.error || "Viza ma'lumotlari yuklanmadi")
@@ -38,7 +40,7 @@ async function fetchVisaApplication(url: string): Promise<VisaTrackerResponse> {
   return (await response.json()) as VisaTrackerResponse
 }
 
-const STATUS_CONFIG: Record<VisaAppStatus, { label: string; color: string }> = {
+export const STATUS_CONFIG: Record<VisaAppStatus, { label: string; color: string }> = {
   NOT_STARTED: { label: 'Boshlanmagan', color: 'bg-gray-500' },
   DOCUMENTS_PREPARING: { label: 'Hujjatlar tayyorlanmoqda', color: 'bg-yellow-500' },
   APPOINTMENT_PENDING: { label: 'Uchrashuv kutilmoqda', color: 'bg-orange-500' },
@@ -75,27 +77,41 @@ interface VisaApplication {
 
 interface Props {
   applicationId: string
+  canEdit: boolean
 }
 
-export default function VisaTracker({ applicationId }: Props) {
+const EMPTY_FORM = {
+  status: 'NOT_STARTED' as VisaAppStatus,
+  appointmentDate: '',
+  appointmentTime: '',
+  appointmentLocation: '',
+  visaNumber: '',
+  visaValidFrom: '',
+  visaValidTo: '',
+  rejectionReason: '',
+  notes: '',
+}
+
+// Sana UTC tushlik vaqti bilan saqlanadi: aks holda vaqt mintaqasi sabab bir kunga siljishi mumkin
+const toIsoDate = (value: string) => (value ? `${value}T12:00:00.000Z` : null)
+const toDateInput = (value: string | null) => value?.slice(0, 10) ?? ''
+
+const SAVE_ERROR = "Viza ma'lumotlarini saqlab bo'lmadi"
+
+export default function VisaTracker({ applicationId, canEdit }: Props) {
+  const visaUrl = `/api/applications/${applicationId}/visa`
   const {
     data,
     error,
     isLoading,
     mutate: refreshVisa,
-  } = useSWR<VisaTrackerResponse, Error>(`/api/applications/${applicationId}/visa`, fetchVisaApplication)
-  
+  } = useSWR<VisaTrackerResponse, Error>(visaUrl, fetchVisaApplication)
+
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [isEventDialogOpen, setIsEventDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  
-  const [form, setForm] = useState({
-    status: 'NOT_STARTED' as VisaAppStatus,
-    appointmentDate: '',
-    appointmentTime: '',
-    appointmentLocation: '',
-    notes: '',
-  })
+
+  const [form, setForm] = useState(EMPTY_FORM)
 
   const [eventForm, setEventForm] = useState({
     type: '',
@@ -104,58 +120,83 @@ export default function VisaTracker({ applicationId }: Props) {
 
   const visaApplication: VisaApplication | null = data?.visaApplication ?? null
 
-  const handleCreateVisa = async () => {
+  const openDialog = () => {
+    setForm(
+      visaApplication
+        ? {
+            status: visaApplication.status,
+            appointmentDate: toDateInput(visaApplication.appointmentDate),
+            appointmentTime: visaApplication.appointmentTime ?? '',
+            appointmentLocation: visaApplication.appointmentLocation ?? '',
+            visaNumber: visaApplication.visaNumber ?? '',
+            visaValidFrom: toDateInput(visaApplication.visaValidFrom),
+            visaValidTo: toDateInput(visaApplication.visaValidTo),
+            rejectionReason: visaApplication.rejectionReason ?? '',
+            notes: visaApplication.notes ?? '',
+          }
+        : EMPTY_FORM
+    )
+    setIsDialogOpen(true)
+  }
+
+  const save = async (url: string, method: 'POST' | 'PATCH', body: object, successMessage: string) => {
     setSaving(true)
     try {
-      const res = await fetchWithCsrf(`/api/applications/${applicationId}/visa`, {
-        method: 'POST',
+      const res = await fetchWithCsrf(url, {
+        method,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...form,
-          appointmentDate: form.appointmentDate || null,
-        }),
+        body: JSON.stringify(body),
       })
-      
-      if (res.ok) {
-        mutate(`/api/applications/${applicationId}/visa`)
+      if (res.status === 409) {
+        // Hamkasb shu orada o'zgartirgan: oyna yopiladi, aks holda eski sanalar uning yozganini bosib ketadi
+        const body = (await res.json().catch(() => null)) as { error?: string } | null
+        toast.error(body?.error ?? SAVE_ERROR)
         setIsDialogOpen(false)
-        toast.success('Viza jarayoni boshlandi')
+        void refreshVisa()
+        return false
       }
+      if (!res.ok) throw new Error(SAVE_ERROR)
+
+      void refreshVisa()
+      toast.success(successMessage)
+      return true
+    } catch {
+      toast.error(SAVE_ERROR)
+      return false
     } finally {
       setSaving(false)
     }
   }
 
-  const handleUpdateStatus = async (status: VisaAppStatus) => {
-    const res = await fetchWithCsrf(`/api/applications/${applicationId}/visa`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
-    })
-    
-    if (res.ok) {
-      mutate(`/api/applications/${applicationId}/visa`)
-      toast.success('Status yangilandi')
+  const handleSaveDetails = async () => {
+    if (form.visaValidFrom && form.visaValidTo && form.visaValidTo < form.visaValidFrom) {
+      toast.error("Viza tugash sanasi boshlanish sanasidan oldin bo'lishi mumkin emas")
+      return
     }
+    const details = {
+      appointmentDate: toIsoDate(form.appointmentDate),
+      appointmentTime: form.appointmentTime || null,
+      appointmentLocation: form.appointmentLocation.trim() || null,
+      notes: form.notes.trim() || null,
+    }
+    const saved = visaApplication
+      ? await save(visaUrl, 'PATCH', {
+          ...details,
+          visaNumber: form.visaNumber.trim() || null,
+          visaValidFrom: toIsoDate(form.visaValidFrom),
+          visaValidTo: toIsoDate(form.visaValidTo),
+          rejectionReason: form.rejectionReason.trim() || null,
+        }, "Viza ma'lumotlari saqlandi")
+      : await save(visaUrl, 'POST', { ...details, status: form.status }, 'Viza jarayoni boshlandi')
+    if (saved) setIsDialogOpen(false)
   }
+
+  const handleUpdateStatus = (status: VisaAppStatus) => save(visaUrl, 'PATCH', { status }, 'Status yangilandi')
 
   const handleAddEvent = async () => {
-    setSaving(true)
-    try {
-      const res = await fetchWithCsrf(`/api/applications/${applicationId}/visa?action=add-event`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(eventForm),
-      })
-      
-      if (res.ok) {
-        mutate(`/api/applications/${applicationId}/visa`)
-        setIsEventDialogOpen(false)
-        setEventForm({ type: '', description: '' })
-        toast.success('Hodisa qo\'shildi')
-      }
-    } finally {
-      setSaving(false)
+    if (await save(`${visaUrl}?action=add-event`, 'POST', eventForm, "Hodisa qo'shildi")) {
+      setIsEventDialogOpen(false)
+      setEventForm({ type: '', description: '' })
     }
   }
 
@@ -186,64 +227,105 @@ export default function VisaTracker({ applicationId }: Props) {
     )
   }
 
+  const textField = (
+    key: Exclude<keyof typeof EMPTY_FORM, 'status'>,
+    label: string,
+    type: 'text' | 'date' | 'time' = 'text'
+  ) => (
+    <div className="space-y-2">
+      <Label htmlFor={`visa-${key}`}>{label}</Label>
+      <Input
+        id={`visa-${key}`}
+        type={type}
+        value={form[key]}
+        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+      />
+    </div>
+  )
+
+  const detailsDialog = (
+    <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{visaApplication ? "Viza ma'lumotlari" : 'Viza jarayonini boshlash'}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          {!visaApplication && (
+            <div className="space-y-2">
+              <Label htmlFor="visa-status">Boshlang'ich status</Label>
+              <Select
+                value={form.status}
+                onValueChange={(v) => setForm({ ...form, status: v as VisaAppStatus })}
+              >
+                <SelectTrigger id="visa-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(STATUS_CONFIG).map(([key, { label }]) => (
+                    <SelectItem key={key} value={key}>{label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {textField('appointmentDate', 'Uchrashuv sanasi', 'date')}
+            {textField('appointmentTime', 'Uchrashuv vaqti', 'time')}
+          </div>
+          {textField('appointmentLocation', 'Uchrashuv joyi')}
+          {visaApplication?.status === 'APPROVED' && (
+            <>
+              {textField('visaNumber', 'Viza raqami')}
+              <div className="grid gap-4 sm:grid-cols-2">
+                {textField('visaValidFrom', 'Amal qilish boshlanishi', 'date')}
+                {textField('visaValidTo', 'Amal qilish tugashi', 'date')}
+              </div>
+            </>
+          )}
+          {visaApplication?.status === 'REJECTED' && textField('rejectionReason', 'Rad etish sababi')}
+          <div className="space-y-2">
+            <Label htmlFor="visa-notes">Izoh</Label>
+            <Textarea
+              id="visa-notes"
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              placeholder="Qo'shimcha ma'lumot"
+              rows={2}
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+            Bekor qilish
+          </Button>
+          <Button onClick={handleSaveDetails} disabled={saving}>
+            {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+            {visaApplication ? 'Saqlash' : 'Boshlash'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+
   if (!visaApplication) {
     return (
       <Card>
         <CardContent className="flex flex-col items-center justify-center py-8 text-center">
           <Plane className="w-12 h-12 text-neutral-500 dark:text-neutral-400 mb-4" />
           <h3 className="font-medium mb-2">Viza jarayoni boshlanmagan</h3>
-          <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4">
-            Viza jarayonini boshlash uchun tugmani bosing
-          </p>
-          <Button onClick={() => setIsDialogOpen(true)}>
-            <Plus className="w-4 h-4 mr-2" />
-            Viza jarayonini boshlash
-          </Button>
+          {canEdit && (
+            <>
+              <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-4">
+                Viza jarayonini boshlash uchun tugmani bosing
+              </p>
+              <Button onClick={openDialog}>
+                <Plus className="w-4 h-4 mr-2" />
+                Viza jarayonini boshlash
+              </Button>
+            </>
+          )}
         </CardContent>
-
-        <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Viza jarayonini boshlash</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Boshlang'ich status</Label>
-                <Select
-                  value={form.status}
-                  onValueChange={(v) => setForm({ ...form, status: v as VisaAppStatus })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(STATUS_CONFIG).map(([key, { label }]) => (
-                      <SelectItem key={key} value={key}>{label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Izoh</Label>
-                <Textarea
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  placeholder="Qo'shimcha ma'lumot"
-                  rows={2}
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
-                Bekor qilish
-              </Button>
-              <Button onClick={handleCreateVisa} disabled={saving}>
-                {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-                Boshlash
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        {detailsDialog}
       </Card>
     )
   }
@@ -262,31 +344,38 @@ export default function VisaTracker({ applicationId }: Props) {
         <Badge className={statusConfig.color}>{statusConfig.label}</Badge>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-2">
-          <Label className="text-sm">Statusni o'zgartirish</Label>
-          <Select
-            value={visaApplication.status}
-            onValueChange={handleUpdateStatus}
-          >
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(STATUS_CONFIG).map(([key, { label }]) => (
-                <SelectItem key={key} value={key}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {canEdit && (
+          <div className="space-y-2">
+            <Label htmlFor="visa-current-status" className="text-sm">Statusni o'zgartirish</Label>
+            <Select
+              value={visaApplication.status}
+              onValueChange={(v) => void handleUpdateStatus(v as VisaAppStatus)}
+              disabled={saving}
+            >
+              <SelectTrigger id="visa-current-status">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {Object.entries(STATUS_CONFIG).map(([key, { label }]) => (
+                  <SelectItem key={key} value={key}>{label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button variant="outline" size="sm" onClick={openDialog}>
+              <Pencil className="w-4 h-4 mr-2" />
+              Uchrashuv va viza ma'lumotlari
+            </Button>
+          </div>
+        )}
 
         {visaApplication.appointmentDate && (
           <div className="rounded-lg bg-orange-500/10 p-3">
             <div className="mb-1 flex items-center gap-2 text-orange-500">
               <Calendar className="w-4 h-4" />
-              <span className="font-medium">Elchixona uchrashvi</span>
+              <span className="font-medium">Elchixona uchrashuvi</span>
             </div>
             <p className="text-sm">
-              {new Date(visaApplication.appointmentDate).toLocaleDateString('uz')}
+              {formatUzDate(visaApplication.appointmentDate, { year: true })}
               {visaApplication.appointmentTime && ` - ${visaApplication.appointmentTime}`}
             </p>
             {visaApplication.appointmentLocation && (
@@ -307,7 +396,7 @@ export default function VisaTracker({ applicationId }: Props) {
             <p className="text-sm">Viza raqami: {visaApplication.visaNumber}</p>
             {visaApplication.visaValidFrom && visaApplication.visaValidTo && (
               <p className="text-sm text-neutral-500 dark:text-neutral-400">
-                {new Date(visaApplication.visaValidFrom).toLocaleDateString('uz')} - {new Date(visaApplication.visaValidTo).toLocaleDateString('uz')}
+                {formatUzDate(visaApplication.visaValidFrom, { year: true })} – {formatUzDate(visaApplication.visaValidTo, { year: true })}
               </p>
             )}
           </div>
@@ -325,13 +414,17 @@ export default function VisaTracker({ applicationId }: Props) {
           </div>
         )}
 
+        {visaApplication.notes && <p className="whitespace-pre-wrap text-sm">{visaApplication.notes}</p>}
+
         <div className="pt-2">
           <div className="flex items-center justify-between mb-2">
             <h4 className="font-medium text-sm">Viza tarixi</h4>
-            <Button variant="ghost" size="sm" onClick={() => setIsEventDialogOpen(true)}>
-              <Plus className="w-4 h-4 mr-1" />
-              Hodisa qo'shish
-            </Button>
+            {canEdit && (
+              <Button variant="ghost" size="sm" onClick={() => setIsEventDialogOpen(true)}>
+                <Plus className="w-4 h-4 mr-1" />
+                Hodisa qo'shish
+              </Button>
+            )}
           </div>
           
           {visaApplication.events.length === 0 ? (
@@ -347,7 +440,7 @@ export default function VisaTracker({ applicationId }: Props) {
                     <p className="font-medium">{event.type}</p>
                     <p className="text-neutral-500 dark:text-neutral-400">{event.description}</p>
                     <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-                      {new Date(event.createdAt).toLocaleString('uz')}
+                      {formatUzDate(event.createdAt, { year: true, time: true })}
                     </p>
                   </div>
                 </div>
@@ -357,6 +450,8 @@ export default function VisaTracker({ applicationId }: Props) {
         </div>
       </CardContent>
 
+      {detailsDialog}
+
       <Dialog open={isEventDialogOpen} onOpenChange={setIsEventDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -364,16 +459,18 @@ export default function VisaTracker({ applicationId }: Props) {
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Hodisa turi</Label>
+              <Label htmlFor="visa-event-type">Hodisa turi</Label>
               <Input
+                id="visa-event-type"
                 value={eventForm.type}
                 onChange={(e) => setEventForm({ ...eventForm, type: e.target.value })}
                 placeholder="Hujjat topshirildi"
               />
             </div>
             <div className="space-y-2">
-              <Label>Tavsif</Label>
+              <Label htmlFor="visa-event-description">Tavsif</Label>
               <Textarea
+                id="visa-event-description"
                 value={eventForm.description}
                 onChange={(e) => setEventForm({ ...eventForm, description: e.target.value })}
                 placeholder="Batafsil ma'lumot"
@@ -387,7 +484,7 @@ export default function VisaTracker({ applicationId }: Props) {
             </Button>
             <Button 
               onClick={handleAddEvent} 
-              disabled={!eventForm.type || !eventForm.description || saving}
+              disabled={!eventForm.type.trim() || !eventForm.description.trim() || saving}
             >
               {saving && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               Qo'shish

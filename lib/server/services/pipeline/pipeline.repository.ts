@@ -1,18 +1,24 @@
+import { AuditAction } from "@/lib/server/audit-logger"
 import { prisma } from "@/lib/server/db"
+import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { STAGE_ORDER_BY } from "@/lib/server/services/stage/stage.repository"
 import {
   PipelineFilters,
   PipelineCreateInput,
   PipelineStageCreateInput,
+  type PipelineEntityType,
   PipelineUpdateMutationData,
   StageCreateInput,
 } from "./pipeline.types"
 
 const INTERNAL_PIPELINE_NAME_PREFIX = "__crmfy_"
 
-export async function findPipelines(filters: PipelineFilters) {
-  const { workspaceId, departmentId, orgUnitId, includeStages = true } = filters
+type DbClient = TransactionClient | typeof prisma
 
-  return prisma.pipeline.findMany({
+export async function findPipelines(filters: PipelineFilters, db: DbClient = prisma) {
+  const { workspaceId, departmentId, orgUnitId } = filters
+
+  return db.pipeline.findMany({
     where: {
       workspaceId,
       deletedAt: null,
@@ -24,14 +30,14 @@ export async function findPipelines(filters: PipelineFilters) {
           ? { OR: [{ departmentId }, { departmentId: null }] }
           : { departmentId: null }),
     },
-    include: includeStages ? { 
-      stages: { 
-        where: { deletedAt: null }, 
-        orderBy: { order: "asc" } 
+    include: {
+      stages: {
+        where: { deletedAt: null },
+        orderBy: STAGE_ORDER_BY
       },
       department: { select: { id: true, name: true, branchId: true } },
       orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
-    } : undefined,
+    },
     orderBy: { createdAt: "asc" },
   })
 }
@@ -42,7 +48,7 @@ export async function findPipelineById(id: string, workspaceId: string, includeS
     include: includeStages ? { 
       stages: { 
         where: { deletedAt: null }, 
-        orderBy: { order: "asc" } 
+        orderBy: STAGE_ORDER_BY 
       },
       department: { select: { id: true, name: true, branchId: true } },
       orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
@@ -50,30 +56,70 @@ export async function findPipelineById(id: string, workspaceId: string, includeS
   })
 }
 
-export async function createPipeline(data: PipelineCreateInput) {
-  return prisma.pipeline.create({
-    data: {
-      workspaceId: data.workspaceId,
-      departmentId: data.departmentId,
-      orgUnitId: data.orgUnitId,
-      name: data.name,
-      ...(data.entityType ? { entityType: data.entityType } : {}),
-    },
-    include: {
-      department: { select: { id: true, name: true, branchId: true } },
-      orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
-      stages: { where: { deletedAt: null }, orderBy: { order: "asc" } },
-    },
+/** Parallel so'rovlar standart voronkalarni ikki marta yaratmasin: tekshirish va yaratish bitta qulf ostida */
+export async function withDefaultPipelinesLock<T>(
+  workspaceId: string,
+  callback: (tx: TransactionClient) => Promise<T>
+): Promise<T> {
+  const lockKey = `default-pipelines:${workspaceId}`
+  return prisma.$transaction(async (tx: TransactionClient) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`
+    return callback(tx)
   })
 }
 
+/**
+ * Bo'limning standart voronkasi avval bo'lganmi: hozir ham bor, o'chirilgan, boshqa bo'limga o'tkazilgan
+ * yoki savatdan butunlay tozalangan (bunda faqat audit yozuvi qoladi). Nomi o'zgartirilgan bo'lsa,
+ * bosqichlaridagi `pipelineName` yoki audit yozuvidagi eski nom bo'yicha taniladi.
+ */
+export async function wasDefaultPipelineCreated(
+  input: {
+    workspaceId: string
+    orgUnitId: string
+    departmentId: string | null
+    name: string
+    entityType: PipelineEntityType
+  },
+  db: DbClient
+): Promise<boolean> {
+  const { workspaceId, orgUnitId, departmentId, name, entityType } = input
+  const pipeline = await db.pipeline.findFirst({
+    where: {
+      workspaceId,
+      OR: [
+        { orgUnitId },
+        ...(departmentId ? [{ departmentId }] : []),
+        { name, entityType },
+        { stages: { some: { pipelineName: name } } },
+      ],
+    },
+    select: { id: true },
+  })
+  if (pipeline) return true
+
+  const auditEntry = await db.auditLog.findFirst({
+    where: {
+      workspaceId,
+      entityType: "pipeline",
+      OR: [
+        { action: AuditAction.DELETE, payload: { path: ["name"], equals: name } },
+        { action: AuditAction.UPDATE, payload: { path: ["old", "name"], equals: name } },
+      ],
+    },
+    select: { id: true },
+  })
+  return Boolean(auditEntry)
+}
+
 export async function createPipelineWithStages(
-  data: PipelineCreateInput, 
-  stages: PipelineStageCreateInput[]
+  data: PipelineCreateInput,
+  stages: PipelineStageCreateInput[],
+  db: DbClient = prisma
 ) {
   const DEFAULT_COLORS = ["#3B82F6", "#10B981", "#F59E0B", "#EF4444", "#8B5CF6", "#EC4899"]
-  
-  return prisma.pipeline.create({
+
+  return db.pipeline.create({
     data: {
       workspaceId: data.workspaceId,
       departmentId: data.departmentId,
@@ -97,7 +143,7 @@ export async function createPipelineWithStages(
     include: {
       department: { select: { id: true, name: true, branchId: true } },
       orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
-      stages: { orderBy: { order: "asc" } },
+      stages: { orderBy: STAGE_ORDER_BY },
     },
   })
 }
@@ -109,7 +155,7 @@ export async function updatePipeline(id: string, workspaceId: string, data: Pipe
     include: {
       department: { select: { id: true, name: true, branchId: true } },
       orgUnit: { select: { id: true, name: true, type: true, parentId: true } },
-      stages: { where: { deletedAt: null }, orderBy: { order: "asc" } },
+      stages: { where: { deletedAt: null }, orderBy: STAGE_ORDER_BY },
     },
   })
 }
@@ -128,10 +174,17 @@ export async function countActiveDealsInPipeline(id: string, workspaceId: string
   })
 }
 
+/** Statusi shu voronkaning bosqich ID'si bo'lgan (o'chirilmagan) lidlar soni */
+export async function countLeadsInStages(workspaceId: string, stageIds: string[]): Promise<number> {
+  return prisma.lead.count({
+    where: { workspaceId, deletedAt: null, status: { in: stageIds } },
+  })
+}
+
 export async function findStagesByPipelineId(pipelineId: string, workspaceId: string) {
   return prisma.stage.findMany({
     where: { pipelineId, workspaceId, deletedAt: null },
-    orderBy: { order: "asc" },
+    orderBy: STAGE_ORDER_BY,
   })
 }
 

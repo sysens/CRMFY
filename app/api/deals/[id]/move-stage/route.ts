@@ -10,7 +10,7 @@ import { ensureStageScope } from "@/lib/server/pipeline-scope"
 
 const moveSchema = z.object({
   stageId: z.string().min(1),
-  boardOrder: z.number().int().min(0).optional(),
+  afterDealId: z.string().min(1).nullable().optional(),
 })
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -32,7 +32,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   const workspaceId = auth.workspace.id
   const existingDeal = await dealService.findById(id, workspaceId)
   if (!existingDeal) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 })
+    return NextResponse.json({ error: "Deal not found" }, { status: 404 })
   }
   if (!(await canAccessEntity(auth, existingDeal, "deals:edit_all"))) {
     return NextResponse.json({ error: "Forbidden: No edit access" }, { status: 403 })
@@ -49,13 +49,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       workspaceId,
       scopedStage.value.id,
       auth.user.id,
-      parsed.data.boardOrder
+      parsed.data.afterDealId
     )
     const result = await serializeDeal(workspaceId, updatedDeal.id)
     return NextResponse.json({ deal: result })
   } catch (error) {
     if (error instanceof Error && error.message === "Deal not found") {
-        return NextResponse.json({ error: "Not found" }, { status: 404 })
+        return NextResponse.json({ error: "Deal not found" }, { status: 404 })
     }
     return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to move stage" }, { status: 400 })
   }

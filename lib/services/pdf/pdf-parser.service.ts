@@ -31,9 +31,9 @@ function extractTextFromPDF(buffer: Buffer): Promise<string> {
               for (const text of page.Texts) {
                 if (text.R) {
                   for (const run of text.R) {
+                    // pdf2json 4 oddiy matn qaytaradi: decodeURIComponent "100%" da xato berardi
                     if (run.T) {
-                      const decoded = decodeURIComponent(run.T);
-                      textParts.push(decoded);
+                      textParts.push(run.T);
                     }
                   }
                 }
@@ -48,8 +48,24 @@ function extractTextFromPDF(buffer: Buffer): Promise<string> {
       }
     });
 
-    pdfParser.parseBuffer(buffer);
+    // pdf2json umumiy xotira havzasidagi kichik Buffer'ni 0-ofsetdan (begona ma'lumotdan) o'qiydi — alohida nusxa beriladi
+    pdfParser.parseBuffer(Buffer.from(new Uint8Array(buffer).buffer));
   });
+}
+
+const PHONE_LABEL = String.raw`(?:Phone|Telefon)(?:\s*1\b)?[:\s)]*`;
+// Turk mobil raqami: +90 (5XX) XXX-XX-XX, 05XX XXX XX XX, 5XXXXXXXXX
+const TR_MOBILE = String.raw`\(?(?:(?:\+|00)?90|0)?[\s()-]*(5\d{2})[\s()-]*(\d{3})[\s-]*(\d{2})[\s-]*(\d{2})(?!\d)`;
+
+function extractPhone(text: string): string | undefined {
+  const labelled = text.match(new RegExp(PHONE_LABEL + TR_MOBILE, 'i'));
+  if (labelled) return labelled.slice(1).join('');
+
+  const labelledDigits = text.match(new RegExp(String.raw`${PHONE_LABEL}\+?(\d{10,15})(?!\d)`, 'i'));
+  if (labelledDigits) return labelledDigits[1].replace(/^0+/, '');
+
+  // Yorliqsiz faqat mobil raqam olinadi: 99 bilan boshlanadigan 11 xonali raqam — chet ellik ID'si
+  return text.match(new RegExp(String.raw`(?<![\w-])` + TR_MOBILE))?.slice(1).join('');
 }
 
 @injectable()
@@ -87,12 +103,9 @@ export class PDFParserService {
       }
 
       // 3. Phone 1 (5000000001)
-      const phoneMatch = normalizedText.match(/Phone\s*1[:\s)]*(\d{10,11})/i) ||
-                        normalizedText.match(/Telefon\s*1[:\s)]*(\d{10,11})/i) ||
-                        normalizedText.match(/Telefon[:\s)]*(\d{10,11})/i) ||
-                        normalizedText.match(/(\d{10,11})/);
-      if (phoneMatch) {
-        result.phone = phoneMatch[1].replace(/^0/, '');
+      const phone = extractPhone(normalizedText);
+      if (phone) {
+        result.phone = phone;
       }
 
       // 4. E-mail / E Posta
@@ -124,10 +137,8 @@ export class PDFParserService {
 
       return result;
     } catch (error) {
-      logger.error({ error }, 'PDF parse error');
-      Sentry.captureException(error, {
-        tags: { service: 'pdf-parser' }
-      });
+      // Shikastlangan fayl foydalanuvchining xatosi: u tushunarli javob oladi, egaga ogohlantirish kerak emas
+      logger.warn({ err: error }, 'PDF parse error');
       throw error;
     }
   }
@@ -139,15 +150,15 @@ export class PDFParserService {
     const errors: string[] = [];
 
     if (!data.registrationNumber) {
-      errors.push('Registration Number topilmadi');
+      errors.push("PDF'da ro'yxat raqami topilmadi");
     }
 
     if (!data.documentNumber) {
-      errors.push('Document Number topilmadi');
+      errors.push('hujjat raqami topilmadi');
     }
 
     if (!data.phone && !data.email) {
-      errors.push('Phone yoki Email kamida bittasi topilishi kerak');
+      errors.push('telefon ham, email ham topilmadi');
     }
 
     return {

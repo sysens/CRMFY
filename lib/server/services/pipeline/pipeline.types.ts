@@ -34,7 +34,6 @@ export interface PipelineFilters {
   workspaceId: string
   departmentId?: string | null
   orgUnitId?: string | null
-  includeStages?: boolean
 }
 
 export interface PipelineCreateInput {
@@ -43,6 +42,12 @@ export interface PipelineCreateInput {
   orgUnitId?: string | null
   name: string
   entityType?: PipelineEntityType
+}
+
+export interface PipelineCreator {
+  creatorId: string
+  creatorName: string | null
+  workspaceName: string
 }
 
 export interface PipelineUpdateInput {

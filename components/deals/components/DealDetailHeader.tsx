@@ -41,7 +41,7 @@ export function DealDetailHeader({
   return (
     <div className="border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-5 py-4">
       <div className="flex items-start gap-3">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <DollarSign size={20} aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1 space-y-2">
@@ -74,7 +74,7 @@ export function DealDetailHeader({
                   size="icon"
                   onClick={isEditing ? onSave : onToggleEdit}
                   disabled={saving}
-                  className="h-8 w-8 shrink-0 rounded-full text-neutral-500 dark:text-neutral-400 hover:text-orange-500 disabled:opacity-50"
+                  className="h-8 w-8 shrink-0 rounded-full text-neutral-500 dark:text-neutral-400 hover:text-primary disabled:opacity-50"
                   aria-label={isEditing ? 'Saqlash' : 'Tahrirlash'}
                 >
                   {isEditing && saving ? (

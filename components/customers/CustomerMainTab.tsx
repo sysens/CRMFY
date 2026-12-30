@@ -3,6 +3,8 @@
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useWorkspaceSettings } from "@/lib/client/hooks/use-workspace-settings"
+import { formatCurrencyValue } from "@/lib/currency"
+import { formatUzDate } from "@/lib/shared/uz-date"
 import type {
   CustomerProfile,
   CustomerProfileApplication,
@@ -22,19 +24,11 @@ function text(value: string | number | null | undefined): string {
 
 function formatDate(value: string | null): string {
   if (!value) return "—"
-  return new Intl.DateTimeFormat("uz-UZ", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(new Date(value))
+  return formatUzDate(value, { year: true })
 }
 
 function formatMoney(cents: number, currency: string): string {
-  return new Intl.NumberFormat("uz-UZ", {
-    style: "currency",
-    currency,
-    maximumFractionDigits: 0,
-  }).format(cents / 100)
+  return formatCurrencyValue(cents / 100, currency, { maximumFractionDigits: 0 })
 }
 
 function refName(ref: CustomerProfileNamedRef | null): string {
@@ -77,7 +71,7 @@ function TimelineRow({
 function customFieldRows(fields: CustomerProfileCustomField[]) {
   return fields.map((field) => ({
     label: field.label,
-    value: text(field.value),
+    value: field.type === "date" && /^\d{4}-\d{2}-\d{2}$/.test(field.value ?? "") ? formatDate(field.value) : text(field.value),
   }))
 }
 
@@ -118,6 +112,8 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
   ]
 
   const customRows = customFieldRows(profile.customFields)
+  // `files` ichida fayli bor CRM hujjatlari ham bor — ular `documents`da allaqachon sanalgan
+  const uploadedFilesCount = profile.files.filter((file) => file.sourceType !== "document").length
 
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
@@ -145,7 +141,7 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
         {customRows.length ? (
           <Card className="rounded-xl border-border bg-neutral-50 shadow-sm dark:bg-neutral-900">
             <CardHeader>
-              <CardTitle className="text-base">Custom fieldlar</CardTitle>
+              <CardTitle className="text-base">Maxsus maydonlar</CardTitle>
             </CardHeader>
             <CardContent>
               <InfoGrid rows={customRows} />
@@ -163,9 +159,9 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
             <InfoGrid
               rows={[
                 { label: "Lidlar", value: String(profile.stats.leads) },
-                { label: "Deal", value: String(profile.stats.deals) },
+                { label: "Bitimlar", value: String(profile.stats.deals) },
                 ...(educationEnabled ? [{ label: "Arizalar", value: String(profile.stats.applications) }] : []),
-                { label: "Hujjatlar", value: String(profile.stats.documents + profile.stats.files) },
+                { label: "Hujjatlar", value: String(profile.stats.documents + uploadedFilesCount) },
               ]}
             />
           </CardContent>
@@ -177,13 +173,13 @@ export function CustomerMainTab({ profile }: { profile: CustomerProfile }) {
           </CardHeader>
           <CardContent className="space-y-2">
             {profile.deals.slice(0, 4).map((deal) => (
-              <TimelineRow key={deal.id} title={dealTitle(deal)} meta={deal.pipeline.name || "Pipeline"} badge={deal.stage.name || "Bosqich"} />
+              <TimelineRow key={deal.id} title={dealTitle(deal)} meta={deal.pipeline.name || "Voronka"} badge={deal.stage.name || "Bosqich"} />
             ))}
             {visibleApplications.slice(0, 4).map((application) => (
-              <TimelineRow key={application.id} title={applicationTitle(application)} meta={formatDate(application.createdAt)} badge={application.status} />
+              <TimelineRow key={application.id} title={applicationTitle(application)} meta={formatDate(application.createdAt)} badge={application.statusLabel} />
             ))}
             {profile.leads.slice(0, 4).map((lead) => (
-              <TimelineRow key={lead.id} title={leadTitle(lead)} meta={formatDate(lead.createdAt)} badge={lead.status} />
+              <TimelineRow key={lead.id} title={leadTitle(lead)} meta={formatDate(lead.createdAt)} badge={lead.statusLabel} />
             ))}
             {!profile.deals.length && !visibleApplications.length && !profile.leads.length ? (
               <div className="rounded-md border border-dashed border-border px-3 py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">

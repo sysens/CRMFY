@@ -9,11 +9,15 @@ import { useCallback, useRef, useState } from 'react'
 import type { Task } from '../types'
 import { logger } from '@/lib/utils/logger'
 import { fetchWithTimeout } from '@/lib/utils/fetchWithTimeout'
+import { resolveErrorToastMessage } from '@/lib/client/error-handling'
 import { DONE_TASKS_LIMIT, NETWORK_TIMEOUT_MS } from '../constants'
+
+const LOAD_ERROR = 'Bajarilgan vazifalarni yuklashda xatolik'
 
 interface UseDoneTasksReturn {
   doneTasks: Task[]
   loadingDone: boolean
+  doneError: string | null
   hasMoreDone: boolean
   loadDoneTasks: () => Promise<void>
   loadMoreDoneTasks: () => Promise<void>
@@ -23,6 +27,7 @@ export function useDoneTasks(tzOffsetMinutes: number): UseDoneTasksReturn {
   const [doneTasks, setDoneTasks] = useState<Task[]>([])
   const [loadingDone, setLoadingDone] = useState(false)
   const [hasMoreDone, setHasMoreDone] = useState(false)
+  const [doneError, setDoneError] = useState<string | null>(null)
   const requestIdRef = useRef(0)
 
   const fetchPage = useCallback(async (offset: number) => {
@@ -43,6 +48,7 @@ export function useDoneTasks(tzOffsetMinutes: number): UseDoneTasksReturn {
   const loadDoneTasks = useCallback(async () => {
     const requestId = ++requestIdRef.current
     setLoadingDone(true)
+    setDoneError(null)
 
     try {
       const data = await fetchPage(0)
@@ -51,9 +57,8 @@ export function useDoneTasks(tzOffsetMinutes: number): UseDoneTasksReturn {
       setHasMoreDone(Boolean(data.hasMore))
     } catch (err) {
       if (requestId !== requestIdRef.current) return
-      logger.error('Bajarilgan vazifalarni yuklashda xatolik', err, { tzOffsetMinutes })
-      setDoneTasks([])
-      setHasMoreDone(false)
+      logger.error(LOAD_ERROR, err, { tzOffsetMinutes })
+      setDoneError(resolveErrorToastMessage(err, LOAD_ERROR))
     } finally {
       if (requestId === requestIdRef.current) setLoadingDone(false)
     }
@@ -62,6 +67,7 @@ export function useDoneTasks(tzOffsetMinutes: number): UseDoneTasksReturn {
   const loadMoreDoneTasks = useCallback(async () => {
     const requestId = ++requestIdRef.current
     setLoadingDone(true)
+    setDoneError(null)
 
     try {
       const data = await fetchPage(doneTasks.length)
@@ -74,6 +80,7 @@ export function useDoneTasks(tzOffsetMinutes: number): UseDoneTasksReturn {
     } catch (err) {
       if (requestId !== requestIdRef.current) return
       logger.error("Bajarilgan vazifalarni qo'shimcha yuklashda xatolik", err, { offset: doneTasks.length })
+      setDoneError(resolveErrorToastMessage(err, LOAD_ERROR))
     } finally {
       if (requestId === requestIdRef.current) setLoadingDone(false)
     }
@@ -82,6 +89,7 @@ export function useDoneTasks(tzOffsetMinutes: number): UseDoneTasksReturn {
   return {
     doneTasks,
     loadingDone,
+    doneError,
     hasMoreDone,
     loadDoneTasks,
     loadMoreDoneTasks,

@@ -92,9 +92,7 @@ export function sanitizeText(text: string): string {
     .replace(/\//g, '&#x2F;')
 }
 
-// eslint-disable-next-line no-control-regex
 const CONTROL_CHARS_PATTERN = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
-// eslint-disable-next-line no-control-regex
 const SINGLE_LINE_BREAKS_PATTERN = /[\r\n\t\u2028\u2029]+/g
 
 /**
@@ -221,8 +219,9 @@ export function isValidUuid(value: string): boolean {
  * Sanitize search query to prevent injection attacks
  */
 // Unicode harflar (kirill, turk, o'zbek ʻ/ʼ) ham qidiruvda qolishi kerak — `\w` faqat ASCII.
+// \u2018/\u2019/` — telefon klaviaturasi "O‘tkir" kabi ismlarda qo'yadigan apostroflar.
 // RegExp konstruktori: tsconfig target ES2017 literal `\p{..}` ni rad etmasligi uchun.
-const SEARCH_QUERY_DISALLOWED_PATTERN = new RegExp("[^\\p{L}\\p{M}\\p{N}_\\s@.+'-]", "gu")
+const SEARCH_QUERY_DISALLOWED_PATTERN = new RegExp("[^\\p{L}\\p{M}\\p{N}_\\s@.+'`\u2018\u2019-]", "gu")
 
 export function sanitizeSearchQuery(query: string, maxLength = 100): string {
   return query

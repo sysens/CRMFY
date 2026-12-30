@@ -4,8 +4,7 @@ import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
 import { GetMeData } from '../utils/types'
-import { handleSessionTerminated } from '../utils/session-handler'
-import { prisma } from '../config'
+import { terminateSessionOnAuthError } from '../utils/session-handler'
 import type { Redis } from 'ioredis'
 
 const CLIENT_LOOKUP_RETRY_DELAYS_MS = [100, 150, 250, 500, 1000]
@@ -69,27 +68,9 @@ export async function handleGetMe(publisher: Redis | null, data: GetMeData) {
       logger.error(logMessage)
     }
     
-    // Handle AUTH_KEY_DUPLICATED error - session is being used elsewhere
-    if (errMsg.includes('AUTH_KEY_DUPLICATED') || errMsg.includes('AUTH_KEY_UNREGISTERED') || errMsg.includes('SESSION_REVOKED')) {
-      logger.warn(`[getMe] Session muammosi aniqlandi, session o'chirilmoqda: ${channelAccountId}`)
-      
-      // Get workspaceId from database
-      const channelAccount = await prisma.channelAccount.findUnique({
-        where: { id: channelAccountId },
-        select: { workspaceId: true },
-      }).catch(() => null)
-      
-      if (channelAccount) {
-        // Notify system about terminated session
-        await handleSessionTerminated({
-          channelAccountId,
-          workspaceId: channelAccount.workspaceId,
-          reason: 'auth_key_duplicated',
-          publisher,
-        })
-      }
-    }
-    
+    // The CRM health check asks through here too, so this also announces what it finds.
+    await terminateSessionOnAuthError(channelAccountId, error, publisher)
+
     await safeRedisPublish(
       publisher,
       telegramChannels.userInfo,

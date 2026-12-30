@@ -6,6 +6,9 @@ Har bir so'rov `Authorization: Bearer $CRON_SECRET` bilan yuboriladi
 (`lib/server/cron-auth.ts`). Jadval workspace'ga bog'liq emas — har bir route
 o'zi barcha workspace'larni qayta ishlaydi.
 
+Bitta kompyuterda `bun run local` / `bun run dev` shu runner'ni o'zi ishga tushiradi
+(`CRON_TARGET_URL` avtomatik `http://127.0.0.1:3000` bo'ladi); `.env` da `CRON_SECRET` bo'lishi kifoya.
+
 > **Talab:** `proxy.ts` `/api/cron/*` ni session'siz o'tkazishi kerak (auth route ichida
 > `verifyCronAuth` bilan tekshiriladi). Aks holda runner `401` oladi va logda
 > `hint` bilan ko'rsatadi.
@@ -15,11 +18,11 @@ o'zi barcha workspace'larni qayta ishlaydi.
 | Job | Route | Jadval | Izoh |
 |-----|-------|--------|------|
 | `sla-check` | `/api/cron/sla-check` | `* * * * *` | har daqiqa |
-| `task-reminders` | `/api/cron/task-reminders` | `* * * * *` | har daqiqa; worker ham ishlatadi, eslatmalar `dedupeKey` bilan takrorlanmaydi |
+| `task-reminders` | `/api/cron/task-reminders` | `* * * * *` | har daqiqa; worker ham ishlatadi, eslatmalar `dedupeKey` bilan takrorlanmaydi; tugashiga 3 kun qolgan ariza muddatlari uchun `deadline.approaching` eventini ham chiqaradi |
 | `process-queues` | `/api/cron/process-queues` | `* * * * *` | worker ishlamay qolsa fallback; route `maxDuration=240s` |
 | `check-stale-leads` | `/api/cron/check-stale-leads` | `0 * * * *` | har soat |
 | `cleanup` | `/api/cron/cleanup` | `0 3 * * *` | **opt-in** (`CRON_ENABLE_CLEANUP=true`) |
-| `weekly-reports` | `/api/cron/weekly-reports` | `0 8 * * 1` | dushanba 08:00 |
+| `weekly-reports` | `/api/cron/weekly-reports` | `0 8-12 * * 1` | dushanba 08:00; 12:00 gacha har soat faqat xat yetib bormagan administratorlarga qayta yuboriladi |
 
 `cleanup` — xavfsiz retention: muddati o'tgan sessiya/tokenlar, 30+ kunlik PROCESSED outbox
 eventlari, 90+ kunlik o'qilgan bildirishnomalar va eski webhook loglarini partiyalab o'chiradi.

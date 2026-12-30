@@ -135,19 +135,87 @@ describe("LeadService.getKanbanData", () => {
     expect(data.statuses[0]).toMatchObject({ total: 3, hasMore: true, nextCursor: "b" })
   })
 
-  it("CONVERTED ustuni so'ralmaydi va isConversion belgilanadi", async () => {
+  it("CONVERTED ustuni kartalari so'ralmaydi, lekin soni haqiqiy va isConversion belgilanadi", async () => {
     listLeadStagesMock.mockResolvedValue([
       { id: "NEW", name: "Yangi lid", color: "#3b82f6", order: 1, isCustom: false },
       { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6", order: 3, isCustom: false },
     ])
     pipelineHasActiveDealsMock.mockResolvedValue(false)
     findKanbanColumnLeadsMock.mockResolvedValue([])
-    countKanbanColumnLeadsMock.mockResolvedValue(0)
+    countKanbanColumnLeadsMock.mockImplementation(async (query) => (query.includeConverted ? 7 : 0))
 
     const { LeadService } = await import("@/lib/server/services/lead.service")
     const data = await new LeadService().getKanbanData("ws_1", undefined, "pipeline_1")
 
     expect(findKanbanColumnLeadsMock).toHaveBeenCalledTimes(1)
-    expect(data.statuses.find((status) => status.id === "CONVERTED")).toMatchObject({ isConversion: true, total: 0 })
+    expect(data.statuses.find((status) => status.id === "CONVERTED")).toMatchObject({
+      isConversion: true,
+      total: 7,
+      hasMore: false,
+    })
+  })
+
+  it("standart ustun o'chirilsa eski statusli lidlar yo'qolmaydi va konvertatsiya ustuniga tushmaydi", async () => {
+    const stage = (id: string, name: string, order: number, isConversion = false) => ({
+      id,
+      name,
+      color: "#000000",
+      order,
+      isCustom: true,
+      isConversion,
+    })
+    const stageNew = stage("stage_new", "Yangi lid", 1)
+    const stageContacted = stage("stage_contacted", "Aloqa qilindi", 2)
+    const stageWon = stage("stage_won", "Bitimga o'tdi", 3, true)
+    const stageJunk = stage("stage_junk", "Keraksiz", 4)
+    pipelineHasActiveDealsMock.mockResolvedValue(false)
+    findKanbanColumnLeadsMock.mockResolvedValue([])
+
+    const { LeadService } = await import("@/lib/server/services/lead.service")
+    const statusKeysAfterDelete = async (stages: unknown[]) => {
+      findKanbanColumnLeadsMock.mockClear()
+      listLeadStagesMock.mockResolvedValue(stages)
+      await new LeadService().getKanbanData("ws_1", undefined, "pipeline_call_center")
+      return Object.fromEntries(
+        findKanbanColumnLeadsMock.mock.calls.map(([query]) => [query.columnId, query.statusKeys])
+      )
+    }
+
+    expect(await statusKeysAfterDelete([stageNew, stageContacted, stageWon])).toEqual({
+      stage_new: ["stage_new", "NEW", "JUNK"],
+      stage_contacted: ["stage_contacted", "CONTACTED"],
+      stage_won: ["stage_won", "CONVERTED"],
+    })
+    expect(await statusKeysAfterDelete([stageNew, stageWon, stageJunk])).toEqual({
+      stage_new: ["stage_new", "NEW", "CONTACTED"],
+      stage_won: ["stage_won", "CONVERTED"],
+      stage_junk: ["stage_junk", "JUNK"],
+    })
+
+    // Keraksiz lid ochiq "O'ylab ko'radi" ustuniga emas, "yo'qotildi" turidagi yoki nomi mos ustunga tushadi
+    const stageThinking = stage("stage_thinking", "O'ylab ko'radi", 3)
+    const stageClosed = { ...stage("stage_closed", "Yopildi", 5), isLost: true }
+    expect(await statusKeysAfterDelete([stageNew, stageContacted, stageThinking, stageWon, stageClosed])).toMatchObject({
+      stage_thinking: ["stage_thinking"],
+      stage_closed: ["stage_closed", "JUNK"],
+    })
+    expect(await statusKeysAfterDelete([stageNew, stageContacted, stageThinking, stageWon, stageJunk])).toMatchObject({
+      stage_thinking: ["stage_thinking"],
+      stage_junk: ["stage_junk", "JUNK"],
+    })
+  })
+
+  it("won turidagi maxsus ustun konvertatsiya ustuni, lekin undagi lidlar ko'rinadi", async () => {
+    listLeadStagesMock.mockResolvedValue([
+      { id: "stage_won", name: "Bitimga o'tdi", color: "#10b981", order: 3, isCustom: true, isConversion: true },
+    ])
+    pipelineHasActiveDealsMock.mockResolvedValue(false)
+    findKanbanColumnLeadsMock.mockResolvedValue([makeLead({ status: "stage_won" })])
+
+    const { LeadService } = await import("@/lib/server/services/lead.service")
+    const data = await new LeadService().getKanbanData("ws_1", undefined, "pipeline_call_center")
+
+    expect(data.statuses[0]).toMatchObject({ id: "stage_won", isConversion: true })
+    expect(data.leads).toHaveLength(1)
   })
 })

@@ -38,5 +38,6 @@ export interface LeadSourceWithCounts extends LeadSourceRecord {
   _count?: {
     contacts: number
     deals: number
+    leads: number
   }
 }

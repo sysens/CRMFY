@@ -9,19 +9,25 @@ import { NextResponse } from 'next/server';
 import { withAuth } from '@/lib/server/api-handler';
 import { container } from '@/lib/server/di/container';
 import { PDFParserService } from '@/lib/services/pdf/pdf-parser.service';
-import { RandevuService, type RandevuCheckData } from '@/lib/services/randevu/randevu.service';
+import { RandevuService, formatRandevuPhone, type RandevuCheckData } from '@/lib/services/randevu/randevu.service';
 import { RandevuRepository } from '@/lib/server/repositories/randevu.repository';
+import { hasAnyResourceActionForAuth } from '@/lib/server/permissions';
 import { rateLimit, getIP } from '@/lib/server/rate-limit';
+import { forbidden } from '@/lib/server/responses';
 import { scanFile } from '@/lib/server/scanner';
 import { logger } from '@/lib/server/logger';
 import { readUploadedFileToBuffer } from '@/lib/server/upload/read-uploaded-file';
-import { RANDEVU_CONFIG } from '@/lib/services/randevu/constants';
+import { RANDEVU_CONFIG, RANDEVU_MESSAGES, RANDEVU_PERMISSIONS } from '@/lib/services/randevu/constants';
 
 const MAX_FILE_SIZE = RANDEVU_CONFIG.MAX_FILE_SIZE;
 
 export const runtime = 'nodejs';
 
 export const POST = withAuth(async (req, auth) => {
+  if (!(await hasAnyResourceActionForAuth(auth, RANDEVU_PERMISSIONS))) {
+    return forbidden('Missing permission: applications:view');
+  }
+
   const ip = getIP(req);
   const limiter = await rateLimit({
     key: `randevu-check:${auth.user.id}:${ip}`,
@@ -34,6 +40,11 @@ export const POST = withAuth(async (req, auth) => {
       { error: `Juda ko'p urinish. ${limiter.reset} soniyadan keyin qayta urinib ko'ring.` },
       { status: 429 }
     );
+  }
+
+  // Bundan katta so'rovni Next qirqib qo'yadi va forma o'qilmaydi; 1 MB — fayl atrofidagi forma uchun
+  if (Number(req.headers.get('content-length')) > MAX_FILE_SIZE + 1024 * 1024) {
+    return NextResponse.json({ error: RANDEVU_MESSAGES.FILE_TOO_LARGE }, { status: 400 });
   }
 
   try {
@@ -69,7 +80,13 @@ export const POST = withAuth(async (req, auth) => {
 
     // PDF'dan ma'lumot extract qilish
     const pdfParser = container.resolve(PDFParserService);
-    const extractedData = await pdfParser.extractTurkeyApplicationData(buffer);
+    const extractedData = await pdfParser.extractTurkeyApplicationData(buffer).catch((error: unknown) => {
+      logger.warn({ err: error }, 'Randevu PDF could not be read');
+      return null;
+    });
+    if (!extractedData) {
+      return NextResponse.json({ error: RANDEVU_MESSAGES.UNREADABLE_PDF }, { status: 400 });
+    }
 
     // Validation
     const validation = pdfParser.validateTurkeyApplicationData(extractedData);
@@ -101,8 +118,10 @@ export const POST = withAuth(async (req, auth) => {
 
     if (checkType === 'phone') {
       // Telefon raqamini formatlash: 5000000001 -> (500) 000-00-01
-      const phone = extractedData.phone!;
-      const formatted = `(${phone.substring(0, 3)}) ${phone.substring(3, 6)}-${phone.substring(6, 8)}-${phone.substring(8)}`;
+      const formatted = formatRandevuPhone(extractedData.phone!);
+      if (!formatted) {
+        return NextResponse.json({ error: RANDEVU_MESSAGES.INVALID_PHONE }, { status: 400 });
+      }
       checkData.cepTelefonu = formatted;
     } else {
       checkData.eposta = extractedData.email!;
@@ -119,7 +138,7 @@ export const POST = withAuth(async (req, auth) => {
 
     // Randevu holatini tekshirish (caching bilan)
     const randevuService = container.resolve(RandevuService);
-    const result = await randevuService.checkStatus(checkData, auth.user.id);
+    const result = await randevuService.checkStatus(checkData);
 
     logger.info({
       success: result.success,
@@ -148,7 +167,7 @@ export const POST = withAuth(async (req, auth) => {
         });
       } catch (dbError) {
         // Database xatosi check'ni to'xtatmasin
-        logger.error({ error: dbError }, 'Failed to save randevu check to database');
+        logger.error({ err: dbError }, 'Failed to save randevu check to database');
       }
     }
 
@@ -172,7 +191,6 @@ export const POST = withAuth(async (req, auth) => {
     });
   } catch (error: unknown) {
     logger.error({ err: error }, 'Randevu check error');
-    const errorMessage = error instanceof Error ? error.message : 'Xatolik yuz berdi';
-    return NextResponse.json({ error: errorMessage }, { status: 500 });
+    return NextResponse.json({ error: RANDEVU_MESSAGES.CHECK_FAILED }, { status: 500 });
   }
 }, { requiredModule: "tr_residence" });

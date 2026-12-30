@@ -68,6 +68,8 @@ export type SipWebhookPayload = {
   accountId: string
   eventId: string
   type: SipWebhookEventType
+  /** "answered"/"completed" yo'nalishni bildirmaydi; berilmasa type'dan olinadi */
+  direction?: "in" | "out"
   externalCallId: string
   phoneNumber: string
   dealId?: string

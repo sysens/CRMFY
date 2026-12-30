@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { prisma, getCircuitBreakerStatus, getPoolConfig } from "@/lib/server/db"
-import { redis } from "@/lib/server/redis"
+import { healthCheck as isRedisReachable, redis } from "@/lib/server/redis"
 import { getAuth } from "@/lib/server/auth"
 
 export const dynamic = "force-dynamic"
 
 export async function GET(request: NextRequest) {
-  const auth = await getAuth(request, { applyWorkspaceScope: false })
+  const auth = await getAuth(request)
   if (!auth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -26,6 +26,7 @@ export async function GET(request: NextRequest) {
     taskCount,
     activeSessionCount,
     cacheStats,
+    cacheConnected,
   ] = await Promise.all([
     prisma.$queryRaw<[{ version: string }]>`SELECT version()`,
     prisma.user.count(),
@@ -35,6 +36,7 @@ export async function GET(request: NextRequest) {
     prisma.task.count({ where: { deletedAt: null } }),
     prisma.session.count({ where: { expiresAt: { gt: new Date() } } }),
     redis.get('cache:global:stats').catch(() => null),
+    isRedisReachable(),
   ])
 
   const memoryUsage = process.memoryUsage()
@@ -57,7 +59,7 @@ export async function GET(request: NextRequest) {
       },
     },
     database: {
-      version: (dbStats as Array<{version: string}>)[0]?.version?.split(' ')[0] || 'unknown',
+      version: (dbStats as Array<{version: string}>)[0]?.version?.split(' ').slice(0, 2).join(' ') || 'unknown',
       pool: poolConfig,
       circuitBreaker,
       counts: {
@@ -70,8 +72,8 @@ export async function GET(request: NextRequest) {
       },
     },
     cache: {
-      connected: true,
-      stats: cacheStats ? JSON.parse(cacheStats as string) : null,
+      connected: cacheConnected,
+      stats: cacheStats ?? null,
     },
   })
 }

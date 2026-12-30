@@ -1,5 +1,7 @@
 "use client"
 
+import useSWR from "swr"
+import { api } from "@/lib/client/api"
 import { AutomationBuilderDialog } from "./automation/AutomationBuilderDialog"
 import type { AutomationEntityType } from "./automation/automationEntityContext"
 import type { AutomationStage } from "./automation/types"
@@ -24,6 +26,13 @@ export function StageAutomationModal({
   stages,
   entityType = "deal",
 }: StageAutomationModalProps) {
+  // Board ham shu kalitdan foydalanadi: ruxsatlar odatda keshda tayyor bo'ladi.
+  const { data } = useSWR(
+    "/api/me/permissions",
+    (url: string) => api.request<{ permissions?: Record<string, Record<string, boolean>> }>(url),
+    { revalidateOnFocus: false }
+  )
+  const permissions = data?.permissions?.automations
   return (
     <AutomationBuilderDialog
       open={isOpen}
@@ -32,6 +41,9 @@ export function StageAutomationModal({
       stages={stages}
       initialStageId={stageId}
       entityType={entityType}
+      canCreate={!!permissions?.create}
+      canEdit={!!permissions?.edit}
+      canDelete={!!permissions?.delete}
       onOpenChange={(open) => {
         if (!open) onClose()
       }}

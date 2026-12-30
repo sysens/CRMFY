@@ -20,11 +20,13 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Loader2, Plus, RefreshCw, Save, Trash } from 'lucide-react'
 
+import { generateCustomFieldKey } from '@/lib/client/custom-fields'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -106,7 +108,6 @@ type NewFieldState = {
 type EditState = {
   label: string
   required: boolean
-  order: number
   options: string
   serviceTypeId: string
 }
@@ -114,7 +115,6 @@ type EditState = {
 interface CustomFieldUpdatePayload {
   label?: string
   required?: boolean
-  order?: number
   options?: string[]
   serviceTypeId?: string
 }
@@ -128,16 +128,6 @@ const defaultNewField = (serviceTypeId = ''): NewFieldState => ({
   order: 0,
   options: '',
 })
-
-function generateKey(label: string) {
-  return label
-    .trim()
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^\w\s-]/g, '')
-    .replace(/[\s-]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-}
 
 function parseOptions(value: string) {
   return Array.from(
@@ -154,7 +144,6 @@ function buildEditState(definition: CustomFieldDefinition): EditState {
   return {
     label: definition.label,
     required: definition.required,
-    order: definition.order,
     options: Array.isArray(definition.optionsJson) ? definition.optionsJson.join(', ') : '',
     serviceTypeId: definition.serviceType.id,
   }
@@ -216,6 +205,7 @@ function buildGroupTitle(definition: CustomFieldDefinition): string {
 }
 
 const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) => {
+  const { confirmAsync } = useConfirmDialog()
   const { isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings()
   const educationEnabled = isWorkspaceModuleEnabled('education')
   // "Universitet" obyekt turi faqat Ta'lim moduli yoqilganda ko'rsatiladi (ma'lumotlar o'chirilmaydi)
@@ -238,6 +228,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
   const [newServiceTypeName, setNewServiceTypeName] = useState('')
   const [creatingField, setCreatingField] = useState(false)
   const [creatingServiceType, setCreatingServiceType] = useState(false)
+  // Faqat foydalanuvchi o'zgartirgan qatorlar — ro'yxat yangilanganda qolgan qoralamalar yo'qolmaydi
   const [edits, setEdits] = useState<Record<string, EditState>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -413,16 +404,6 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
           : definition
       )
     )
-    setEdits((current) => {
-      const next = { ...current }
-      for (const definition of reorderedGroup) {
-        next[definition.id] = {
-          ...(next[definition.id] ?? buildEditState(definition)),
-          order: definition.order,
-        }
-      }
-      return next
-    })
 
     await persistGroupOrder(activeGroupKey, reorderedGroup)
   }
@@ -443,10 +424,10 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
       ])
 
       if (!definitionsRes.ok) {
-        throw new Error(definitionsBody.error || `Error ${definitionsRes.status}`)
+        throw new Error(definitionsBody.error || "Qo'shimcha maydonlarni yuklashda xatolik")
       }
       if (!serviceTypesRes.ok) {
-        throw new Error(serviceTypesBody.error || `Error ${serviceTypesRes.status}`)
+        throw new Error(serviceTypesBody.error || "Xizmat yo'nalishlarini yuklashda xatolik")
       }
 
       const nextDefinitions = Array.isArray(definitionsBody.definitions)
@@ -458,12 +439,6 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
 
       setDefinitions(nextDefinitions)
       setServiceTypes(nextServiceTypes)
-
-      setEdits(
-        Object.fromEntries(
-          nextDefinitions.map((definition: CustomFieldDefinition) => [definition.id, buildEditState(definition)])
-        )
-      )
 
       setNewField((current) => {
         const fallbackServiceTypeId = nextServiceTypes[0]?.id ?? ''
@@ -513,7 +488,10 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
       setNewServiceTypeName('')
       await loadData()
       if (body.serviceType?.id) {
-        setNewField((current) => ({ ...current, serviceTypeId: body.serviceType.id }))
+        // "Universitet" turiga faqat o'z yo'nalishi mos keladi
+        setNewField((current) =>
+          current.entityType === 'university' ? current : { ...current, serviceTypeId: body.serviceType.id }
+        )
         setFilterServiceTypeId(body.serviceType.id)
       }
     } catch (createError) {
@@ -528,9 +506,13 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
   }
 
   const handleCreateField = async () => {
-    const key = generateKey(newField.label)
-    if (!key || !newField.label.trim() || !newField.serviceTypeId) {
+    const key = generateCustomFieldKey(newField.label)
+    if (!newField.label.trim() || !newField.serviceTypeId) {
       setError("Xizmat yo'nalishi va maydon nomini kiriting")
+      return
+    }
+    if (!key) {
+      setError("Maydon nomida kamida bitta harf yoki raqam bo'lishi kerak")
       return
     }
 
@@ -596,7 +578,6 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
     const payload: CustomFieldUpdatePayload = {}
     if (draft.label.trim() !== definition.label) payload.label = draft.label.trim()
     if (draft.required !== definition.required) payload.required = draft.required
-    if (draft.order !== definition.order) payload.order = draft.order
     if (draft.serviceTypeId !== definition.serviceType.id) payload.serviceTypeId = draft.serviceTypeId
 
     if (definition.type === 'single_select' || definition.type === 'multi_select') {
@@ -620,6 +601,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
         throw new Error(body.error || "Maydonni yangilab bo'lmadi")
       }
       await loadData()
+      setEdits(({ [definition.id]: _saved, ...rest }) => rest)
     } catch (updateError) {
       setError(
         updateError instanceof Error
@@ -631,11 +613,20 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
     }
   }
 
-  const handleDeleteField = async (definitionId: string) => {
-    setDeletingId(definitionId)
+  const handleDeleteField = async (definition: CustomFieldDefinition) => {
+    const confirmed = await confirmAsync({
+      title: "Maydonni o'chirish",
+      message: `"${definition.label}" maydoni va unda saqlangan barcha qiymatlar butunlay o'chiriladi. Buni ortga qaytarib bo'lmaydi.`,
+      confirmLabel: "O'chirish",
+      cancelLabel: 'Bekor qilish',
+      variant: 'destructive',
+    })
+    if (!confirmed) return
+
+    setDeletingId(definition.id)
     setError(null)
     try {
-      const response = await fetchWithCsrf(`/api/custom-fields/definitions/${definitionId}`, {
+      const response = await fetchWithCsrf(`/api/custom-fields/definitions/${definition.id}`, {
         method: 'DELETE',
       })
       const body = await response.json().catch(() => ({}))
@@ -663,7 +654,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             Xizmat yo'nalishi va obyekt turiga qarab maxsus maydonlarni boshqaring.
           </CardDescription>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select
             value={filterServiceTypeId}
             onValueChange={(value) => setFilterServiceTypeId(value as 'all' | string)}
@@ -682,7 +673,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
           </Select>
 
           <Select value={filterEntity} onValueChange={(value) => setFilterEntity(value as 'all' | EntityType)}>
-            <SelectTrigger className="h-9 w-[160px]">
+            <SelectTrigger className="h-9 w-44">
               <SelectValue placeholder="Barcha turlar" />
             </SelectTrigger>
             <SelectContent>
@@ -782,9 +773,17 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
               <Label>Tur</Label>
               <Select
                 value={newField.entityType}
-                onValueChange={(value) =>
-                  setNewField((current) => ({ ...current, entityType: value as EntityType }))
-                }
+                onValueChange={(value) => {
+                  const entityType = value as EntityType
+                  const allowed = getAllowedServiceTypes(entityType)
+                  setNewField((current) => ({
+                    ...current,
+                    entityType,
+                    serviceTypeId: allowed.some((serviceType) => serviceType.id === current.serviceTypeId)
+                      ? current.serviceTypeId
+                      : allowed[0]?.id ?? '',
+                  }))
+                }}
                 disabled={!canEdit}
               >
                 <SelectTrigger>
@@ -863,7 +862,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             </div>
 
             <div className="rounded-lg border border-dashed border-border bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 md:col-span-2 xl:col-span-4">
-              Tartib yangi maydon qo'shilgandan keyin pastdagi jadvalda drag-and-drop orqali boshqariladi.
+              Tartib yangi maydon qo'shilgandan keyin pastdagi jadvalda sichqoncha bilan sudrab o'zgartiriladi.
             </div>
           </div>
         </div>
@@ -882,7 +881,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             <div className="space-y-3">
               {canEdit ? (
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Maydon tartibini drag-and-drop orqali o'zgartiring. Reorder bir xil xizmat yo'nalishi va tur guruhi ichida saqlanadi.
+                  Maydon tartibini sudrab o'zgartiring. Tartib bir xil xizmat yo'nalishi va tur guruhi ichida saqlanadi.
                 </p>
               ) : null}
               <div className="overflow-hidden rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900">
@@ -1043,7 +1042,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                               size="sm"
                                               variant="ghost"
                                               className="text-destructive hover:text-destructive"
-                                              onClick={() => handleDeleteField(definition.id)}
+                                              onClick={() => handleDeleteField(definition)}
                                               disabled={deletingId === definition.id || isSavingOrder}
                                             >
                                               {deletingId === definition.id ? (

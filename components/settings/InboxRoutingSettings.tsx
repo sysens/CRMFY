@@ -7,9 +7,10 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
-import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { cn } from "@/lib/utils"
 
@@ -26,14 +27,14 @@ interface Option {
 const OPTIONS: Option[] = [
   {
     id: "per_user",
-    title: "Har bir hodim o'zi ulaydi",
+    title: "Har bir xodim o'zi ulaydi",
     description:
       "Standart rejim. Har bir Operator o'zining messenger akkauntini sozlamalarda ulaydi va faqat o'zining chatlarini ko'radi.",
     icon: Users,
     highlights: [
-      "Hodimning o'zi qo'lda yangi lid yaratadi",
+      "Xodimning o'zi qo'lda yangi lid yaratadi",
       "Inbox: faqat o'z akkauntidagi suhbatlar",
-      "Mavjud workflow'ni o'zgartirmaydi (default)",
+      "Mavjud ish tartibini o'zgartirmaydi (standart)",
     ],
   },
   {
@@ -67,40 +68,58 @@ const InboxRoutingSettings = () => {
     roleName: "Operator",
     requireOnline: true,
   })
+  const [roleNames, setRoleNames] = useState<string[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    void loadCurrent()
-  }, [])
-
-  const loadCurrent = async () => {
-    setLoading(true)
-    try {
-      const res = await fetch("/api/settings/inbox-routing", { credentials: "include" })
-      const body = (await res.json().catch(() => ({}))) as {
-        mode?: Mode
-        distribution?: DistributionConfig
-        error?: string
+    const loadRoleNames = async () => {
+      try {
+        const res = await fetch("/api/roles?includePermissions=false", { credentials: "include" })
+        if (!res.ok) throw new Error()
+        const body = (await res.json()) as { roles?: Array<{ name: string; isSystem?: boolean }> }
+        // Admin roli taqsimotda qatnashmaydi
+        setRoleNames((body.roles ?? []).filter((role) => !role.isSystem).map((role) => role.name))
+      } catch {
+        toast.error("Rollar ro'yxatini yuklab bo'lmadi")
       }
-      if (!res.ok) throw new Error(body.error || "Yuklab bo'lmadi")
-      const value = body.mode ?? "per_user"
-      setMode(value)
-      setPendingMode(value)
-      const dist = body.distribution ?? { roleName: "Operator", requireOnline: true }
-      setDistribution(dist)
-      setPendingDistribution(dist)
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Yuklab bo'lmadi")
-    } finally {
-      setLoading(false)
     }
-  }
+
+    const loadCurrent = async () => {
+      try {
+        const res = await fetch("/api/settings/inbox-routing", { credentials: "include" })
+        const body = (await res.json().catch(() => ({}))) as {
+          mode?: Mode
+          distribution?: DistributionConfig
+          error?: string
+        }
+        if (!res.ok) throw new Error(body.error || "Chatlarni taqsimlash sozlamasini yuklab bo'lmadi")
+        const value = body.mode ?? "per_user"
+        setMode(value)
+        setPendingMode(value)
+        const dist = body.distribution ?? { roleName: "Operator", requireOnline: true }
+        setDistribution(dist)
+        setPendingDistribution(dist)
+      } catch (err) {
+        toast.error(resolveErrorToastMessage(err, "Chatlarni taqsimlash sozlamasini yuklab bo'lmadi. Internet aloqasini tekshiring."))
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    void loadCurrent()
+    void loadRoleNames()
+  }, [])
 
   const distributionChanged =
     pendingDistribution.roleName !== distribution.roleName ||
     pendingDistribution.requireOnline !== distribution.requireOnline
   const dirty = pendingMode !== mode || distributionChanged
+  // Server rol nomini katta-kichik harfga qaramay solishtiradi
+  const selectedRoleName =
+    roleNames?.find((name) => name.toLowerCase() === pendingDistribution.roleName.toLowerCase()) ??
+    pendingDistribution.roleName
+  const isRoleMissing = roleNames !== null && !roleNames.includes(selectedRoleName)
 
   const handleSave = async () => {
     setSaving(true)
@@ -112,26 +131,31 @@ const InboxRoutingSettings = () => {
         body: JSON.stringify({
           mode: pendingMode,
           backfillAssignedUsers: pendingMode === "centralized" ? backfill : false,
-          distribution: pendingDistribution,
+          // Taqsimot faqat markazlashtirilgan rejimda ishlaydi va ko'rinadi
+          ...(pendingMode === "centralized" ? { distribution: pendingDistribution } : {}),
         }),
       })
       const body = (await res.json().catch(() => ({}))) as {
         mode?: Mode
         distribution?: DistributionConfig
         backfilledConversations?: number
+        movedLeadsCount?: number
         error?: string
       }
-      if (!res.ok) throw new Error(body.error || "Saqlab bo'lmadi")
+      if (!res.ok) throw new Error(body.error || "Rejim saqlanmadi. Birozdan keyin qayta urinib ko'ring.")
       setMode(body.mode ?? pendingMode)
       if (body.distribution) {
         setDistribution(body.distribution)
         setPendingDistribution(body.distribution)
       }
       const backfilled = body.backfilledConversations ?? 0
+      const movedLeads = body.movedLeadsCount ?? 0
       toast.success(
         backfilled > 0
-          ? `Rejim saqlandi. ${backfilled} ta mavjud suhbat hodimlarga avtomatik biriktirildi.`
-          : "Rejim saqlandi."
+          ? `Rejim saqlandi. ${backfilled} ta mavjud suhbat xodimlarga avtomatik biriktirildi.`
+          : movedLeads > 0
+            ? `Rejim saqlandi. ${movedLeads} ta saralanmagan lid "Yangi lid" bosqichiga o'tkazildi.`
+            : "Rejim saqlandi."
       )
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Saqlashda xatolik")
@@ -168,8 +192,8 @@ const InboxRoutingSettings = () => {
                     className={cn(
                       "flex flex-col items-start gap-3 rounded-xl border p-4 text-left transition",
                       isSelected
-                        ? "border-orange-500 bg-orange-500/5 ring-2 ring-orange-500/20"
-                        : "border-border/60 bg-neutral-50 hover:border-orange-500/40 dark:bg-neutral-950"
+                        ? "border-primary bg-primary/5 ring-2 ring-primary/20"
+                        : "border-border/60 bg-neutral-50 hover:border-primary/40 dark:bg-neutral-950"
                     )}
                   >
                     <div className="flex w-full items-center justify-between">
@@ -178,7 +202,7 @@ const InboxRoutingSettings = () => {
                           className={cn(
                             "flex size-9 items-center justify-center rounded-lg",
                             isSelected
-                              ? "bg-orange-500/15 text-orange-500"
+                              ? "bg-primary/15 text-primary"
                               : "bg-neutral-200 text-neutral-500 dark:bg-neutral-800"
                           )}
                         >
@@ -187,7 +211,7 @@ const InboxRoutingSettings = () => {
                         <div className="font-semibold">{option.title}</div>
                       </div>
                       {isSelected ? (
-                        <CheckCircle2 className="size-5 text-orange-500" />
+                        <CheckCircle2 className="size-5 text-primary" />
                       ) : null}
                     </div>
                     <p className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -196,7 +220,7 @@ const InboxRoutingSettings = () => {
                     <ul className="space-y-1 text-xs text-neutral-700 dark:text-neutral-300">
                       {option.highlights.map((line) => (
                         <li key={line} className="flex gap-1.5">
-                          <span className="text-orange-500">•</span>
+                          <span className="text-primary">•</span>
                           {line}
                         </li>
                       ))}
@@ -218,16 +242,33 @@ const InboxRoutingSettings = () => {
                 </div>
                 <div className="grid gap-3 md:grid-cols-2">
                   <div className="space-y-1">
-                    <Label className="text-xs">Operator rolining nomi</Label>
-                    <Input
-                      value={pendingDistribution.roleName}
-                      onChange={(e) =>
-                        setPendingDistribution({ ...pendingDistribution, roleName: e.target.value })
-                      }
-                      placeholder="Operator"
-                    />
-                    <p className="text-[10px] text-neutral-500">
-                      Custom roles ichidagi nom — mos rolga ega xodimlar tarqatishda ishtirok etadi.
+                    <Label htmlFor="distribution-role" className="text-xs">
+                      Lidlarni oladigan rol
+                    </Label>
+                    <Select
+                      value={selectedRoleName}
+                      onValueChange={(roleName) => setPendingDistribution({ ...pendingDistribution, roleName })}
+                    >
+                      <SelectTrigger id="distribution-role" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(roleNames ?? []).map((name) => (
+                          <SelectItem key={name} value={name}>
+                            {name}
+                          </SelectItem>
+                        ))}
+                        {!roleNames?.includes(selectedRoleName) ? (
+                          <SelectItem value={selectedRoleName}>
+                            {isRoleMissing ? `${selectedRoleName} (topilmadi)` : selectedRoleName}
+                          </SelectItem>
+                        ) : null}
+                      </SelectContent>
+                    </Select>
+                    <p className={cn("text-[10px]", isRoleMissing ? "text-red-500" : "text-neutral-500")}>
+                      {isRoleMissing
+                        ? "Bunday rol yo'q — lidlar taqsimlanmaydi. Ro'yxatdan boshqa rolni tanlang."
+                        : "Shu rolga ega xodimlar tarqatishda ishtirok etadi."}
                     </p>
                   </div>
                   <div className="space-y-1">
@@ -269,8 +310,7 @@ const InboxRoutingSettings = () => {
                         checked={backfill}
                         onCheckedChange={(value) => setBackfill(value === true)}
                       />
-                      Mavjud suhbatlarni hodimlariga avtomatik biriktirib qo&apos;y (channel
-                      egasi orqali)
+                      Mavjud suhbatlarni kanal egasi bo&apos;lgan xodimlarga avtomatik biriktirish
                     </Label>
                   </div>
                 </div>
@@ -282,7 +322,10 @@ const InboxRoutingSettings = () => {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => setPendingMode(mode)}
+                  onClick={() => {
+                    setPendingMode(mode)
+                    setPendingDistribution(distribution)
+                  }}
                   disabled={saving}
                 >
                   Bekor qilish

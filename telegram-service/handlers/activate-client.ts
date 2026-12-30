@@ -8,9 +8,18 @@ import { API_HASH, API_ID, prisma } from '../config'
 import { decrypt } from '../utils/crypto'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
-import { handleSessionTerminated } from '../utils/session-handler'
-import { activeClients, healthCheckIntervals } from '../state'
-import { extractMediaInfo, extractSenderId, isAuthError, toTelegramTimestampMs } from '../utils/utils'
+import { handleSessionTerminated, resolveTerminationReason } from '../utils/session-handler'
+import { activatingClients, activeClients } from '../state'
+import {
+  extractMediaInfo,
+  extractSenderId,
+  getMessageText,
+  isAuthError,
+  TELEGRAM_SERVICE_USER_ID,
+  toTelegramTimestampMs,
+} from '../utils/utils'
+import { connectAuthorizedClient, warmEntityCache } from '../utils/client-connection'
+import { startClientHealthCheck } from '../utils/client-health-check'
 import { formatTelegramEntitiesToMarkdown } from '../utils/format-entities'
 import { getTelegramClientOptions } from '../utils/client-options'
 import { logTelegramClientUpdateError } from '../utils/log-throttle'
@@ -20,6 +29,8 @@ import {
 } from '../utils/avatar-cache'
 import { scheduleProfilePhotoCacheFill } from '../utils/profile-photo-cache'
 import { attachTelegramUpdatesCatchUp } from '../utils/updates-catch-up'
+import { publishReadUpdate } from '../utils/read-updates'
+import { publishUserStatusSnapshot } from '../utils/user-status'
 import type { Redis } from 'ioredis'
 
 export interface ActivateClientData {
@@ -27,112 +38,34 @@ export interface ActivateClientData {
   requestId?: string
 }
 
-const activatingClients = new Set<string>()
 type ChannelWithSession = Prisma.ChannelAccountGetPayload<{
   include: { telegramSession: true }
 }>
 
-function resolveTerminationReason(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error)
-
-  if (/AUTH_KEY_DUPLICATED/i.test(message)) {
-    return 'auth_key_duplicated'
-  }
-  if (/AUTH_KEY_UNREGISTERED/i.test(message)) {
-    return 'auth_key_unregistered'
-  }
-  if (/SESSION_REVOKED/i.test(message)) {
-    return 'session_revoked'
-  }
-  if (/Session not authorized/i.test(message)) {
-    return 'session_not_authorized'
-  }
-
-  return 'auth_error_activate'
-}
-
-function deriveTelegramPresence(status: Api.TypeUserStatus | undefined): { isOnline: boolean; lastSeen?: number } | null {
-  if (!status) return null
-
-  if (status instanceof Api.UserStatusOnline) {
-    return { isOnline: true }
-  }
-
-  if (status instanceof Api.UserStatusOffline) {
-    return { isOnline: false, lastSeen: status.wasOnline }
-  }
-
-  const now = Math.floor(Date.now() / 1000)
-  if (status instanceof Api.UserStatusRecently) {
-    return { isOnline: false, lastSeen: now - 5 * 60 }
-  }
-
-  if (status instanceof Api.UserStatusLastWeek) {
-    return { isOnline: false, lastSeen: now - 7 * 24 * 60 * 60 }
-  }
-
-  if (status instanceof Api.UserStatusLastMonth) {
-    return { isOnline: false, lastSeen: now - 30 * 24 * 60 * 60 }
-  }
-
-  if (status instanceof Api.UserStatusEmpty) {
-    return { isOnline: false }
-  }
-
-  return null
-}
-
-async function publishUserStatusSnapshot(
-  publisher: Redis | null,
-  params: {
-    channelAccountId: string
-    workspaceId: string
-    userId: string
-    status: Api.TypeUserStatus | undefined
-  }
-): Promise<void> {
-  const presence = deriveTelegramPresence(params.status)
-  if (!presence) return
-
-  await safeRedisPublish(
-    publisher,
-    telegramChannels.message,
-    JSON.stringify({
-      type: 'user_status',
-      channelAccountId: params.channelAccountId,
-      workspaceId: params.workspaceId,
-      userId: params.userId,
-      isOnline: presence.isOnline,
-      lastSeen: presence.lastSeen,
-      timestamp: Date.now(),
-    })
-  )
-}
-
 export async function handleActivateClient(publisher: Redis | null, data: ActivateClientData) {
   const { channelAccountId, requestId } = data
-  const healthCheckIntervalMs = Number(process.env.TELEGRAM_HEALTHCHECK_INTERVAL_MS || 60000)
   let channel: ChannelWithSession | null = null
   let client: TelegramClient | null = null
 
   logger.info(`Activating client for channelAccountId: ${channelAccountId}`)
 
-  try {
-    if (activatingClients.has(channelAccountId)) {
-      await safeRedisPublish(
-        publisher,
-        telegramChannels.activateResponse,
-        JSON.stringify({
-          requestId,
-          channelAccountId,
-          success: false,
-          error: 'Activation already in progress',
-        })
-      )
-      return
-    }
-    activatingClients.add(channelAccountId)
+  // Outside the try: its finally would release the mark of the activation that is still running.
+  if (activatingClients.has(channelAccountId)) {
+    await safeRedisPublish(
+      publisher,
+      telegramChannels.activateResponse,
+      JSON.stringify({
+        requestId,
+        channelAccountId,
+        success: false,
+        error: 'Activation already in progress',
+      })
+    )
+    return
+  }
+  activatingClients.add(channelAccountId)
 
+  try {
     if (activeClients.has(channelAccountId)) {
       logger.info(`Client ${channelAccountId} already active`)
       await safeRedisPublish(
@@ -175,20 +108,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
       logTelegramClientUpdateError(channelAccountId, err)
     }
 
-    await client.connect()
-    logger.info(`Connected client for ${channelAccountId}`)
-
-    const isAuthorized = await client.isUserAuthorized()
-    if (!isAuthorized) {
-      await client.disconnect().catch(() => {})
-      client = null
-      throw new Error(`Session not authorized for ${channelAccountId}`)
-    }
-
-    const me = await client.getMe()
-    if (!me) {
-      throw new Error(`Failed to get user info for ${channelAccountId}`)
-    }
+    const me = await connectAuthorizedClient(client)
     const connectedClient = client
 
       logger.info(`Session validated for ${channelAccountId}, user: ${me.firstName || 'Unknown'}`)
@@ -203,70 +123,13 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         isActive: () => activeClients.get(channelAccountId) === connectedClient,
       })
 
-      const terminateSession = (reason: string) => {
-        handleSessionTerminated({
-          channelAccountId,
-          workspaceId: activeChannel.workspaceId,
-          reason,
-          publisher,
-        })
-      }
-
-      const healthCheckInterval = setInterval(async () => {
-        try {
-          if (!activeClients.has(channelAccountId)) {
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channelAccountId)
-            return
-          }
-
-          const currentClient = activeClients.get(channelAccountId)
-          if (!currentClient) {
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channelAccountId)
-            return
-          }
-
-          if (!currentClient.connected) {
-            logger.warn(`Client ${channelAccountId} disconnected, attempting reconnect...`)
-            if (currentClient === connectedClient) catchUp.markGap('healthcheck-reconnect')
-            try {
-              await currentClient.connect()
-            } catch (error) {
-              logger.error(`Failed to reconnect client ${channelAccountId}:`, error)
-              if (isAuthError(error)) {
-                clearInterval(healthCheckInterval)
-                healthCheckIntervals.delete(channelAccountId)
-                await terminateSession('auth_error_reconnect')
-                return
-              }
-            }
-          }
-
-          const stillAuthorized = await currentClient.isUserAuthorized()
-          if (!stillAuthorized) {
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channelAccountId)
-            await terminateSession('session_revoked')
-            return
-          }
-
-          // Retry a pending catch-up or advance the committed updates state.
-          if (currentClient === connectedClient) {
-            await catchUp.tick()
-          }
-        } catch (error) {
-          logger.error(`Health check failed for ${channelAccountId}:`, error)
-          
-          if (isAuthError(error)) {
-            clearInterval(healthCheckInterval)
-            healthCheckIntervals.delete(channelAccountId)
-            await terminateSession('auth_error_healthcheck')
-          }
-        }
-      }, healthCheckIntervalMs)
-
-      healthCheckIntervals.set(channelAccountId, healthCheckInterval)
+      startClientHealthCheck({
+        client: connectedClient,
+        channelAccountId,
+        workspaceId: activeChannel.workspaceId,
+        publisher,
+        catchUp,
+      })
 
     client.addEventHandler(async (event: NewMessageEvent) => {
       try {
@@ -304,6 +167,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         const out = Boolean((message as Api.Message).out)
         // Shaxsiy chatda conversation doim "boshqa" user (kontakt) ID: kiruvchida = yuboruvchi, chiquvchida = peer
         const effectiveChatId = out ? chatIdValue : (senderId ?? chatIdValue)
+        if (effectiveChatId === TELEGRAM_SERVICE_USER_ID) return
 
         const mediaInfo = extractMediaInfo(message as Api.Message)
         const groupedId = (message as Api.Message).groupedId?.toString()
@@ -476,7 +340,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           }
         }
 
-        const rawText = message.message ?? message.text ?? ''
+        const rawText = getMessageText(message)
         const text = formatTelegramEntitiesToMarkdown(rawText, message.entities) || rawText
         if (effectiveChatId) {
           await publishUserStatusSnapshot(publisher, {
@@ -523,9 +387,12 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
       }
     }, new NewMessage({}))
 
-    // User online/offline status o'zgarishi
+    // User online/offline status o'zgarishi va o'qilgan xabarlar
     client.addEventHandler(
       async (update: Api.TypeUpdate) => {
+        const account = { channelAccountId, workspaceId: activeChannel.workspaceId }
+        if (await publishReadUpdate(publisher, account, update)) return
+
         if (!(update instanceof Api.UpdateUserStatus)) {
           return
         }
@@ -540,7 +407,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
           status: update.status,
         })
       },
-      new Raw({ types: [Api.UpdateUserStatus] })
+      new Raw({ types: [Api.UpdateUserStatus, Api.UpdateReadHistoryInbox, Api.UpdateReadHistoryOutbox] })
     )
 
     // Qo'ng'iroq xabarlari (MessageService) NewMessage da kelmaydi – Raw orqali qayta ishlaymiz.
@@ -628,6 +495,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
 
     // Handlerlar tayyor – faol bo'lmagan davrda o'tkazib yuborilgan xabarlarni tiklash (background).
     void catchUp.run('activate')
+    warmEntityCache(connectedClient, channelAccountId)
 
     await safeRedisPublish(
       publisher,
@@ -649,7 +517,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     logger.error(`Failed to activate client ${channelAccountId}:`, errorMessage)
 
     if (client) {
-      await client.disconnect().catch(() => {})
+      await client.destroy().catch(() => {})
     }
 
     if (channel && isAuthError(error)) {
@@ -668,7 +536,8 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
         requestId,
         channelAccountId,
         success: false,
-        error: errorMessage,
+        // The CRM recognises every kind of dead session by this prefix.
+        error: isAuthError(error) ? `Session not authorized: ${errorMessage}` : errorMessage,
       })
     )
   } finally {

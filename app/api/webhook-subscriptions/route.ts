@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { getCached } from "@/lib/server/cache"
 import { prisma } from "@/lib/server/db"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
 import { validateCsrfToken } from "@/lib/server/csrf"
@@ -11,6 +12,8 @@ import {
   getWebhookSubscriptionAvailableEvents,
   isSupportedWebhookEventPattern,
   validateWebhookTargetUrl,
+  webhookLastFailureKey,
+  type WebhookLastFailure,
 } from "@/lib/server/webhooks"
 
 type WebhookSubscriptionRow = {
@@ -28,24 +31,24 @@ function toEventList(eventsJson: unknown): string[] {
 }
 
 const createSchema = z.object({
-  url: z.string().trim().url().max(2048).superRefine((url, ctx) => {
+  url: z.string().trim().url("Webhook manzili noto'g'ri").max(2048, "Webhook manzili juda uzun").superRefine((url, ctx) => {
     const validation = validateWebhookTargetUrl(url)
     if (!validation.ok) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: validation.error })
     }
   }),
-  events: z.array(z.string().trim().min(1).max(100)).min(1).max(100).refine(
+  events: z.array(z.string().trim().min(1).max(100)).min(1, "Kamida bitta voqeani tanlang").max(100).refine(
     (events) => events.every((event) => isSupportedWebhookEventPattern(event)),
-    { message: "Unsupported event. Use GET /api/webhook-subscriptions → availableEvents" }
+    { message: "Tanlangan voqealardan biri qo'llab-quvvatlanmaydi" }
   ),
   enabled: z.boolean().optional().default(true),
 })
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
 
   const subscriptions = (await prisma.webhookSubscription.findMany({
@@ -60,13 +63,16 @@ export async function GET(req: NextRequest) {
     },
   })) as WebhookSubscriptionRow[]
 
-  const mapped = subscriptions.map((s: WebhookSubscriptionRow) => ({
-    id: s.id,
-    url: s.url,
-    events: toEventList(s.eventsJson),
-    enabled: s.enabled,
-    createdAt: s.createdAt,
-  }))
+  const mapped = await Promise.all(
+    subscriptions.map(async (s: WebhookSubscriptionRow) => ({
+      id: s.id,
+      url: s.url,
+      events: toEventList(s.eventsJson),
+      enabled: s.enabled,
+      createdAt: s.createdAt,
+      lastFailure: await getCached<WebhookLastFailure>(webhookLastFailureKey(s.id)),
+    }))
+  )
 
   const availableEvents = getWebhookSubscriptionAvailableEvents()
 
@@ -81,9 +87,9 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
-  if (!auth || !auth.workspace) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (!auth || !auth.workspace) return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   if (!(await hasPermissionForAuth(auth, "workspace:manage"))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
@@ -92,7 +98,7 @@ export async function POST(req: NextRequest) {
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: parsed.error.issues[0].message, issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const workspaceId = auth.workspace.id

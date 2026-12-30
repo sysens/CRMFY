@@ -13,17 +13,16 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { IntegrationCard } from "@/components/ui/integration-card"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { fetchWithNetworkError } from "@/lib/client/error-handling"
 
 type HttpsmsAccount = {
   id: string
   name: string
   phoneNumber: string | null
   status: string
-  encrypted: boolean
 }
 
 type HttpsmsStatus = "online" | "offline"
@@ -42,8 +41,10 @@ export function HttpsmsSettings() {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<HttpsmsAccount[]>([])
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [connectError, setConnectError] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -52,7 +53,6 @@ export function HttpsmsSettings() {
 
   const [phoneNumber, setPhoneNumber] = useState("")
   const [apiKey, setApiKey] = useState("")
-  const [encrypted, setEncrypted] = useState(false)
 
   const resolveCardStatus = (status: string): HttpsmsStatus => {
     const normalized = status.toLowerCase()
@@ -67,60 +67,65 @@ export function HttpsmsSettings() {
     return status || "Noma'lum"
   }
 
-  const loadStatus = useCallback(async () => {
-    if (isAdmin === false) {
-      setLoading(false)
-      setRefreshing(false)
-      return
-    }
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetch("/api/integrations/httpsms/status")
+  const fetchStatus = useCallback(() =>
+    fetchWithNetworkError("/api/integrations/httpsms/status").then(async (res) => {
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
       setAccounts(body.accounts || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [isAdmin])
+    }), [])
+
+  const loadStatus = useCallback(() => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }, [fetchStatus])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
-
-  useEffect(() => {
+    let active = true
     const loadMe = async () => {
       try {
-        const res = await fetch("/api/me", { credentials: "include" })
+        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
         const body = await readJsonSafe(res)
-        if (res.ok) {
+        if (active && res.ok) {
           const name = (body?.user?.name || body?.user?.email || "").trim()
+          const admin = Boolean(body?.user?.isAdmin || body?.membership?.role === "admin")
           setAdminName(name)
-          setIsAdmin(Boolean(body?.user?.isAdmin || body?.membership?.role === "admin"))
+          setIsAdmin(admin)
+          if (admin) void loadStatus()
         }
       } catch {
         setIsAdmin(false)
       }
     }
 
+    void fetchStatus()
     void loadMe()
-  }, [])
+    return () => {
+      active = false
+    }
+  }, [fetchStatus, loadStatus])
+
+  const handleDialogOpenChange = (open: boolean) => {
+    setDialogOpen(open)
+    setConnectError(null)
+  }
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!phoneNumber.trim() || !apiKey.trim()) {
-      setError("Telefon raqam va API key talab qilinadi")
+      setConnectError("Telefon raqam va API key talab qilinadi")
       return
     }
 
     setConnecting(true)
-    setError(null)
+    setConnectError(null)
     try {
       const resolvedName = adminName.trim() || "Admin"
       const res = await fetchWithCsrf("/api/integrations/httpsms/connect", {
@@ -130,7 +135,6 @@ export function HttpsmsSettings() {
           phoneNumber: phoneNumber.trim(),
           apiKey: apiKey.trim(),
           name: resolvedName,
-          encrypted,
         }),
       })
       const body = await readJsonSafe(res)
@@ -139,11 +143,10 @@ export function HttpsmsSettings() {
       }
       setPhoneNumber("")
       setApiKey("")
-      setEncrypted(false)
       await loadStatus()
       setDialogOpen(false)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Ulanishda xatolik")
+      setConnectError(err instanceof Error ? err.message : "Ulanishda xatolik")
     } finally {
       setConnecting(false)
     }
@@ -211,7 +214,7 @@ export function HttpsmsSettings() {
         </IntegrationCard>
       ))}
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={handleDialogOpenChange}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>httpSMS ulash</DialogTitle>
@@ -251,18 +254,16 @@ export function HttpsmsSettings() {
                 httpSMS panelidan Account API Key oling.
               </p>
             </div>
-            <div className="flex items-center justify-between rounded-md border border-border p-3">
-              <div>
-                <p className="text-sm font-medium">Encrypted SMS</p>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">httpSMS encrypted flag ishlatiladi</p>
-              </div>
-              <Switch checked={encrypted} onCheckedChange={setEncrypted} />
-            </div>
+            {connectError && (
+              <p role="alert" className="rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+                {connectError}
+              </p>
+            )}
             <DialogFooter>
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setDialogOpen(false)}
+                onClick={() => handleDialogOpenChange(false)}
                 disabled={connecting}
               >
                 Bekor qilish

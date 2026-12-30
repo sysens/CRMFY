@@ -5,7 +5,6 @@ import Image from 'next/image'
 import useSWR, { mutate as globalMutate } from 'swr'
 import {
   Briefcase,
-  ChevronRight,
   DollarSign,
   GraduationCap,
   History,
@@ -116,6 +115,8 @@ const PERMISSIONS_KEY = '/api/me/permissions'
 // Har bir message.received uchun unread-count so'ralmasin: trailing debounce + max kutish.
 export const UNREAD_REFRESH_DEBOUNCE_MS = 1500
 const UNREAD_REFRESH_MAX_WAIT_MS = 5000
+/** Pusher sozlanmagan, uzilgan yoki hodisa yo'qolgan bo'lsa ham belgi shu oraliqda yangilanadi */
+const UNREAD_POLL_MS = 60_000
 
 export function shouldRefreshUnreadCount(event: ConversationUpdatedEvent): boolean {
   return (
@@ -126,22 +127,30 @@ export function shouldRefreshUnreadCount(event: ConversationUpdatedEvent): boole
   )
 }
 
+/** Menyu va sarlavhadagi belgi bitta kesh yozuvini ko'rsatadi; uni realtime hodisalar bilan Sidebar yangilaydi. */
+export function useInboxUnread() {
+  const { data } = useSWR<SidebarPermissionsResponse>(PERMISSIONS_KEY, permissionsFetcher, { revalidateOnFocus: false })
+  // Xabarlar huquqi yo'q rol uchun so'rov faqat 403 qaytaradi
+  return useSWR<{ totalUnread?: number }>(data?.permissions?.inbox?.view ? UNREAD_KEY : null, unreadFetcher, {
+    revalidateOnFocus: false,
+    refreshInterval: UNREAD_POLL_MS,
+  })
+}
+
 export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   const { setOpenMobile, isMobile } = useSidebar()
   const { data: meData } = useSWR<SidebarMeResponse>(ME_KEY, meFetcher, { revalidateOnFocus: false })
-  const { data: unreadData, mutate: mutateUnread } = useSWR<{ totalUnread?: number }>(
-    UNREAD_KEY,
-    unreadFetcher,
-    { revalidateOnFocus: false }
-  )
+  const { data: unreadData, mutate: mutateUnread } = useInboxUnread()
   const { data: permissionsData } = useSWR<SidebarPermissionsResponse>(
     PERMISSIONS_KEY,
     permissionsFetcher,
-    { revalidateOnFocus: false, shouldRetryOnError: false }
+    // Butun menyu shu javobga bog'liq — xato bo'lsa SWR qayta so'raydi
+    { revalidateOnFocus: false }
   )
 
   const isAdmin = !!meData?.user?.isAdmin
-  const isWorkspaceAdmin = isAdmin || meData?.membership?.role === 'admin'
+  const isMembershipAdmin = meData?.membership?.role === 'admin'
+  const isWorkspaceAdmin = isAdmin || isMembershipAdmin
   const workspaceId = meData?.workspace?.id ?? null
   const inboxUnread = unreadData?.totalUnread ?? 0
   const permissions = permissionsData?.permissions ?? EMPTY_PERMISSION_MATRIX
@@ -229,19 +238,28 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
     if (educationEnabled && can('universities')) items.push({ icon: GraduationCap, label: 'Universitetlar', id: 'universities' })
     if (workspaceId) items.push({ icon: Settings, label: 'Sozlamalar', id: 'settings' })
 
-    if (isWorkspaceAdmin) {
+    // Savatcha va audit API'lari faqat a'zolik rolini tekshiradi (platforma admini ham rad etiladi)
+    if (isMembershipAdmin) {
       items.push({ icon: ShieldCheck, label: 'Admin panel', id: 'admin' })
       items.push({ icon: Trash2, label: 'Savatcha', id: 'trash' })
       items.push({ icon: History, label: 'Audit logi', id: 'audit' })
+    }
+    // Webhook loglari API'si workspace:manage (settings:edit) huquqini tekshiradi
+    if (isMembershipAdmin || permissions.settings?.edit) {
       items.push({ icon: Webhook, label: 'Webhook loglari', id: 'webhooks' })
     }
 
     if (isAdmin) items.push({ icon: ShieldCheck, label: 'Tizim admini', id: 'administrator' })
 
     return items
-  }, [can, educationEnabled, inboxUnread, isAdmin, isWorkspaceAdmin, workspaceId])
+  }, [can, educationEnabled, inboxUnread, isAdmin, isMembershipAdmin, isWorkspaceAdmin, permissions, workspaceId])
 
   const workspaceName = meData?.workspace?.name?.trim() || 'CRMFY'
+
+  const navigate = (view: View) => {
+    onNavigate(view)
+    if (isMobile) setOpenMobile(false)
+  }
 
   return (
     <RadixSidebar
@@ -252,7 +270,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip="CRMFY">
+            <SidebarMenuButton size="lg" tooltip="Dashboard" onClick={() => navigate('desktop')}>
               <div className="flex aspect-square size-8 items-center justify-center rounded-lg text-sidebar-primary-foreground ring-1 ring-sidebar-border/80">
                 <Image src="/logo.png" alt="CRMFY" width={22} height={22} className="rounded-full" />
               </div>
@@ -260,7 +278,6 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
                 <span className="truncate font-semibold">{workspaceName}</span>
                 <span className="truncate text-xs text-sidebar-foreground/70">CRM workspace</span>
               </div>
-              <ChevronRight className="ml-auto opacity-50" />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
@@ -278,17 +295,20 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
                 <SidebarMenuItem key={item.id}>
                   <SidebarMenuButton
                     isActive={isActive}
-                    onClick={() => {
-                      onNavigate(item.id)
-                      if (isMobile) setOpenMobile(false)
-                    }}
+                    onClick={() => navigate(item.id)}
                     tooltip={item.label}
                   >
                     <Icon />
                     <span>{item.label}</span>
                   </SidebarMenuButton>
                   {item.badge && item.badge > 0 ? (
-                    <SidebarMenuBadge className={cn(isActive && 'text-sidebar-accent-foreground')}>
+                    <SidebarMenuBadge
+                      className={cn(
+                        isActive && 'text-sidebar-accent-foreground',
+                        // Yig'ilgan panelda ham o'qilmagan xabarlar soni ikonka ustida ko'rinadi
+                        'group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:-top-1! group-data-[collapsible=icon]:-right-1 group-data-[collapsible=icon]:h-4 group-data-[collapsible=icon]:min-w-4 group-data-[collapsible=icon]:rounded-full group-data-[collapsible=icon]:bg-primary group-data-[collapsible=icon]:text-[10px] group-data-[collapsible=icon]:text-primary-foreground!'
+                      )}
+                    >
                       {item.badge > 99 ? '99+' : item.badge}
                     </SidebarMenuBadge>
                   ) : null}

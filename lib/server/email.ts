@@ -15,6 +15,9 @@ function getResendConfig() {
   return { apiKey, from }
 }
 
+/** Foydalanuvchi so'rovi ham shu javobni kutadi */
+const SEND_TIMEOUT_MS = 15_000
+
 let cachedResend: Resend | null = null
 
 function getResendClient(): Resend | null {
@@ -38,13 +41,17 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   }
 
   try {
-    const { error } = await client.emails.send({
-      from,
-      to: input.to,
-      subject: input.subject ?? "",
-      html: input.html ?? input.text ?? "",
-      text: input.text ?? input.html ?? undefined,
-    })
+    const { error } = await client.emails.send(
+      {
+        from,
+        to: input.to,
+        subject: input.subject ?? "",
+        html: input.html ?? input.text ?? "",
+        // Berilmasa Resend uni HTML'dan o'zi yasaydi
+        text: input.text,
+      },
+      { signal: AbortSignal.timeout(SEND_TIMEOUT_MS) }
+    )
     if (error) {
       return { success: false, error: error.message ?? "Resend send failed" }
     }

@@ -264,8 +264,10 @@ export function usePusher({
     onConversationUpdate,
     onUserStatus,
   })
+  const workspaceIdRef = useRef(workspaceId)
 
   useEffect(() => {
+    workspaceIdRef.current = workspaceId
     handlersRef.current = {
       onMessage,
       onDealUpdate,
@@ -430,6 +432,8 @@ export function usePusher({
       dedupedHandlers[eventName] = (data: PusherEventData) => {
         const trace = isRecord(data) ? extractTraceMeta(data) : null
         if (trace) {
+          // private-user kanali barcha ish maydonlari uchun umumiy: boshqasining eventi bu yerga tegishli emas.
+          if (trace.workspaceId && trace.workspaceId !== workspaceIdRef.current) return
           const deliveryKey = `${eventName}:${trace.traceId}`
           const delivered = deliveredTraceKeysRef.current
           if (delivered.has(deliveryKey)) return

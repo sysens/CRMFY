@@ -4,6 +4,7 @@ import { getAuth } from "@/lib/server/auth"
 import { recordAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { validationError } from "@/lib/server/responses"
 import { automationRuleService } from "@/lib/server/services/automation-rule"
 import { updateAutomationRulePayloadSchema } from "@/lib/server/services/automation-rule/automation-rule.schemas"
 
@@ -49,9 +50,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   const { id } = await params
   const parsed = updateAutomationRulePayloadSchema.safeParse(await req.json().catch(() => null))
 
-  if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
-  }
+  if (!parsed.success) return validationError(parsed.error)
 
   const existing = await automationRuleService.getById(auth.workspace.id, id)
 

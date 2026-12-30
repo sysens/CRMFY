@@ -1,6 +1,9 @@
+import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
-import { type StageType } from "@/lib/shared/prisma-enums"
+import { isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { getEffectiveDealStatus } from "@/lib/server/services/deal/stage-status"
+import { TimelineEntityType, type StageType } from "@/lib/shared/prisma-enums"
 import { StageFilters, StageCreateInput, StageUpdateMutationData } from "./stage.types"
 
 interface StageMigrationRecord {
@@ -31,22 +34,30 @@ const dealIdSelect = {
   id: true,
 } as const
 
+/** `order` takrorlangan eski voronkalarda ham ketma-ketlik har doim bir xil chiqadi */
+export const STAGE_ORDER_BY: Prisma.StageOrderByWithRelationInput[] = [
+  { order: "asc" },
+  { createdAt: "asc" },
+  { id: "asc" },
+]
+
 export async function findStages(filters: StageFilters) {
   const { workspaceId, pipelineId } = filters
 
   return prisma.stage.findMany({
-    where: { 
-      workspaceId, 
+    where: {
+      workspaceId,
       deletedAt: null,
       ...(pipelineId && { pipelineId }),
     },
-    orderBy: { order: "asc" },
+    orderBy: STAGE_ORDER_BY,
   })
 }
 
 export async function findStageById(id: string, workspaceId: string) {
   return prisma.stage.findFirst({
     where: { id, workspaceId, deletedAt: null },
+    include: { pipeline: { select: { entityType: true } } },
   })
 }
 
@@ -62,17 +73,7 @@ export async function findStagesByPipeline(
       ...(includeDeleted ? {} : { deletedAt: null }),
     },
     select: stageMigrationSelect,
-    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
-  })
-}
-
-export async function countActiveDealsByStage(stageId: string, workspaceId: string): Promise<number> {
-  return prisma.deal.count({
-    where: {
-      workspaceId,
-      stageId,
-      deletedAt: null,
-    },
+    orderBy: STAGE_ORDER_BY,
   })
 }
 
@@ -123,51 +124,39 @@ export async function updateStage(id: string, workspaceId: string, data: StageUp
   })
 }
 
-export async function executeStageDeletion(input: {
-  stageId: string
-  workspaceId: string
-  deletedAt: Date
-  fallbackStageId: string | null
-  fallbackStatus: string | null
-  closeMovedDeals: boolean
-}): Promise<{ movedDealIds: string[] }> {
+/**
+ * Bitim bosqichini yangilaydi va undagi faol bitimlarning status/closedAt'ini yangi turga moslaydi
+ * (bitimni shu bosqichga ko'chirgandagi bilan bir xil qoida). Mavjud yopilish sanasi saqlanadi.
+ */
+export async function updateDealStageType(id: string, workspaceId: string, data: StageUpdateMutationData) {
   return prisma.$transaction(async (tx: TransactionClient) => {
-    const movedDeals: DealIdRecord[] =
-      input.fallbackStageId === null
-        ? []
-        : await tx.deal.findMany({
-            where: {
-              workspaceId: input.workspaceId,
-              stageId: input.stageId,
-              deletedAt: null,
-            },
-            select: dealIdSelect,
-          })
+    const stage = await tx.stage.update({ where: { id, workspaceId }, data })
+    const status = getEffectiveDealStatus(stage.stageType, stage.name)
+    const where = { workspaceId, stageId: id, deletedAt: null, status: { not: status } }
+    const deals = await tx.deal.findMany({ where, select: dealIdSelect })
 
-    if (input.fallbackStageId !== null && input.fallbackStatus !== null && movedDeals.length > 0) {
-      await tx.deal.updateMany({
-        where: {
-          workspaceId: input.workspaceId,
-          stageId: input.stageId,
-          deletedAt: null,
-        },
-        data: {
-          stageId: input.fallbackStageId,
-          stageChangedAt: input.deletedAt,
-          status: input.fallbackStatus,
-          closedAt: input.closeMovedDeals ? input.deletedAt : null,
-        },
+    const changes = { status, version: { increment: 1 } }
+    if (isClosingStatus(status)) {
+      await tx.deal.updateMany({ where: { ...where, closedAt: null }, data: { ...changes, closedAt: new Date() } })
+      await tx.deal.updateMany({ where, data: changes })
+    } else {
+      await tx.deal.updateMany({ where, data: { ...changes, closedAt: null } })
+    }
+    return { stage, dealIds: deals.map((deal: DealIdRecord) => deal.id) }
+  })
+}
+
+/** Faol bitimi bor bosqich o'chirilmaydi; qaytadigan qiymat — bosqichdagi faol bitimlar soni */
+export async function deleteStageIfEmpty(stageId: string, workspaceId: string): Promise<number> {
+  return prisma.$transaction(async (tx: TransactionClient) => {
+    const activeDealsCount = await tx.deal.count({ where: { workspaceId, stageId, deletedAt: null } })
+    if (activeDealsCount === 0) {
+      await tx.stage.update({
+        where: { id: stageId, workspaceId },
+        data: { deletedAt: new Date() },
       })
     }
-
-    await tx.stage.update({
-      where: { id: input.stageId, workspaceId: input.workspaceId },
-      data: { deletedAt: input.deletedAt },
-    })
-
-    return {
-      movedDealIds: movedDeals.map((deal: DealIdRecord) => deal.id),
-    }
+    return activeDealsCount
   })
 }
 
@@ -177,8 +166,6 @@ export async function repairDeletedStageDealReferences(
     pipelineId: string
     deletedStageId: string
     fallbackStageId: string
-    fallbackStatus: string
-    closeMovedDeals: boolean
   }>
 ): Promise<{ movedDealIds: string[]; affectedPipelineIds: string[] }> {
   if (plans.length === 0) {
@@ -210,12 +197,27 @@ export async function repairDeletedStageDealReferences(
           stageId: plan.deletedStageId,
           deletedAt: null,
         },
+        // Turi bir xil bosqich: status va closedAt o'zgarmaydi
         data: {
           stageId: plan.fallbackStageId,
           stageChangedAt: repairedAt,
-          status: plan.fallbackStatus,
-          closedAt: plan.closeMovedDeals ? repairedAt : null,
+          version: { increment: 1 },
         },
+      })
+      await tx.timelineEvent.createMany({
+        data: dealsToRepair.map((deal: DealIdRecord) => ({
+          workspaceId,
+          entityType: TimelineEntityType.deal,
+          entityId: deal.id,
+          type: "deal.stage_changed",
+          payloadJson: {
+            fromStageId: plan.deletedStageId,
+            toStageId: plan.fallbackStageId,
+            fromPipelineId: plan.pipelineId,
+            toPipelineId: plan.pipelineId,
+            via: "deleted_stage_repair",
+          },
+        })),
       })
 
       movedDealIds.push(...dealsToRepair.map((deal: DealIdRecord) => deal.id))
@@ -232,7 +234,7 @@ export async function repairDeletedStageDealReferences(
 export async function reorderStages(workspaceId: string, pipelineId: string, stageOrders: { id: string; order: number }[]) {
   const updates = stageOrders.map(({ id, order }) =>
     prisma.stage.update({
-      where: { id, workspaceId },
+      where: { id, workspaceId, pipelineId },
       data: { order },
     })
   )

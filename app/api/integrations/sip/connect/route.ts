@@ -46,6 +46,31 @@ const sipuniSchema = z.object({
 
 const connectSchema = z.discriminatedUnion("pbxType", [asteriskSchema, sipuniSchema])
 
+/** SipTelephonySettings formasidagi maydon nomlari */
+const FIELD_LABELS: Record<string, string> = {
+  phoneNumber: "Telefon raqam",
+  ariBaseUrl: "ARI base URL",
+  ariUsername: "ARI username",
+  ariPassword: "ARI password",
+  ariApplication: "ARI application",
+  endpointTemplate: "Asterisk endpoint template",
+  sipuniUser: "Sipuni user ID",
+  sipuniSecret: "Sipuni secret",
+  sipnumber: "Xodim ichki SIP raqami",
+  sipnumber2: "Ikkinchi SIP raqam",
+  callerId: "Caller ID override",
+  webhookSecret: "Webhook secret",
+}
+
+function describeInvalidField(error: z.ZodError): string {
+  const issue = error.issues[0]
+  const label = FIELD_LABELS[String(issue?.path[0])]
+  if (!issue || !label) return "So'rov ma'lumotlari noto'g'ri"
+  if (issue.code === "too_small") return `${label}: kamida ${issue.minimum} ta belgi kiriting`
+  if (issue.code === "too_big") return `${label}: ${issue.maximum} ta belgidan oshmasin`
+  return `${label} noto'g'ri`
+}
+
 function isPhoneCompatibleWithCountry(phoneNumber: string, countryCode: SipTrunkCountry): boolean {
   const compact = phoneNumber.replace(/\D/g, "")
   if (countryCode === "UZ") return compact.startsWith("998")
@@ -79,7 +104,10 @@ export async function POST(req: NextRequest) {
     : body
   const parsed = connectSchema.safeParse(normalizedBody)
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json(
+      { error: describeInvalidField(parsed.error), issues: parsed.error.flatten() },
+      { status: 400 }
+    )
   }
 
   try {

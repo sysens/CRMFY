@@ -3,6 +3,7 @@ import { activeClients } from '../state'
 import { telegramChannels } from '../utils/redis'
 import { DownloadProfilePhotoData } from '../utils/types'
 import { toSafeError } from '../utils/error-handler'
+import { connectClient } from '../utils/client-connection'
 import type { Redis } from 'ioredis'
 
 /**
@@ -35,7 +36,7 @@ export async function handleDownloadProfilePhoto(publisher: Redis | null, data: 
 
     if (!client.connected) {
       logger.warn(`Client ${channelAccountId} not connected, attempting reconnect...`)
-      await client.connect()
+      await connectClient(client)
     }
 
     // GramJS InputPeerni dialog/cache'dan oladi. Agar user hech qachon

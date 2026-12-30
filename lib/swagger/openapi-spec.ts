@@ -6,6 +6,24 @@
 
 import type { OpenAPIV3 } from 'openapi-types'
 
+/** Bitta obyekt javobi: `{ deal: {...} }` */
+function wrapped(key: string, schemaName: string): OpenAPIV3.SchemaObject {
+  return { type: 'object', properties: { [key]: { $ref: `#/components/schemas/${schemaName}` } } }
+}
+
+/** Ro'yxat javobi: `{ deals: [...], total, page, limit, totalPages, nextCursor, hasMore }` */
+function paginatedList(key: string, schemaName: string): OpenAPIV3.SchemaObject {
+  return {
+    allOf: [
+      {
+        type: 'object',
+        properties: { [key]: { type: 'array', items: { $ref: `#/components/schemas/${schemaName}` } } },
+      },
+      { $ref: '#/components/schemas/Pagination' },
+    ],
+  }
+}
+
 export const openApiSpec: OpenAPIV3.Document = {
   openapi: '3.0.3',
   info: {
@@ -24,20 +42,22 @@ Mutating operatsiyalar (POST, PUT, PATCH, DELETE) uchun \`X-CSRF-Token\` header 
 
 | Endpoint Type | Limit | Window |
 |---------------|-------|--------|
-| Login | 5 requests | 60s |
-| Register | 3 requests | 60s |
-| API (general) | 100 requests | 60s |
-| Search | 30 requests | 60s |
-| Export | 2 requests | 3600s |
+| Login | 10 failed attempts per account, 30 per IP | 900s |
+| Register | 3 requests | 3600s |
+| API (general) | 120 requests | 60s |
+| Inbox, analytics, dashboard stats | 300 requests | 60s |
+| Export | 10 requests | 60s |
 
 ## Error Responses
 
-Barcha xatolar quyidagi formatda qaytariladi:
+Barcha xatolar quyidagi formatda qaytariladi. \`code\` va \`issues\` har doim ham bo'lmaydi;
+\`issues\` validatsiya xatolarida qaysi maydon noto'g'ri ekanini ko'rsatadi:
 
 \`\`\`json
 {
   "error": "Error message",
-  "details": {}
+  "code": "BAD_REQUEST",
+  "issues": {}
 }
 \`\`\`
     `,
@@ -85,7 +105,9 @@ Barcha xatolar quyidagi formatda qaytariladi:
         type: 'object',
         properties: {
           error: { type: 'string', description: 'Xato xabari' },
-          details: { type: 'object', description: 'Qo\'shimcha tafsilotlar' },
+          code: { type: 'string', description: 'Xato kodi (masalan FORBIDDEN, NOT_FOUND, CONFLICT)' },
+          issues: { type: 'object', description: 'Validatsiya xatolari: qaysi maydon noto\'g\'ri' },
+          permission: { type: 'string', description: 'Yetishmayotgan ruxsat (masalan deals:create)' },
         },
         required: ['error'],
       },
@@ -96,6 +118,8 @@ Barcha xatolar quyidagi formatda qaytariladi:
           limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
           total: { type: 'integer' },
           totalPages: { type: 'integer' },
+          nextCursor: { type: 'string', nullable: true },
+          hasMore: { type: 'boolean' },
         },
       },
       User: {
@@ -210,14 +234,17 @@ Barcha xatolar quyidagi formatda qaytariladi:
       },
       TaskCreate: {
         type: 'object',
-        required: ['title', 'type', 'dueAt'],
+        required: ['type', 'dueAt'],
         properties: {
           title: { type: 'string', minLength: 1 },
           description: { type: 'string' },
           type: { type: 'string', enum: ['call', 'meet', 'message', 'email'] },
           dueAt: { type: 'string', format: 'date-time' },
+          reminderAt: { type: 'string', format: 'date-time', nullable: true },
           dealId: { type: 'string' },
           contactId: { type: 'string' },
+          leadId: { type: 'string' },
+          ownerId: { type: 'string', description: 'Berilmasa — joriy foydalanuvchi' },
           assigneeIds: { type: 'array', items: { type: 'string' } },
         },
       },
@@ -250,10 +277,9 @@ Barcha xatolar quyidagi formatda qaytariladi:
         properties: {
           id: { type: 'string' },
           workspaceId: { type: 'string' },
-          contactId: { type: 'string' },
+          contactId: { type: 'string', nullable: true },
           channelAccountId: { type: 'string' },
-          provider: { type: 'string', enum: ['telegram', 'whatsapp', 'instagram', 'facebook', 'email'] },
-          externalId: { type: 'string' },
+          externalChatId: { type: 'string' },
           unreadCount: { type: 'integer' },
           lastMessageAt: { type: 'string', format: 'date-time', nullable: true },
         },
@@ -265,7 +291,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
           conversationId: { type: 'string' },
           direction: { type: 'string', enum: ['in', 'out'] },
           text: { type: 'string' },
-          status: { type: 'string', enum: ['pending', 'sent', 'failed'] },
+          status: { type: 'string', enum: ['pending', 'sent', 'read', 'failed'] },
           createdAt: { type: 'string', format: 'date-time' },
         },
       },
@@ -273,13 +299,25 @@ Barcha xatolar quyidagi formatda qaytariladi:
         type: 'object',
         properties: {
           pipelines: { type: 'array', items: { type: 'object' } },
-          allPipelines: { type: 'array', items: { $ref: '#/components/schemas/Pipeline' } },
+          allPipelines: {
+            type: 'array',
+            items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' } } },
+          },
           allBranches: { type: 'array', items: { type: 'object' } },
           tasks: { type: 'object' },
           managers: { type: 'array', items: { type: 'object' } },
           leadSources: { type: 'array', items: { type: 'object' } },
           branches: { type: 'array', items: { type: 'object' } },
+          currency: { type: 'string', description: 'Pul summalari shu valyutada' },
+          wonCount: { type: 'integer' },
           wonValueCents: { type: 'integer' },
+          totalOpenCount: { type: 'integer' },
+          totalOpenValueCents: { type: 'integer' },
+          createdCount: { type: 'integer', description: 'Davrda yaratilgan barcha bitimlar (keyin yopilganlari ham)' },
+          createdCountTrend: { type: 'number' },
+          createdValueCents: { type: 'integer' },
+          otherCurrencyCreatedCount: { type: 'integer', description: "Summaga qo'shilmagan, boshqa valyutadagi yaratilgan bitimlar" },
+          otherCurrencyWonCount: { type: 'integer', description: "Summaga qo'shilmagan, boshqa valyutadagi yutilgan bitimlar" },
           winRate: { type: 'number' },
         },
       },
@@ -288,16 +326,22 @@ Barcha xatolar quyidagi formatda qaytariladi:
         required: ['email', 'password'],
         properties: {
           email: { type: 'string', format: 'email' },
-          password: { type: 'string', minLength: 8 },
+          password: { type: 'string', minLength: 1 },
+          workspaceId: { type: 'string' },
+          rememberMe: { type: 'boolean', description: 'Belgilanmasa sessiya brauzer yopilganda tugaydi' },
         },
       },
       RegisterRequest: {
         type: 'object',
-        required: ['name', 'email', 'password'],
+        required: ['email', 'password'],
         properties: {
-          name: { type: 'string', minLength: 2 },
+          name: { type: 'string', minLength: 1 },
           email: { type: 'string', format: 'email' },
-          password: { type: 'string', minLength: 8 },
+          password: { type: 'string', minLength: 1, description: 'Parol siyosati ham tekshiriladi' },
+          workspaceName: { type: 'string' },
+          industry: { type: 'string', default: 'general' },
+          timezone: { type: 'string', default: 'UTC' },
+          defaultCurrency: { type: 'string', default: 'USD' },
         },
       },
     },
@@ -307,7 +351,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/Error' },
-            example: { error: 'Unauthorized' },
+            example: { error: 'Sessiya muddati tugadi, qayta kiring', code: 'UNAUTHORIZED' },
           },
         },
       },
@@ -316,7 +360,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/Error' },
-            example: { error: 'Forbidden: Missing permission' },
+            example: { error: "Sizda bitimlar bo'limini yaratish huquqi yo'q.", code: 'FORBIDDEN', permission: 'deals:create' },
           },
         },
       },
@@ -325,7 +369,15 @@ Barcha xatolar quyidagi formatda qaytariladi:
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/Error' },
-            example: { error: 'Not found' },
+            example: { error: 'Topilmadi', code: 'NOT_FOUND' },
+          },
+        },
+      },
+      Conflict: {
+        description: 'Yozuv allaqachon mavjud yoki holati mos emas',
+        content: {
+          'application/json': {
+            schema: { $ref: '#/components/schemas/Error' },
           },
         },
       },
@@ -342,7 +394,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         content: {
           'application/json': {
             schema: { $ref: '#/components/schemas/Error' },
-            example: { error: 'Too many requests' },
+            example: { error: "So'rovlar soni oshib ketdi. 60 soniyadan keyin qayta urinib ko'ring.", code: 'RATE_LIMITED' },
           },
         },
         headers: {
@@ -379,12 +431,14 @@ Barcha xatolar quyidagi formatda qaytariladi:
                   properties: {
                     user: { $ref: '#/components/schemas/User' },
                     workspace: { $ref: '#/components/schemas/Workspace' },
+                    membership: { type: 'object' },
                   },
                 },
               },
             },
           },
           '400': { $ref: '#/components/responses/BadRequest' },
+          '401': { $ref: '#/components/responses/Unauthorized' },
           '429': { $ref: '#/components/responses/RateLimited' },
         },
       },
@@ -403,7 +457,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
           },
         },
         responses: {
-          '201': {
+          '200': {
             description: 'Muvaffaqiyatli ro\'yxatdan o\'tish',
             content: {
               'application/json': {
@@ -411,6 +465,8 @@ Barcha xatolar quyidagi formatda qaytariladi:
                   type: 'object',
                   properties: {
                     user: { $ref: '#/components/schemas/User' },
+                    workspace: { $ref: '#/components/schemas/Workspace' },
+                    membership: { type: 'object' },
                   },
                 },
               },
@@ -418,6 +474,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
           },
           '400': { $ref: '#/components/responses/BadRequest' },
           '429': { $ref: '#/components/responses/RateLimited' },
+          '500': { description: 'Server xatosi yoki hisob yaratildi, lekin avtomatik kirib bo\'lmadi' },
         },
       },
     },
@@ -495,24 +552,12 @@ Barcha xatolar quyidagi formatda qaytariladi:
           { name: 'ownerId', in: 'query', schema: { type: 'string' } },
           { name: 'leadSourceId', in: 'query', schema: { type: 'string' } },
           { name: 'includeArchived', in: 'query', schema: { type: 'boolean', default: false } },
+          { name: 'cursor', in: 'query', schema: { type: 'string' } },
         ],
         responses: {
           '200': {
             description: 'Kontaktlar ro\'yxati',
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    data: {
-                      type: 'array',
-                      items: { $ref: '#/components/schemas/Contact' },
-                    },
-                    pagination: { $ref: '#/components/schemas/Pagination' },
-                  },
-                },
-              },
-            },
+            content: { 'application/json': { schema: paginatedList('contacts', 'Contact') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
         },
@@ -530,16 +575,23 @@ Barcha xatolar quyidagi formatda qaytariladi:
           },
         },
         responses: {
-          '201': {
-            description: 'Kontakt yaratildi',
+          '200': {
+            description: 'Kontakt yaratildi yoki shu telefon/email egasi to\'ldirildi (deduped: true)',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/Contact' },
+                schema: {
+                  type: 'object',
+                  properties: {
+                    contact: { $ref: '#/components/schemas/Contact' },
+                    deduped: { type: 'boolean' },
+                  },
+                },
               },
             },
           },
           '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
+          '409': { $ref: '#/components/responses/Conflict' },
         },
       },
     },
@@ -554,11 +606,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         responses: {
           '200': {
             description: 'Kontakt',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Contact' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('contact', 'Contact') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
@@ -581,11 +629,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         responses: {
           '200': {
             description: 'Kontakt yangilandi',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Contact' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('contact', 'Contact') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
@@ -619,25 +663,14 @@ Barcha xatolar quyidagi formatda qaytariladi:
           { name: 'stageId', in: 'query', schema: { type: 'string' } },
           { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'won', 'lost'] } },
           { name: 'ownerId', in: 'query', schema: { type: 'string' } },
+          { name: 'contactId', in: 'query', schema: { type: 'string' } },
+          { name: 'leadSourceId', in: 'query', schema: { type: 'string' } },
           { name: 'q', in: 'query', schema: { type: 'string' } },
         ],
         responses: {
           '200': {
             description: 'Bitimlar ro\'yxati',
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    data: {
-                      type: 'array',
-                      items: { $ref: '#/components/schemas/Deal' },
-                    },
-                    pagination: { $ref: '#/components/schemas/Pagination' },
-                  },
-                },
-              },
-            },
+            content: { 'application/json': { schema: paginatedList('deals', 'Deal') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
         },
@@ -655,13 +688,9 @@ Barcha xatolar quyidagi formatda qaytariladi:
           },
         },
         responses: {
-          '201': {
+          '200': {
             description: 'Bitim yaratildi',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Deal' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('deal', 'Deal') } },
           },
           '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
@@ -678,8 +707,12 @@ Barcha xatolar quyidagi formatda qaytariladi:
           { name: 'search', in: 'query', schema: { type: 'string' } },
           { name: 'ownerId', in: 'query', schema: { type: 'string' } },
           { name: 'branchId', in: 'query', schema: { type: 'string' } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
-          { name: 'cursor', in: 'query', schema: { type: 'string' } },
+          { name: 'leadSourceId', in: 'query', schema: { type: 'string' } },
+          { name: 'status', in: 'query', schema: { type: 'string', enum: ['open', 'won', 'lost'] } },
+          { name: 'showClosed', in: 'query', schema: { type: 'boolean', default: false } },
+          { name: 'stageId', in: 'query', schema: { type: 'string' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 }, description: 'Har bir ustun uchun' },
+          { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'Faqat stageId bilan birga: shu ustunning keyingi sahifasi' },
         ],
         responses: {
           '200': {
@@ -703,10 +736,12 @@ Barcha xatolar quyidagi formatda qaytariladi:
                           },
                           totalDeals: { type: 'integer' },
                           totalValue: { type: 'integer' },
+                          overdueDeals: { type: 'integer', description: 'Muddati o\'tgan vazifasi bor bitimlar soni' },
+                          hasMore: { type: 'boolean' },
+                          nextCursor: { type: 'string', nullable: true },
                         },
                       },
                     },
-                    nextCursor: { type: 'string', nullable: true },
                     hasMore: { type: 'boolean' },
                   },
                 },
@@ -729,11 +764,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         responses: {
           '200': {
             description: 'Bitim',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Deal' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('deal', 'Deal') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
@@ -756,11 +787,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         responses: {
           '200': {
             description: 'Bitim yangilandi',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Deal' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('deal', 'Deal') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
@@ -797,7 +824,11 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 required: ['stageId'],
                 properties: {
                   stageId: { type: 'string' },
-                  position: { type: 'integer' },
+                  afterDealId: {
+                    type: 'string',
+                    nullable: true,
+                    description: 'Ustunda bevosita tepada turadigan bitim. Berilmasa — ustun boshiga tushadi',
+                  },
                 },
               },
             },
@@ -806,12 +837,9 @@ Barcha xatolar quyidagi formatda qaytariladi:
         responses: {
           '200': {
             description: 'Bitim ko\'chirildi',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Deal' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('deal', 'Deal') } },
           },
+          '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
         },
@@ -835,20 +863,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
         responses: {
           '200': {
             description: 'Lidlar ro\'yxati',
-            content: {
-              'application/json': {
-                schema: {
-                  type: 'object',
-                  properties: {
-                    data: {
-                      type: 'array',
-                      items: { $ref: '#/components/schemas/Lead' },
-                    },
-                    pagination: { $ref: '#/components/schemas/Pagination' },
-                  },
-                },
-              },
-            },
+            content: { 'application/json': { schema: paginatedList('leads', 'Lead') } },
           },
           '401': { $ref: '#/components/responses/Unauthorized' },
         },
@@ -869,14 +884,17 @@ Barcha xatolar quyidagi formatda qaytariladi:
                   email: { type: 'string', format: 'email' },
                   phone: { type: 'string' },
                   leadSourceId: { type: 'string' },
+                  ownerId: { type: 'string' },
+                  pipelineId: { type: 'string' },
+                  status: { type: 'string', description: 'Lid bosqichi ID (berilmasa — standart bosqich)' },
                 },
               },
             },
           },
         },
         responses: {
-          '201': {
-            description: 'Lid yaratildi',
+          '200': {
+            description: 'Lid yaratildi (lid obyektining o\'zi qaytadi)',
             content: {
               'application/json': {
                 schema: { $ref: '#/components/schemas/Lead' },
@@ -885,6 +903,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
           },
           '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
+          '409': { $ref: '#/components/responses/Conflict' },
         },
       },
     },
@@ -906,8 +925,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 properties: {
                   pipelineId: { type: 'string' },
                   stageId: { type: 'string' },
-                  title: { type: 'string' },
-                  valueCents: { type: 'integer' },
+                  ownerId: { type: 'string', nullable: true },
                 },
               },
             },
@@ -921,15 +939,17 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 schema: {
                   type: 'object',
                   properties: {
-                    deal: { $ref: '#/components/schemas/Deal' },
-                    contact: { $ref: '#/components/schemas/Contact' },
+                    success: { type: 'boolean' },
+                    dealId: { type: 'string' },
                   },
                 },
               },
             },
           },
+          '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
+          '409': { $ref: '#/components/responses/Conflict' },
         },
       },
     },
@@ -941,14 +961,17 @@ Barcha xatolar quyidagi formatda qaytariladi:
         summary: 'Vazifalar ro\'yxati',
         security: [{ sessionAuth: [] }],
         parameters: [
-          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
-          { name: 'isDone', in: 'query', schema: { type: 'boolean' } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 200, maximum: 500 } },
+          { name: 'offset', in: 'query', schema: { type: 'integer', default: 0 } },
+          { name: 'done', in: 'query', schema: { type: 'boolean' }, description: 'Berilmasa — faqat bajarilmaganlar' },
+          { name: 'includeDone', in: 'query', schema: { type: 'boolean', default: false }, description: 'Bajarilganlarni ham qo\'shadi' },
+          { name: 'preset', in: 'query', schema: { type: 'string', enum: ['overdue', 'today', 'tomorrow', 'next_week', 'later'] } },
           { name: 'ownerId', in: 'query', schema: { type: 'string' } },
           { name: 'dealId', in: 'query', schema: { type: 'string' } },
           { name: 'contactId', in: 'query', schema: { type: 'string' } },
-          { name: 'dueStart', in: 'query', schema: { type: 'string', format: 'date' } },
-          { name: 'dueEnd', in: 'query', schema: { type: 'string', format: 'date' } },
+          { name: 'leadId', in: 'query', schema: { type: 'string' } },
+          { name: 'from', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'Muddati shu vaqtdan' },
+          { name: 'to', in: 'query', schema: { type: 'string', format: 'date-time' }, description: 'Muddati shu vaqtgacha' },
         ],
         responses: {
           '200': {
@@ -958,16 +981,17 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 schema: {
                   type: 'object',
                   properties: {
-                    data: {
+                    tasks: {
                       type: 'array',
                       items: { $ref: '#/components/schemas/Task' },
                     },
-                    pagination: { $ref: '#/components/schemas/Pagination' },
+                    hasMore: { type: 'boolean' },
                   },
                 },
               },
             },
           },
+          '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
         },
       },
@@ -984,13 +1008,9 @@ Barcha xatolar quyidagi formatda qaytariladi:
           },
         },
         responses: {
-          '201': {
+          '200': {
             description: 'Vazifa yaratildi',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Task' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('task', 'Task') } },
           },
           '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
@@ -1037,20 +1057,20 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 required: ['name'],
                 properties: {
                   name: { type: 'string', minLength: 1 },
+                  entityType: { type: 'string', enum: ['deals', 'leads', 'applications'] },
+                  departmentId: { type: 'string', nullable: true },
+                  orgUnitId: { type: 'string', nullable: true },
                 },
               },
             },
           },
         },
         responses: {
-          '201': {
+          '200': {
             description: 'Pipeline yaratildi',
-            content: {
-              'application/json': {
-                schema: { $ref: '#/components/schemas/Pipeline' },
-              },
-            },
+            content: { 'application/json': { schema: wrapped('pipeline', 'Pipeline') } },
           },
+          '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '403': { $ref: '#/components/responses/Forbidden' },
         },
@@ -1064,12 +1084,11 @@ Barcha xatolar quyidagi formatda qaytariladi:
         summary: 'Dashboard statistikasi',
         security: [{ sessionAuth: [] }],
         parameters: [
-          { name: 'period', in: 'query', schema: { type: 'string', enum: ['today', 'week', 'month', 'quarter', 'year', 'all', 'custom'] } },
+          { name: 'period', in: 'query', schema: { type: 'string', default: 'last7days', enum: ['today', 'yesterday', 'last7days', 'thisMonth', 'lastMonth', 'thisYear', 'custom', 'all'] } },
           { name: 'pipelineId', in: 'query', schema: { type: 'string' } },
           { name: 'branchId', in: 'query', schema: { type: 'string' } },
-          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' } },
-          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' } },
-          { name: 'tzOffsetMinutes', in: 'query', schema: { type: 'integer' } },
+          { name: 'startDate', in: 'query', schema: { type: 'string', format: 'date' }, description: 'period=custom bo\'lsa majburiy' },
+          { name: 'endDate', in: 'query', schema: { type: 'string', format: 'date' }, description: 'period=custom bo\'lsa majburiy' },
         ],
         responses: {
           '200': {
@@ -1093,11 +1112,15 @@ Barcha xatolar quyidagi formatda qaytariladi:
         summary: 'Suhbatlar ro\'yxati',
         security: [{ sessionAuth: [] }],
         parameters: [
-          { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
+          { name: 'cursor', in: 'query', schema: { type: 'string' } },
           { name: 'provider', in: 'query', schema: { type: 'string' } },
-          { name: 'assignedToId', in: 'query', schema: { type: 'string' } },
+          { name: 'contactId', in: 'query', schema: { type: 'string' } },
+          { name: 'dealId', in: 'query', schema: { type: 'string' } },
+          { name: 'q', in: 'query', schema: { type: 'string' } },
           { name: 'unreadOnly', in: 'query', schema: { type: 'boolean' } },
+          { name: 'includeArchived', in: 'query', schema: { type: 'boolean', default: false } },
+          { name: 'blockedOnly', in: 'query', schema: { type: 'boolean', default: false } },
         ],
         responses: {
           '200': {
@@ -1107,11 +1130,14 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 schema: {
                   type: 'object',
                   properties: {
-                    data: {
+                    conversations: {
                       type: 'array',
                       items: { $ref: '#/components/schemas/Conversation' },
                     },
-                    pagination: { $ref: '#/components/schemas/Pagination' },
+                    nextCursor: { type: 'string', nullable: true },
+                    availableProviders: { type: 'array', items: { type: 'string' } },
+                    totalCount: { type: 'integer' },
+                    unreadConversationCount: { type: 'integer' },
                   },
                 },
               },
@@ -1139,7 +1165,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
                 schema: {
                   type: 'object',
                   properties: {
-                    data: {
+                    messages: {
                       type: 'array',
                       items: { $ref: '#/components/schemas/Message' },
                     },
@@ -1166,23 +1192,42 @@ Barcha xatolar quyidagi formatda qaytariladi:
             'application/json': {
               schema: {
                 type: 'object',
-                required: ['text'],
+                description: 'Matn yoki kamida bitta fayl kerak',
                 properties: {
-                  text: { type: 'string', minLength: 1 },
+                  text: { type: 'string', maxLength: 4096 },
+                  attachments: {
+                    type: 'array',
+                    items: {
+                      type: 'object',
+                      required: ['url', 'mediaType'],
+                      properties: {
+                        url: { type: 'string', format: 'uri' },
+                        mediaType: { type: 'string' },
+                        fileName: { type: 'string', nullable: true },
+                      },
+                    },
+                  },
                 },
               },
             },
           },
         },
         responses: {
-          '201': {
-            description: 'Xabar yuborildi',
+          '200': {
+            description: 'Xabar navbatga qo\'yildi (har bir fayl alohida xabar)',
             content: {
               'application/json': {
-                schema: { $ref: '#/components/schemas/Message' },
+                schema: {
+                  type: 'object',
+                  properties: {
+                    messages: { type: 'array', items: { $ref: '#/components/schemas/Message' } },
+                    message: { $ref: '#/components/schemas/Message' },
+                  },
+                },
               },
             },
           },
+          '400': { $ref: '#/components/responses/BadRequest' },
           '401': { $ref: '#/components/responses/Unauthorized' },
           '404': { $ref: '#/components/responses/NotFound' },
         },
@@ -1204,11 +1249,14 @@ Barcha xatolar quyidagi formatda qaytariladi:
                   properties: {
                     status: { type: 'string', enum: ['healthy', 'degraded', 'unhealthy'] },
                     timestamp: { type: 'string', format: 'date-time' },
+                    responseTimeMs: { type: 'integer' },
                     checks: {
                       type: 'object',
+                      description: 'Faqat to\'g\'ri X-Health-Secret sarlavhasi bilan so\'ralganda qaytadi',
                       properties: {
                         database: { type: 'object' },
                         redis: { type: 'object' },
+                        memory: { type: 'object' },
                         pusher: { type: 'object' },
                       },
                     },
@@ -1217,6 +1265,7 @@ Barcha xatolar quyidagi formatda qaytariladi:
               },
             },
           },
+          '503': { description: 'Tizim ishlamayapti (faqat X-Health-Secret bilan so\'ralganda)' },
         },
       },
     },

@@ -21,6 +21,7 @@ interface WebhookIngestionStage {
   id: string
   name: string
   stageType: StageTypeValue
+  deletedAt: Date | null
 }
 
 export interface WebhookIngestionWebform {
@@ -29,6 +30,7 @@ export interface WebhookIngestionWebform {
   name: string
   pipelineId: string
   stageId: string
+  pipeline: { entityType: string; deletedAt: Date | null } | null
   stage: WebhookIngestionStage | null
   /** Forma'da sozlangan maydonlar (legacy/unsigned rejimda custom field allowlist). */
   fieldsJson: Prisma.JsonValue
@@ -107,11 +109,13 @@ async function loadWebhookIngestionWebform(webformId: string): Promise<WebhookIn
       webhookEnabled: true,
       webhookSecret: true,
       successRedirectUrl: true,
+      pipeline: { select: { entityType: true, deletedAt: true } },
       stage: {
         select: {
           id: true,
           name: true,
           stageType: true,
+          deletedAt: true,
         },
       },
     },
@@ -125,6 +129,7 @@ async function loadWebhookIngestionWebform(webformId: string): Promise<WebhookIn
     name: webform.name,
     pipelineId: webform.pipelineId,
     stageId: webform.stageId,
+    pipeline: webform.pipeline,
     fieldsJson: webform.fieldsJson,
     webhookEnabled: webform.webhookEnabled === true,
     webhookSecret: webform.webhookSecret ?? null,
@@ -134,6 +139,7 @@ async function loadWebhookIngestionWebform(webformId: string): Promise<WebhookIn
           id: webform.stage.id,
           name: webform.stage.name,
           stageType: webform.stage.stageType as StageTypeValue,
+          deletedAt: webform.stage.deletedAt,
         }
       : null,
   }

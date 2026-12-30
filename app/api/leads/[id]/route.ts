@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server"
 import { withAuth } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, notFound, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
 import { canAccessEntity, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
 import {
   LEAD_CONVERSION_REQUIRED_ERROR,
+  LEAD_HAS_DEAL_ERROR,
+  LEAD_INVALID_PHONE_ERROR,
   leadManagementService,
 } from "@/lib/server/services/lead-management.service"
 import { canAccessLead } from "@/lib/server/services/lead-access"
@@ -35,6 +38,7 @@ const updateLeadSchema = z.object({
   phone: z.string().trim().max(50).optional(),
   email: z.string().trim().email().max(255).optional().nullable(),
   boardOrder: z.number().int().min(0).optional(),
+  afterLeadId: z.string().trim().min(1).optional().nullable(),
   serviceTypeId: z.string().trim().min(1).optional().nullable(),
   universityId: z.string().trim().min(1).optional().nullable(),
   facultyId: z.string().trim().min(1).optional().nullable(),
@@ -110,6 +114,15 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     }, {
       stagePipelineId,
     })
+    await createAuditLog({
+      action: AuditAction.UPDATE,
+      entityType: "lead",
+      entityId: id,
+      payload: parsed.data,
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
+    })
 
     const serializedLead = await serializeEntityWithCustomFields(
       CustomFieldEntityType.lead,
@@ -127,6 +140,8 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
         error.message === "Owner not in workspace" ||
         error.message === "Lead bosqichi topilmadi" ||
         error.message === LEAD_CONVERSION_REQUIRED_ERROR ||
+        error.message === LEAD_HAS_DEAL_ERROR ||
+        error.message === LEAD_INVALID_PHONE_ERROR ||
         error.name === "OwnerNotEligibleError"
       ) {
         return NextResponse.json({ error: error.message }, { status: 400 })
@@ -164,7 +179,16 @@ export const DELETE = withAuth<RouteParams>(async (req, auth, params) => {
       return forbidden("No permission to delete this lead")
     }
 
-    await leadService.delete(id, auth.workspace.id)
+    await leadManagementService.deleteLead(auth.workspace.id, existingLead)
+    await createAuditLog({
+      action: AuditAction.DELETE,
+      entityType: "lead",
+      entityId: id,
+      payload: { title: existingLead.title, name: existingLead.name },
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
+    })
     return jsonSuccess({ success: true })
   } catch (error) {
     return handleApiError(error, "leads/[id]/DELETE")

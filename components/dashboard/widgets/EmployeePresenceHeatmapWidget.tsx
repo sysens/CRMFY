@@ -9,7 +9,9 @@ import {
   ContributionGraphLegend,
   ContributionGraphTotalCount,
 } from '@/components/kibo-ui/contribution-graph'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { formatUzDate } from '@/lib/shared/uz-date'
 import { cn } from '@/lib/utils'
 import { useEmployeePresenceHeatmap } from '../hooks/useDashboardWidgetData'
 import type { EmployeePresenceHeatmapEmployee, EmployeePresenceHeatmapStats } from '../types'
@@ -46,8 +48,42 @@ const statusClassName: Record<EmployeePresenceHeatmapEmployee['status'], string>
 
 /** Heatmap ma'lumoti alohida endpointdan, widget ko'ringanda yuklanadi */
 export function DashboardEmployeePresenceHeatmap({ branchId }: { branchId?: string }) {
-  const { data } = useEmployeePresenceHeatmap(branchId)
-  return <EmployeePresenceHeatmapWidget data={data ?? null} />
+  const { data, error, isLoading, mutate } = useEmployeePresenceHeatmap(branchId)
+
+  const loadError = error ? (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+      Ish vaqtini yuklab bo&apos;lmadi.
+      <Button type="button" variant="outline" size="sm" disabled={isLoading} onClick={() => void mutate()}>
+        Qayta urinish
+      </Button>
+    </div>
+  ) : null
+
+  // keepPreviousData: xatoda ekranda eski (yoki boshqa filial) ma'lumoti qoladi — bu haqda aytiladi
+  if (data) {
+    return (
+      <div className="flex h-full flex-col gap-2">
+        {loadError}
+        <div className="min-h-0 flex-1">
+          <EmployeePresenceHeatmapWidget data={data} />
+        </div>
+      </div>
+    )
+  }
+
+  // Yuklanmagan ma'lumot "loglar topilmadi" bo'lib ko'rinmasin
+  return (
+    <Card className="h-full min-h-80 border-border/70 bg-neutral-50/85 p-5 font-mono text-neutral-950 shadow-sm dark:bg-neutral-900/65 dark:text-neutral-50">
+      <CardTitle className="text-sm font-semibold">Xodim ish vaqti</CardTitle>
+      {loadError ? (
+        <div className="flex flex-1 items-center justify-center">{loadError}</div>
+      ) : (
+        <div role="status" className="flex flex-1 items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
+          Yuklanmoqda...
+        </div>
+      )}
+    </Card>
+  )
 }
 
 export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapWidgetProps) {
@@ -55,21 +91,14 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
   const [selectedUserId, setSelectedUserId] = React.useState<string | null>(employees[0]?.userId ?? null)
   const [tooltip, setTooltip] = React.useState<HeatmapTooltipState | null>(null)
 
-  React.useEffect(() => {
-    if (employees.length === 0) {
-      setSelectedUserId(null)
-      return
-    }
-
-    if (!selectedUserId || !employees.some((employee) => employee.userId === selectedUserId)) {
-      setSelectedUserId(employees[0].userId)
-    }
-  }, [employees, selectedUserId])
-
   const selectedEmployee = React.useMemo(
     () => employees.find((employee) => employee.userId === selectedUserId) ?? employees[0] ?? null,
     [employees, selectedUserId]
   )
+  // Ro'yxat ish vaqti bo'yicha saralanadi: ko'rsatilgan xodim yangilanishda o'zidan o'zi almashmasin
+  const selectedEmployeeId = selectedEmployee?.userId ?? null
+  if (selectedEmployeeId !== selectedUserId) setSelectedUserId(selectedEmployeeId)
+
   const activityByDate = React.useMemo(() => {
     const map = new Map<string, EmployeePresenceHeatmapEmployee['activities'][number]>()
     for (const activity of selectedEmployee?.activities ?? []) {
@@ -102,7 +131,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
       <CardHeader className="border-b border-border/70 px-4 pb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Hodim ish vaqti</CardTitle>
+            <CardTitle className="truncate text-sm font-semibold text-neutral-950 dark:text-neutral-50">Xodim ish vaqti</CardTitle>
             <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500 dark:text-neutral-400">
               Ish vaqti / {data?.year ?? new Date().getFullYear()}
             </p>
@@ -176,7 +205,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
               <ContributionGraphLegend>
                 {({ level }) => (
                   <svg height={8} width={8}>
-                    <title>{`${level} level`}</title>
+                    <title>{`${level}-daraja`}</title>
                     <rect
                       className="stroke-zinc-300/80 data-[level='0']:fill-zinc-300 data-[level='1']:fill-emerald-200 data-[level='2']:fill-emerald-400 data-[level='3']:fill-emerald-500 data-[level='4']:fill-emerald-700 dark:stroke-border/30 dark:data-[level='0']:fill-white/15 dark:data-[level='1']:fill-emerald-950 dark:data-[level='2']:fill-emerald-800 dark:data-[level='3']:fill-emerald-500 dark:data-[level='4']:fill-emerald-300"
                       data-level={level}
@@ -192,7 +221,7 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
           </ContributionGraph>
         ) : (
           <div className="flex h-55 items-center justify-center rounded-lg border border-dashed border-border/70 bg-neutral-200/30  text-center text-sm text-neutral-500 dark:text-neutral-400 dark:bg-neutral-950/30">
-            Hodimlar presence loglari topilmadi.
+            Xodimlar ish vaqti yozuvlari topilmadi.
           </div>
         )}
       </CardContent>
@@ -233,9 +262,5 @@ function formatMinutes(minutes: number): string {
 }
 
 function formatTooltipDate(date: string): string {
-  return new Date(`${date}T00:00:00`).toLocaleDateString('uz-UZ', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-  })
+  return formatUzDate(`${date}T00:00:00`, { month: 'long', year: true })
 }

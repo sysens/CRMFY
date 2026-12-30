@@ -1,8 +1,11 @@
 "use client"
 
 import * as React from "react"
+import { toast } from "sonner"
+import useSWR from "swr"
 
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { redirectIfSessionExpired } from "@/lib/client/session-expired"
 import { showSessionNotification } from "@/lib/client/session-notifications"
 import { usePusher } from "@/lib/client/use-pusher"
 import { playNotificationSound, showBrowserNotification, requestNotificationPermission } from "@/lib/client/sound-manager"
@@ -34,23 +37,33 @@ interface StoredNotificationDto {
   createdAt: string
 }
 
+interface StoredNotificationsResponse {
+  notifications?: StoredNotificationDto[]
+  unreadCount?: number
+  nextCursor?: string | null
+}
+
 interface RealtimeContextValue {
   connected: boolean
   notifications: Notification[]
   unreadCount: number
+  /** null: bundan eski bildirishnoma yo'q */
+  loadOlderNotifications: (() => Promise<void>) | null
   markAllAsRead: () => void
   markAsRead: (notification: Notification) => void
   sendTypingIndicator: (conversationId: string, isTyping: boolean) => void
 }
 
-const MAX_NOTIFICATIONS = 50
-const INITIAL_NOTIFICATIONS_LIMIT = 20
+const STORED_NOTIFICATIONS_LIMIT = 20
+/** Pusher sozlanmagan, uzilgan yoki hodisa yo'qolgan bo'lsa ham qo'ng'iroqcha shu oraliqda yangilanadi */
+const NOTIFICATIONS_REFRESH_MS = 60_000
 const FALLBACK_NOTIFICATION_TITLE = "Yangi bildirishnoma"
 
 const RealtimeContext = React.createContext<RealtimeContextValue>({
   connected: false,
   notifications: [],
   unreadCount: 0,
+  loadOlderNotifications: null,
   markAllAsRead: () => {},
   markAsRead: () => {},
   sendTypingIndicator: () => {},
@@ -91,6 +104,15 @@ function fromStoredNotification(row: StoredNotificationDto): Notification {
     isRead: row.isRead,
   })
   return { ...notification, key: getNotificationKey(notification) }
+}
+
+async function fetchStoredNotifications(cursor?: string): Promise<StoredNotificationsResponse> {
+  const params = new URLSearchParams({ limit: String(STORED_NOTIFICATIONS_LIMIT), ...(cursor ? { cursor } : {}) })
+  const res = await fetch(`/api/notifications?${params}`, { credentials: "include" })
+  // Har daqiqada so'raladi: tugagan sessiya boshqa hech narsa bosilmasa ham shu yerda seziladi
+  if (res.status === 401) void redirectIfSessionExpired()
+  if (!res.ok) throw new Error(`notifications ${res.status}`)
+  return res.json()
 }
 
 function sortByNewest(items: Notification[]): Notification[] {
@@ -134,6 +156,7 @@ export function RealtimeProvider({
 }) {
   const [notifications, setNotifications] = React.useState<Notification[]>([])
   const [unreadCount, setUnreadCount] = React.useState(0)
+  const [olderCursor, setOlderCursor] = React.useState<string | null>(null)
   const notificationKeysRef = React.useRef<Set<string>>(new Set())
   const notificationsRef = React.useRef<Notification[]>([])
 
@@ -141,36 +164,55 @@ export function RealtimeProvider({
     notificationsRef.current = notifications
   }, [notifications])
 
-  // DB'da saqlangan bildirishnomalarni yuklash (sahifa yangilanganda ham saqlanib qoladi)
-  React.useEffect(() => {
-    if (!workspaceId || !userId) return
-    const controller = new AbortController()
+  const mergeStoredNotifications = React.useCallback((data: StoredNotificationsResponse) => {
+    const stored = (data.notifications ?? []).map(fromStoredNotification)
 
-    fetch(`/api/notifications?limit=${INITIAL_NOTIFICATIONS_LIMIT}`, {
-      credentials: "include",
-      signal: controller.signal,
+    setNotifications((prev) => {
+      const merged = new Map(prev.map((item) => [item.key ?? getNotificationKey(item), item]))
+      for (const item of stored) {
+        const key = item.key as string
+        // Shu tabda o'qilgan deb belgilangani server javobi kechiksa ham qaytib o'qilmagan bo'lib qolmasin
+        merged.set(key, { ...item, isRead: item.isRead || merged.get(key)?.isRead })
+      }
+      return sortByNewest(Array.from(merged.values()))
     })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { notifications?: StoredNotificationDto[]; unreadCount?: number } | null) => {
-        if (!data || controller.signal.aborted) return
-        const stored = (data.notifications ?? []).map(fromStoredNotification)
+    for (const item of stored) {
+      notificationKeysRef.current.add(item.key as string)
+    }
+    if (typeof data.unreadCount === "number") {
+      setUnreadCount(Math.max(0, data.unreadCount))
+    }
+  }, [])
 
-        setNotifications((prev) => {
-          const prevKeys = new Set(prev.map((item) => item.key ?? getNotificationKey(item)))
-          const merged = [...prev, ...stored.filter((item) => !prevKeys.has(item.key as string))]
-          return sortByNewest(merged).slice(0, MAX_NOTIFICATIONS)
-        })
-        for (const item of stored) {
-          notificationKeysRef.current.add(item.key as string)
-        }
-        if (typeof data.unreadCount === "number") {
-          setUnreadCount(Math.max(0, data.unreadCount))
-        }
-      })
-      .catch(() => {})
+  const handleNewestPage = React.useCallback((data: StoredNotificationsResponse) => {
+    const oldestId = data.notifications?.at(-1)?.id
+    // Odatdagi yangilanishda sahifa oxiri allaqachon yuklangan: "eskiroqlari" davom etgan joyidan yuklanaveradi
+    if (oldestId && !notificationKeysRef.current.has(oldestId)) setOlderCursor(data.nextCursor ?? null)
+    mergeStoredNotifications(data)
+  }, [mergeStoredNotifications])
 
-    return () => controller.abort()
-  }, [workspaceId, userId])
+  // DB — bildirishnomalarning asosiy manbai: ochilganda, tabga qaytilganda va har daqiqada qayta o'qiladi
+  const { mutate: refreshNotifications } = useSWR(
+    workspaceId && userId ? ["/api/notifications", workspaceId, userId] : null,
+    () => fetchStoredNotifications(),
+    {
+      refreshInterval: NOTIFICATIONS_REFRESH_MS,
+      // Providers.tsx'da global o'chirilgan; yashirin tabda refreshInterval ham to'xtab turadi
+      revalidateOnFocus: true,
+      onSuccess: handleNewestPage,
+    }
+  )
+
+  const loadOlderNotifications = React.useCallback(async () => {
+    if (!olderCursor) return
+    try {
+      const data = await fetchStoredNotifications(olderCursor)
+      setOlderCursor(data.nextCursor ?? null)
+      mergeStoredNotifications(data)
+    } catch {
+      toast.error("Bildirishnomalarni yuklab bo'lmadi, qayta urinib ko'ring")
+    }
+  }, [mergeStoredNotifications, olderCursor])
 
   const addNotification = React.useCallback((incoming: Notification) => {
     const normalized = normalizeNotification(incoming)
@@ -181,7 +223,7 @@ export function RealtimeProvider({
 
     if (!isDuplicate) {
       notificationKeysRef.current.add(notificationKey)
-      setNotifications((prev) => [notif, ...prev].slice(0, MAX_NOTIFICATIONS))
+      setNotifications((prev) => [notif, ...prev])
 
       // Play notification sound for new notifications
       playNotificationSound(notif.conversationId)
@@ -220,10 +262,8 @@ export function RealtimeProvider({
     })
   }, [])
 
-  // Request browser notification permission on mount
-  React.useEffect(() => {
-    requestNotificationPermission()
-  }, [])
+  // Request browser notification permission on the first click
+  React.useEffect(() => requestNotificationPermission(), [])
 
   const syncUnreadFromResponse = React.useCallback(async (res: Response) => {
     if (!res.ok) return
@@ -284,16 +324,22 @@ export function RealtimeProvider({
     onNotification: addNotification,
   })
 
+  // Uzilish paytida kelgan bildirishnomalar Pusher'dan qayta yuborilmaydi
+  React.useEffect(() => {
+    if (realtime.isConnected) void refreshNotifications()
+  }, [realtime.isConnected, refreshNotifications])
+
   const contextValue = React.useMemo<RealtimeContextValue>(
     () => ({
       connected: realtime.isConnected,
       notifications,
       unreadCount,
+      loadOlderNotifications: olderCursor ? loadOlderNotifications : null,
       markAllAsRead,
       markAsRead,
       sendTypingIndicator,
     }),
-    [markAllAsRead, markAsRead, notifications, realtime.isConnected, sendTypingIndicator, unreadCount]
+    [loadOlderNotifications, markAllAsRead, markAsRead, notifications, olderCursor, realtime.isConnected, sendTypingIndicator, unreadCount]
   )
 
   return (

@@ -1,17 +1,21 @@
 import { randomUUID } from "node:crypto"
 
-import type { Prisma } from "@prisma/client"
+import type { ChannelAccount, Prisma } from "@prisma/client"
 
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { prisma } from "@/lib/server/db"
+import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
+import { startConversationSla, stopConversationSla } from "@/lib/server/inbox/conversation-sla"
+import { resetConversationUnreadCountByConversationId } from "@/lib/server/inbox/read-state"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
 import { logger } from "@/lib/server/logger"
-import { broadcastRealtime } from "@/lib/server/realtime"
+import { broadcastRealtime, type RealtimeEvent } from "@/lib/server/realtime"
 import { redis } from "@/lib/server/redis"
 import {
   getZernioChannelConfig,
   readZernioCredentials,
 } from "@/lib/server/zernio-inbox-config"
+import { setZernioConversationStatus } from "@/lib/server/zernio-inbox-actions"
 import {
   listInboxConversationMessages,
   listInboxConversations,
@@ -19,18 +23,23 @@ import {
   type ZernioInboxConversation,
   type ZernioInboxPlatform,
 } from "@/lib/server/zernio-inbox-client"
+import { copyZernioMessageMedia } from "@/lib/server/zernio-inbox-media"
 import {
   hasUsableZernioParticipantIdentity,
   ensureZernioContact,
+  isOwnStorageUrl,
   isZernioPlaceholderName,
+  splitZernioMessageAttachments,
   syncZernioMessage,
   upsertZernioConversation,
   zernioConversationWithSenderNameFallback,
   type SyncZernioMessageOutcome,
+  type ZernioMessagePart,
   type ZernioSyncChannelAccount,
 } from "@/lib/server/zernio-inbox-persistence"
+import { restoreContactOnInbound } from "@/lib/server/services/contact/contact.repository"
 import { ensureLeadForConversation } from "@/lib/server/services/inbox-lead-bridge"
-import { Provider } from "@/lib/shared/prisma-enums"
+import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 export interface ZernioInboxSyncResult {
   accounts: number
@@ -45,8 +54,22 @@ const ZERNIO_DEBUG_INBOX = process.env.ZERNIO_DEBUG_INBOX === "1"
 
 const ZERNIO_SYNC_TRANSACTION_OPTIONS = {
   maxWait: 10_000,
-  timeout: 20_000,
+  // Uzilishdan keyin bitta tranzaksiyaga bir necha sahifa (500 tagacha) xabar tushadi.
+  timeout: 60_000,
 } as const
+
+// shortcut: bitta sync'da chatga ko'pi bilan 5 sahifa, bundan uzoq uzilishda eng eski xabarlar
+// tushib qoladi; shunday holat uchrasa limitni oshiring.
+const ZERNIO_MAX_MESSAGE_PAGES = 5
+// shortcut: bitta sync'da ko'pi bilan 5 sahifa chat, bundan ko'pi o'zgargan bo'lsa eng eskilari
+// keyingi xabarigacha ko'rinmaydi; shunday holat uchrasa limitni oshiring.
+const ZERNIO_MAX_CONVERSATION_PAGES = 5
+/** Operator javobi lastMessageAt'ni hali sync qilinmagan mijoz xabaridan oldinga surishi mumkin. */
+const ZERNIO_LIVE_MESSAGE_GRACE_MS = 15 * 60_000
+/** Birinchi marta ko'rilgan chatda faqat shu davrdagi xabarlar yangi, qolgani import qilingan tarix. */
+const ZERNIO_NEW_CHAT_LIVE_WINDOW_MS = 24 * 60 * 60_000
+
+type ZernioSyncAccountRecord = ZernioSyncChannelAccount & Pick<ChannelAccount, "createdAt">
 
 // ─── Per-account sync lock ───────────────────────────────────────────────────
 // Webhook (har bir event) va cron/worker bir xil akkauntni parallel sync
@@ -217,7 +240,8 @@ function uniqueSocialAccountAttempts(account: ZernioSyncChannelAccount): string[
 }
 
 function isZernioRateLimitError(error: Error): boolean {
-  return error instanceof ZernioInboxRateLimitError || error.message.includes("429")
+  // Matn bo'yicha tekshirilmaydi: ID'sida "429" bor chatning doimiy xatosi qolgan chatlarni to'xtatib qo'yardi.
+  return error instanceof ZernioInboxRateLimitError
 }
 
 async function listInboxConversationsWithAccountFallback(params: {
@@ -226,7 +250,7 @@ async function listInboxConversationsWithAccountFallback(params: {
   conversationLimit: number
   attempts: string[]
   profileId: string | null | undefined
-}): Promise<{ data: ZernioInboxConversation[]; inboxSocialAccountId: string }> {
+}): Promise<{ firstPage: Awaited<ReturnType<typeof listInboxConversations>>; inboxSocialAccountId: string }> {
   const attempts = params.attempts
   let inboxSocialAccountId = attempts[0]
   let conversations = await listInboxConversations(params.apiKey, {
@@ -248,7 +272,7 @@ async function listInboxConversationsWithAccountFallback(params: {
     })
   }
 
-  return { data: conversations.data, inboxSocialAccountId }
+  return { firstPage: conversations, inboxSocialAccountId }
 }
 
 function logZernioInboxConversationsSnapshot(params: {
@@ -326,8 +350,135 @@ function emitMessageReceivedRealtime(workspaceId: string, conversationId: string
   })
 }
 
-async function syncAccountConversations(
+/** Saqlangan xabar o'qilgani, tahrirlangani yoki o'chirilganini ochiq Inbox sahifalariga yetkazadi. */
+function broadcastChangedMessages(
+  workspaceId: string,
+  conversationId: string,
+  outcomes: SyncZernioMessageOutcome[]
+): void {
+  const changed = outcomes.flatMap((outcome) => outcome.changedMessage ?? [])
+  const messageIds = changed.flatMap((message) => (message.read ? message.ids : []))
+  const deletedMessageIds = changed.flatMap((message) => (message.deleted ? message.ids : []))
+  const editedMessages = changed.flatMap(({ deleted, editedText, ids }) =>
+    deleted || editedText === undefined ? [] : ids.map((id) => ({ id, text: editedText }))
+  )
+
+  const events: RealtimeEvent[] = []
+  if (messageIds.length > 0) {
+    events.push({ type: "message.read", payload: { conversationId, messageIds } })
+  }
+  if (deletedMessageIds.length > 0 || editedMessages.length > 0) {
+    events.push({
+      type: "conversation_updated",
+      payload: { conversationId, editedMessages, deletedMessageIds },
+    })
+  }
+  for (const event of events) {
+    void broadcastRealtime(workspaceId, event).catch((err: unknown) => {
+      logger.warn({ err, workspaceId, conversationId }, "[zernio] changed messages broadcast failed")
+    })
+  }
+}
+
+/** Boshqa kanallardagi kabi: timeline yozuvi va avtomatlashtirishlarni ishga tushiruvchi event. */
+async function announceIncomingMessage(
   account: ZernioSyncChannelAccount,
+  conversationId: string,
+  externalChatId: string,
+  outcome: SyncZernioMessageOutcome
+): Promise<void> {
+  const row = outcome.newRealtimeMessage
+  if (!row) return
+
+  await recordTimelineEvent({
+    workspaceId: account.workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversationId,
+    type: `message.received.${account.provider.toLowerCase()}`,
+    payload: {
+      messageId: row.id,
+      text: row.text,
+      mediaUrl: row.mediaUrl,
+      mediaType: row.mediaType,
+      chatId: externalChatId,
+      mediaGroupId: row.mediaGroupId,
+    },
+  })
+  await emitEvent({
+    name: "message.received",
+    workspaceId: account.workspaceId,
+    entityType: TimelineEntityType.conversation,
+    entityId: conversationId,
+    payload: { conversationId, messageId: row.id, channel: account.provider },
+  })
+}
+
+/**
+ * Chatning eng yangi xabarlari, eskisidan yangisiga tartiblangan. Lokal mavjud chat uchun oldin
+ * saqlangan xabargacha sahifalab o'qiladi, birinchi importda bitta sahifa olinadi.
+ */
+async function fetchLatestMessages(params: {
+  apiKey: string
+  account: ZernioSyncChannelAccount
+  socialAccountId: string
+  zernioConversationId: string
+  limit: number
+  known: boolean
+  heartbeat?: () => Promise<void>
+}): Promise<{ messages: ZernioMessagePart[]; storedIds: Set<string>; temporaryMediaIds: Set<string> }> {
+  const newestFirst: ZernioMessagePart[] = []
+  const storedIds = new Set<string>()
+  const temporaryMediaIds = new Set<string>()
+  let cursor: string | undefined
+
+  for (let page = 0; page < ZERNIO_MAX_MESSAGE_PAGES; page += 1) {
+    const { messages, pagination } = await listInboxConversationMessages(
+      params.apiKey,
+      params.zernioConversationId,
+      {
+        accountId: params.socialAccountId,
+        limit: params.limit,
+        cursor,
+        sortOrder: "desc",
+      }
+    )
+    const parts = messages.flatMap((message) => splitZernioMessageAttachments(message).reverse())
+    newestFirst.push(...parts)
+
+    const oldest = messages[messages.length - 1]
+    if (!params.known || !oldest) break
+
+    const stored = await prisma.message.findMany({
+      where: {
+        workspaceId: params.account.workspaceId,
+        conversation: {
+          channelAccountId: params.account.id,
+          externalChatId: params.zernioConversationId,
+        },
+        externalMessageId: { in: parts.map((message) => message.id) },
+      },
+      select: { externalMessageId: true, mediaUrl: true },
+    })
+    for (const row of stored) {
+      if (!row.externalMessageId) continue
+      storedIds.add(row.externalMessageId)
+      if (row.mediaUrl && !isOwnStorageUrl(params.account.workspaceId, row.mediaUrl)) {
+        temporaryMediaIds.add(row.externalMessageId)
+      }
+    }
+
+    // CRM'dan yuborilgan xabar sync'siz ham saqlanadi, shuning uchun chegarani mijoz xabari belgilaydi.
+    const boundary = messages.findLast((message) => message.direction === "incoming") ?? oldest
+    cursor = pagination?.nextCursor ?? undefined
+    if (!cursor || storedIds.has(boundary.id)) break
+    await params.heartbeat?.()
+  }
+
+  return { messages: newestFirst.reverse(), storedIds, temporaryMediaIds }
+}
+
+async function syncAccountConversations(
+  account: ZernioSyncAccountRecord,
   result: ZernioInboxSyncResult,
   input: {
     conversationLimit: number
@@ -341,14 +492,13 @@ async function syncAccountConversations(
   const attempts = uniqueSocialAccountAttempts(account)
   if (attempts.length === 0) return
 
-  const { data: conversationRows, inboxSocialAccountId } =
-    await listInboxConversationsWithAccountFallback({
-      apiKey: config.apiKey,
-      platform: config.platform,
-      conversationLimit: input.conversationLimit,
-      attempts,
-      profileId: config.profileId ?? undefined,
-    })
+  const { firstPage, inboxSocialAccountId } = await listInboxConversationsWithAccountFallback({
+    apiKey: config.apiKey,
+    platform: config.platform,
+    conversationLimit: input.conversationLimit,
+    attempts,
+    profileId: config.profileId ?? undefined,
+  })
 
   logZernioInboxConversationsSnapshot({
     workspaceId: account.workspaceId,
@@ -356,38 +506,74 @@ async function syncAccountConversations(
     provider: account.provider,
     platform: config.platform,
     inboxSocialAccountId,
-    conversations: conversationRows,
+    conversations: firstPage.data,
     limit: 20,
   })
 
   // Rate limit'ni kamaytirish uchun avval qaysi conversation'lar yangilangani
   // aniqlaymiz — agar local lastMessageAt >= zernio updatedTime bo'lsa,
   // shu suhbat uchun message API'siga so'rov yubormaymiz.
-  const externalIds = conversationRows.map((row) => row.id)
-  const localConversations = await prisma.conversation.findMany({
-    where: {
-      workspaceId: account.workspaceId,
-      channelAccountId: account.id,
-      externalChatId: { in: externalIds },
-    },
-    select: {
-      externalChatId: true,
-      lastMessageAt: true,
-      contact: { select: { name: true } },
-    },
-  })
   const localConversationMap = new Map<
     string,
     { lastMessageAt: Date | null; contactName: string | null }
   >()
-  for (const row of localConversations) {
-    localConversationMap.set(row.externalChatId, {
-      lastMessageAt: row.lastMessageAt ?? null,
-      contactName: row.contact?.name ?? null,
-    })
+  const isUnchanged = (row: ZernioInboxConversation): boolean => {
+    const remoteUpdatedAt = row.updatedTime ?? row.lastMessageAt
+    const localUpdatedAt = localConversationMap.get(row.id)?.lastMessageAt
+    return Boolean(
+      remoteUpdatedAt && localUpdatedAt && new Date(remoteUpdatedAt).getTime() <= localUpdatedAt.getTime()
+    )
   }
 
-  for (const zernioConversation of conversationRows) {
+  const pages: ZernioInboxConversation[][] = []
+  let page = firstPage
+  for (;;) {
+    pages.push(page.data)
+    const localConversations = await prisma.conversation.findMany({
+      where: {
+        workspaceId: account.workspaceId,
+        channelAccountId: account.id,
+        externalChatId: { in: page.data.map((row) => row.id) },
+      },
+      select: {
+        externalChatId: true,
+        lastMessageAt: true,
+        contact: { select: { name: true } },
+      },
+    })
+    for (const row of localConversations) {
+      localConversationMap.set(row.externalChatId, {
+        lastMessageAt: row.lastMessageAt ?? null,
+        contactName: row.contact?.name ?? null,
+      })
+    }
+
+    // Ro'yxat yangisidan eskisiga tartiblangan: sahifaning oxirgi chati o'zgarmagan bo'lsa, keyingilari ham ma'lum.
+    const oldest = page.data[page.data.length - 1]
+    const cursor = page.pagination?.nextCursor
+    if (!cursor || !oldest || isUnchanged(oldest) || pages.length >= ZERNIO_MAX_CONVERSATION_PAGES) break
+    await input.heartbeat?.()
+    try {
+      page = await listInboxConversations(config.apiKey, {
+        platform: config.platform,
+        accountId: inboxSocialAccountId,
+        limit: input.conversationLimit,
+        sortOrder: "desc",
+        cursor,
+        ...(config.profileId ? { profileId: config.profileId } : {}),
+      })
+    } catch (error) {
+      // O'qilgan sahifalardagi yangi xabarlar kutib qolmasin. Oxirgi chat keyingi sync'ga qoldiriladi:
+      // u hali "o'zgargan" bo'lib turgani uchun keyingi sync bu sahifani yana so'raydi.
+      logger.warn({ err: error, channelAccountId: account.id }, "Zernio inbox sync: next conversation page failed")
+      pages[pages.length - 1] = page.data.slice(0, -1)
+      break
+    }
+  }
+  // Eski sahifadan boshlanadi: sync yarmida to'xtasa birinchi sahifa yangiligicha qoladi va keyingi sync davom etadi.
+  const conversationRows = pages.reverse().flat()
+
+  const syncConversation = async (zernioConversation: ZernioInboxConversation): Promise<void> => {
     // Uzoq davom etadigan sync (429 backoff) paytida lock muddati tugab
     // qolmasligi uchun har bir suhbat oldidan TTL'ni yangilaymiz.
     await input.heartbeat?.()
@@ -400,22 +586,13 @@ async function syncAccountConversations(
       providerName
     )
 
-    const remoteUpdatedAt = zernioConversation.updatedTime
-      ? new Date(zernioConversation.updatedTime)
-      : zernioConversation.lastMessageAt
-      ? new Date(zernioConversation.lastMessageAt)
-      : null
     const localConversation = localConversationMap.get(zernioConversation.id) ?? null
     const localUpdatedAt = localConversation?.lastMessageAt ?? null
-    const isUnchanged =
-      remoteUpdatedAt &&
-      localUpdatedAt &&
-      remoteUpdatedAt.getTime() <= localUpdatedAt.getTime()
     const needsSenderNameBackfill =
       !hasUsableZernioParticipantIdentity(zernioConversation) &&
       isZernioPlaceholderName(localConversation?.contactName)
 
-    if (isUnchanged) {
+    if (isUnchanged(zernioConversation)) {
       // Yangi xabar yo'q — message API'ga kirmaymiz, ammo contact'da
       // mavjud bo'lishi mumkin bo'lgan participantName/avatar backfill'ini
       // yana ham bir martalik update qilamiz (engil tx).
@@ -439,22 +616,39 @@ async function syncAccountConversations(
       await prisma.$transaction(async (tx) => {
         await ensureZernioContact(tx, account, conversationForContact, leadSource.id)
       }, ZERNIO_SYNC_TRANSACTION_OPTIONS)
-      continue
+      return
     }
 
-    const messagesResponse = await listInboxConversationMessages(
-      config.apiKey,
-      zernioConversation.id,
-      {
-        accountId: inboxSocialAccountId,
-        limit: input.messageLimit,
-        sortOrder: "asc",
-      }
-    )
+    const { messages, storedIds, temporaryMediaIds } = await fetchLatestMessages({
+      apiKey: config.apiKey,
+      account,
+      socialAccountId: inboxSocialAccountId,
+      zernioConversationId: zernioConversation.id,
+      limit: input.messageLimit,
+      known: localConversation !== null,
+      heartbeat: input.heartbeat,
+    })
     const conversationForContact = zernioConversationWithSenderNameFallback(
       zernioConversation,
-      messagesResponse.messages
+      messages
     )
+    const copiedMedia = await copyZernioMessageMedia({
+      apiKey: config.apiKey,
+      socialAccountId: inboxSocialAccountId,
+      account,
+      zernioConversationId: zernioConversation.id,
+      messages: messages.filter((message) => !storedIds.has(message.id)),
+      retryMessages: messages.filter((message) => temporaryMediaIds.has(message.id)),
+      heartbeat: input.heartbeat,
+    })
+
+    // Import qilingan eski tarix o'qilmagan deb sanalmaydi va avtomatlashtirishni ishga tushirmaydi.
+    const liveSince = localConversation
+      ? (localUpdatedAt?.getTime() ?? 0) - ZERNIO_LIVE_MESSAGE_GRACE_MS
+      : Math.max(account.createdAt.getTime(), Date.now() - ZERNIO_NEW_CHAT_LIVE_WINDOW_MS)
+    const isLive = (outcome: SyncZernioMessageOutcome) =>
+      outcome.newRealtimeMessage !== undefined &&
+      outcome.newRealtimeMessage.createdAt.getTime() > liveSince
 
     const txResult = await prisma.$transaction(
       async (tx) => {
@@ -471,29 +665,92 @@ async function syncAccountConversations(
           contactId
         )
         const realtimeOutcomes: SyncZernioMessageOutcome[] = []
+        const changedOutcomes: SyncZernioMessageOutcome[] = []
 
-        for (const message of messagesResponse.messages) {
+        for (const message of messages) {
           const outcome = await syncZernioMessage(
             tx,
             account,
             conversation.id,
-            message
+            message,
+            copiedMedia.get(message.id)
           )
           if (outcome.newRealtimeMessage) {
             realtimeOutcomes.push(outcome)
           }
+          if (outcome.changedMessage) changedOutcomes.push(outcome)
         }
-        return { conversationId: conversation.id, contactId, realtimeOutcomes }
+        // CRM'da o'chirilgan chat faqat unda yangi xabar paydo bo'lganda ro'yxatga qaytadi.
+        if (conversation.deletedAt && realtimeOutcomes.some(isLive)) {
+          await tx.conversation.update({ where: { id: conversation.id }, data: { deletedAt: null } })
+        }
+        const newIncoming = realtimeOutcomes.filter(
+          (outcome) => outcome.createdIncoming && isLive(outcome)
+        )
+        // Remote "archived" holati yangi kiruvchi xabarni Inbox'dan yashirmasin.
+        // Birinchi importda (lokal suhbat yo'q) remote arxiv holati saqlanadi.
+        const reopened =
+          localConversation !== null && zernioConversation.status === "archived" && newIncoming.length > 0
+        if (reopened) {
+          await tx.conversation.update({
+            where: { id: conversation.id },
+            data: { archivedAt: null },
+          })
+        }
+        // Yangi yaratilgan suhbat sonini Zernio'dan oladi, mavjudida esa CRM o'zi sanaydi.
+        const lastIncomingAt = newIncoming[newIncoming.length - 1]?.newRealtimeMessage?.createdAt
+        if (lastIncomingAt) {
+          await tx.conversation.update({
+            where: { id: conversation.id },
+            data: {
+              ...(localConversation && { unreadCount: { increment: newIncoming.length } }),
+              ...startConversationSla(lastIncomingAt),
+            },
+          })
+        }
+        const liveContactId = lastIncomingAt
+          ? await restoreContactOnInbound(
+              { workspaceId: account.workspaceId, contactId, provider: account.provider },
+              tx
+            )
+          : contactId
+        if (liveContactId !== contactId) {
+          await tx.conversation.update({ where: { id: conversation.id }, data: { contactId: liveContactId } })
+        }
+        return {
+          conversationId: conversation.id,
+          contactId: liveContactId,
+          realtimeOutcomes,
+          changedOutcomes,
+          reopened,
+        }
       },
       ZERNIO_SYNC_TRANSACTION_OPTIONS
     )
 
+    if (txResult.reopened) {
+      // Remote holat "archived" qolsa keyingi sync suhbatni yana arxivlab qo'yadi.
+      setZernioConversationStatus({
+        account,
+        conversationId: zernioConversation.id,
+        status: "active",
+      }).catch((error) => {
+        logger.warn(
+          { err: error, conversationId: txResult.conversationId },
+          "[zernio] failed to mirror reopened conversation status"
+        )
+      })
+    }
+
     result.conversations += 1
-    result.messages += messagesResponse.messages.length
+    result.messages += messages.length
+
+    // Import qilingan eski tarix lid ham ochmaydi, ochiq sahifalarda "yangi xabar" bo'lib ham ko'rinmaydi.
+    const liveOutcomes = txResult.realtimeOutcomes.filter(isLive)
 
     // Centralized rejimda yangi suhbat uchun avtomatik UNASSIGNED Lead yaratamiz.
     // Per-user rejimda ensureLeadForConversation hech narsa qilmaydi.
-    if (txResult.realtimeOutcomes.some((outcome) => outcome.createdIncoming)) {
+    if (liveOutcomes.some((outcome) => outcome.createdIncoming)) {
       await ensureLeadForConversation({
         workspaceId: account.workspaceId,
         conversationId: txResult.conversationId,
@@ -502,14 +759,116 @@ async function syncAccountConversations(
       })
     }
 
-    for (const outcome of txResult.realtimeOutcomes) {
+    for (const outcome of liveOutcomes) {
+      if (outcome.createdIncoming && !outcome.isExtraAttachment) {
+        await announceIncomingMessage(
+          account,
+          txResult.conversationId,
+          zernioConversation.id,
+          outcome
+        )
+      }
+    }
+
+    for (const outcome of liveOutcomes) {
       emitMessageReceivedRealtime(
         account.workspaceId,
         txResult.conversationId,
         outcome
       )
     }
+    broadcastChangedMessages(account.workspaceId, txResult.conversationId, txResult.changedOutcomes)
+
+    // WhatsApp'dagi kabi: telefondan javob berilgan suhbat o'qilgan hisoblanadi.
+    const lastLiveMessage = liveOutcomes[liveOutcomes.length - 1]?.newRealtimeMessage
+    if (lastLiveMessage?.direction === "out") {
+      await resetConversationUnreadCountByConversationId({
+        workspaceId: account.workspaceId,
+        conversationId: txResult.conversationId,
+        source: "zernio_outgoing_activity",
+      })
+      await stopConversationSla(
+        { workspaceId: account.workspaceId, id: txResult.conversationId },
+        lastLiveMessage.createdAt
+      )
+    }
   }
+
+  for (const zernioConversation of conversationRows) {
+    try {
+      await syncConversation(zernioConversation)
+    } catch (error) {
+      // Limit tugagan bo'lsa qolgan chatlarga so'rov yuborish befoyda, boshqa xato esa faqat shu chatniki.
+      if (!(error instanceof Error) || isZernioRateLimitError(error)) throw error
+      result.errors.push(`${account.id}/${zernioConversation.id}: ${error.message}`)
+      logger.warn(
+        { err: error, channelAccountId: account.id, externalChatId: zernioConversation.id },
+        "[zernio] conversation sync failed"
+      )
+    }
+  }
+}
+
+/** Voqea kelgan xabar odatda chatning oxirgilari orasida bo'ladi. */
+const ZERNIO_REFRESH_MESSAGE_LIMIT = 100
+
+/**
+ * Mijoz xabarni o'qiganda, tahrirlaganda yoki o'chirganda chatning vaqti o'zgarmaydi va oddiy sync uni
+ * o'tkazib yuboradi. Shuning uchun shu chatning CRM'da saqlangan oxirgi xabarlari alohida yangilanadi.
+ */
+export async function refreshZernioConversationMessages(input: {
+  workspaceId: string
+  channelAccountId: string
+  /** Webhook'dagi chat identifikatorlari: CRM'da ulardan bittasi `externalChatId` bo'lib turadi. */
+  externalChatIds: string[]
+}): Promise<void> {
+  const [account, conversation] = await Promise.all([
+    prisma.channelAccount.findFirst({
+      where: { id: input.channelAccountId, workspaceId: input.workspaceId },
+    }),
+    prisma.conversation.findFirst({
+      where: {
+        workspaceId: input.workspaceId,
+        channelAccountId: input.channelAccountId,
+        externalChatId: { in: input.externalChatIds },
+      },
+      select: { id: true, externalChatId: true },
+    }),
+  ])
+  const config = account ? getZernioChannelConfig(account) : null
+  if (!account || !config || !conversation) return
+
+  const { messages } = await listInboxConversationMessages(config.apiKey, conversation.externalChatId, {
+    accountId: config.accountId,
+    limit: ZERNIO_REFRESH_MESSAGE_LIMIT,
+    sortOrder: "desc",
+  })
+  // Sync ham eskisidan yangisiga yozadi: teskari tartibda bir vaqtdagi ikki tranzaksiya bir-birini kutib qolardi.
+  const parts = messages.reverse().flatMap(splitZernioMessageAttachments)
+  const stored = await prisma.message.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      conversationId: conversation.id,
+      externalMessageId: { in: parts.map((message) => message.id) },
+    },
+    select: { externalMessageId: true },
+  })
+  // Hali saqlanmagan xabarni sync yozadi: o'qilmaganlar soni, lid va avtomatlashtirish o'sha yerda.
+  const storedIds = new Set(stored.map((row) => row.externalMessageId))
+
+  const outcomes = await prisma.$transaction(async (tx) => {
+    const results: SyncZernioMessageOutcome[] = []
+    for (const message of parts) {
+      if (storedIds.has(message.id)) {
+        results.push(await syncZernioMessage(tx, account, conversation.id, message))
+      }
+    }
+    return results
+  }, ZERNIO_SYNC_TRANSACTION_OPTIONS)
+
+  if (!outcomes.some((outcome) => outcome.changedMessage)) return
+  await invalidateConversationsCache(input.workspaceId)
+  broadcastChangedMessages(input.workspaceId, conversation.id, outcomes)
 }
 
 export async function syncConnectedZernioInboxes(input: {
@@ -534,7 +893,7 @@ export async function syncConnectedZernioInboxes(input: {
     status: { in: ["connected", "active"] },
   } satisfies Prisma.ChannelAccountWhereInput
 
-  let rows: ZernioSyncChannelAccount[]
+  let rows: ZernioSyncAccountRecord[]
   let cursorKey: string | null = null
 
   if (input.channelAccountId) {
@@ -612,7 +971,7 @@ async function loadZernioSyncBatch(params: {
   where: Prisma.ChannelAccountWhereInput
   batchSize: number
   cursorKey: string
-}): Promise<ZernioSyncChannelAccount[]> {
+}): Promise<ZernioSyncAccountRecord[]> {
   const cursor = await readZernioSyncCursor(params.cursorKey)
 
   const head = await prisma.channelAccount.findMany({

@@ -123,6 +123,19 @@ describe("WhatsApp Prisma auth state", () => {
     expect(Object.keys(last.keys["pre-key"] ?? {})).toEqual(["2"])
   })
 
+  it("does not store per-message secrets", async () => {
+    sessionFindUnique.mockResolvedValue({ authState: storedState({ creds: initAuthCreds(), keys: {} }) })
+    const handle = await getPrismaAuthState("acc-1")
+    const secrets = { "message-secret": { "chat_sender_1": { secret: Buffer.alloc(32) } } }
+
+    await handle.state.keys.set(secrets)
+    expect(authStateWrites()).toHaveLength(0)
+
+    await handle.state.keys.set({ ...secrets, "lid-mapping": { "998901234567": "123" } })
+    const saved = JSON.parse(authStateWrites()[0]!.slice(4), BufferJSON.reviver) as { keys: Record<string, unknown> }
+    expect(saved.keys).toEqual({ "lid-mapping": { "998901234567": "123" } })
+  })
+
   it("stops accepting writes after close()", async () => {
     sessionFindUnique.mockResolvedValue({ authState: "enc:{}" })
     const handle = await getPrismaAuthState("acc-1")

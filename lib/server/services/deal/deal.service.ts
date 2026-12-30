@@ -1,4 +1,4 @@
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 import { CustomFieldEntityType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import * as repo from "./deal.repository"
 import { DealFilters, DealCreateInput, DealBulkUpdateInput, DealExportFilters, ExportedDeal, DealKanbanFilters } from "./deal.types"
@@ -7,7 +7,8 @@ import { cache, invalidateDealCache } from "@/lib/server/cache"
 import { cachedQuery, getCacheKey, CACHE_STRATEGIES, invalidateEntityCache } from "@/lib/server/db/cache"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
-import { DealStatus, StageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
+import { broadcastRealtime } from "@/lib/server/realtime"
+import { BOARD_TOP_ORDER, DealStatus, StageType, isClosingStatus } from "@/lib/server/services/deal/deal.enums"
 import { getEffectiveDealStatus, getEffectiveStageType } from "@/lib/server/services/deal/stage-status"
 import { orgStructureService } from "@/lib/server/services/org-structure"
 
@@ -36,7 +37,7 @@ type DealBulkUpdateMutationData = {
 }
 
 /**
- * Bitim mutatsiyasidan keyin barcha tegishli keshlarni tozalash.
+ * Bitim mutatsiyasidan keyin barcha tegishli keshlarni tozalash va ochiq turgan doskalarga xabar berish.
  * (Eski `deal:${id}` kaliti — lib/server/cache.ts invalidateDealCache orqali ham tozalanadi.)
  */
 export async function invalidateDealCaches(
@@ -50,6 +51,13 @@ export async function invalidateDealCaches(
     ...dealIds.map((dealId) => invalidateDealCache(dealId, workspaceId)),
     ...uniquePipelineIds.map((pipelineId) => cache.del(`kanban:${workspaceId}:${pipelineId}`)),
   ])
+
+  // Javob realtime yetkazilishini kutmaydi; xatoni broadcastRealtime o'zi loglaydi.
+  // Mijoz doskani qayta o'qiydi, shuning uchun ommaviy amalda ham bitta xabar yetadi.
+  void broadcastRealtime(workspaceId, {
+    type: "deal.updated",
+    payload: { dealId: dealIds[0] ?? null, sourceTs: Date.now() },
+  })
 }
 
 function clampKanbanLimit(limit: number | undefined): number {
@@ -114,12 +122,11 @@ export class DealService {
     const stageType = (stage as { stageType?: string }).stageType ?? null
     const stageName = (stage as { name?: string }).name ?? null
     const initialStatus = getEffectiveDealStatus(stageType, stageName)
-    const nextBoardOrder = (await repo.findMaxBoardOrderForStage(workspaceId, data.stageId)) + 1
 
     const createData: DealCreateMutationData = {
       ...data,
       workspaceId,
-      boardOrder: nextBoardOrder,
+      boardOrder: BOARD_TOP_ORDER,
       status: initialStatus,
       ...(isClosingStatus(initialStatus) ? { closedAt: new Date() } : {}),
     }
@@ -165,7 +172,8 @@ export class DealService {
     return deal
   }
 
-  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, position?: number) {
+  /** `afterDealId` — ustunda bevosita tepada turadigan karta; berilmasa bitim ustun boshiga tushadi. */
+  async moveStage(id: string, workspaceId: string, stageId: string, userId: string, afterDealId?: string | null) {
     // Har doim yangi (keshsiz) o'qish
     const deal = await repo.findDealById(id, workspaceId)
 
@@ -190,16 +198,11 @@ export class DealService {
         : undefined
     const statusChanged = !currentStatus || currentStatus !== targetStatus
 
-    const nextBoardOrder =
-      typeof position === "number" && Number.isInteger(position) && position >= 0
-        ? position
-        : (await repo.findMaxBoardOrderForStage(workspaceId, stageId)) + 1
-
     const updateData: DealUpdateMutationData = {
       stageId,
       orgUnitId: stage.pipeline?.orgUnitId ?? await orgStructureService.getWorkspaceRootOrgUnitId(workspaceId),
       stageChangedAt: new Date(),
-      boardOrder: nextBoardOrder,
+      boardOrder: await repo.openBoardSlotAfter(workspaceId, stageId, afterDealId),
     }
 
     if (statusChanged) {
@@ -268,6 +271,24 @@ export class DealService {
       },
     })
 
+    // Bosqich holatni ham o'zgartirsa, "holat o'zgardi" robotlari tahrir oynasidagi kabi ishlaydi
+    if (statusChanged) {
+      await emitEvent({
+        name: "deal.field_changed",
+        workspaceId,
+        entityType: TimelineEntityType.deal,
+        entityId: id,
+        payload: {
+          dealId: id,
+          field: "status",
+          from: deal.status,
+          to: targetStatus,
+          actorUserId: userId,
+          via: "manual",
+        },
+      })
+    }
+
     return updated
   }
 
@@ -301,16 +322,17 @@ export class DealService {
     const columnStages = isLoadMore ? stages.filter((stage) => stage.id === stageId) : stages
     const closedCardsHidden = !showClosed && status !== DealStatus.WON && status !== DealStatus.LOST
 
+    const closedStageIds = columnStages
+      .filter((stage) => getEffectiveStageType(stage.stageType, stage.name) !== StageType.NORMAL)
+      .map((stage) => stage.id)
     const stagesToQuery = columnStages.filter((stage) => {
       if (stageId && stage.id !== stageId) return false
-      if (closedCardsHidden) {
-        const effectiveType = getEffectiveStageType(stage.stageType, stage.name)
-        if (effectiveType === StageType.WON || effectiveType === StageType.LOST) return false
-      }
-      return true
+      return !closedCardsHidden || !closedStageIds.includes(stage.id)
     })
+    // Kartalari yashirilgan ustun ham haqiqiy sonini ko'rsatadi, aks holda u bo'sh bo'lib ko'rinadi
+    const countHiddenClosed = closedCardsHidden && status !== DealStatus.OPEN && closedStageIds.length > 0
 
-    const [pages, aggregations] = await Promise.all([
+    const [pages, openAggregations, closedAggregations, overdueCounts] = await Promise.all([
       Promise.all(
         stagesToQuery.map(async (stage) => ({
           stageId: stage.id,
@@ -324,6 +346,12 @@ export class DealService {
         }))
       ),
       repo.findKanbanAggregations(where),
+      countHiddenClosed
+        ? repo.findKanbanAggregations({
+            AND: [repo.buildDealBoardWhere({ ...filters, showClosed: true }), { stageId: { in: closedStageIds } }],
+          })
+        : [],
+      repo.findKanbanOverdueCounts(where),
     ])
 
     const pageByStage = new Map(pages.map((page) => [page.stageId, page.deals]))
@@ -331,7 +359,7 @@ export class DealService {
     const taskStats = await repo.findDealTaskStats(workspaceId, visibleDealIds)
 
     const stageStats = new Map<string, { count: number; totalValue: number; totalsByCurrency: Record<string, number> }>()
-    for (const agg of aggregations) {
+    for (const agg of [...openAggregations, ...closedAggregations]) {
       const entry = stageStats.get(agg.stageId) ?? { count: 0, totalValue: 0, totalsByCurrency: {} }
       const sum = Number(agg._sum.valueCents) || 0
       entry.count += agg._count._all
@@ -364,6 +392,7 @@ export class DealService {
         totalDeals: stats.count,
         totalValue: stats.totalValue,
         totalsByCurrency: stats.totalsByCurrency,
+        overdueDeals: overdueCounts.get(stage.id) ?? 0,
         hasMore,
         nextCursor: hasMore ? deals[deals.length - 1]?.id ?? null : null,
       }

@@ -1,13 +1,25 @@
-import { prisma } from "../db"
-import { recordTimelineEvent } from "../events"
 import {
+  assertNoIdentifierConflicts,
+  getWorkspacePhoneCountry,
+  normalizeEmail,
+  normalizePhone,
+} from "@/lib/server/contacts"
+import { isValidPhoneInput } from "@/lib/shared/phone"
+import { prisma } from "../db"
+import { invalidateEntityCache } from "../db/cache"
+import { recordTimelineEvent } from "../events"
+import { mergeAutomationDetails } from "./automation-runtime-store"
+import {
+  ensureWorkspaceUserIds,
   fieldMapToJsonObject,
   parseKeyValueText,
   renderParsedFieldMap,
   TIMELINE_ENTITY_CONTACT,
   TIMELINE_ENTITY_DEAL,
   toPrismaJson,
+  type ParsedFieldMap,
 } from "./crm-action-utils"
+import { dropInvalidForeignKeys } from "./workflow-item-actions"
 import type {
   AddCustomerToExceptionsActionConfig,
   UpdateCompanyActionConfig,
@@ -16,69 +28,59 @@ import type {
 import type { AutomationContext } from "./types"
 import type { JsonObject } from "@/lib/shared/json"
 
-type ContactAutomationUpdateData = {
-  name?: string | null
-  phone?: string | null
-  email?: string | null
-  serviceTypeId?: string | null
-  universityId?: string | null
-  facultyId?: string | null
-  programId?: string | null
-  leadSourceId?: string | null
-  ownerId?: string | null
+const CONTACT_UPDATE_FIELDS = [
+  "name",
+  "phone",
+  "email",
+  "serviceTypeId",
+  "universityId",
+  "facultyId",
+  "programId",
+  "leadSourceId",
+  "ownerId",
+] as const
+
+type ContactAutomationUpdateData = Partial<Record<(typeof CONTACT_UPDATE_FIELDS)[number], string | null>>
+
+/** "kalit=qiymat" matnini o'qiydi. Bo'sh qator maydonni o'chirmaydi — tozalash uchun ochiq "null" yoziladi. */
+function readFilledValues(valuesText: string, deal: AutomationContext["deal"]): ParsedFieldMap {
+  const fields = renderParsedFieldMap(parseKeyValueText(valuesText), deal)
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => String(value).trim() !== ""))
 }
 
-function nullableString(value: string | number | boolean | null): string | null {
-  if (value === null) return null
-  const text = String(value).trim()
-  return text.length > 0 ? text : null
-}
-
-function buildContactUpdateData(fieldsText: string, context: AutomationContext): ContactAutomationUpdateData {
-  const fields = renderParsedFieldMap(parseKeyValueText(fieldsText), context.deal)
+async function buildContactUpdateData(
+  workspaceId: string,
+  contactId: string,
+  values: ParsedFieldMap
+): Promise<ContactAutomationUpdateData> {
   const data: ContactAutomationUpdateData = {}
-
-  for (const [field, value] of Object.entries(fields)) {
-    switch (field) {
-      case "name":
-        data.name = nullableString(value)
-        break
-      case "phone":
-        data.phone = nullableString(value)
-        break
-      case "email":
-        data.email = nullableString(value)
-        break
-      case "serviceTypeId":
-        data.serviceTypeId = nullableString(value)
-        break
-      case "universityId":
-        data.universityId = nullableString(value)
-        break
-      case "facultyId":
-        data.facultyId = nullableString(value)
-        break
-      case "programId":
-        data.programId = nullableString(value)
-        break
-      case "leadSourceId":
-        data.leadSourceId = nullableString(value)
-        break
-      case "ownerId":
-        data.ownerId = nullableString(value)
-        break
-      default:
-        break
-    }
+  for (const field of CONTACT_UPDATE_FIELDS) {
+    const value = values[field]
+    if (value !== undefined) data[field] = value === null ? null : String(value).trim()
   }
 
+  const defaultCountry = data.phone ? await getWorkspacePhoneCountry(workspaceId) : null
+  if (data.phone) {
+    if (!isValidPhoneInput(data.phone, { defaultCountry })) throw new Error("contact_phone_invalid")
+    data.phone = normalizePhone(data.phone, defaultCountry)
+  }
+  if (data.email) data.email = normalizeEmail(data.email)
+  if (data.ownerId && (await ensureWorkspaceUserIds(workspaceId, [data.ownerId])).length === 0) {
+    throw new Error("invalid_owner")
+  }
+  await dropInvalidForeignKeys(workspaceId, data)
+  await assertNoIdentifierConflicts({ workspaceId, contactId, email: data.email, phone: data.phone, defaultCountry })
   return data
 }
 
 export async function handleUpdateContactAction(config: UpdateContactActionConfig, context: AutomationContext) {
   const { ctx, deal } = context
   if (!deal.contactId) return
-  const data = buildContactUpdateData(config.valuesText, context)
+  const data = await buildContactUpdateData(
+    ctx.workspaceId,
+    deal.contactId,
+    readFilledValues(config.valuesText, deal)
+  )
   const fields = Object.keys(data)
   if (fields.length === 0) return
 
@@ -86,6 +88,7 @@ export async function handleUpdateContactAction(config: UpdateContactActionConfi
     where: { workspaceId_id: { workspaceId: ctx.workspaceId, id: deal.contactId } },
     data,
   })
+  await invalidateEntityCache("contacts", ctx.workspaceId)
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -98,34 +101,22 @@ export async function handleUpdateContactAction(config: UpdateContactActionConfi
 
 export async function handleUpdateCompanyAction(config: UpdateCompanyActionConfig, context: AutomationContext) {
   const { ctx, deal } = context
-  const renderedValues = renderParsedFieldMap(parseKeyValueText(config.valuesText), deal)
-  const valuesJson = fieldMapToJsonObject(renderedValues)
+  const values = fieldMapToJsonObject(readFilledValues(config.valuesText, deal))
+  const fields = Object.keys(values)
+  if (fields.length === 0) return
 
   const entityType = deal.contactId ? "contact" : "deal"
   const entityId = deal.contactId ?? deal.id
   const detailsType = config.detailsType || "company"
 
-  await prisma.crmEntityDetails.upsert({
-    where: {
-      workspaceId_entityType_entityId_detailsType: {
-        workspaceId: ctx.workspaceId,
-        entityType,
-        entityId,
-        detailsType,
-      },
-    },
-    create: {
-      workspaceId: ctx.workspaceId,
-      entityType,
-      entityId,
-      detailsType,
-      valuesJson: toPrismaJson(valuesJson),
-      updatedByUserId: deal.ownerId,
-    },
-    update: {
-      valuesJson: toPrismaJson(valuesJson),
-      updatedByUserId: deal.ownerId,
-    },
+  // Faqat yozilgan maydonlar yangilanadi, qolgan rekvizitlar saqlanadi.
+  await mergeAutomationDetails({
+    workspaceId: ctx.workspaceId,
+    entityType,
+    entityId,
+    detailsType,
+    values,
+    updatedByUserId: deal.ownerId,
   })
 
   await recordTimelineEvent({
@@ -133,7 +124,7 @@ export async function handleUpdateCompanyAction(config: UpdateCompanyActionConfi
     entityType: TIMELINE_ENTITY_DEAL,
     entityId: deal.id,
     type: "automation.company_details_updated",
-    payload: { entityType, entityId, detailsType, fields: Object.keys(valuesJson), via: "automation" },
+    payload: { entityType, entityId, detailsType, fields, via: "automation" },
   })
 }
 

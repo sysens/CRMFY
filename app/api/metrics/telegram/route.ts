@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getMetricsHandler, getMetricsJSONHandler } from "@/lib/server/telegram-metrics"
 import { logger } from "@/lib/server/logger"
-import { telegramCircuitBreaker, redisCircuitBreaker } from "@/lib/server/circuit-breaker"
-import { userInfoCache, chatCache, mediaMetadataCache } from "@/lib/server/multi-level-cache"
 import { sessionManager } from "@/lib/server/telegram-session-manager"
-import { chatValidator } from "@/lib/server/telegram-chat-validator"
-import { cacheWarmer } from "@/lib/server/telegram-cache-warmer"
 import { getIP } from "@/lib/server/rate-limit"
 import { secureCompareSecret } from "@/lib/server/telegram/secure-compare"
 
@@ -48,72 +44,19 @@ export async function GET(req: NextRequest) {
   
   try {
     if (format === "json") {
-      const baseMetrics = getMetricsJSONHandler()
-      
-      // ✅ Add new metrics
-      const enhancedMetrics = {
+      const baseMetrics = await getMetricsJSONHandler()
+
+      return NextResponse.json({
         ...baseMetrics,
-        circuit_breakers: {
-          telegram: telegramCircuitBreaker.getMetrics(),
-          redis: redisCircuitBreaker.getMetrics()
-        },
-        caches: {
-          user_info: userInfoCache.getStats(),
-          chat: chatCache.getStats(),
-          media_metadata: mediaMetadataCache.getStats()
-        },
-        session_manager: sessionManager.getMetrics(),
-        chat_validator: chatValidator.getMetrics(),
-        cache_warmer: cacheWarmer.getMetrics()
-      }
-      
-      return NextResponse.json(enhancedMetrics)
+        session_manager: await sessionManager.getMetrics(),
+      })
     }
     
     // Default: Prometheus format
-    const baseMetrics = getMetricsHandler()
-    
-    // ✅ Add circuit breaker metrics
-    const cbTelegram = telegramCircuitBreaker.getMetrics()
-    const cbRedis = redisCircuitBreaker.getMetrics()
-    
-    const cbMetrics = `
-# HELP telegram_circuit_breaker_state Circuit breaker state (0=CLOSED, 1=OPEN, 2=HALF_OPEN)
-# TYPE telegram_circuit_breaker_state gauge
-telegram_circuit_breaker_state{name="${cbTelegram.name}"} ${cbTelegram.state === 'CLOSED' ? 0 : cbTelegram.state === 'OPEN' ? 1 : 2}
-telegram_circuit_breaker_state{name="${cbRedis.name}"} ${cbRedis.state === 'CLOSED' ? 0 : cbRedis.state === 'OPEN' ? 1 : 2}
-
-# HELP telegram_circuit_breaker_failures Circuit breaker failure count
-# TYPE telegram_circuit_breaker_failures gauge
-telegram_circuit_breaker_failures{name="${cbTelegram.name}"} ${cbTelegram.failure_count}
-telegram_circuit_breaker_failures{name="${cbRedis.name}"} ${cbRedis.failure_count}
-`
-    
-    // ✅ Add cache metrics
-    const userInfoStats = userInfoCache.getStats()
-    const chatStats = chatCache.getStats()
-    
-    const cacheMetrics = `
-# HELP telegram_cache_l1_size L1 cache size
-# TYPE telegram_cache_l1_size gauge
-telegram_cache_l1_size{cache="${userInfoStats.prefix}"} ${userInfoStats.l1Size}
-telegram_cache_l1_size{cache="${chatStats.prefix}"} ${chatStats.l1Size}
-
-# HELP telegram_cache_hits_total Cache hits by level
-# TYPE telegram_cache_hits_total counter
-telegram_cache_hits_total{cache="${userInfoStats.prefix}",level="L1"} ${userInfoStats.l1Hits}
-telegram_cache_hits_total{cache="${userInfoStats.prefix}",level="L2"} ${userInfoStats.l2Hits}
-telegram_cache_hits_total{cache="${chatStats.prefix}",level="L1"} ${chatStats.l1Hits}
-telegram_cache_hits_total{cache="${chatStats.prefix}",level="L2"} ${chatStats.l2Hits}
-
-# HELP telegram_cache_misses_total Cache misses
-# TYPE telegram_cache_misses_total counter
-telegram_cache_misses_total{cache="${userInfoStats.prefix}"} ${userInfoStats.misses}
-telegram_cache_misses_total{cache="${chatStats.prefix}"} ${chatStats.misses}
-`
+    const baseMetrics = await getMetricsHandler()
     
     // ✅ Add session manager metrics
-    const sessionStats = sessionManager.getMetrics()
+    const sessionStats = await sessionManager.getMetrics()
     
     const sessionMetrics = `
 # HELP telegram_sessions_total Total sessions
@@ -125,7 +68,7 @@ telegram_sessions_total ${sessionStats.total_sessions}
 telegram_sessions_valid ${sessionStats.valid_sessions}
 `
     
-    const allMetrics = baseMetrics + cbMetrics + cacheMetrics + sessionMetrics
+    const allMetrics = baseMetrics + sessionMetrics
     
     return new NextResponse(allMetrics, {
       headers: {

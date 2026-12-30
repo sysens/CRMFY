@@ -84,9 +84,16 @@ export class TelegramValidationError extends TelegramError {
  * Message sending/receiving muammolari
  */
 export class TelegramMessageError extends TelegramError {
-  constructor(message: string, details?: unknown) {
+  /** false: a repeat of the same message cannot succeed. */
+  retryable?: boolean
+  /** Seconds until the next attempt can succeed. */
+  waitSeconds?: number
+
+  constructor(message: string, details?: unknown, retry: { retryable?: boolean; waitSeconds?: number } = {}) {
     super(message, 'TELEGRAM_MESSAGE_ERROR', details)
     this.name = 'TelegramMessageError'
+    this.retryable = retry.retryable
+    this.waitSeconds = retry.waitSeconds
   }
 }
 

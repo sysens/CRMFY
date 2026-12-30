@@ -42,15 +42,17 @@ export async function withRedisOperationTimeout<T>(
 const localCache = new Map<string, { value: unknown; expiry: number }>()
 const LOCAL_CACHE_MAX_SIZE = 1000
 const LOCAL_CACHE_DEFAULT_TTL = 120000
-const AUTH_SENSITIVE_CACHE_PREFIXES = [
+const LOCAL_CACHE_BYPASS_PREFIXES = [
   "session:",
   "refresh:",
   "user_sessions:",
   "user_refresh:",
+  // Ro'yxatlarni worker va kanal servislari ham tozalaydi — ular bu jarayondagi nusxani o'chira olmaydi
+  "qc:",
 ] as const
 
 function shouldBypassLocalCache(key: string): boolean {
-  return AUTH_SENSITIVE_CACHE_PREFIXES.some((prefix) => key.startsWith(prefix))
+  return LOCAL_CACHE_BYPASS_PREFIXES.some((prefix) => key.startsWith(prefix))
 }
 
 function cleanupLocalCache(): void {

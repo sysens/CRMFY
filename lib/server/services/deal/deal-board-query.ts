@@ -1,4 +1,4 @@
-import { getPeriodBoundaries } from "@/lib/server/services/dashboard/types"
+import { getZonedPeriodBoundaries } from "@/lib/server/services/dashboard/types"
 import { DealStatus } from "./deal.enums"
 import type { DealDateRangeFilter } from "./deal.types"
 
@@ -33,7 +33,8 @@ function optionalParam(searchParams: URLSearchParams, key: string): string | und
   return value ? value : undefined
 }
 
-export function parseDealBoardSearchParams(searchParams: URLSearchParams): ParsedDealBoardQuery {
+/** `timeZone` — workspace mintaqasi: davr chegaralari dashboard bilan bir xil bo'ladi (brauzer mintaqasi emas) */
+export function parseDealBoardSearchParams(searchParams: URLSearchParams, timeZone: string): ParsedDealBoardQuery {
   const statusParam = optionalParam(searchParams, "status")
   const status =
     statusParam === DealStatus.OPEN || statusParam === DealStatus.WON || statusParam === DealStatus.LOST
@@ -44,15 +45,13 @@ export function parseDealBoardSearchParams(searchParams: URLSearchParams): Parse
   const showClosed = showClosedParam === "true" ? true : showClosedParam === "false" ? false : undefined
 
   const period = optionalParam(searchParams, "period")
-  const tzOffsetRaw = Number(searchParams.get("tzOffsetMinutes") ?? "0")
-  const tzOffsetMinutes = Number.isFinite(tzOffsetRaw) ? tzOffsetRaw : 0
   const dateField = searchParams.get("dateField") === "closedAt" ? "closedAt" : "createdAt"
   const dateRange: DealDateRangeFilter | null =
     period && period !== "all"
       ? (() => {
-          const range = getPeriodBoundaries(
+          const range = getZonedPeriodBoundaries(
             period,
-            tzOffsetMinutes,
+            timeZone,
             parseIsoDateOnly(searchParams.get("startDate")),
             parseIsoDateOnly(searchParams.get("endDate"))
           )

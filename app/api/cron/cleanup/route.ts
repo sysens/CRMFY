@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
@@ -52,6 +53,18 @@ function buildCleanupSteps(now: Date): CleanupStep[] {
   const ninetyDaysAgo = daysAgo(now, 90)
   const select = { id: true } as const
 
+  // "Taklifni qabul qilmagan" holati faqat ishlatilmagan onboarding tokenlar orqali aniqlanadi
+  // (members route: isPendingInvitedUser). Shuning uchun hali faollashmagan foydalanuvchining tokeni
+  // muddati o'tsa ham qoladi, ishlatilgan token esa foydalanuvchida ishlatilmagan token qolmagandagina o'chadi.
+  const onboardingTokenWhere: Prisma.OnboardingTokenWhereInput = {
+    expiresAt: { lt: now },
+    OR: [
+      { usedAt: { not: null }, user: { onboardingTokens: { none: { usedAt: null } } } },
+      { usedAt: null, user: { onboardingTokens: { some: { usedAt: { not: null } } } } },
+      { usedAt: null, user: { passwordResetTokens: { some: { usedAt: { not: null } } } } },
+    ],
+  }
+
   return [
     {
       name: "expiredSessions",
@@ -63,16 +76,17 @@ function buildCleanupSteps(now: Date): CleanupStep[] {
       findBatch: () => prisma.refreshToken.findMany({ where: { expiresAt: { lt: now } }, select, take: BATCH_SIZE }),
       deleteByIds: (ids) => prisma.refreshToken.deleteMany({ where: { id: { in: ids }, expiresAt: { lt: now } } }),
     },
+    // Parol tiklash tokenlaridan oldin turishi shart: ishlatilgan reset token — faollashganlik belgisi.
+    {
+      name: "expiredOnboardingTokens",
+      findBatch: () => prisma.onboardingToken.findMany({ where: onboardingTokenWhere, select, take: BATCH_SIZE }),
+      deleteByIds: (ids) => prisma.onboardingToken.deleteMany({ where: { id: { in: ids }, ...onboardingTokenWhere } }),
+    },
     {
       name: "expiredPasswordResetTokens",
       findBatch: () => prisma.passwordResetToken.findMany({ where: { expiresAt: { lt: now } }, select, take: BATCH_SIZE }),
       deleteByIds: (ids) =>
         prisma.passwordResetToken.deleteMany({ where: { id: { in: ids }, expiresAt: { lt: now } } }),
-    },
-    {
-      name: "expiredOnboardingTokens",
-      findBatch: () => prisma.onboardingToken.findMany({ where: { expiresAt: { lt: now } }, select, take: BATCH_SIZE }),
-      deleteByIds: (ids) => prisma.onboardingToken.deleteMany({ where: { id: { in: ids }, expiresAt: { lt: now } } }),
     },
     {
       name: "processedOutboxEvents",

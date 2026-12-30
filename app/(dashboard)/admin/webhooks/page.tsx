@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
@@ -17,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { useDebounce } from '@/lib/client/hooks';
 
 type JsonPrimitive = string | number | boolean | null;
 type JsonValue = JsonPrimitive | JsonValue[] | { [key: string]: JsonValue };
@@ -106,8 +107,7 @@ function getLogDisplayMessage(log: WebhookLog): string {
 
 export default function WebhookLogsPage() {
   const [logs, setLogs] = useState<WebhookLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [provider, setProvider] = useState<string>('all');
@@ -116,54 +116,71 @@ export default function WebhookLogsPage() {
   const [selectedLog, setSelectedLog] = useState<WebhookLog | null>(null);
   const limit = 20;
 
-  const fetchLogs = useCallback(async () => {
-    setLoading(true);
-    setErrorMessage(null);
-    try {
-      const params = new URLSearchParams({
-        limit: limit.toString(),
-        offset: ((page - 1) * limit).toString(),
-      });
-      if (provider !== 'all') params.append('provider', provider);
-      if (status !== 'all') params.append('status', status);
-      if (search.trim()) params.append('q', search.trim());
+  const debouncedSearch = useDebounce(search, 300);
+  const requestIdRef = useRef(0);
 
-      const res = await fetch(`/api/admin/webhooks?${params.toString()}`);
-      if (res.ok) {
-        const data = await res.json();
-        setLogs(data.logs);
-        setTotal(data.total);
-      } else {
-        const body = await res.json().catch(() => ({ error: 'Webhook loglarni yuklashda xatolik' })) as { error?: string }
-        const nextError = body.error || 'Webhook loglarni yuklashda xatolik'
-        setErrorMessage(nextError);
+  const params = new URLSearchParams({
+    limit: limit.toString(),
+    offset: ((page - 1) * limit).toString(),
+  });
+  if (provider !== 'all') params.append('provider', provider);
+  if (status !== 'all') params.append('status', status);
+  if (debouncedSearch.trim()) params.append('q', debouncedSearch.trim());
+  const query = params.toString();
+
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const [refreshCount, setRefreshCount] = useState(0);
+  const requestKey = `${query}#${refreshCount}`;
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const loading = settledKey !== requestKey;
+  const errorMessage = loading ? null : loadError;
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledKey !== null) setSettledKey(null);
+
+  useEffect(() => {
+    const fetchLogs = async () => {
+      // Filtr tez almashtirilganda kech kelgan eski javob yangisini bosib ketmasin
+      const requestId = ++requestIdRef.current;
+      try {
+        const res = await fetch(`/api/admin/webhooks?${query}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (requestId !== requestIdRef.current) return;
+          setLogs(data.logs);
+          setTotal(data.total);
+          setLoadError(null);
+        } else {
+          const body = await res.json().catch(() => ({ error: 'Webhook loglarni yuklashda xatolik' })) as { error?: string }
+          if (requestId !== requestIdRef.current) return;
+          const nextError = body.error || 'Webhook loglarni yuklashda xatolik'
+          setLoadError(nextError);
+          toast.error(nextError);
+        }
+      } catch {
+        if (requestId !== requestIdRef.current) return;
+        const nextError = 'Webhook loglarni yuklashda xatolik'
+        setLoadError(nextError);
         toast.error(nextError);
+      } finally {
+        if (requestId === requestIdRef.current) setSettledKey(requestKey);
       }
-    } catch {
-      const nextError = 'Webhook loglarni yuklashda xatolik'
-      setErrorMessage(nextError);
-      toast.error(nextError);
-    } finally {
-      setLoading(false);
-    }
-  }, [limit, page, provider, search, status]);
+    };
 
-  useEffect(() => {
-    fetchLogs();
-  }, [fetchLogs]);
-
-  useEffect(() => {
-    setPage(1);
-  }, [provider, search, status]);
+    void fetchLogs();
+  }, [query, requestKey]);
 
   const getStatusBadge = (status: string) => {
     switch (status.toLowerCase()) {
       case 'success':
       case 'processed':
-        return <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 flex gap-1 items-center"><CheckCircle2 size={12} /> Muvaffaqiyatli</Badge>;
+        return <Badge variant="outline" className="bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/20 flex gap-1 items-center"><CheckCircle2 size={12} /> Muvaffaqiyatli</Badge>;
       case 'error':
       case 'failed':
         return <Badge variant="destructive" className="flex gap-1 items-center"><AlertCircle size={12} /> Xatolik</Badge>;
+      case 'received':
+        return <Badge variant="secondary">Qabul qilindi</Badge>;
+      case 'deduped':
+        return <Badge variant="secondary">Takroriy</Badge>;
       default:
         return <Badge variant="secondary">{status}</Badge>;
     }
@@ -182,6 +199,9 @@ export default function WebhookLogsPage() {
     [selectedLog]
   );
 
+  // Ro'yxat yuklanmagan bo'lsa, "0 ta" yozuv yo'qligini bildirib qo'yardi
+  const hasCount = logs.length > 0 || (!loading && !errorMessage);
+
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center">
@@ -189,7 +209,7 @@ export default function WebhookLogsPage() {
             <h1 className="text-2xl font-bold tracking-tight">Webhook Jurnallari</h1>
             <p className="text-neutral-500 dark:text-neutral-400">Tashqi provayderlardan kelayotgan webhooklarni kuzating.</p>
           </div>
-          <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
+          <Button variant="outline" size="sm" onClick={() => setRefreshCount((count) => count + 1)} disabled={loading}>
             <RefreshCcw className={`w-4 h-4 mr-2 ${loading ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>
@@ -209,12 +229,12 @@ export default function WebhookLogsPage() {
                   placeholder="Jurnal yozuvlari bo'yicha qidirish..."
                   className="pl-8"
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 />
               </div>
             </div>
-            <Select value={provider} onValueChange={setProvider}>
-              <SelectTrigger className="w-42.5">
+            <Select value={provider} onValueChange={(value) => { setProvider(value); setPage(1); }}>
+              <SelectTrigger className="w-48">
                 <SelectValue placeholder="Provayder" />
               </SelectTrigger>
               <SelectContent>
@@ -227,7 +247,7 @@ export default function WebhookLogsPage() {
                 <SelectItem value="form">Web forma</SelectItem>
               </SelectContent>
             </Select>
-            <Select value={status} onValueChange={setStatus}>
+            <Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}>
               <SelectTrigger className="w-42.5">
                 <SelectValue placeholder="Holat" />
               </SelectTrigger>
@@ -245,7 +265,7 @@ export default function WebhookLogsPage() {
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between gap-3">
             <CardTitle className="text-base">Webhook yozuvlari</CardTitle>
-            <Badge variant="secondary">{total} ta</Badge>
+            {hasCount ? <Badge variant="secondary">{total} ta</Badge> : null}
           </div>
         </CardHeader>
         <CardContent>
@@ -279,7 +299,7 @@ export default function WebhookLogsPage() {
                   ) : logs.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className="h-24 text-center text-neutral-500 dark:text-neutral-400">
-                        Webhook jurnallari topilmadi.
+                        {errorMessage ? 'Yozuvlar yuklanmadi.' : 'Webhook jurnallari topilmadi.'}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -289,7 +309,7 @@ export default function WebhookLogsPage() {
                     return (
                       <TableRow key={log.id}>
                         <TableCell className="font-medium">
-                          {format(new Date(log.createdAt), 'MMM d, HH:mm:ss')}
+                          {format(new Date(log.createdAt), 'dd.MM.yyyy HH:mm:ss')}
                         </TableCell>
                         <TableCell>
                           <Badge variant="outline" className="uppercase text-[10px] font-bold">
@@ -299,7 +319,7 @@ export default function WebhookLogsPage() {
                         <TableCell>
                           {getStatusBadge(log.status)}
                           {log.deduped && (
-                            <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-500">DEDUPED</Badge>
+                            <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-700 dark:text-orange-400">Takroriy</Badge>
                           )}
                         </TableCell>
                         <TableCell className="max-w-[520px] truncate text-xs text-neutral-500 dark:text-neutral-400">
@@ -326,7 +346,7 @@ export default function WebhookLogsPage() {
 
             <div className="flex items-center justify-between space-x-2 py-4">
               <div className="text-sm text-neutral-500 dark:text-neutral-400">
-                {total} ta jurnaldan {logs.length} tasi ko'rsatilmoqda
+                {hasCount ? `${total} ta jurnaldan ${logs.length} tasi ko'rsatilmoqda` : null}
               </div>
               <div className="flex space-x-2">
                 <Button
@@ -374,7 +394,7 @@ export default function WebhookLogsPage() {
                 ) : null}
                 <div>
                   <div className="text-neutral-500 dark:text-neutral-400">Vaqt</div>
-                  <div>{format(new Date(selectedLog.createdAt), 'yyyy-MM-dd HH:mm:ss')}</div>
+                  <div>{format(new Date(selectedLog.createdAt), 'dd.MM.yyyy HH:mm:ss')}</div>
                 </div>
               </div>
               {selectedLog.provider === 'form' ? (

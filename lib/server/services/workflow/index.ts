@@ -16,6 +16,7 @@ export type {
   WorkflowExecutionRecord,
   WorkflowFormRequestRecord,
   WorkflowNodeInput,
+  WorkflowPendingRequest,
   WorkflowRecord,
   WorkflowResumeJob,
   WorkflowUpdateInput,

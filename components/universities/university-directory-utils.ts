@@ -4,6 +4,8 @@ import {
   ALL_UNIVERSITY_FILTER_VALUE,
   filterUniversities,
   hasProgramFilters,
+  matchesSearch,
+  programMatchesFilters,
   type TuitionRange,
   type UniversityFilters,
 } from "./university-filter-utils"
@@ -45,55 +47,8 @@ export const UNIVERSITY_DIRECTORY_MODE_OPTIONS: UniversityDirectoryModeOption[] 
   { value: "faculties", label: "Fakultetlar" },
 ]
 
-function normalize(value: string | null | undefined): string {
-  return value?.trim().toLocaleLowerCase("uz-Latn-UZ") ?? ""
-}
-
-function includesText(value: string | null | undefined, search: string): boolean {
-  return normalize(value).includes(search)
-}
-
 function universityMatchesFilter(university: University, filters: UniversityFilters): boolean {
   return filters.universityId === ALL_UNIVERSITY_FILTER_VALUE || university.id === filters.universityId
-}
-
-function feeMatchesFilter(programFee: number | null, filters: UniversityFilters, feeBounds: TuitionRange): boolean {
-  const feeFilterActive = filters.tuitionRange[0] > feeBounds[0] || filters.tuitionRange[1] < feeBounds[1]
-  if (!feeFilterActive) {
-    return true
-  }
-
-  return typeof programFee === "number" && programFee >= filters.tuitionRange[0] && programFee <= filters.tuitionRange[1]
-}
-
-function programMatchesDirectoryFilters(
-  program: University["programs"][number],
-  university: University,
-  filters: UniversityFilters,
-  feeBounds: TuitionRange,
-  normalizedSearch: string
-): boolean {
-  if (filters.onlyActivePrograms && !program.isActive) return false
-  if (filters.faculty !== ALL_UNIVERSITY_FILTER_VALUE && program.faculty?.name !== filters.faculty) return false
-  if (filters.degree !== ALL_UNIVERSITY_FILTER_VALUE && program.degree !== filters.degree) return false
-  if (filters.language !== ALL_UNIVERSITY_FILTER_VALUE && program.language !== filters.language) return false
-  if (filters.durationYears !== ALL_UNIVERSITY_FILTER_VALUE && String(program.durationYears) !== filters.durationYears) {
-    return false
-  }
-  if (!feeMatchesFilter(program.tuitionFee, filters, feeBounds)) return false
-
-  if (!normalizedSearch) {
-    return true
-  }
-
-  return (
-    includesText(program.name, normalizedSearch) ||
-    includesText(program.degree, normalizedSearch) ||
-    includesText(program.language, normalizedSearch) ||
-    includesText(program.faculty?.name, normalizedSearch) ||
-    includesText(university.name, normalizedSearch) ||
-    includesText(university.country, normalizedSearch)
-  )
 }
 
 function buildUniversityRow(university: UniversityTableRow): UniversityDirectoryRow {
@@ -127,13 +82,11 @@ function buildProgramRows(
   filters: UniversityFilters,
   feeBounds: TuitionRange
 ): UniversityDirectoryRow[] {
-  const normalizedSearch = normalize(filters.search)
-
   return universities
     .filter((university) => universityMatchesFilter(university, filters))
     .flatMap((university) =>
       university.programs
-        .filter((program) => programMatchesDirectoryFilters(program, university, filters, feeBounds, normalizedSearch))
+        .filter((program) => programMatchesFilters(program, university, filters, feeBounds))
         .map((program) => ({
           id: program.id,
           mode: "programs" as const,
@@ -165,7 +118,6 @@ function buildFacultyRows(
   filters: UniversityFilters,
   feeBounds: TuitionRange
 ): UniversityDirectoryRow[] {
-  const normalizedSearch = normalize(filters.search)
   const programFilterActive = hasProgramFilters(filters, feeBounds)
 
   return universities
@@ -178,13 +130,14 @@ function buildFacultyRows(
 
         const facultyPrograms = university.programs.filter((program) => program.facultyId === faculty.id)
         const matchingPrograms = facultyPrograms.filter((program) =>
-          programMatchesDirectoryFilters(program, university, filters, feeBounds, normalizedSearch)
+          programMatchesFilters(program, university, filters, feeBounds)
         )
-        const facultyMatchesSearch =
-          !normalizedSearch ||
-          includesText(faculty.name, normalizedSearch) ||
-          includesText(university.name, normalizedSearch) ||
-          includesText(university.country, normalizedSearch)
+        const facultyMatchesSearch = matchesSearch(
+          filters.search,
+          faculty.name,
+          university.name,
+          university.country
+        )
 
         if (programFilterActive && matchingPrograms.length === 0) return []
         if (!programFilterActive && !facultyMatchesSearch && matchingPrograms.length === 0) return []

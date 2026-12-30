@@ -555,28 +555,22 @@ function tiktokPayload(vu, iter) {
   const key = eventKey(vu, iter)
   const messageId = `tt-load:${RUN_ID}:${key}`
   const senderOpenId = `tt-user-${RUN_TOKEN}-${vu}-${iter}`
-  const now = Math.floor(Date.now() / 1000)
 
   return JSON.stringify({
-    event: 'message.created',
-    event_type: 'message.created',
-    message_id: messageId,
-    data: {
-      business_id: TIKTOK_ACCOUNT_ID,
+    client_key: 'k6',
+    event: 'im_receive_msg',
+    create_time: Math.floor(Date.now() / 1000),
+    user_openid: TIKTOK_ACCOUNT_ID,
+    content: JSON.stringify({
+      from: `K6 TikTok ${vu}-${iter}`,
+      from_user: { id: senderOpenId, role: 'personal_account' },
+      to_user: { id: TIKTOK_ACCOUNT_ID, role: 'business_account' },
       conversation_id: `tt-conv:${RUN_ID}:${vu}:${iter}`,
-      sender_open_id: senderOpenId,
-      recipient_open_id: TIKTOK_ACCOUNT_ID,
       message_id: messageId,
-      create_time: now,
-      text: `K6 TikTok load-test run=${RUN_ID}`,
-      sender: {
-        open_id: senderOpenId,
-        display_name: `K6 TikTok ${vu}-${iter}`,
-      },
-      recipient: {
-        open_id: TIKTOK_ACCOUNT_ID,
-      },
-    },
+      timestamp: Date.now(),
+      type: 'text',
+      text: { body: `K6 TikTok load-test run=${RUN_ID}` },
+    }),
   })
 }
 

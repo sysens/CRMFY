@@ -28,10 +28,11 @@ export interface WorkflowKanbanAccentStyle extends CSSProperties {
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i
 
-export const WORKFLOW_KANBAN_ACCENT_GLASS_CLASS =
-  "border-[color-mix(in_oklab,var(--workflow-kanban-accent)_58%,transparent)] bg-[color-mix(in_oklab,var(--workflow-kanban-accent)_24%,transparent)] text-[var(--workflow-kanban-accent)]"
+// Fon ham shu rangda, shuning uchun toza accent matn o'qilmaydi (masalan, kulrang ustun): yorug'da to'qroq, qorong'ida ochroq
+export const WORKFLOW_KANBAN_ACCENT_TEXT_CLASS =
+  "text-[color-mix(in_oklab,var(--workflow-kanban-accent)_55%,black)] dark:text-[color-mix(in_oklab,var(--workflow-kanban-accent)_60%,white)]"
 
-export const WORKFLOW_KANBAN_ACCENT_TEXT_CLASS = "text-[var(--workflow-kanban-accent)]"
+export const WORKFLOW_KANBAN_ACCENT_GLASS_CLASS = `border-[color-mix(in_oklab,var(--workflow-kanban-accent)_58%,transparent)] bg-[color-mix(in_oklab,var(--workflow-kanban-accent)_24%,transparent)] ${WORKFLOW_KANBAN_ACCENT_TEXT_CLASS}`
 
 export function getWorkflowKanbanAccentStyle(accentColor?: string): WorkflowKanbanAccentStyle | undefined {
   const normalizedColor = accentColor?.trim()
@@ -93,21 +94,21 @@ export function buildPreferenceBadges(preference: WorkflowPreferenceLike): Workf
       label: serviceName,
       toneClassName:
         serviceKey === "university"
-          ? "bg-orange-500"
+          ? "bg-orange-700"
           : serviceKey === "visa"
-            ? "bg-emerald-500"
+            ? "bg-emerald-700"
             : "bg-neutral-500",
     })
   }
 
   if (preference.university?.name) {
-    badges.push({ label: preference.university.name, toneClassName: "bg-orange-500" })
+    badges.push({ label: preference.university.name, toneClassName: "bg-orange-700" })
   }
 
   if (preference.program?.name) {
-    badges.push({ label: preference.program.name, toneClassName: "bg-amber-500" })
+    badges.push({ label: preference.program.name, toneClassName: "bg-amber-700" })
   } else if (preference.faculty?.name) {
-    badges.push({ label: preference.faculty.name, toneClassName: "bg-amber-500" })
+    badges.push({ label: preference.faculty.name, toneClassName: "bg-amber-700" })
   }
 
   return badges.length > 0 ? badges : [{ label: "Umumiy", toneClassName: "bg-neutral-500" }]

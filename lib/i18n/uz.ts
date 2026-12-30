@@ -253,6 +253,7 @@ export const uz = {
 
   errors: {
     unauthorized: "Ruxsat yo'q",
+    forbidden: "Sizda bu amalni bajarish huquqi yo'q.",
     notFound: "Topilmadi",
     serverError: "Server xatosi",
     networkError: "Tarmoq xatosi",

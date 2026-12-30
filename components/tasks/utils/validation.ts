@@ -13,6 +13,9 @@ export interface TaskFormValidation {
   reminderTime?: string
 }
 
+/** Yil qisqa yozilsa (26), sana maydoni `0026-12-30` qaytaradi — bunday sana qabul qilinmaydi */
+export const MIN_TASK_DATE = '2000-01-01'
+
 export function validateTaskForm(form: {
   title: string
   description: string
@@ -42,13 +45,15 @@ export function validateTaskForm(form: {
     errors.dueDate = 'Muddat majburiy'
   } else {
     const dueDate = new Date(form.dueDate)
-    if (isNaN(dueDate.getTime())) {
+    if (isNaN(dueDate.getTime()) || form.dueDate < MIN_TASK_DATE) {
       errors.dueDate = 'Noto\'g\'ri sana formati'
     }
   }
 
   // Due time validation
-  if (form.dueTime) {
+  if (!form.dueTime) {
+    errors.dueTime = 'Muddat vaqtini kiriting'
+  } else {
     const timeRegex = /^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$/
     if (!timeRegex.test(form.dueTime)) {
       errors.dueTime = 'Noto\'g\'ri vaqt formati (HH:MM)'
@@ -67,10 +72,12 @@ export function validateTaskForm(form: {
     const reminderDateTime = new Date(`${form.reminderDate}T${form.reminderTime}`)
     const dueDateTime = new Date(`${form.dueDate}T${form.dueTime || '09:00'}`)
     
-    if (isNaN(reminderDateTime.getTime())) {
+    if (isNaN(reminderDateTime.getTime()) || form.reminderDate < MIN_TASK_DATE) {
       errors.reminderDate = 'Noto\'g\'ri eslatma sanasi'
     } else if (reminderDateTime >= dueDateTime) {
       errors.reminderDate = 'Eslatma vaqti vazifa muddatidan oldin bo\'lishi kerak'
+    } else if (reminderDateTime < new Date()) {
+      errors.reminderTime = 'Eslatma vaqti o\'tib ketgan'
     }
   }
 

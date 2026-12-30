@@ -56,5 +56,6 @@ export async function findExternalMessageId(
     throw new Error("Message external ID not found")
   }
 
-  return message.externalMessageId
+  // Albomning qo'shimcha fayli "<xabar ID>#<tartib>" bilan saqlanadi, Zernio esa faqat xabarni biladi.
+  return message.externalMessageId.replace(/#\d+$/, "")
 }

@@ -18,6 +18,7 @@ vi.mock("@/lib/server/logger", () => ({
 }))
 
 import { getWhatsAppPhoneFromJid, isWhatsAppLidJid, resolveWhatsAppPhone } from "@/lib/server/whatsapp/jid"
+import { describeWhatsAppWebMessage } from "@/lib/server/whatsapp/message-text"
 import { isValidInternalSecret, whatsAppSendRequestSchema } from "@/lib/server/whatsapp/internal-request"
 import {
   acquireWhatsAppSocketLease,
@@ -26,10 +27,43 @@ import {
   releaseWhatsAppSocketLease,
 } from "@/lib/server/whatsapp/socket-lease"
 
+describe("WhatsApp Web messages without text or a file", () => {
+  it.each([
+    [
+      "a location",
+      { locationMessage: { degreesLatitude: 41.31, degreesLongitude: 69.24, name: "Ofis" } },
+      "Joylashuv: https://www.google.com/maps?q=41.31,69.24\nOfis",
+    ],
+    ["a live location", { liveLocationMessage: { degreesLatitude: 0, degreesLongitude: 69 } }, "Joylashuv: https://www.google.com/maps?q=0,69"],
+    [
+      "contact cards",
+      {
+        contactsArrayMessage: {
+          contacts: [
+            {
+              displayName: "Vali",
+              vcard: "BEGIN:VCARD\r\nFN:Vali\r\nitem1.TEL;waid=998905554433:+998 90 555 44 33\r\nTEL;type=HOME:+998 71 200 00 00\r\nEND:VCARD",
+            },
+            { displayName: "Olim" },
+          ],
+        },
+      },
+      "Kontakt: Vali, +998 90 555 44 33, +998 71 200 00 00\nKontakt: Olim",
+    ],
+    ["a button reply", { templateButtonReplyMessage: { selectedId: "id-1", selectedDisplayText: "Ha" } }, "Ha"],
+    ["a list reply", { listResponseMessage: { singleSelectReply: { selectedRowId: "row-1" } } }, "row-1"],
+    ["a poll", { pollCreationMessageV3: { name: "Qaysi kurs?" } }, "Bu turdagi xabarni CRM ko'rsata olmaydi"],
+    ["a reaction", { reactionMessage: { text: "+" }, messageContextInfo: {} }, ""],
+    ["an edit or deletion", { protocolMessage: { type: 14 } }, ""],
+  ])("describes %s", (_name, message, text) => {
+    expect(describeWhatsAppWebMessage(message)).toBe(text)
+  })
+})
+
 describe("WhatsApp JID helpers", () => {
   it("derives the phone only from phone-number JIDs", () => {
-    expect(getWhatsAppPhoneFromJid("998901234567@s.whatsapp.net")).toBe("998901234567")
-    expect(getWhatsAppPhoneFromJid("998901234567:12@s.whatsapp.net")).toBe("998901234567")
+    expect(getWhatsAppPhoneFromJid("998901234567@s.whatsapp.net")).toBe("+998901234567")
+    expect(getWhatsAppPhoneFromJid("998901234567:12@s.whatsapp.net")).toBe("+998901234567")
     expect(getWhatsAppPhoneFromJid("78023030218781@lid")).toBeNull()
     expect(getWhatsAppPhoneFromJid("120363000000000000@g.us")).toBeNull()
     expect(getWhatsAppPhoneFromJid(undefined)).toBeNull()
@@ -37,9 +71,9 @@ describe("WhatsApp JID helpers", () => {
   })
 
   it("falls back to the alternate (PN) JID for LID chats", () => {
-    expect(resolveWhatsAppPhone("78023030218781@lid", "998901234567@s.whatsapp.net")).toBe("998901234567")
+    expect(resolveWhatsAppPhone("78023030218781@lid", "998901234567@s.whatsapp.net")).toBe("+998901234567")
     expect(resolveWhatsAppPhone("78023030218781@lid", undefined)).toBeNull()
-    expect(resolveWhatsAppPhone("998901234567@s.whatsapp.net", "78023030218781@lid")).toBe("998901234567")
+    expect(resolveWhatsAppPhone("998901234567@s.whatsapp.net", "78023030218781@lid")).toBe("+998901234567")
   })
 })
 

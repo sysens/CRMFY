@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
+import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { redis } from "@/lib/server/redis"
 import {
   buildTelegramMediaCacheKey,
@@ -104,6 +105,9 @@ export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth?.workspace) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  }
+  if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
+    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
   }
 
   const workspaceId = auth.workspace.id
@@ -341,12 +345,26 @@ async function handleMTProtoMedia(
     )
   }
 
-  await pub.publish(telegramChannels.downloadMedia, JSON.stringify({
+  // The original file name is not stored, but the type is enough for the browser to play or open the file.
+  const message = await prisma.message.findFirst({
+    where: { workspaceId, mediaUrl: url },
+    select: { mediaType: true },
+  })
+
+  const receivers = await pub.publish(telegramChannels.downloadMedia, JSON.stringify({
     channelAccountId,
     fileId,
     requestId,
     workspaceId,
+    mediaType: message?.mediaType ?? undefined,
   }))
+  if (receivers === 0) {
+    logger.error({ requestId, channelAccountId }, "Media download request reached no telegram-service")
+    return NextResponse.json(
+      { error: "Telegram servisi ishlamayapti. Birozdan keyin qayta urinib ko'ring." },
+      { status: 503, headers: rateLimitHeaders }
+    )
+  }
 
   // ✅ Event-driven waiting (no polling) – media download + R2 upload can be slow on Telegram DCs.
   try {
@@ -421,8 +439,9 @@ async function handleMTProtoMedia(
     }
   } catch (error) {
     logger.error({ err: error, requestId }, "Media download exception")
-    return NextResponse.json({ 
-      error: error instanceof Error ? error.message : "Media download failed" 
-    }, { status: 504, headers: rateLimitHeaders })
+    return NextResponse.json(
+      { error: "Fayl Telegramdan yuklanmadi. Birozdan keyin qayta urinib ko'ring." },
+      { status: 504, headers: rateLimitHeaders }
+    )
   }
 }

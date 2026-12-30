@@ -1,6 +1,6 @@
 import crypto from "crypto"
 
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
@@ -19,6 +19,14 @@ function isDuplicateError(error: unknown) {
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null
   return value as Record<string, unknown>
+}
+
+function parseJsonRecord(text: string): Record<string, unknown> | null {
+  try {
+    return asRecord(JSON.parse(text))
+  } catch {
+    return null
+  }
 }
 
 function pickString(source: Record<string, unknown> | null, ...keys: string[]): string | null {
@@ -170,7 +178,10 @@ export async function POST(req: NextRequest) {
       "[tiktok webhook] POST request received"
     )
 
-    const payload = JSON.parse(rawBody) as Record<string, unknown>
+    const payload = parseJsonRecord(rawBody)
+    if (!payload) {
+      return NextResponse.json({ error: "Invalid JSON" }, { status: 400 })
+    }
     const data = asRecord(payload.data)
     const eventName =
       pickString(payload, "event", "event_type") ??

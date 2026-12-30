@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 
 import { OutboxEventStatus, Prisma, type OutboxEvent } from "@prisma/client"
-import { PrismaClientKnownRequestError, type JsonValue } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError, type JsonValue } from "@prisma/client/runtime/client"
 import { z } from "zod"
 
 import { prisma } from "@/lib/server/db"
@@ -32,7 +32,8 @@ const webformSideEffectsPayloadSchema = z.object({
   stageId: z.string().min(1),
   contactId: z.string().min(1),
   leadId: z.string().min(1),
-  dealId: z.string().min(1),
+  leadStatus: z.string().min(1).optional(),
+  dealId: z.string().min(1).nullable(),
   leadName: z.string(),
   priority: leadPrioritySchema.nullable(),
   source: z.enum(["submit", "webhook"]),
@@ -69,7 +70,8 @@ function toWebformSideEffectsPayload(input: PublishWebformSideEffectsInput): Pri
     stageId: input.stageId,
     contactId: input.contactId,
     leadId: input.leadId,
-    dealId: input.dealId,
+    ...(input.leadStatus ? { leadStatus: input.leadStatus } : {}),
+    dealId: input.dealId ?? null,
     leadName: input.leadName,
     priority: input.priority ?? null,
     source: input.source,
@@ -87,6 +89,7 @@ function fromWebformSideEffectsPayload(payload: WebformSideEffectsPayload): Publ
     stageId: payload.stageId,
     contactId: payload.contactId,
     leadId: payload.leadId,
+    leadStatus: payload.leadStatus,
     dealId: payload.dealId,
     leadName: payload.leadName,
     ...(payload.priority ? { priority: payload.priority } : {}),
@@ -97,7 +100,7 @@ function fromWebformSideEffectsPayload(payload: WebformSideEffectsPayload): Publ
 }
 
 function webformSideEffectsDedupeKey(input: PublishWebformSideEffectsInput): string {
-  return `${OUTBOX_EVENT_TYPES.WEBFORM_SIDE_EFFECTS}:${input.source}:${input.dealId}`
+  return `${OUTBOX_EVENT_TYPES.WEBFORM_SIDE_EFFECTS}:${input.source}:${input.leadId}`
 }
 
 export function createWebformSideEffectsOutboxRecord(
@@ -152,7 +155,7 @@ export async function enqueueWebformSideEffectsOutbox(
         {
           workspaceId: input.workspaceId,
           webformId: input.webformId,
-          dealId: input.dealId,
+          leadId: input.leadId,
         },
         "Duplicate webform side-effects outbox event skipped"
       )
@@ -306,31 +309,32 @@ export function scheduleOutboxEventsProcessing(options: ProcessOutboxOptions = {
 }
 
 let workerTimer: ReturnType<typeof setInterval> | null = null
-let workerRunning = false
+let workerRun: Promise<void> | null = null
 
 export function startOutboxEventWorker(options: ProcessOutboxOptions & { intervalMs?: number } = {}): void {
   if (workerTimer) return
 
   const intervalMs = Math.max(options.intervalMs ?? 1000, 250)
   workerTimer = setInterval(() => {
-    if (workerRunning) return
-    workerRunning = true
-    void processOutboxEventsOnce(options)
+    if (workerRun) return
+    workerRun = processOutboxEventsOnce(options)
+      .then(() => undefined)
       .catch((error) => {
         logger.error({ err: error }, "Outbox worker cycle failed")
       })
       .finally(() => {
-        workerRunning = false
+        workerRun = null
       })
   }, intervalMs)
 
   logger.info({ intervalMs }, "[outbox] worker started")
 }
 
-export function stopOutboxEventWorker(): void {
+/** Stops the timer and resolves once the cycle that is running now has finished. */
+export async function stopOutboxEventWorker(): Promise<void> {
   if (!workerTimer) return
   clearInterval(workerTimer)
   workerTimer = null
-  workerRunning = false
+  await workerRun
   logger.info("[outbox] worker stopped")
 }

@@ -15,9 +15,11 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SalesScriptNodeEditor } from './sales-scripts/SalesScriptNodeEditor'
 import {
   createEmptyScriptNode,
+  removeScriptNode,
   type SalesScriptRecord,
   type SalesScriptsResponse,
 } from './sales-scripts/types'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
 
 function cloneScript(script: SalesScriptRecord): SalesScriptRecord {
   return {
@@ -41,35 +43,63 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const loadScripts = async () => {
-    setError(null)
-    const response = await fetch('/api/sales-scripts', { credentials: 'include', cache: 'no-store' })
-    const body = (await response.json().catch(() => ({}))) as SalesScriptsResponse
-    if (!response.ok) {
-      throw new Error(body.error || 'Skriptlarni yuklab bo\'lmadi')
-    }
-    const nextScripts = body.scripts ?? []
-    setScripts(nextScripts)
-    setSelectedId((current) => current && nextScripts.some((script) => script.id === current) ? current : (nextScripts[0]?.id ?? null))
-  }
+  const loadScripts = () =>
+    fetchWithNetworkError('/api/sales-scripts', { credentials: 'include', cache: 'no-store' }).then(async (response) => {
+      const body = (await response.json().catch(() => ({}))) as SalesScriptsResponse
+      if (!response.ok) {
+        throw new Error(body.error || 'Skriptlarni yuklab bo\'lmadi')
+      }
+      const nextScripts = body.scripts ?? []
+      setScripts(nextScripts)
+      setSelectedId((current) => current && nextScripts.some((script) => script.id === current) ? current : (nextScripts[0]?.id ?? null))
+    })
 
   useEffect(() => {
-    setLoading(true)
     loadScripts()
       .catch((err: unknown) => setError(err instanceof Error ? err.message : 'Skriptlarni yuklab bo\'lmadi'))
       .finally(() => setLoading(false))
   }, [])
 
-  useEffect(() => {
-    if (!selectedId) {
-      setDraft(null)
-      return
+  // Tanlangan skript almashsa yoki serverdan yangisi kelsa, qoralama undan qayta olinadi
+  const selectedScript = scripts.find((script) => script.id === selectedId) ?? null
+  const [draftSource, setDraftSource] = useState(selectedScript)
+  if (draftSource !== selectedScript) {
+    setDraftSource(selectedScript)
+    setDraft(selectedScript && cloneScript(selectedScript))
+  }
+
+  /** Saqlanmagan o'zgarish bo'lsa so'raydi; davom etish mumkin bo'lsa true qaytaradi */
+  const confirmDiscard = async () => {
+    const saved = scripts.find((script) => script.id === draft?.id)
+    if (!draft || !saved || JSON.stringify(cloneScript(saved)) === JSON.stringify(draft)) return true
+    return confirmAsync({
+      title: "Saqlanmagan o'zgarishlar",
+      message: "Skriptdagi saqlanmagan o'zgarishlar yo'qoladi. Davom etilsinmi?",
+      confirmLabel: 'Davom etish',
+      cancelLabel: 'Bekor qilish',
+      variant: 'destructive',
+    })
+  }
+
+  const handleRefresh = async () => {
+    if (!(await confirmDiscard())) return
+    setLoading(true)
+    setError(null)
+    try {
+      await loadScripts()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Skriptlarni yuklab bo\'lmadi')
+    } finally {
+      setLoading(false)
     }
-    const selectedScript = scripts.find((script) => script.id === selectedId) ?? null
-    setDraft(selectedScript ? cloneScript(selectedScript) : null)
-  }, [scripts, selectedId])
+  }
+
+  const handleSelect = async (id: string) => {
+    if (id !== selectedId && (await confirmDiscard())) setSelectedId(id)
+  }
 
   const handleCreate = async () => {
+    if (!(await confirmDiscard())) return
     setCreating(true)
     setError(null)
     try {
@@ -183,10 +213,10 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
       <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div>
           <CardTitle>Sotuv skriptlari</CardTitle>
-          <CardDescription>Skriptlarni e&apos;lon qilish, daraxt va branch variantlarini boshqarish.</CardDescription>
+          <CardDescription>Skriptlarni e&apos;lon qilish, qadamlar daraxti va javob variantlarini boshqarish.</CardDescription>
         </div>
         <div className="flex items-center gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={() => void loadScripts()} disabled={loading}>
+          <Button type="button" variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={loading}>
             <RefreshCw className="h-4 w-4" />
             <span className="ml-2">Yangilash</span>
           </Button>
@@ -200,7 +230,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div> : null}
         {!canEdit ? (
           <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
-            Skriptlarni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak.
+            Skriptlarni ko'rish mumkin, lekin o'zgartirish uchun sozlamalarni tahrirlash huquqi kerak.
           </div>
         ) : null}
 
@@ -216,13 +246,13 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                   <button
                     key={script.id}
                     type="button"
-                    onClick={() => setSelectedId(script.id)}
-                    className={`w-full rounded-lg border px-3 py-3 text-left transition-colors ${selectedId === script.id ? 'border-orange-500 bg-orange-500/5' : 'border-border hover:bg-neutral-200/40 dark:hover:bg-neutral-800/40'}`}
+                    onClick={() => void handleSelect(script.id)}
+                    className={`w-full rounded-lg border px-3 py-3 text-left transition-colors ${selectedId === script.id ? 'border-primary bg-primary/5' : 'border-border hover:bg-neutral-200/40 dark:hover:bg-neutral-800/40'}`}
                   >
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">{script.name}</p>
                       <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${script.isActive ? 'bg-emerald-500/10 text-emerald-600' : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'}`}>
-                        {script.isActive ? 'Published' : 'Draft'}
+                        {script.isActive ? "E'lon qilingan" : 'Qoralama'}
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">{script.description || 'Tavsif yo\'q'}</p>
@@ -276,7 +306,8 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                       <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Skript qadamlari</p>
                       <p className="text-xs text-neutral-500 dark:text-neutral-400">Savollar ketma-ketligi, javob variantlari va taglar shu yerda boshqariladi.</p>
                     </div>
-                    <Button type="button" variant="outline" size="sm" disabled={!canEdit} onClick={() => setDraft({ ...draft, nodes: [...draft.nodes, createEmptyScriptNode(draft.nodes.length)] })}>
+                    {/* Yangi qadam oxirgisidan keyin ulanadi: "Boshlanish"da qolsa, skriptni o'tkazayotgan xodim unga yetib bora olmaydi */}
+                    <Button type="button" variant="outline" size="sm" disabled={!canEdit} onClick={() => setDraft({ ...draft, nodes: [...draft.nodes, createEmptyScriptNode(draft.nodes.length, draft.nodes[draft.nodes.length - 1]?.id ?? null)] })}>
                       <Plus className="h-4 w-4" />
                       <span className="ml-2">Qadam qo'shish</span>
                     </Button>
@@ -289,7 +320,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                         node={node}
                         nodes={draft.nodes}
                         onChange={(nextNode) => setDraft({ ...draft, nodes: draft.nodes.map((item) => (item.id === node.id ? nextNode : item)) })}
-                        onRemove={() => setDraft({ ...draft, nodes: draft.nodes.filter((item) => item.id !== node.id).map((item, itemIndex) => ({ ...item, order: itemIndex })) })}
+                        onRemove={() => setDraft({ ...draft, nodes: removeScriptNode(draft.nodes, node.id) })}
                         disabled={!canEdit}
                       />
                     ))}

@@ -17,11 +17,11 @@ interface UpdateTemplateBody {
 export async function GET(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
-    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda tayyor javoblarni ko'rish huquqi yo'q." }, { status: 403 })
   }
 
   const { id } = await params
@@ -31,7 +31,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   })
 
   if (!template) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 })
+    return NextResponse.json({ error: "Tayyor javob topilmadi. U o'chirilgan bo'lishi mumkin." }, { status: 404 })
   }
 
   return NextResponse.json({ template })
@@ -40,15 +40,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 export async function PUT(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "edit"))) {
-    return NextResponse.json({ error: "Missing permission: inbox:edit" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda tayyor javobni tahrirlash huquqi yo'q." }, { status: 403 })
   }
 
   const { id } = await params
@@ -59,21 +59,21 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
   })
 
   if (!existing) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 })
+    return NextResponse.json({ error: "Tayyor javob topilmadi. U o'chirilgan bo'lishi mumkin." }, { status: 404 })
   }
 
   const updateData: { name?: string; body?: string; shortcut?: string | null } = {}
 
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || !body.name.trim()) {
-      return NextResponse.json({ error: "name cannot be empty" }, { status: 400 })
+      return NextResponse.json({ error: "Tayyor javob nomini kiriting" }, { status: 400 })
     }
     updateData.name = body.name.trim()
   }
 
   if (body.body !== undefined) {
     if (typeof body.body !== "string" || !body.body.trim()) {
-      return NextResponse.json({ error: "body cannot be empty" }, { status: 400 })
+      return NextResponse.json({ error: "Tayyor javob matnini kiriting" }, { status: 400 })
     }
     updateData.body = body.body.trim()
   }
@@ -86,7 +86,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
         where: { workspaceId_shortcut: { workspaceId: auth.workspace.id, shortcut: newShortcut } },
       })
       if (duplicate) {
-        return NextResponse.json({ error: "shortcut already exists" }, { status: 409 })
+        return NextResponse.json({ error: "Bu qisqa buyruq allaqachon band" }, { status: 409 })
       }
     }
 
@@ -104,15 +104,15 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
 export async function DELETE(req: NextRequest, { params }: RouteParams) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "delete"))) {
-    return NextResponse.json({ error: "Missing permission: inbox:delete" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda tayyor javobni o'chirish huquqi yo'q." }, { status: 403 })
   }
 
   const { id } = await params
@@ -122,7 +122,7 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
   })
 
   if (!existing) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 })
+    return NextResponse.json({ error: "Tayyor javob topilmadi. U o'chirilgan bo'lishi mumkin." }, { status: 404 })
   }
 
   await prisma.inboxTemplate.delete({ where: { id } })

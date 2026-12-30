@@ -74,7 +74,7 @@ export interface ReadReceiptUpdate {
 
 /**
  * Inbox Read – foydalanuvchi Telegram ilovasida bizning kiruvchi xabarlarni o'qiganda
- * (conversation.unreadCount ni CRM tarafda nolga tushirish uchun).
+ * (conversation.unreadCount ni CRM tarafda qolgan o'qilmaganlar soniga tenglash uchun).
  */
 export interface InboxReadUpdate {
   type: 'inbox_read'
@@ -84,6 +84,8 @@ export interface InboxReadUpdate {
   chatId: string
   /** Telegram tomonidan berilgan oxirgi o'qilgan xabar ID (informativ) */
   maxId: number
+  /** Chatda hali o'qilmay qolgan xabarlar soni */
+  stillUnreadCount?: number
   timestamp: number
 }
 

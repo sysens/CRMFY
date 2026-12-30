@@ -16,6 +16,8 @@ interface UsePipelinesReturn {
   activePipelineId: string | null
   setActivePipelineId: (id: string) => void
   isLoading: boolean
+  hasError: boolean
+  refetch: () => Promise<unknown>
 }
 
 const pipelinesFetcher = (url: string) =>
@@ -25,7 +27,7 @@ const pipelinesFetcher = (url: string) =>
   })
 
 export function usePipelines(): UsePipelinesReturn {
-  const { data, isLoading } = useSWR<{ pipelines: Pipeline[] }>('/api/pipelines?purpose=deals', pipelinesFetcher, {
+  const { data, error, isLoading, mutate } = useSWR<{ pipelines: Pipeline[] }>('/api/pipelines?purpose=deals', pipelinesFetcher, {
     revalidateOnFocus: false,
     shouldRetryOnError: false,
   })
@@ -54,9 +56,14 @@ export function usePipelines(): UsePipelinesReturn {
       setPreferredPipelineId(id)
       const params = new URLSearchParams(searchParams?.toString() ?? '')
       params.set('pipelineId', id)
+      if (id !== activePipelineId) {
+        // Bosqich va ochiq bitim faqat oldingi voronkaga tegishli: qolsa, server 400 qaytaradi
+        params.delete('stageId')
+        params.delete('id')
+      }
       router.replace(`${pathname ?? '/deals'}?${params.toString()}`)
     },
-    [searchParams, router, pathname]
+    [activePipelineId, searchParams, router, pathname]
   )
 
   return {
@@ -64,5 +71,7 @@ export function usePipelines(): UsePipelinesReturn {
     activePipelineId,
     setActivePipelineId,
     isLoading,
+    hasError: Boolean(error),
+    refetch: mutate,
   }
 }

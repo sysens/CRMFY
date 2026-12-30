@@ -10,10 +10,9 @@ import React from 'react'
 import type { HTMLAttributes } from 'react'
 import {
   DndContext,
-  DragOverlay,
-  closestCorners,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type DragStartEvent,
@@ -31,26 +30,33 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Pencil } from 'lucide-react'
+import { toast } from 'sonner'
 import type { Task, TaskBucket, TaskColumn, TaskUpdatePayload } from '../types'
 import { TaskCard } from '../TaskCard'
+import { Button } from '@/components/ui/button'
+import { saveColumnPrefs } from '../utils/columnPrefs'
 import { bucketDueAt } from '../utils/dateUtils'
 import { logger } from '@/lib/utils/logger'
+import { resolveErrorToastMessage } from '@/lib/client/error-handling'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { WorkflowKanbanColumnShell, type WorkflowKanbanTone } from '@/components/kanban/WorkflowKanbanColumnShell'
 import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
+import { WorkflowDragOverlay } from '@/components/kanban/WorkflowDragOverlay'
 import {
   getWorkflowColumnId,
   SortableWorkflowKanbanColumn,
+  workflowAutoScroll,
+  workflowCardCollisionDetection,
   workflowColumnSortableId,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
 
 interface SortableTaskItemProps {
   task: Task
-  onCompleteToggle: (task: Task, nextDone: boolean) => void
-  onDelete: (task: Task) => void
-  onUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
+  onCompleteToggle?: (task: Task, nextDone: boolean) => void
+  onDelete?: (task: Task) => void
+  onUpdate?: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   isSelected: boolean
   onSelectToggle: (id: string) => void
   isHighlighted?: boolean
@@ -65,20 +71,36 @@ const SortableTaskItem = React.memo(function SortableTaskItem({
   onSelectToggle,
   isHighlighted,
 }: SortableTaskItemProps) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: task.id,
     data: { type: 'Task', task },
   })
+  const cardRef = useRef<HTMLDivElement | null>(null)
+  // Activator — kartaning o'zi: ichidagi tugma va maydonlarda bosilgan Space/Enter sudrashni boshlamaydi
+  const setCardRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      cardRef.current = node
+      setNodeRef(node)
+      setActivatorNodeRef(node)
+    },
+    [setActivatorNodeRef, setNodeRef],
+  )
+
+  // Qidiruv yoki bildirishnomadagi havola orqali ochilgan vazifa ko'rinadigan joyga keltiriladi
+  useEffect(() => {
+    if (isHighlighted) cardRef.current?.scrollIntoView({ block: 'center', inline: 'center' })
+  }, [isHighlighted])
 
   const style: React.CSSProperties = {
     transform: CSS.Translate.toString(transform),
     transition,
     opacity: isDragging ? 0.3 : 1,
-    touchAction: 'none',
+    // Barmoq bilan ustunni aylantirish ishlasin: sudrash bosib turgandan keyin boshlanadi (TouchSensor)
+    touchAction: 'manipulation',
   }
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes} {...listeners}>
+    <div ref={setCardRef} style={style} {...attributes} {...listeners}>
       <TaskCard 
         task={task} 
         onCompleteToggle={onCompleteToggle} 
@@ -109,11 +131,17 @@ function DroppableColumnBody({ column, children }: DroppableColumnBodyProps) {
 
 interface ColumnProps {
   column: TaskColumn
+  count: number
   collapsed: boolean
   dragHandleProps?: HTMLAttributes<HTMLDivElement>
+  loadingMore: boolean
+  onLoadMore: (columnId: string) => void
   onCompleteToggle: (task: Task, nextDone: boolean) => void
   onDelete: (task: Task) => void
-  onEditColumn: (column: TaskColumn) => void
+  canDelete: (task: Task) => boolean
+  canEdit: (task: Task) => boolean
+  /** Berilmasa ustunni tahrirlab bo'lmaydi (hafta/oy — ustunlar kalendar kunlari) */
+  onEditColumn?: (column: TaskColumn) => void
   onUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   onToggleCollapsed: (id: string) => void
   selectedTaskIds: string[]
@@ -123,10 +151,15 @@ interface ColumnProps {
 
 const MemoizedColumn = React.memo(function MemoizedColumn({
   column,
+  count,
   collapsed,
   dragHandleProps,
+  loadingMore,
+  onLoadMore,
   onCompleteToggle,
   onDelete,
+  canDelete,
+  canEdit,
   onEditColumn,
   onUpdate,
   onToggleCollapsed,
@@ -134,8 +167,6 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
   onSelectToggle,
   highlightId,
 }: ColumnProps) {
-  const count = column.totalCount ?? column.tasks.length
-  const hiddenCount = Math.max(0, count - column.tasks.length)
   return (
     <WorkflowKanbanColumnShell
       accentColor={column.accentColor.startsWith('#') ? column.accentColor : undefined}
@@ -145,16 +176,20 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
       dragHandleProps={dragHandleProps}
       emptyLabel="Bu ustunda hali vazifa yo'q."
       onCollapse={() => onToggleCollapsed(column.id)}
-      onTitleClick={() => onEditColumn(column)}
+      onTitleClick={onEditColumn ? () => onEditColumn(column) : undefined}
       title={column.title}
       tone={resolveTaskColumnTone(column.id)}
-      menuItems={[
-        {
-          icon: <Pencil className="h-4 w-4" />,
-          label: 'Tahrirlash',
-          onSelect: () => onEditColumn(column),
-        },
-      ]}
+      menuItems={
+        onEditColumn
+          ? [
+              {
+                icon: <Pencil className="h-4 w-4" />,
+                label: 'Tahrirlash',
+                onSelect: () => onEditColumn(column),
+              },
+            ]
+          : undefined
+      }
     >
       <DroppableColumnBody column={column}>
         <SortableContext items={column.tasks.map((t) => t.id)} strategy={verticalListSortingStrategy}>
@@ -163,18 +198,27 @@ const MemoizedColumn = React.memo(function MemoizedColumn({
               <SortableTaskItem
                 key={task.id}
                 task={task}
-                onCompleteToggle={onCompleteToggle}
-                onDelete={onDelete}
-                onUpdate={onUpdate}
+                onCompleteToggle={canEdit(task) ? onCompleteToggle : undefined}
+                onDelete={canDelete(task) ? onDelete : undefined}
+                onUpdate={canEdit(task) ? onUpdate : undefined}
                 isSelected={selectedTaskIds.includes(task.id)}
                 onSelectToggle={onSelectToggle}
                 isHighlighted={task.id === highlightId}
               />
             ))}
-            {hiddenCount > 0 ? (
-              <p className="rounded-xl border border-dashed border-border/70 px-3 py-2 text-center text-[11px] text-neutral-500 dark:text-neutral-400">
-                Yana {hiddenCount} ta vazifa ko&apos;rsatilmagan. Qidiruv yoki filtrdan foydalaning.
-              </p>
+            {column.unloadedCount ? (
+              <div className="space-y-2 rounded-xl border border-dashed border-border/70 px-3 py-2 text-center text-[11px] text-neutral-500 dark:text-neutral-400">
+                <p>Yana {column.unloadedCount} ta vazifa yuklanmagan. Qidiruv va filtr faqat yuklanganlar ichida ishlaydi.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 rounded-lg text-xs"
+                  disabled={loadingMore}
+                  onClick={() => onLoadMore(column.id)}
+                >
+                  {loadingMore ? 'Yuklanmoqda...' : "Ko'proq yuklash"}
+                </Button>
+              </div>
             ) : null}
           </div>
         </SortableContext>
@@ -192,12 +236,22 @@ function resolveTaskColumnTone(columnId: string): WorkflowKanbanTone {
 }
 
 interface TaskColumnsProps {
+  /** Ko'rsatiladigan (filtrlangan) ustunlar */
   columns: TaskColumn[]
+  /** Filtrsiz to'liq ustunlar — tartib shulardan hisoblanadi, yashirilgan vazifalar o'rnini yo'qotmaydi */
+  allColumns: TaskColumn[]
+  /** Ustun nomi, rangi va tartibini o'zgartirish mumkinmi (faqat kunlik ko'rinish) */
+  layoutEditable: boolean
+  onRenameCustomStage: (stage: { title: string; date: string }) => void
+  loadingMoreColumnId: string | null
+  onLoadMore: (columnId: string) => void
   setColumns: React.Dispatch<React.SetStateAction<TaskColumn[]>>
   tasksById: Map<string, Task>
   findColumnId: (id: string) => string | undefined
   onCompleteToggle: (task: Task, nextDone: boolean) => void
   onDelete: (task: Task) => void
+  canDelete: (task: Task) => boolean
+  canEdit: (task: Task) => boolean
   onUpdate: (task: Task, payload: TaskUpdatePayload) => Promise<boolean>
   selectedTaskIds: string[]
   onSelectToggle: (id: string) => void
@@ -223,20 +277,28 @@ export function buildColumnSortOrderIds(tasks: Task[]): string[] {
   return tasks.map((task) => task.id)
 }
 
+async function assertSaved(response: Response) {
+  if (response.ok) return
+  const body = (await response.json().catch(() => null)) as { error?: string } | null
+  throw new Error(body?.error || `Vazifani saqlashda xatolik (${response.status})`)
+}
+
 async function persistColumnOrder(ids: string[]) {
+  let skipped = 0
   for (let offset = 0; offset < ids.length; offset += REORDER_CHUNK_SIZE) {
+    const chunk = ids.slice(offset, offset + REORDER_CHUNK_SIZE)
     const response = await fetchWithCsrf('/api/tasks/bulk', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        ids: ids.slice(offset, offset + REORDER_CHUNK_SIZE),
-        reorder: true,
-        reorderOffset: offset,
-      }),
+      body: JSON.stringify({ ids: chunk, reorder: true, reorderOffset: offset }),
     })
-    if (!response.ok) {
-      throw new Error(`Task reorder failed with status ${response.status}`)
-    }
+    await assertSaved(response)
+    const { count } = (await response.json().catch(() => ({}))) as { count?: number }
+    skipped += chunk.length - (count ?? chunk.length)
+  }
+  // Server faqat tahrirlash huquqi bor vazifalar tartibini saqlaydi
+  if (skipped > 0) {
+    toast.info(`${skipped} ta vazifaning tartibi saqlanmadi: ularni tahrirlash huquqingiz yo'q`)
   }
 }
 
@@ -246,18 +308,23 @@ async function persistMovedTaskDueAt(taskId: string, dueAt: string) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ dueAt }),
   })
-  if (!response.ok) {
-    throw new Error(`Task move failed with status ${response.status}`)
-  }
+  await assertSaved(response)
 }
 
 export function TaskColumns({
   columns,
+  allColumns,
+  layoutEditable,
+  onRenameCustomStage,
+  loadingMoreColumnId,
+  onLoadMore,
   setColumns,
   tasksById,
   findColumnId,
   onCompleteToggle,
   onDelete,
+  canDelete,
+  canEdit,
   onUpdate,
   selectedTaskIds,
   onSelectToggle,
@@ -280,9 +347,16 @@ export function TaskColumns({
   }
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
+    // Telefonda barmoq surilsa ustun aylanadi, karta bosib turilgandan keyingina ko'tariladi
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
+
+  const applyLayout = (nextColumns: TaskColumn[]) => {
+    setColumns(nextColumns)
+    saveColumnPrefs(nextColumns)
+  }
 
   const handleDragStart = (event: DragStartEvent) => {
     if (event.active.data.current?.type === 'WorkflowColumn') {
@@ -293,6 +367,8 @@ export function TaskColumns({
   }
 
   const handleDragEnd = async (event: DragEndEvent) => {
+    // Saqlash tugashini kutmaydi: shu orada boshlangan yangi sudrashning kartasi o'chib qolmasin
+    setActiveTask(null)
     const { active, over } = event
     const activeId = String(active.id)
     const overId = over ? String(over.id) : null
@@ -300,61 +376,48 @@ export function TaskColumns({
     const overColumnDragId = overId ? getWorkflowColumnId(overId) : null
 
     if (activeColumnDragId && overColumnDragId) {
-      if (activeColumnDragId !== overColumnDragId) {
-        setColumns((current) => {
-          const activeIndex = current.findIndex((column) => column.id === activeColumnDragId)
-          const overIndex = current.findIndex((column) => column.id === overColumnDragId)
-          if (activeIndex < 0 || overIndex < 0) return current
-          return arrayMove(current, activeIndex, overIndex)
-        })
+      const activeIndex = allColumns.findIndex((column) => column.id === activeColumnDragId)
+      const overIndex = allColumns.findIndex((column) => column.id === overColumnDragId)
+      if (activeIndex !== overIndex && activeIndex >= 0 && overIndex >= 0) {
+        applyLayout(arrayMove(allColumns, activeIndex, overIndex))
       }
-      setActiveTask(null)
       return
     }
 
     const activeColumnId = findColumnId(activeId)
-    const overColumnId = overId ? findColumnId(overId) : null
+    // Ustunning bo'sh joyi yoki yig'ilgan ustun ustida over.id — `workflow-column:<id>`
+    const overColumnId = overId ? findColumnId(overColumnDragId ?? overId) : null
 
-    if (!activeColumnId || !overColumnId || !over) {
-      setActiveTask(null)
-      return
-    }
+    if (!activeColumnId || !overColumnId || !over) return
 
     if (activeColumnId === overColumnId) {
-      const columnIndex = columns.findIndex((c) => c.id === activeColumnId)
-      const items = columns[columnIndex]?.tasks ?? []
+      const items = allColumns.find((column) => column.id === activeColumnId)?.tasks ?? []
       const activeIndex = items.findIndex((i) => i.id === activeId)
-      const overIndex = items.findIndex((i) => i.id === overId)
+      const overTaskIndex = items.findIndex((i) => i.id === overId)
+      // Ustunning o'ziga (kartalardan pastga) tashlansa — karta oxiriga o'tadi
+      const overIndex = overTaskIndex >= 0 ? overTaskIndex : items.length - 1
 
       if (activeIndex !== overIndex && activeIndex >= 0 && overIndex >= 0) {
         const reorderedTasks = arrayMove(items, activeIndex, overIndex)
-        setColumns((prev) => {
-          const newCols = [...prev]
-          newCols[columnIndex] = {
-            ...newCols[columnIndex],
-            tasks: reorderedTasks,
-          }
-          return newCols
-        })
+        setColumns((prev) =>
+          prev.map((column) => (column.id === activeColumnId ? { ...column, tasks: reorderedTasks } : column))
+        )
 
         try {
           // Faqat tartib saqlanadi — vazifalarning muddati (dueAt) o'zgarmaydi
           await persistColumnOrder(buildColumnSortOrderIds(reorderedTasks))
-          await onLoadColumns()
         } catch (err) {
           logger.error('Vazifa tartibini saqlashda xatolik', err, { columnId: activeColumnId })
-          await onLoadColumns()
+          toast.error(resolveErrorToastMessage(err, 'Vazifa tartibini saqlashda xatolik'))
         }
+        await onLoadColumns()
       }
     } else {
-      const sourceColumn = columns.find((column) => column.id === activeColumnId)
-      const targetColumn = columns.find((column) => column.id === overColumnId)
+      const sourceColumn = allColumns.find((column) => column.id === activeColumnId)
+      const targetColumn = allColumns.find((column) => column.id === overColumnId)
       const movingTask = sourceColumn?.tasks.find((task) => task.id === activeId) ?? null
 
-      if (!sourceColumn || !targetColumn || !movingTask) {
-        setActiveTask(null)
-        return
-      }
+      if (!sourceColumn || !targetColumn || !movingTask) return
 
       const sourceTasks = sourceColumn.tasks.filter((task) => task.id !== activeId)
       const targetTasks = [...targetColumn.tasks]
@@ -374,35 +437,33 @@ export function TaskColumns({
         })
       )
 
+      let failureText = "Vazifani ko'chirishda xatolik"
       try {
         const nextDueAt = computeMovedTaskDueAt(overColumnId as TaskBucket, movingTask)
         if (nextDueAt && new Date(nextDueAt).getTime() !== new Date(movingTask.dueAt).getTime()) {
           await persistMovedTaskDueAt(movingTask.id, nextDueAt)
         }
+        failureText = "Vazifa ko'chirildi, lekin ustundagi tartibi saqlanmadi"
         // Manba ustunining tartibi o'zgarmaydi; faqat maqsad ustun tartibi saqlanadi
         await persistColumnOrder(buildColumnSortOrderIds(targetTasks))
-        await onLoadColumns()
       } catch (err) {
         logger.error('Vazifa ustunini o‘zgartirishda xatolik', err, {
           taskId: activeId,
           sourceBucket: activeColumnId,
           targetBucket: overColumnId,
         })
-        await onLoadColumns()
+        toast.error(failureText, { description: resolveErrorToastMessage(err, "Internet aloqasini tekshiring") })
       }
+      await onLoadColumns()
     }
-
-    setActiveTask(null)
   }
 
   const handleSaveColumnEdit = (value: WorkflowBoardEditValue) => {
     if (!editingColumn) return
 
-    setColumns((current) => {
-      const currentIndex = current.findIndex((column) => column.id === editingColumn.id)
-      if (currentIndex < 0) return current
-
-      const updatedColumns = current.map((column) =>
+    const currentIndex = allColumns.findIndex((column) => column.id === editingColumn.id)
+    if (currentIndex >= 0) {
+      const updatedColumns = allColumns.map((column) =>
         column.id === editingColumn.id
           ? {
               ...column,
@@ -414,8 +475,11 @@ export function TaskColumns({
       )
 
       const targetIndex = Math.max(0, Math.min(value.order, updatedColumns.length - 1))
-      return arrayMove(updatedColumns, currentIndex, targetIndex)
-    })
+      applyLayout(arrayMove(updatedColumns, currentIndex, targetIndex))
+      if (editingColumn.id.startsWith('date-') && value.title !== editingColumn.title) {
+        onRenameCustomStage({ title: value.title, date: editingColumn.id.slice('date-'.length) })
+      }
+    }
     setEditingColumn(null)
   }
 
@@ -428,11 +492,12 @@ export function TaskColumns({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={workflowCardCollisionDetection}
+      autoScroll={workflowAutoScroll}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
-      <div className="flex-1 overflow-x-auto rounded-2xl border border-border/70 bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-xl">
+      <div className="min-h-60 flex-1 overflow-x-auto rounded-2xl border border-border/70 bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-xl">
         <div className="flex h-full min-w-max p-4 gap-4">
           <SortableContext
             items={columns.map((column) => workflowColumnSortableId(column.id))}
@@ -443,11 +508,17 @@ export function TaskColumns({
                 {(dragHandleProps) => (
                   <MemoizedColumn
                     column={col}
+                    // Filtr yoqilganda faqat topilganlar sanaladi
+                    count={col.tasks.length + (columns === allColumns ? col.unloadedCount ?? 0 : 0)}
                     collapsed={collapsedColumnIds.has(col.id)}
-                    dragHandleProps={dragHandleProps}
+                    dragHandleProps={layoutEditable ? dragHandleProps : undefined}
+                    loadingMore={loadingMoreColumnId === col.id}
+                    onLoadMore={onLoadMore}
                     onCompleteToggle={onCompleteToggle}
                     onDelete={onDelete}
-                    onEditColumn={setEditingColumn}
+                    canDelete={canDelete}
+                    canEdit={canEdit}
+                    onEditColumn={layoutEditable ? setEditingColumn : undefined}
                     onUpdate={onUpdate}
                     onToggleCollapsed={toggleCollapsedColumn}
                     selectedTaskIds={selectedTaskIds}
@@ -460,9 +531,11 @@ export function TaskColumns({
           </SortableContext>
         </div>
       </div>
-      <DragOverlay dropAnimation={dropAnimation}>
-        {activeTask ? <TaskCard task={activeTask} /> : null}
-      </DragOverlay>
+      <WorkflowDragOverlay dropAnimation={dropAnimation}>
+        {activeTask ? (
+          <TaskCard task={activeTask} onCompleteToggle={canEdit(activeTask) ? onCompleteToggle : undefined} />
+        ) : null}
+      </WorkflowDragOverlay>
       <WorkflowBoardEditDialog
         open={Boolean(editingColumn)}
         initialTitle={editingColumn?.title ?? ''}

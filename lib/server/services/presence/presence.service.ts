@@ -1,6 +1,7 @@
 import { logger } from "@/lib/server/logger"
 import { startOfZonedDay } from "@/lib/server/services/analytics/time-zone"
 import * as repository from "./presence.repository"
+import { resolveLivePresence } from "./presence.types"
 import type {
   PresenceAction,
   PresenceCurrentState,
@@ -14,8 +15,8 @@ import type {
   PresenceUpdateInput,
 } from "./presence.types"
 
-/** Holat shuncha vaqt o'zgarmasa (heartbeat yo'q) sessiya avtomatik yopiladi */
-export const STALE_PRESENCE_SESSION_MS = 12 * 60 * 60 * 1000
+/** Xodim shuncha vaqt ko'rinmasa (brauzer yopiq), sessiya oxirgi ko'rilgan vaqtda avtomatik yopiladi */
+export const STALE_PRESENCE_SESSION_MS = 4 * 60 * 60 * 1000
 
 type TimeZoneResolver = (workspaceId: string) => Promise<string>
 
@@ -134,8 +135,8 @@ export class PresenceService {
   ) {}
 
   /**
-   * Heartbeat bo'lmagani uchun: ochiq sessiya 12 soatdan ko'p o'zgarmasa, u oxirgi
-   * ma'lum faollik vaqtida (updatedAt) avtomatik yopiladi — soxta ish soatlari qo'shilmaydi.
+   * `updatedAt` ochiq sessiyada oxirgi ko'rilgan vaqt (`recordHeartbeat`). Xodim uzoq vaqt
+   * ko'rinmasa, sessiya aynan o'sha paytda yopiladi — ishlangan soatlar saqlanadi, soxtasi qo'shilmaydi.
    */
   private async autoClockOutIfStale(
     presence: PresenceRecord | null,
@@ -153,16 +154,16 @@ export class PresenceService {
     const totalMinutes =
       minutesForToday(presence, closedDayStart) + (sessionStart ? minutesBetween(sessionStart, closedAt) : 0)
 
-    const updated = await repository.upsertPresence({
-      workspaceId: presence.workspaceId,
-      userId: presence.userId,
-      status: "OFFLINE",
-      clockedInAt: presence.clockedInAt,
+    const closed = {
+      status: "OFFLINE" as const,
       clockedOutAt: closedAt,
       totalMinutesToday: totalMinutes,
       // Jami daqiqalar yopilgan kunga tegishli bo'lib qolishi uchun
       updatedAt: closedAt,
-    })
+    }
+    if (!(await repository.updateUnchangedPresence(presence, closed))) {
+      return repository.findCurrentPresence(presence.workspaceId, presence.userId)
+    }
 
     await repository.createPresenceLog({
       workspaceId: presence.workspaceId,
@@ -183,21 +184,46 @@ export class PresenceService {
       workspaceId: presence.workspaceId,
     })
 
-    return updated
+    return { ...presence, ...closed }
+  }
+
+  /** Header so'rovi — xodim hali shu yerda ekanining belgisi. */
+  private async recordHeartbeat(
+    presence: PresenceRecord | null,
+    now: Date,
+    todayStart: Date
+  ): Promise<PresenceRecord | null> {
+    if (!presence || presence.status === "OFFLINE") return presence
+
+    // `totalMinutesToday` updatedAt kuniga tegishli: kun almashgan bo'lsa, u ham noldan boshlanadi
+    const seen = { updatedAt: now, totalMinutesToday: minutesForToday(presence, todayStart) }
+    return (await repository.updateUnchangedPresence(presence, seen))
+      ? { ...presence, ...seen }
+      : repository.findCurrentPresence(presence.workspaceId, presence.userId)
+  }
+
+  /** Worker: brauzerini yopib, ishdan chiqishni bosmagan xodimlarning sessiyalarini yopadi. */
+  async closeStaleSessions(now: Date = new Date()): Promise<number> {
+    const stale = await repository.listStalePresences(new Date(now.getTime() - STALE_PRESENCE_SESSION_MS))
+    for (const presence of stale) {
+      await this.autoClockOutIfStale(presence, now, await this.resolveTimeZone(presence.workspaceId))
+    }
+    return stale.length
   }
 
   async getCurrentState(workspaceId: string, userId: string, now: Date = new Date()): Promise<PresenceCurrentState> {
     const timeZone = await this.resolveTimeZone(workspaceId)
-    const presence = await this.autoClockOutIfStale(
-      await repository.findCurrentPresence(workspaceId, userId),
+    const todayStart = startOfZonedDay(now, timeZone)
+    const presence = await this.recordHeartbeat(
+      await this.autoClockOutIfStale(await repository.findCurrentPresence(workspaceId, userId), now, timeZone),
       now,
-      timeZone
+      todayStart
     )
     return {
       status: presence?.status ?? "OFFLINE",
       clockedInAt: presence?.clockedInAt ?? null,
       clockedOutAt: presence?.clockedOutAt ?? null,
-      totalMinutesToday: minutesForToday(presence, startOfZonedDay(now, timeZone)),
+      totalMinutesToday: minutesForToday(presence, todayStart),
     }
   }
 
@@ -212,12 +238,16 @@ export class PresenceService {
     )
     const isClockedIn = Boolean(current && current.status !== "OFFLINE" && current.clockedInAt)
 
-    // Takroriy CLOCK_IN: sessiya allaqachon ochiq — boshlanish vaqti saqlanadi
-    if (input.action === "CLOCK_IN" && current && isClockedIn && current.status === "ONLINE") {
+    // Takroriy CLOCK_IN: sessiya allaqachon ochiq — boshlanish vaqti saqlanadi.
+    // Yopilgan (masalan, avtomatik) sessiyada Pauza/Davom etish: eski tab uni qayta ochib yubormasin.
+    // Takroriy CLOCK_OUT ham yozilmaydi: ortiqcha log oylik hisobida kelmaslik va erta ketishni yashirardi.
+    const isRepeatedClockIn = input.action === "CLOCK_IN" && isClockedIn && current?.status === "ONLINE"
+    const isActionWithoutSession = (!current || current.status === "OFFLINE") && input.action !== "CLOCK_IN"
+    if (isRepeatedClockIn || isActionWithoutSession) {
       return {
-        status: current.status,
-        clockedInAt: current.clockedInAt,
-        clockedOutAt: current.clockedOutAt,
+        status: current?.status ?? "OFFLINE",
+        clockedInAt: current?.clockedInAt ?? null,
+        clockedOutAt: current?.clockedOutAt ?? null,
         totalMinutesToday: minutesForToday(current, todayStart),
       }
     }
@@ -238,8 +268,7 @@ export class PresenceService {
         break
       case "CLOCK_OUT":
         nextStatus = "OFFLINE"
-        // Allaqachon chiqilgan bo'lsa (takroriy CLOCK_OUT) daqiqalar qayta qo'shilmaydi
-        if (isClockedIn && clockedInAt) {
+        if (clockedInAt) {
           clockedOutAt = now
           // Yarim tundan o'tgan sessiyada faqat bugungi qism hisoblanadi
           const sessionStart = new Date(Math.max(clockedInAt.getTime(), todayStart.getTime()))
@@ -316,8 +345,9 @@ export class PresenceService {
     const timeZone = await this.resolveTimeZone(filters.workspaceId)
     const todayStart = startOfZonedDay(now, timeZone)
     // "Bugun" — workspace timezone'idagi yarim tundan (server lokal vaqtidan emas)
-    const intervalStart = filters.from ? new Date(filters.from) : todayStart
-    const intervalEnd = filters.to ? new Date(filters.to) : now
+    const intervalStart = filters.from ?? todayStart
+    // Hali kelmagan vaqt "ishda emas" deb qo'shilmaydi
+    const intervalEnd = filters.to && filters.to < now ? filters.to : now
 
     const [logs, presences, intervalLogs, priorLogs] = await Promise.all([
       repository.listPresenceLogs(filters),
@@ -346,6 +376,7 @@ export class PresenceService {
     for (const presence of presences) {
       const aggregate = createAggregate(minutesForToday(presence, todayStart))
       aggregateMap.set(presence.userId, aggregate)
+      const { openUntil } = resolveLivePresence(presence, now)
 
       const userLogs = userLogsMap.get(presence.userId) ?? []
       let currentStatus = priorStatusMap.get(presence.userId) ?? "OFFLINE"
@@ -371,8 +402,10 @@ export class PresenceService {
         cursor = log.timestamp
       }
 
-      const remainingMinutes = Math.max(0, Math.round((intervalEnd.getTime() - cursor.getTime()) / 60000))
-      addMinutesToAggregate(aggregate, currentStatus, remainingMinutes)
+      // Ochiq sessiya faqat oxirgi ko'rilgan vaqtgacha hisoblanadi, qolgani — ishda emas
+      const workedUntil = currentStatus !== "OFFLINE" && openUntil < intervalEnd ? openUntil : intervalEnd
+      addMinutesToAggregate(aggregate, currentStatus, minutesBetween(cursor, workedUntil))
+      addMinutesToAggregate(aggregate, "OFFLINE", minutesBetween(workedUntil > cursor ? workedUntil : cursor, intervalEnd))
     }
 
     return {
@@ -383,7 +416,7 @@ export class PresenceService {
         return {
           userId: presence.userId,
           user: presence.user,
-          status: presence.status,
+          status: resolveLivePresence(presence, now).status,
           clockedInAt: presence.clockedInAt,
           totalMinutesToday,
           clockInCount: aggregate.clockInCount,

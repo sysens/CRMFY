@@ -67,26 +67,27 @@ interface WorkflowKanbanToneClasses {
   text: string
 }
 
+// Yorug' mavzuda matn -800: fon shu rangning o'zi bilan bo'yalgani uchun -600/-700 da 4.5:1 ga yetmaydi
 const TONE_CLASSES: Record<WorkflowKanbanTone, WorkflowKanbanToneClasses> = {
   neutral: {
     chip: "border-neutral-200/70 bg-neutral-100/60 dark:border-neutral-800/80 dark:bg-neutral-900/60", count: "border-neutral-200/70 bg-neutral-100/80 text-neutral-600 dark:border-neutral-800 dark:bg-neutral-800/80 dark:text-neutral-300", dot: "bg-neutral-500", icon: "text-neutral-500 dark:text-neutral-400", text: "text-neutral-700 dark:text-neutral-300",
   },
   active: {
-    chip: "border-orange-400/30 bg-orange-400/12 dark:border-orange-400/30 dark:bg-orange-400/12", count: "border-orange-400/30 bg-orange-400/12 text-orange-600 dark:text-orange-300", dot: "bg-orange-500", icon: "text-orange-600 dark:text-orange-300", text: "text-orange-700 dark:text-orange-300",
+    chip: "border-orange-400/30 bg-orange-400/12 dark:border-orange-400/30 dark:bg-orange-400/12", count: "border-orange-400/30 bg-orange-400/12 text-orange-800 dark:text-orange-300", dot: "bg-orange-500", icon: "text-orange-600 dark:text-orange-300", text: "text-orange-800 dark:text-orange-300",
   },
   success: {
-    chip: "border-emerald-500/25 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-400/12", count: "border-emerald-500/25 bg-emerald-500/10 text-emerald-600 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300", dot: "bg-emerald-500", icon: "text-emerald-600 dark:text-emerald-400", text: "text-emerald-600 dark:text-emerald-400",
+    chip: "border-emerald-500/25 bg-emerald-500/10 dark:border-emerald-400/30 dark:bg-emerald-400/12", count: "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-400/12 dark:text-emerald-300", dot: "bg-emerald-500", icon: "text-emerald-600 dark:text-emerald-400", text: "text-emerald-800 dark:text-emerald-400",
   },
   warning: {
-    chip: "border-amber-500/25 bg-amber-500/10 dark:border-amber-400/30 dark:bg-amber-400/12", count: "border-amber-500/25 bg-amber-500/10 text-amber-600 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300", dot: "bg-amber-500", icon: "text-amber-600 dark:text-amber-400", text: "text-amber-600 dark:text-amber-400",
+    chip: "border-amber-500/25 bg-amber-500/10 dark:border-amber-400/30 dark:bg-amber-400/12", count: "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:border-amber-400/30 dark:bg-amber-400/12 dark:text-amber-300", dot: "bg-amber-500", icon: "text-amber-600 dark:text-amber-400", text: "text-amber-800 dark:text-amber-400",
   },
   danger: {
-    chip: "border-red-500/25 bg-red-500/10 dark:border-red-400/30 dark:bg-red-400/12", count: "border-red-500/25 bg-red-500/10 text-red-600 dark:text-red-300", dot: "bg-red-500", icon: "text-red-600 dark:text-red-400", text: "text-red-600 dark:text-red-400",
+    chip: "border-red-500/25 bg-red-500/10 dark:border-red-400/30 dark:bg-red-400/12", count: "border-red-500/25 bg-red-500/10 text-red-800 dark:text-red-300", dot: "bg-red-500", icon: "text-red-600 dark:text-red-400", text: "text-red-800 dark:text-red-400",
   },
 }
 
 const CONTROL_BUTTON_CLASS =
-  "inline-flex h-7 w-7 items-center justify-center rounded-xl border border-neutral-200/65 bg-neutral-100/60 text-neutral-500 shadow-sm backdrop-blur-md transition-colors hover:border-orange-400/30 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/65 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+  "inline-flex h-7 w-7 items-center justify-center rounded-xl border border-neutral-200/65 bg-neutral-100/60 text-neutral-500 shadow-sm backdrop-blur-md transition-colors hover:border-primary/30 hover:bg-primary/10 hover:text-primary-strong dark:border-neutral-800/80 dark:bg-neutral-900/65 dark:text-neutral-400 dark:hover:bg-primary/12 dark:hover:text-primary-strong"
 
 const DEFAULT_ICONS: Record<WorkflowKanbanTone, LucideIcon> = {
   neutral: Circle,
@@ -145,7 +146,7 @@ export function WorkflowKanbanColumnShell({
           type="button"
           onClick={onCollapse}
           className={cn(
-            "flex min-h-64 w-12 flex-col items-center justify-between rounded-2xl border px-2 py-3 text-neutral-500 shadow-sm backdrop-blur-2xl transition-all hover:border-orange-400/30 hover:bg-orange-400/10 hover:text-orange-600 hover:shadow-md dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-400",
+            "flex min-h-64 w-12 flex-col items-center justify-between rounded-2xl border px-2 py-3 text-neutral-500 shadow-sm backdrop-blur-2xl transition-all hover:border-primary/30 hover:bg-primary/10 hover:text-primary-strong hover:shadow-md dark:border-neutral-800/80 dark:bg-neutral-900/62 dark:text-neutral-400",
             toneClass.chip,
             accentClassName
           )}
@@ -174,7 +175,7 @@ export function WorkflowKanbanColumnShell({
     <div
       className={cn(
         "flex h-full w-[320px] shrink-0 flex-col overflow-hidden rounded-2xl border border-neutral-200/70 bg-neutral-100/42 shadow-[0_18px_44px_rgba(15,23,42,0.08)] backdrop-blur-2xl transition-all duration-300 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:shadow-black/30",
-        isOver && "border-orange-400/45 bg-orange-400/10 shadow-[0_18px_48px_rgba(249,115,22,0.16)] dark:bg-orange-400/12",
+        isOver && "border-primary/45 bg-primary/10 shadow-[0_18px_48px] shadow-primary/16 dark:bg-primary/12",
         className
       )}
     >
@@ -197,7 +198,8 @@ export function WorkflowKanbanColumnShell({
             type="button"
             onClick={onTitleClick}
             disabled={!onTitleClick}
-            className={cn("min-w-0 truncate text-left text-[13px] font-semibold leading-none disabled:cursor-default", toneClass.text, accentTextClassName)}
+            title={title}
+            className={cn("min-w-0 truncate text-left text-[13px] font-semibold leading-snug disabled:cursor-default", toneClass.text, accentTextClassName)}
           >
             {title}
           </button>
@@ -221,18 +223,20 @@ export function WorkflowKanbanColumnShell({
               <ChevronLeft className="h-4 w-4" />
             </button>
           ) : null}
-          <div
-            {...dragHandleProps}
-            className={cn(
-              CONTROL_BUTTON_CLASS,
-              "cursor-grab active:cursor-grabbing",
-              dragHandleProps?.className
-            )}
-            title="Ustunni ko'chirish"
-            aria-label="Ustunni ko'chirish"
-          >
-            <GripVertical className="h-4 w-4" />
-          </div>
+          {dragHandleProps ? (
+            <div
+              {...dragHandleProps}
+              className={cn(
+                CONTROL_BUTTON_CLASS,
+                "cursor-grab active:cursor-grabbing",
+                dragHandleProps.className
+              )}
+              title="Ustunni ko'chirish"
+              aria-label="Ustunni ko'chirish"
+            >
+              <GripVertical className="h-4 w-4" />
+            </div>
+          ) : null}
           {menuItems && menuItems.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -262,7 +266,7 @@ export function WorkflowKanbanColumnShell({
                 ))}
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : actions ?? (
+          ) : actions ?? (onMore ? (
             <button
               type="button"
               onClick={onMore}
@@ -272,7 +276,7 @@ export function WorkflowKanbanColumnShell({
             >
               <MoreVertical className="h-4 w-4" />
             </button>
-          )}
+          ) : null)}
         </div>
       </div>
 
@@ -286,7 +290,7 @@ export function WorkflowKanbanColumnShell({
           <Button
             type="button"
             variant="ghost"
-            className="h-10 w-full rounded-xl border border-neutral-200/60 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-orange-400/25 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+            className="h-10 w-full rounded-xl border border-neutral-200/60 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-primary/25 hover:bg-primary/10 hover:text-primary-strong dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-primary/12 dark:hover:text-primary-strong"
             onClick={onAdd}
           >
             <Plus className="h-3.5 w-3.5" />
@@ -298,7 +302,7 @@ export function WorkflowKanbanColumnShell({
           <Button
             type="button"
             variant="ghost"
-            className="h-10 w-full rounded-xl border border-neutral-200/60 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-orange-400/25 hover:bg-orange-400/10 hover:text-orange-600 dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-orange-400/12 dark:hover:text-orange-300"
+            className="h-10 w-full rounded-xl border border-neutral-200/60 bg-neutral-50/35 text-[12px] font-semibold text-neutral-500 shadow-sm backdrop-blur-md hover:border-primary/25 hover:bg-primary/10 hover:text-primary-strong dark:border-neutral-800/80 dark:bg-neutral-900/45 dark:text-neutral-400 dark:hover:bg-primary/12 dark:hover:text-primary-strong"
             onClick={onAdd}
           >
             <Plus className="h-3.5 w-3.5" />

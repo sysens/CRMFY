@@ -10,6 +10,7 @@ import type { OrgUnitTreeData } from "./types"
 
 interface OrgUnitTreeProps {
   units: OrgUnitTreeData[]
+  canEdit: boolean
   onEdit: (unit: OrgUnitTreeData) => void
   onDelete: (unit: OrgUnitTreeData) => void
 }
@@ -51,11 +52,13 @@ function typeLabel(type: OrgUnitTreeData["type"]): string {
 function OrgUnitTreeNode({
   unit,
   level,
+  canEdit,
   onEdit,
   onDelete,
 }: {
   unit: OrgUnitTreeData
   level: number
+  canEdit: boolean
   onEdit: (unit: OrgUnitTreeData) => void
   onDelete: (unit: OrgUnitTreeData) => void
 }) {
@@ -78,6 +81,8 @@ function OrgUnitTreeNode({
             variant="ghost"
             size="icon"
             className="h-7 w-7"
+            aria-label={`${unit.name}: ichki bo'limlar`}
+            aria-expanded={hasChildren ? expanded : undefined}
             onClick={() => setExpanded((current) => !current)}
             disabled={!hasChildren}
           >
@@ -101,18 +106,16 @@ function OrgUnitTreeNode({
                   {unit.manager.name || unit.manager.email}
                 </span>
               ) : null}
-              {unit.compatibility.branchId ? <span>Filial yozuvi bor</span> : null}
-              {unit.compatibility.departmentId ? <span>Bo'lim yozuvi bor</span> : null}
             </div>
           </div>
         </div>
 
-        {isRoot ? null : (
+        {isRoot || !canEdit ? null : (
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={() => onEdit(unit)}>
+            <Button variant="ghost" size="icon" aria-label={`${unit.name}: tahrirlash`} onClick={() => onEdit(unit)}>
               <Pencil className="h-4 w-4" />
             </Button>
-            <Button variant="ghost" size="icon" onClick={() => onDelete(unit)}>
+            <Button variant="ghost" size="icon" aria-label={`${unit.name}: o'chirish`} onClick={() => onDelete(unit)}>
               <Trash2 className="h-4 w-4 text-destructive" />
             </Button>
           </div>
@@ -125,6 +128,7 @@ function OrgUnitTreeNode({
               key={child.id}
               unit={child}
               level={level + 1}
+              canEdit={canEdit}
               onEdit={onEdit}
               onDelete={onDelete}
             />
@@ -134,7 +138,7 @@ function OrgUnitTreeNode({
   )
 }
 
-export function OrgUnitTree({ units, onEdit, onDelete }: OrgUnitTreeProps) {
+export function OrgUnitTree({ units, canEdit, onEdit, onDelete }: OrgUnitTreeProps) {
   if (units.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-border/70 px-4 py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
@@ -150,6 +154,7 @@ export function OrgUnitTree({ units, onEdit, onDelete }: OrgUnitTreeProps) {
           key={unit.id}
           unit={unit}
           level={0}
+          canEdit={canEdit}
           onEdit={onEdit}
           onDelete={onDelete}
         />

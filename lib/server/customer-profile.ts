@@ -4,12 +4,18 @@ import {
   buildEntityRefs,
   readCustomFieldValues,
   readCustomerProfileRecord,
+  readLeadStatusLabels,
+  readSipCallMessages,
+  type CustomerProfileAccess,
   type CustomerProfileRecord,
   type CustomValueRecord,
   type EntityRef,
   type EntityType,
+  type SipCallMessageRecord,
 } from "@/lib/server/customer-profile-record"
+import { getApplicationWorkflowStageDefinition } from "@/lib/shared/application-workflow"
 import { CustomFieldType } from "@/lib/shared/prisma-enums"
+import { CUSTOMER_PROFILE_CALL_LIMIT } from "@/lib/types/customer-profile"
 import type {
   CustomerProfile,
   CustomerProfileApplication,
@@ -67,7 +73,8 @@ function customFieldValueLabel(value: CustomValueRecord): string | null {
   if (value.valueString) return value.valueString
   if (value.valueNumber !== null) return value.valueNumber.toString()
   if (value.valueBool !== null) return value.valueBool ? "Ha" : "Yo'q"
-  if (value.valueDate) return toIsoRequired(value.valueDate)
+  // Custom field sanasida vaqt yo'q: YYYY-MM-DD
+  if (value.valueDate) return toIsoRequired(value.valueDate).slice(0, 10)
   return jsonValueLabel(value.valueJson)
 }
 
@@ -125,7 +132,10 @@ function documentDto(document: CustomerProfileRecord["crmDocuments"][number]): C
   }
 }
 
-function leadDto(lead: CustomerProfileRecord["leads"][number]): CustomerProfileLead {
+function leadDto(
+  lead: CustomerProfileRecord["leads"][number],
+  statusLabels: Map<string, string>
+): CustomerProfileLead {
   return {
     id: lead.id,
     title: lead.title,
@@ -133,6 +143,7 @@ function leadDto(lead: CustomerProfileRecord["leads"][number]): CustomerProfileL
     phone: lead.phone,
     email: lead.email,
     status: lead.status,
+    statusLabel: statusLabels.get(lead.status) ?? lead.status,
     createdAt: toIsoRequired(lead.createdAt),
     statusChangedAt: toIsoRequired(lead.statusChangedAt),
     serviceType: lead.serviceType,
@@ -167,6 +178,7 @@ function applicationDto(application: CustomerProfileRecord["applications"][numbe
   return {
     id: application.id,
     status: application.status,
+    statusLabel: getApplicationWorkflowStageDefinition(application.status).name,
     visaStatus: application.visaStatus,
     notes: application.notes,
     createdAt: toIsoRequired(application.createdAt),
@@ -211,13 +223,44 @@ function callDto(call: CustomerProfileRecord["calls"][number]): CustomerProfileC
   }
 }
 
-function resolvePrimaryStage(contact: CustomerProfileRecord): string {
+function sipCallDto(message: SipCallMessageRecord): CustomerProfileCall {
+  const isOutgoing = message.direction === "out"
+  const customerNumber = message.conversation.externalChatId
+  const lineNumber = message.conversation.channelAccount.externalId ?? "SIP"
+  // Eski yozuvlarda o'tkazib yuborilgan qo'ng'iroqning jiringlash vaqti davomiylik bo'lib saqlangan.
+  const talkSeconds = message.callType === "missed" ? null : message.callDurationSeconds
+  return {
+    id: message.id,
+    direction: isOutgoing ? "outgoing" : "incoming",
+    // Davomiylik null: ATS javob ham, o'tkazib yuborish ham haqida xabar bermagan.
+    status: message.callType === "missed" ? "missed" : talkSeconds === null ? "unknown" : "ended",
+    callerNumber: isOutgoing ? lineNumber : customerNumber,
+    calledNumber: isOutgoing ? customerNumber : lineNumber,
+    externalNumber: lineNumber,
+    extension: null,
+    owner: null,
+    startedAt: toIsoRequired(message.createdAt),
+    answeredAt: null,
+    endedAt: null,
+    durationSeconds: talkSeconds ?? 0,
+    conversationSeconds: talkSeconds ?? 0,
+    recordingUrl: message.mediaUrl,
+    recordingUtelUrl: null,
+    transferredFrom: null,
+    transferredTo: null,
+    transferType: null,
+  }
+}
+
+function resolvePrimaryStage(contact: CustomerProfileRecord, leadStatusLabels: Map<string, string>): string {
   const activeDeal = contact.deals.find((deal) => deal.status === "open")
   if (activeDeal) return activeDeal.stage.name
   const latestApplication = contact.applications[0]
-  if (latestApplication) return latestApplication.deal?.stage?.name ?? latestApplication.status
+  if (latestApplication) {
+    return latestApplication.deal?.stage?.name ?? getApplicationWorkflowStageDefinition(latestApplication.status).name
+  }
   const latestLead = contact.leads[0]
-  if (latestLead) return latestLead.status
+  if (latestLead) return leadStatusLabels.get(latestLead.status) ?? latestLead.status
   return contact.archivedAt ? "Arxivlangan" : "Mijoz"
 }
 
@@ -243,6 +286,7 @@ function portalOwner<T extends { email: string | null } | null>(owner: T): T {
  *  - barcha custom field qiymatlari va ulardan olingan fayllar (CustomFieldDefinition'da
  *    "mijozga ko'rinadi" belgisi yo'q, shuning uchun hech biri chiqarilmaydi);
  *  - qo'ng'iroq yozuvlari (recording URL'lar), ichki raqam (extension) va transfer tafsilotlari;
+ *  - ariza izohlari (xodimlar bir-birini eslatib yozadigan ichki qaydlar);
  *  - mas'ul xodimlarning email manzillari (ism saqlanadi).
  * Xodimlar uchun `getCustomerProfileForContact` to'liq ma'lumotni qaytarishda davom etadi.
  */
@@ -266,6 +310,7 @@ export function toCustomerPortalProfile(profile: CustomerProfile): CustomerProfi
     })),
     leads: profile.leads.map((lead) => ({ ...lead, owner: portalOwner(lead.owner) })),
     deals: profile.deals.map((deal) => ({ ...deal, owner: portalOwner(deal.owner) })),
+    applications: profile.applications.map((application) => ({ ...application, notes: null })),
     stats: {
       ...profile.stats,
       files: files.length,
@@ -281,13 +326,25 @@ export async function getCustomerPortalProfileForContact(
   return profile ? toCustomerPortalProfile(profile) : null
 }
 
-export async function getCustomerProfileForContact(workspaceId: string, contactId: string): Promise<CustomerProfile | null> {
-  const contact = await readCustomerProfileRecord(workspaceId, contactId)
+export async function getCustomerProfileForContact(
+  workspaceId: string,
+  contactId: string,
+  access?: CustomerProfileAccess
+): Promise<CustomerProfile | null> {
+  const contact = await readCustomerProfileRecord(workspaceId, contactId, access)
   if (!contact) return null
+  const hideRecordings = access?.recordings === false
 
   const refs = buildEntityRefs(contact)
   const refByKey = new Map(refs.map((ref) => [`${ref.entityType}:${ref.entityId}`, ref]))
-  const customValues = await readCustomFieldValues(workspaceId, refs)
+  const [customValues, leadStatusLabels, sipCalls] = await Promise.all([
+    readCustomFieldValues(workspaceId, refs),
+    readLeadStatusLabels(workspaceId, [...new Set(contact.leads.map((lead) => lead.status))]),
+    readSipCallMessages(workspaceId, contactId),
+  ])
+  const calls = [...contact.calls.map(callDto), ...sipCalls.messages.map(sipCallDto)]
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .slice(0, CUSTOMER_PROFILE_CALL_LIMIT)
   const customFields = customValues.map(customFieldDto)
   const files = [
     ...customValues
@@ -307,7 +364,7 @@ export async function getCustomerProfileForContact(workspaceId: string, contactI
     avatarUrl: contact.avatarUrl,
     archivedAt: toIso(contact.archivedAt),
     createdAt: toIsoRequired(contact.createdAt),
-    primaryStage: resolvePrimaryStage(contact),
+    primaryStage: resolvePrimaryStage(contact, leadStatusLabels),
     owner: contact.owner,
     leadSource: contact.leadSource,
     serviceType: contact.serviceType,
@@ -318,17 +375,18 @@ export async function getCustomerProfileForContact(workspaceId: string, contactI
     customFields,
     files,
     documents: contact.crmDocuments.map(documentDto),
-    calls: contact.calls.map(callDto),
-    leads: contact.leads.map(leadDto),
+    calls: calls.map((call) => (hideRecordings ? { ...call, recordingUrl: null, recordingUtelUrl: null } : call)),
+    leads: contact.leads.map((lead) => leadDto(lead, leadStatusLabels)),
     deals: contact.deals.map(dealDto),
     applications: contact.applications.map(applicationDto),
+    // Ro'yxatlar cheklangan (25/50 ta) — hisoblagichlar esa haqiqiy sonni ko'rsatadi
     stats: {
-      leads: contact.leads.length,
-      deals: contact.deals.length,
-      applications: contact.applications.length,
-      documents: contact.crmDocuments.length,
+      leads: contact._count.leads,
+      deals: contact._count.deals,
+      applications: contact._count.applications,
+      documents: contact._count.crmDocuments,
       files: files.length,
-      calls: contact.calls.length,
+      calls: contact._count.calls + sipCalls.total,
     },
   }
 }

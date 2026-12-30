@@ -40,6 +40,12 @@ export function isCatalogItemAvailable(item: AutomationCatalogItem, entityType: 
   )
 }
 
+/** Katalog matnlari bitim uchun yozilgan: lid doskasida nomi, izohi va tayyor xabar matni "lid" deb chiqadi */
+export function toEntityCatalogItem(item: AutomationCatalogItem, entityType: AutomationEntityType): AutomationCatalogItem {
+  if (entityType !== "lead") return item
+  return JSON.parse(JSON.stringify(item).replaceAll("Bitim", "Lid").replaceAll("bitim", "lid")) as AutomationCatalogItem
+}
+
 export interface AutomationTemplateToken {
   token: string
   label: string
@@ -81,6 +87,7 @@ export function getAutomationTemplateTokens(entityType: AutomationEntityType): r
  */
 const PRIMARY_TEMPLATE_FIELD: Partial<Record<ActionType, { key: string; label: string }>> = {
   send_notification: { key: "message", label: "Xabar" },
+  send_telegram_to_employee: { key: "message", label: "Xabar" },
   send_sms: { key: "body", label: "SMS matni" },
   add_timeline_comment: { key: "comment", label: "Izoh" },
   create_task: { key: "description", label: "Vazifa tavsifi" },

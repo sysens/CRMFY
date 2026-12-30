@@ -6,6 +6,7 @@ import { Image as ImageIcon, Loader2, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@/lib/client/api'
+import { getUploadFileError } from '@/lib/shared/upload-policy'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 
@@ -38,9 +39,18 @@ export function UniversityLogoUploadField({
       return
     }
 
+    const fileError = /\.(jpe?g|png)$/i.test(file.name)
+      ? getUploadFileError(file)
+      : 'Faqat JPG yoki PNG rasm yuklash mumkin'
+    if (fileError) {
+      toast.error(fileError)
+      event.target.value = ''
+      return
+    }
+
     try {
       setUploading(true)
-      const { url } = await api.upload.file(file, 'university')
+      const { url } = await api.upload.file(file)
       onChange(url)
       toast.success('Universitet logosi yuklandi')
     } catch (error) {
@@ -58,7 +68,7 @@ export function UniversityLogoUploadField({
         ref={inputRef}
         id={id}
         type="file"
-        accept="image/*"
+        accept="image/jpeg,image/png"
         className="hidden"
         disabled={disabled || uploading}
         onChange={(event) => void handleFileChange(event)}

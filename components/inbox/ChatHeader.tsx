@@ -3,11 +3,12 @@
 import React, { useCallback, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
+  ArrowLeft,
   Phone,
-  Video,
   Info,
   RefreshCw,
   Archive,
+  Ban,
   MessageSquareText,
   Search,
   Bell,
@@ -73,7 +74,10 @@ function toCallablePhone(value: string | null | undefined): string | null {
   return digits.length >= 5 ? text : null
 }
 
-function getConversationCallTarget(conversation: Conversation): string | null {
+// Faqat shu kanallarda chat ID — telefon raqamining o'zi; messenjerlarda u ichki foydalanuvchi ID'si
+const PHONE_CHAT_ID_PROVIDERS = new Set(['httpsms', 'sip', 'utel'])
+
+export function getConversationCallTarget(conversation: Conversation): string | null {
   const contactPhone = toCallablePhone(conversation.contact?.phone)
   if (contactPhone) return contactPhone
 
@@ -82,7 +86,13 @@ function getConversationCallTarget(conversation: Conversation): string | null {
     .find((phone): phone is string => Boolean(phone))
   if (identityPhone) return identityPhone
 
-  return toCallablePhone(conversation.externalChatId)
+  const provider = conversation.channel?.provider ?? ''
+  const chatId = conversation.externalChatId
+  if (provider === 'whatsapp') {
+    // Faqat raqam yoki telefon JID'i; LID va guruh ID'lari telefon emas
+    return /^\+?(\d{5,20})(?::\d+)?(?:@s\.whatsapp\.net)?$/.exec(chatId)?.[1] ?? null
+  }
+  return PHONE_CHAT_ID_PROVIDERS.has(provider) ? toCallablePhone(chatId) : null
 }
 
 interface ConversationHeaderProps {
@@ -90,6 +100,8 @@ interface ConversationHeaderProps {
   loading: boolean;
   showArchived: boolean;
   onShowArchived: () => void;
+  showBlocked: boolean;
+  onShowBlocked: () => void;
   searchValue: string;
   onSearchChange: (value: string) => void;
   onOpenSms?: () => void;
@@ -101,6 +113,8 @@ export function ConversationListHeader({
   loading,
   showArchived,
   onShowArchived,
+  showBlocked,
+  onShowBlocked,
   searchValue,
   onSearchChange,
   onOpenSms,
@@ -146,8 +160,10 @@ export function ConversationListHeader({
         <Button
           variant="ghost"
           size="icon"
-          className={cn("h-8 w-8 rounded-md transition-colors", isSearchExpanded && "bg-orange-500/10 text-orange-500")}
+          className={cn("h-8 w-8 rounded-md transition-colors", isSearchExpanded && "bg-primary/10 text-primary")}
           onClick={() => setSearchExpanded((prev) => !prev)}
+          aria-label="Chatlarni qidirish"
+          aria-expanded={isSearchExpanded}
         >
           <Search size={16} />
         </Button>
@@ -162,8 +178,9 @@ export function ConversationListHeader({
             <Button
               variant={muted ? "secondary" : "ghost"}
               size="icon"
-              className={cn("h-8 w-8 rounded-md", muted && "bg-orange-500/10 text-orange-500")}
+              className={cn("h-8 w-8 rounded-md", muted && "bg-primary/10 text-primary")}
               onClick={handleToggleMute}
+              aria-label={muted ? "Ovozni yoqish" : "Ovozni o'chirish"}
             >
               {muted ? <BellOff size={16} /> : <Bell size={16} />}
             </Button>
@@ -173,24 +190,42 @@ export function ConversationListHeader({
         {showSms && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Button variant="ghost" size="icon" onClick={onOpenSms} className="h-8 w-8 rounded-md">
+              <Button variant="ghost" size="icon" onClick={onOpenSms} className="h-8 w-8 rounded-md" aria-label="SMS yuborish">
                 <MessageSquareText size={16} />
               </Button>
             </TooltipTrigger>
             <TooltipContent>SMS yuborish</TooltipContent>
           </Tooltip>
         )}
-        <Button variant="ghost" size="icon" onClick={onRefresh} className="h-8 w-8 rounded-md">
+        <Button variant="ghost" size="icon" onClick={onRefresh} className="h-8 w-8 rounded-md" aria-label="Yangilash" title="Yangilash">
           <RefreshCw size={16} className={cn(loading && "animate-spin")} />
         </Button>
         <Button
           variant={showArchived ? "secondary" : "ghost"}
           size="icon"
-          className={cn("h-8 w-8 rounded-md", showArchived && "bg-orange-500/10 text-orange-500")}
+          className={cn("h-8 w-8 rounded-md", showArchived && "bg-primary/10 text-primary")}
           onClick={onShowArchived}
+          aria-label="Arxivlangan chatlar"
+          title="Arxivlangan chatlar"
+          aria-pressed={showArchived}
         >
           <Archive size={16} />
         </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={showBlocked ? "secondary" : "ghost"}
+              size="icon"
+              className={cn("h-8 w-8 rounded-md", showBlocked && "bg-primary/10 text-primary")}
+              onClick={onShowBlocked}
+              aria-label="Bloklangan chatlar"
+              aria-pressed={showBlocked}
+            >
+              <Ban size={16} />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Bloklangan chatlar</TooltipContent>
+        </Tooltip>
         </div>
       </div>
     </div>
@@ -206,7 +241,7 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
   return (
     <div className="shrink-0 px-4 py-3">
       <div className="relative group">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-focus-within:text-orange-500 transition-colors" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-focus-within:text-primary transition-colors" />
         <Input
           type="search"
           placeholder="Chatlarni qidirish..."
@@ -221,6 +256,8 @@ export function ConversationSearchBar({ value, onChange }: SearchBarProps) {
 
 interface FilterTabsProps {
   unreadOnly: boolean;
+  /** Arxiv yoki bloklanganlar ochiq: bu tugmalarning hech biri joriy ro'yxatni ko'rsatmaydi */
+  otherViewOpen: boolean;
   totalCount: number;
   unreadCount: number;
   selectedProvider: string;
@@ -232,6 +269,7 @@ interface FilterTabsProps {
 
 export function ConversationFilterTabs({
   unreadOnly,
+  otherViewOpen,
   totalCount,
   unreadCount,
   selectedProvider,
@@ -240,21 +278,24 @@ export function ConversationFilterTabs({
   onShowUnread,
   onProviderChange,
 }: FilterTabsProps) {
+  const showingAll = !unreadOnly && !otherViewOpen;
   return (
-    <div className="flex items-center gap-2 px-3 pb-3">
-      <div className="w-full flex items-start justify-start min-w-0 ">
+    // Eng uzun manba nomi tugmalar yoniga sig'masa kesilmaydi, keyingi qatorga tushadi
+    <div className="flex flex-wrap items-center gap-2 px-3 pb-3">
+      <div className="flex shrink-0 items-start">
         <Button 
-          variant={!unreadOnly ? "secondary" : "ghost"} 
+          variant={showingAll ? "secondary" : "ghost"} 
+          aria-pressed={showingAll}
           size="sm" 
           className={cn(
             "relative mr-2 h-8 w-fit rounded-md px-2 pr-5 text-xs font-medium transition-all",
-            !unreadOnly && "bg-orange-500/10 text-orange-500 shadow-none"
+            showingAll && "bg-primary/10 text-primary shadow-none"
           )}
           onClick={onShowAll}
         >
           Barchasi
           <Badge
-            variant={!unreadOnly ? 'secondary' : 'outline'}
+            variant={showingAll ? 'secondary' : 'outline'}
             className="absolute -right-1 -top-1 h-4 min-w-4 rounded-full px-1 text-[10px] leading-none"
           >
             {totalCount}
@@ -262,10 +303,11 @@ export function ConversationFilterTabs({
         </Button>
         <Button 
           variant={unreadOnly ? "secondary" : "ghost"} 
+          aria-pressed={unreadOnly}
           size="sm" 
           className={cn(
             "relative h-8 rounded-md px-2 pr-5 text-xs font-medium transition-all",
-            unreadOnly && "bg-orange-500/10 text-orange-500 shadow-none"
+            unreadOnly && "bg-primary/10 text-primary shadow-none"
           )}
           onClick={onShowUnread}
         >
@@ -279,7 +321,7 @@ export function ConversationFilterTabs({
         </Button>
       </div>
       <Select value={selectedProvider} onValueChange={onProviderChange}>
-          <SelectTrigger className="h-8 rounded-md text-xs">
+          <SelectTrigger className="ml-auto h-8 min-w-0 gap-1 rounded-md px-2 text-xs" aria-label="Manba">
             <SelectValue placeholder="Manba" />
           </SelectTrigger>
         <SelectContent align="end">
@@ -303,9 +345,11 @@ interface ChatHeaderProps {
   onToggleScripts?: () => void;
   /** Real-time status override (Pusher dan) */
   contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
+  /** Tor ekranda ro'yxat va chat navbat bilan ko'rinadi: ro'yxatga qaytish */
+  onBack?: () => void;
 }
 
-export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, onToggleScripts, contactStatusOverride }: ChatHeaderProps) {
+export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, onToggleScripts, contactStatusOverride, onBack }: ChatHeaderProps) {
   const displayName = getConversationDisplayName(conversation);
   const softphone = useUtelSoftphone();
   const callTarget = getConversationCallTarget(conversation);
@@ -336,7 +380,18 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
 
   return (
     <div className="relative z-20 flex h-14 items-center justify-between border-b border-border/70 bg-neutral-50/58 dark:bg-neutral-900/58 px-4 backdrop-blur-xl">
-      <div className="flex items-center gap-3">
+      <div className="flex min-w-0 items-center gap-3">
+        {onBack && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="-ml-2 h-8 w-8 shrink-0 md:hidden"
+            onClick={onBack}
+            aria-label="Chatlar ro'yxatiga qaytish"
+          >
+            <ArrowLeft size={18} />
+          </Button>
+        )}
         <Avatar className="h-8 w-8 border border-border shadow-sm">
           <AvatarImage
             src={getConversationAvatarUrl(conversation)}
@@ -346,17 +401,17 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
           />
           <AvatarFallback className="font-bold">{displayName.substring(0, 2).toUpperCase()}</AvatarFallback>
         </Avatar>
-        <div className="flex flex-col">
+        <div className="flex min-w-0 flex-col">
           <div className="flex items-center gap-2">
             {contactProfileHref ? (
               <Link
                 href={contactProfileHref}
-                className="text-sm font-semibold leading-none tracking-tight underline-offset-4 hover:text-orange-500 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                className="truncate py-0.5 text-sm font-semibold leading-none tracking-tight underline-offset-4 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
               >
                 {displayName}
               </Link>
             ) : (
-              <span className="text-sm font-semibold leading-none tracking-tight">
+              <span className="truncate py-0.5 text-sm font-semibold leading-none tracking-tight">
                 {displayName}
               </span>
             )}
@@ -377,7 +432,7 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
           </div>
         </div>
       </div>
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
         <ConversationMuteButton conversationId={conversation.id} />
         <Tooltip>
           <TooltipTrigger asChild>
@@ -394,14 +449,6 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
           </TooltipTrigger>
           <TooltipContent>{callTarget ? "UTEL orqali qo'ng'iroq" : "Telefon raqami topilmadi"}</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60">
-              <Video size={16} />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Video qo'ng'iroq</TooltipContent>
-        </Tooltip>
         <Separator orientation="vertical" className="mx-1 h-5" />
         {onToggleScripts && (
           <Tooltip>
@@ -411,9 +458,11 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
                 size="icon" 
                 className={cn(
                   "h-8 w-8 rounded-md border border-border shadow-none transition-all mr-1",
-                  showScripts && "border-orange-500 bg-orange-500 text-white"
+                  showScripts && "border-primary bg-primary text-white hover:bg-primary/90"
                 )}
                 onClick={onToggleScripts}
+                aria-label="Sotuv skriptlari"
+                aria-pressed={showScripts}
               >
                 <BookOpen size={16} />
               </Button>
@@ -428,9 +477,11 @@ export function ChatHeader({ conversation, showInfo, onToggleInfo, showScripts, 
               size="icon" 
               className={cn(
                 "h-8 w-8 rounded-md border border-border shadow-none transition-all",
-                showInfo && "border-orange-500 bg-orange-500 text-white"
+                showInfo && "border-primary bg-primary text-white hover:bg-primary/90"
               )}
               onClick={onToggleInfo}
+              aria-label="Chat tafsilotlari"
+              aria-pressed={showInfo}
             >
               <Info size={16} />
             </Button>
@@ -460,13 +511,14 @@ function ConversationMuteButton({ conversationId }: { conversationId: string }) 
         <Button
           variant="ghost"
           size="icon"
-          className={cn("h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60", muted && "text-orange-500")}
+          className={cn("h-8 w-8 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800/60", muted && "text-primary")}
           onClick={handleToggle}
+          aria-label={muted ? "Chat ovozini yoqish" : "Chat ovozini o'chirish"}
         >
           {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{muted ? "Chatni bezzvuk qilish bekor" : "Chatni bezzvukka olish"}</TooltipContent>
+      <TooltipContent>{muted ? "Chat ovozini yoqish" : "Chat ovozini o'chirish"}</TooltipContent>
     </Tooltip>
   );
 }

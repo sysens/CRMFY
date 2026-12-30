@@ -198,7 +198,7 @@ export function DashboardMetricCarousel({ cards, defaultActiveId }: DashboardMet
                   {card.value}
                 </p>
                 {card.subtitle ? (
-                  <p className={cn('mt-1 truncate text-xs font-bold', card.variant === 'glass' ? 'text-neutral-500 dark:text-neutral-400' : 'text-white/60')}>
+                  <p className={cn('mt-1 truncate text-xs font-bold', card.variant === 'glass' ? 'text-neutral-500 dark:text-neutral-400' : 'text-white')}>
                     {card.subtitle}
                   </p>
                 ) : null}

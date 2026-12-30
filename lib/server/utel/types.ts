@@ -4,8 +4,20 @@
  */
 
 import type { Prisma } from "@prisma/client"
+import { z } from "zod"
 
 export type UtelApiResponseBody = Prisma.JsonValue | string | null
+
+const INVALID_SUBDOMAIN = "Subdomain 2 tadan 64 tagacha harf va raqamdan iborat bo'lishi kerak"
+const INVALID_EMAIL = "Email noto'g'ri"
+const INVALID_PASSWORD = "Parol kamida 4 ta belgidan iborat bo'lishi kerak"
+
+/** Ulash va tekshirish formalari uchun bitta qoida; xabarlar formada shu holicha ko'rinadi */
+export const utelCredentialsSchema = z.object({
+  subdomain: z.string({ error: INVALID_SUBDOMAIN }).regex(/^[a-z0-9]{2,64}$/i, INVALID_SUBDOMAIN),
+  email: z.string({ error: INVALID_EMAIL }).email(INVALID_EMAIL),
+  password: z.string({ error: INVALID_PASSWORD }).min(4, INVALID_PASSWORD),
+})
 
 export interface UtelLoginRequest {
   email: string
@@ -51,7 +63,9 @@ export interface UtelWebhookConfig {
   call_saved?: boolean
 }
 
-export type UtelWebhookListResponse = UtelWebhookConfig[] | { data: UtelWebhookConfig[] }
+export type UtelWebhookListResponse =
+  | UtelWebhookConfig[]
+  | { result?: UtelWebhookConfig[] | null; data?: UtelWebhookConfig[] | null }
 
 export interface UtelCallHistoryFilters extends Record<string, string | number | undefined> {
   page?: number
@@ -271,4 +285,9 @@ export class UtelApiError extends Error {
     super(message)
     this.name = "UtelApiError"
   }
+}
+
+/** Login/parol rad etilgandagina akkaunt "error" bo'ladi; tarmoq xatosi yoki limit vaqtinchalik. */
+export function isRejectedUtelLogin(error: unknown): boolean {
+  return error instanceof UtelApiError && [400, 401, 403, 422].includes(error.statusCode)
 }

@@ -27,7 +27,7 @@ export const GET = withAuth<RouteParams>(
       select: { id: true, webhookSecret: true },
     })
     if (!webform) {
-      return NextResponse.json({ error: "Webform not found" }, { status: 404 })
+      return NextResponse.json({ error: "Veb-forma topilmadi" }, { status: 404 })
     }
 
     const webhookSecret = decryptWebformWebhookSecret(webform.webhookSecret)
@@ -60,7 +60,7 @@ export const POST = withAuth<RouteParams>(
       select: { id: true, webhookSecret: true },
     })
     if (!webform) {
-      return NextResponse.json({ error: "Webform not found" }, { status: 404 })
+      return NextResponse.json({ error: "Veb-forma topilmadi" }, { status: 404 })
     }
 
     const webhookSecret = generateWebformWebhookSecret()

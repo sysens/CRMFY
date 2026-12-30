@@ -14,7 +14,6 @@ type RadioGroupContextType = {
 
 type RadioGroupItemContextType = {
   isChecked: boolean;
-  setIsChecked: (isChecked: boolean) => void;
 };
 
 const [RadioGroupProvider, useRadioGroup] =
@@ -91,14 +90,9 @@ function RadioGroupItem({
   ...props
 }: RadioGroupItemProps) {
   const { value } = useRadioGroup();
-  const [isChecked, setIsChecked] = React.useState(value === valueProps);
-
-  React.useEffect(() => {
-    setIsChecked(value === valueProps);
-  }, [value, valueProps]);
 
   return (
-    <RadioGroupItemProvider value={{ isChecked, setIsChecked }}>
+    <RadioGroupItemProvider value={{ isChecked: value === valueProps }}>
       <RadioGroupPrimitive.Item
         asChild
         value={valueProps}

@@ -214,7 +214,7 @@ describe('Auth API', () => {
 
       expect(response.status).toBe(401)
       const data = await response.json()
-      expect(data.error).toBe('Invalid credentials')
+      expect(data.error).toBe("Email yoki parol noto'g'ri")
     })
   })
 

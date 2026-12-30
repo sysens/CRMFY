@@ -99,6 +99,11 @@ export function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
   return asUtc - truncated
 }
 
+/** Timezone'dagi vaqt "YYYY-MM-DD HH:mm" ko'rinishida (CSV eksportlar uchun). */
+export function formatZonedDateTime(date: Date, timeZone: string): string {
+  return new Date(date.getTime() + getTimeZoneOffsetMs(date, timeZone)).toISOString().slice(0, 16).replace("T", " ")
+}
+
 /**
  * Timezone'dagi devor vaqtini (wall clock) UTC lahzaga o'giradi.
  * `day`/`month` chegaradan oshsa Date.UTC kabi keyingi oy/yilga o'tadi.
@@ -172,6 +177,32 @@ export function zonedDateKeyToUtc(value: string, timeZone: string): Date | null 
     return null
   }
   return zonedTimeToUtc(timeZone, year, month, day)
+}
+
+/**
+ * Lahzaning mahalliy devor vaqti UTC ko'rinishida: UTC kun chegaralari bilan
+ * saqlangan sanalar (savdo rejasi) bilan solishtirish uchun.
+ */
+export function toZonedWallClock(date: Date, timeZone: string): Date {
+  return new Date(date.getTime() + getTimeZoneOffsetMs(date, timeZone))
+}
+
+/** UTC kun chegaralari bilan saqlangan sanalar oralig'i → shu mahalliy kunlarning haqiqiy lahzalari. */
+export function storedDateRangeToUtc(
+  startDate: Date,
+  endDate: Date,
+  timeZone: string
+): { startDate: Date; endDate: Date } {
+  const nextDay = zonedTimeToUtc(
+    timeZone,
+    endDate.getUTCFullYear(),
+    endDate.getUTCMonth() + 1,
+    endDate.getUTCDate() + 1
+  )
+  return {
+    startDate: zonedTimeToUtc(timeZone, startDate.getUTCFullYear(), startDate.getUTCMonth() + 1, startDate.getUTCDate()),
+    endDate: new Date(nextDay.getTime() - 1),
+  }
 }
 
 /** O'zbekcha qisqa sana yorlig'i: "5 Okt". */

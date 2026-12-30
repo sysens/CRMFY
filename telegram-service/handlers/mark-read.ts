@@ -3,6 +3,7 @@ import { Api } from 'telegram'
 import { activeClients } from '../state'
 import { logger } from '../utils/logger'
 import { normalizeChatId } from '../utils/utils'
+import { connectClient, resolveInputPeer } from '../utils/client-connection'
 import type { MarkChatReadData } from '../utils/types'
 
 /** Telegram message ID diapazoni (32-bit int). Barcha xabarlarni o'qilgan deb belgilash uchun. */
@@ -31,11 +32,10 @@ export async function handleMarkChatRead(_publisher: Redis | null, data: MarkCha
 
     if (!client.connected) {
       logger.warn(`Client ${channelAccountId} not connected for mark-read, attempting reconnect...`)
-      await client.connect()
+      await connectClient(client)
     }
 
-    const normalized = normalizeChatId(chatId)
-    const peer = await client.getInputEntity(normalized)
+    const peer = await resolveInputPeer(client, normalizeChatId(chatId))
     await client.invoke(
       new Api.messages.ReadHistory({
         peer,

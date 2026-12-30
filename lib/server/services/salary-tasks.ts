@@ -8,27 +8,220 @@
 
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
+import { zonedDayKey, zonedTimeToUtc } from "@/lib/server/services/analytics/time-zone"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 
-// Kechikish tekshiruvi har 5 daqiqada bir marta runs bo'lishi mumkin,
-// lekin har bir user uchun kuniga faqat bir marta penalty yoziladi.
-// "Today" ni workspace soatiga ko'ra emas, UTC startOfDay'ga ko'ra olamiz —
-// SalaryAdjustment.date ham UTC midnight.
+const DAY_MS = 24 * 60 * 60 * 1000
+// Worker o'chiq qolgan bo'lsa, shuncha kun orqaga qarab yopilmagan kunlar to'ldiriladi
+const SETTLE_LOOKBACK_DAYS = 31
 
-function startOfUtcDay(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+interface SalaryConfigRow {
+  workspaceId: string
+  userId: string
+  baseMonthlyCents: bigint
+  workStartTime: string
+  workEndTime: string
+  workDaysJson: unknown
+  /** Hisob boshlangan vaqt: sozlama saqlangan yoki (keyinroq bo'lsa) xodim qayta qo'shilgan payt */
+  startsAt: Date
 }
 
-function parseHHMM(value: string): { hour: number; minute: number } {
-  const [hStr, mStr] = value.split(":")
+interface PenaltyRuleRow {
+  id: string
+  code: string
+  label: string
+  amountCents: bigint
+  thresholdMinutes: number | null
+}
+
+interface AttendanceLog {
+  action: string
+  timestamp: Date
+  metadata: unknown
+}
+
+interface AdjustmentRow {
+  id: string
+  workspaceId: string
+  userId: string
+  date: Date
+  kind: string
+  amountCents: bigint
+  description: string
+  metadata: Record<string, string | number>
+}
+
+/** SalaryAdjustment.date: workspace kalendaridagi ish kuni, UTC yarim tun ko'rinishida saqlanadi. */
+export function toWorkDay(date: Date, timeZone: string): Date {
+  return new Date(`${zonedDayKey(date, timeZone)}T00:00:00.000Z`)
+}
+
+/** Ish kunidagi mahalliy "HH:MM" vaqtning haqiqiy lahzasi. */
+function workDayTime(day: Date, time: string, timeZone: string): Date {
+  const [hour, minute] = time.split(":").map(Number)
+  return zonedTimeToUtc(timeZone, day.getUTCFullYear(), day.getUTCMonth() + 1, day.getUTCDate(), hour, minute)
+}
+
+function minutesBetween(from: Date, to: Date): number {
+  return Math.floor((to.getTime() - from.getTime()) / 60_000)
+}
+
+function isWorkingDay(workDaysJson: unknown, day: Date): boolean {
+  const isoWeekday = day.getUTCDay() || 7
+  return (Array.isArray(workDaysJson) ? workDaysJson : [1, 2, 3, 4, 5]).includes(isoWeekday)
+}
+
+function workingDaysInMonth(workDaysJson: unknown, day: Date): number {
+  const year = day.getUTCFullYear()
+  const month = day.getUTCMonth()
+  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  let count = 0
+  for (let date = 1; date <= daysInMonth; date += 1) {
+    if (isWorkingDay(workDaysJson, new Date(Date.UTC(year, month, date)))) count += 1
+  }
+  return Math.max(count, 1)
+}
+
+/** Har bir ish kuni va tur uchun yagona ID: takroriy ishga tushish ikkinchi yozuv qo'shmaydi. */
+function adjustmentRow(
+  config: SalaryConfigRow,
+  day: Date,
+  type: "ACCRUAL" | "LATE" | "ABSENT" | "EARLY_LEAVE",
+  data: Pick<AdjustmentRow, "kind" | "amountCents" | "description" | "metadata">
+): AdjustmentRow {
   return {
-    hour: Number.parseInt(hStr ?? "9", 10) || 0,
-    minute: Number.parseInt(mStr ?? "0", 10) || 0,
+    id: `salary:${config.workspaceId}:${config.userId}:${day.toISOString().slice(0, 10)}:${type}`,
+    workspaceId: config.workspaceId,
+    userId: config.userId,
+    date: day,
+    ...data,
   }
 }
 
-function isWorkingDay(workDaysJson: unknown, isoWeekday: number): boolean {
-  if (!Array.isArray(workDaysJson)) return [1, 2, 3, 4, 5].includes(isoWeekday)
-  return workDaysJson.includes(isoWeekday) || workDaysJson.includes(String(isoWeekday))
+function penaltyRow(
+  config: SalaryConfigRow,
+  day: Date,
+  type: "LATE" | "ABSENT" | "EARLY_LEAVE",
+  rule: PenaltyRuleRow,
+  description: string,
+  minutes: Record<string, number> = {}
+): AdjustmentRow {
+  return adjustmentRow(config, day, type, {
+    kind: "PENALTY",
+    amountCents: -rule.amountCents, // shtraf — manfiy
+    description,
+    metadata: { ruleId: rule.id, ruleCode: rule.code, ...minutes },
+  })
+}
+
+/** A'zoligi o'chirilgan xodimning sozlamasi bazada qoladi — unga hisob yuritilmaydi. */
+async function loadActiveConfigs(scope: { workspaceId?: string; userId?: string } = {}): Promise<SalaryConfigRow[]> {
+  const configs = await prisma.salaryConfig.findMany({ where: scope })
+  if (configs.length === 0) return []
+
+  const members = await prisma.workspaceMember.findMany({
+    where: { OR: configs.map(({ workspaceId, userId }) => ({ workspaceId, userId })) },
+    select: { workspaceId: true, userId: true, createdAt: true },
+  })
+  const joinedAt = new Map(members.map((member) => [`${member.workspaceId}:${member.userId}`, member.createdAt]))
+  return configs.flatMap((config) => {
+    const joined = joinedAt.get(`${config.workspaceId}:${config.userId}`)
+    return joined ? [{ ...config, startsAt: joined > config.updatedAt ? joined : config.updatedAt }] : []
+  })
+}
+
+async function loadDayLogs(config: SalaryConfigRow, day: Date, timeZone: string): Promise<AttendanceLog[]> {
+  const logs = await prisma.presenceLog.findMany({
+    where: {
+      workspaceId: config.workspaceId,
+      userId: config.userId,
+      timestamp: {
+        gte: workDayTime(day, "00:00", timeZone),
+        lt: workDayTime(new Date(day.getTime() + DAY_MS), "00:00", timeZone),
+      },
+    },
+    // Avtomatik CLOCK_OUT oldingi log bilan bir vaqtda bo'lishi mumkin — id (cuid) yozilish tartibini saqlaydi
+    orderBy: [{ timestamp: "asc" }, { id: "asc" }],
+    select: { action: true, timestamp: true, metadata: true },
+  })
+  // Kechagi sessiya yarim tundan keyin tugagan bo'lsa, u (tanaffuslari bilan) bugungi kelish ham, ketish ham emas
+  const workStart = workDayTime(day, config.workStartTime, timeZone)
+  const firstClockIn = logs.findIndex((log) => log.action === "CLOCK_IN")
+  const carriedOver = firstClockIn === -1 ? logs : logs.slice(0, firstClockIn)
+  return logs.slice(carriedOver.findLastIndex((log) => log.action === "CLOCK_OUT" && log.timestamp < workStart) + 1)
+}
+
+function loadPenaltyRules(workspaceId: string): Promise<PenaltyRuleRow[]> {
+  return prisma.penaltyRule.findMany({ where: { workspaceId, enabled: true } })
+}
+
+/** Kechikish kelgan vaqtga ko'ra o'lchanadi (tekshiruv vaqtiga emas); eng yuqori mos qoida olinadi. */
+function buildLatePenalty(
+  config: SalaryConfigRow,
+  day: Date,
+  timeZone: string,
+  logs: AttendanceLog[],
+  rules: PenaltyRuleRow[]
+): AdjustmentRow | null {
+  // Kunning birinchi yozuvi kelish bo'lmasa, sessiya kechadan ochiq qolgan — kelgan vaqti noma'lum
+  const arrival = logs[0]
+  if (arrival?.action !== "CLOCK_IN") return null
+
+  const lateMinutes = minutesBetween(workDayTime(day, config.workStartTime, timeZone), arrival.timestamp)
+  if (lateMinutes < 1) return null
+
+  const rule = rules
+    .filter((item) => item.code.startsWith("LATE_") && item.thresholdMinutes !== null && item.thresholdMinutes <= lateMinutes)
+    .sort((a, b) => (b.thresholdMinutes ?? 0) - (a.thresholdMinutes ?? 0))[0]
+  if (!rule) return null
+
+  return penaltyRow(config, day, "LATE", rule, `${rule.label} (${lateMinutes} daqiqa kech)`, { lateMinutes })
+}
+
+/** Tugagan ish kuni uchun kechikish, kelmaslik va erta ketish shtraflari. */
+async function buildDayPenalties(
+  config: SalaryConfigRow,
+  day: Date,
+  timeZone: string,
+  rules: PenaltyRuleRow[]
+): Promise<AdjustmentRow[]> {
+  if (rules.length === 0) return []
+  const logs = await loadDayLogs(config, day, timeZone)
+
+  if (logs.length === 0) {
+    const rule = rules.find((item) => item.code === "ABSENT")
+    if (!rule) return []
+    const previous = await prisma.presenceLog.findFirst({
+      where: {
+        workspaceId: config.workspaceId,
+        userId: config.userId,
+        timestamp: { lt: workDayTime(day, config.workStartTime, timeZone) },
+      },
+      orderBy: [{ timestamp: "desc" }, { id: "desc" }],
+      select: { action: true },
+    })
+    // Oldingi kundan ochiq qolgan sessiya — xodim kelmagan deb bo'lmaydi
+    const absent = !previous || previous.action === "CLOCK_OUT"
+    return absent ? [penaltyRow(config, day, "ABSENT", rule, rule.label)] : []
+  }
+
+  const rows: AdjustmentRow[] = []
+  const late = buildLatePenalty(config, day, timeZone, logs, rules)
+  if (late) rows.push(late)
+
+  const last = logs[logs.length - 1]
+  const rule = rules.find((item) => item.code === "EARLY_LEAVE")
+  // Avtomatik yopilgan sessiya (brauzer yopilgan) ketgan vaqtni isbotlamaydi — faqat o'zi bosgani hisobga olinadi
+  const leftByChoice = last.action === "CLOCK_OUT" && !(last.metadata as { auto?: boolean } | null)?.auto
+  if (rule && leftByChoice && logs.some((log) => log.action === "CLOCK_IN")) {
+    const earlyMinutes = minutesBetween(last.timestamp, workDayTime(day, config.workEndTime, timeZone))
+    if (earlyMinutes >= Math.max(rule.thresholdMinutes ?? 1, 1)) {
+      rows.push(
+        penaltyRow(config, day, "EARLY_LEAVE", rule, `${rule.label} (${earlyMinutes} daqiqa erta)`, { earlyMinutes })
+      )
+    }
+  }
+  return rows
 }
 
 interface LatePenaltyOutcome {
@@ -37,108 +230,28 @@ interface LatePenaltyOutcome {
 }
 
 /**
- * Har bir SalaryConfig egasi uchun bugun kech kelgani yo'qligini tekshiradi.
- * Kech kelgan bo'lsa, eng yuqori mos PenaltyRule asosida SalaryAdjustment yaratadi.
- * Idempotent: kun davomida qayta-qayta chaqirilsa ham bitta penalty qoladi.
+ * Bugun ishga kech kelganlarga shtraf yozadi (har 5 daqiqada chaqiriladi).
+ * Hali kelmagan xodim kutiladi: kelsa — kechikish, umuman kelmasa — kun oxirida "kelmaslik" qoidasi.
  */
 export async function processSalaryLatePenalties(now: Date = new Date()): Promise<LatePenaltyOutcome> {
-  const utcDayStart = startOfUtcDay(now)
-  const isoWeekday = now.getUTCDay() === 0 ? 7 : now.getUTCDay()
-
-  const configs = await prisma.salaryConfig.findMany({
-    select: {
-      workspaceId: true,
-      userId: true,
-      workStartTime: true,
-      workDaysJson: true,
-    },
-  })
-
-  let processed = 0
+  const configs = await loadActiveConfigs()
   let penaltiesCreated = 0
 
   for (const config of configs) {
-    if (!isWorkingDay(config.workDaysJson, isoWeekday)) continue
+    const timeZone = await getWorkspaceTimeZone(config.workspaceId)
+    const today = toWorkDay(now, timeZone)
+    // Ish vaqti o'zgargan (yoki endi kiritilgan) kuni eski jadval bilan kelgan xodim jazolanmaydi
+    if (!isWorkingDay(config.workDaysJson, today) || today <= toWorkDay(config.startsAt, timeZone)) continue
+    if (now <= workDayTime(today, config.workStartTime, timeZone)) continue
 
-    const { hour, minute } = parseHHMM(config.workStartTime)
-    const workStartDate = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, minute, 0)
-    )
+    const logs = await loadDayLogs(config, today, timeZone)
+    if (logs.length === 0) continue
 
-    const lateMinutes = Math.floor((now.getTime() - workStartDate.getTime()) / 60_000)
-    if (lateMinutes < 1) continue
+    const penalty = buildLatePenalty(config, today, timeZone, logs, await loadPenaltyRules(config.workspaceId))
+    if (!penalty) continue
 
-    // Bu user'da bugun allaqachon late penalty bormi?
-    const existing = await prisma.salaryAdjustment.findFirst({
-      where: {
-        workspaceId: config.workspaceId,
-        userId: config.userId,
-        date: utcDayStart,
-        kind: "PENALTY",
-        description: { contains: "kech" },
-      },
-      select: { id: true },
-    })
-    if (existing) {
-      processed += 1
-      continue
-    }
-
-    // Bugun clock-in qildimi?
-    const clockIn = await prisma.presenceLog.findFirst({
-      where: {
-        workspaceId: config.workspaceId,
-        userId: config.userId,
-        action: "CLOCK_IN",
-        timestamp: { gte: utcDayStart },
-      },
-      orderBy: { timestamp: "asc" },
-      select: { timestamp: true },
-    })
-    if (clockIn) {
-      // Clock-in vaqti ish boshlanish vaqtidan keyin bo'lsa, shuni late deb hisoblaymiz.
-      const clockInLateMinutes = Math.max(
-        0,
-        Math.floor((clockIn.timestamp.getTime() - workStartDate.getTime()) / 60_000)
-      )
-      if (clockInLateMinutes < 1) {
-        processed += 1
-        continue
-      }
-    }
-
-    // Mos PenaltyRule'ni tanlaymiz: thresholdMinutes <= lateMinutes bo'lganlardan eng kattasi.
-    const rules = await prisma.penaltyRule.findMany({
-      where: {
-        workspaceId: config.workspaceId,
-        enabled: true,
-        thresholdMinutes: { lte: lateMinutes },
-      },
-      orderBy: { thresholdMinutes: "desc" },
-      take: 1,
-    })
-
-    const rule = rules[0]
-    if (!rule) {
-      processed += 1
-      continue
-    }
-
-    await prisma.salaryAdjustment.create({
-      data: {
-        workspaceId: config.workspaceId,
-        userId: config.userId,
-        date: utcDayStart,
-        kind: "PENALTY",
-        amountCents: -rule.amountCents, // shtraf — manfiy
-        description: `${rule.label} (${lateMinutes} daqiqa kech)`,
-        metadata: {
-          ruleId: rule.id,
-          ruleCode: rule.code,
-          lateMinutes,
-        },
-      },
-    })
+    const { count } = await prisma.salaryAdjustment.createMany({ data: [penalty], skipDuplicates: true })
+    penaltiesCreated += count
 
     // TODO[telegram-bot]: ROP'ga Telegram orqali signal yuborish:
     //   notifyTelegramBot({
@@ -146,15 +259,12 @@ export async function processSalaryLatePenalties(now: Date = new Date()): Promis
     //     text: `${user.name} bugun ${lateMinutes} daqiqa kech keldi. Shtraf: ${rule.label}`,
     //   })
     // Notification model'iga ham yoziladi — keyingi sprintda.
-
-    penaltiesCreated += 1
-    processed += 1
   }
 
   if (penaltiesCreated > 0) {
-    logger.info({ processed, penaltiesCreated }, "[salary] Late check processed")
+    logger.info({ processed: configs.length, penaltiesCreated }, "[salary] Late check processed")
   }
-  return { processed, penaltiesCreated }
+  return { processed: configs.length, penaltiesCreated }
 }
 
 interface DailyAccrualOutcome {
@@ -163,79 +273,63 @@ interface DailyAccrualOutcome {
 }
 
 /**
- * Har bir SalaryConfig uchun kunlik maosh accrual yaratadi (bir kunda bir marta).
- * baseMonthlyCents / oydagi ishchi kunlar miqdori bo'yicha.
+ * Tugagan har bir ish kunini yopadi: baseMonthlyCents / oydagi ish kunlari + shu kun shtraflari.
+ * Kun bitta so'rovda yopiladi va DAILY_ACCRUAL yozuvi bor kunga qaytilmaydi, shuning uchun
+ * keyin o'zgargan oylik yoki qoidalar o'tgan kunlarga ta'sir qilmaydi.
  */
-export async function processDailySalaryAccrual(now: Date = new Date()): Promise<DailyAccrualOutcome> {
-  const utcDayStart = startOfUtcDay(now)
-  const isoWeekday = now.getUTCDay() === 0 ? 7 : now.getUTCDay()
-
-  const configs = await prisma.salaryConfig.findMany()
-
-  let processed = 0
+export async function processDailySalaryAccrual(
+  now: Date = new Date(),
+  scope: { workspaceId?: string; userId?: string } = {}
+): Promise<DailyAccrualOutcome> {
+  const configs = await loadActiveConfigs(scope)
   let accrualsCreated = 0
 
-  // Joriy oy uchun ish kunlari sonini bir marta hisoblaymiz
-  const year = now.getUTCFullYear()
-  const month = now.getUTCMonth()
-  const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
-
-  function workingDaysInMonth(workDays: unknown): number {
-    let count = 0
-    for (let day = 1; day <= daysInMonth; day += 1) {
-      const date = new Date(Date.UTC(year, month, day))
-      const iso = date.getUTCDay() === 0 ? 7 : date.getUTCDay()
-      if (isWorkingDay(workDays, iso)) count += 1
-    }
-    return Math.max(count, 1)
-  }
-
   for (const config of configs) {
-    if (!isWorkingDay(config.workDaysJson, isoWeekday)) continue
+    const timeZone = await getWorkspaceTimeZone(config.workspaceId)
+    const today = toWorkDay(now, timeZone)
+    const configDay = toWorkDay(config.startsAt, timeZone)
 
-    const existing = await prisma.salaryAdjustment.findFirst({
+    const days: Date[] = []
+    for (let offset = SETTLE_LOOKBACK_DAYS; offset >= 1; offset -= 1) {
+      const day = new Date(today.getTime() - offset * DAY_MS)
+      if (day >= configDay && isWorkingDay(config.workDaysJson, day)) days.push(day)
+    }
+    if (days.length === 0) continue
+
+    const settled = await prisma.salaryAdjustment.findMany({
       where: {
         workspaceId: config.workspaceId,
         userId: config.userId,
-        date: utcDayStart,
         kind: "DAILY_ACCRUAL",
+        date: { gte: days[0] },
       },
-      select: { id: true },
+      select: { date: true },
     })
-    if (existing) {
-      processed += 1
-      continue
+    const settledDays = new Set(settled.map((row) => row.date.getTime()))
+    const openDays = days.filter((day) => !settledDays.has(day.getTime()))
+    if (openDays.length === 0) continue
+
+    const rules = await loadPenaltyRules(config.workspaceId)
+    const rows: AdjustmentRow[] = []
+    for (const day of openDays) {
+      const workingDays = workingDaysInMonth(config.workDaysJson, day)
+      rows.push(
+        adjustmentRow(config, day, "ACCRUAL", {
+          kind: "DAILY_ACCRUAL",
+          amountCents: config.baseMonthlyCents / BigInt(workingDays),
+          description: "Kunlik maosh hisoblanishi",
+          metadata: { baseMonthlyCents: config.baseMonthlyCents.toString(), workingDays },
+        })
+      )
+      if (day > configDay) rows.push(...(await buildDayPenalties(config, day, timeZone, rules)))
     }
 
-    const workingDays = workingDaysInMonth(config.workDaysJson)
-    const dailyCents = config.baseMonthlyCents / BigInt(workingDays)
-
-    if (dailyCents <= BigInt(0)) {
-      processed += 1
-      continue
-    }
-
-    await prisma.salaryAdjustment.create({
-      data: {
-        workspaceId: config.workspaceId,
-        userId: config.userId,
-        date: utcDayStart,
-        kind: "DAILY_ACCRUAL",
-        amountCents: dailyCents,
-        description: "Kunlik maosh hisoblanishi",
-        metadata: {
-          baseMonthlyCents: config.baseMonthlyCents.toString(),
-          workingDays,
-        },
-      },
-    })
-
-    accrualsCreated += 1
-    processed += 1
+    await prisma.salaryAdjustment.createMany({ data: rows, skipDuplicates: true })
+    accrualsCreated += openDays.length
   }
 
   if (accrualsCreated > 0) {
-    logger.info({ processed, accrualsCreated }, "[salary] Daily accrual processed")
+    logger.info({ processed: configs.length, accrualsCreated }, "[salary] Daily accrual processed")
   }
-  return { processed, accrualsCreated }
+  return { processed: configs.length, accrualsCreated }
 }

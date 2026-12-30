@@ -79,6 +79,7 @@ describe("SIP telephony", () => {
     const result = await originateSipCall({
       workspaceId: "ws-1",
       phone: "+90 530 123 45 67",
+      dealId: "deal-1",
     })
 
     expect(result).toEqual({
@@ -91,6 +92,11 @@ describe("SIP telephony", () => {
     const requestUrl = String(mocks.fetch.mock.calls[0]?.[0])
     expect(requestUrl).toContain("https://pbx.tr/ari/channels")
     expect(decodeURIComponent(requestUrl)).toContain("endpoint=PJSIP/905301234567@turktelekom-trunk")
+    // ARI kanal o'zgaruvchilarini URL'dan emas, JSON tanadan oladi.
+    expect(requestUrl).not.toContain("variables")
+    const init = mocks.fetch.mock.calls[0]?.[1]
+    expect(init.headers).toMatchObject({ "Content-Type": "application/json" })
+    expect(JSON.parse(init.body).variables).toMatchObject({ CRMFY_WORKSPACE_ID: "ws-1", CRMFY_DEAL_ID: "deal-1" })
   }, 30_000) // first test pays the cold dynamic-import cost of sip.service
 
   it("originates a Sipuni call with MD5 signature", async () => {
@@ -151,6 +157,33 @@ describe("SIP telephony", () => {
     expect(body.get("hash")).toBe(expectedHash)
   })
 
+  it.each([
+    [{ success: false, message: "Недостаточно средств" }, { success: false, detail: "Sipuni: Недостаточно средств" }],
+    [{ error: "wrong hash" }, { success: false, detail: "Sipuni: wrong hash" }],
+    [{ success: false }, { success: false, detail: "Sipuni qo'ng'iroqni rad etdi" }],
+    [{ success: true, id: "order-1" }, { success: true, externalCallId: "order-1" }],
+  ])("reads the HTTP 200 answer %j of Sipuni", async (body, expected) => {
+    const { originateSipuniCall } = await import("@/lib/server/telephony/sipuni.adapter")
+    mocks.fetch.mockResolvedValue(new Response(JSON.stringify(body), { status: 200 }))
+
+    await expect(
+      originateSipuniCall({
+        accountId: "sip-sipuni-uz",
+        credentials: {
+          pbxType: "sipuni",
+          countryCode: "UZ",
+          phoneNumber: "+998901112233",
+          sipuniUser: "user-42",
+          sipnumber: "101",
+          sipnumber2: null,
+          callerId: null,
+        },
+        secrets: { sipuniSecret: "sipuni-secret-key", webhookSecret: "webhook-secret-value" },
+        phoneNumber: "+998997654321",
+      }),
+    ).resolves.toMatchObject(expected)
+  })
+
   it("normalizes Sipuni incoming webhook events", async () => {
     const { normalizeSipuniWebhook } = await import("@/lib/server/telephony/sipuni.adapter")
     const result = normalizeSipuniWebhook(
@@ -170,11 +203,86 @@ describe("SIP telephony", () => {
       eventId: "call-100",
       externalCallId: "call-100",
       type: "call.inbound",
+      direction: "in",
       phoneNumber: "+998901234567",
       durationSeconds: 42,
       occurredAt: new Date(1_700_000_000_000).toISOString(),
       recordingUrl: "https://sipuni.com/records/abc.mp3",
     })
+  })
+
+  it.each([
+    // Holat yo'nalishni yashirmaydi: mijoz raqami har doim tashqi tomondagi raqam.
+    [
+      { direction: "incoming", status: "answered", from: "+998901234567", to: "101" },
+      { type: "call.answered", direction: "in", phoneNumber: "+998901234567" },
+    ],
+    [
+      { direction: "incoming", status: "missed", from: "+998901234567", to: "101" },
+      { type: "call.missed", direction: "in", phoneNumber: "+998901234567" },
+    ],
+    [
+      { direction: "outgoing", status: "missed", from: "101", to: "+998901234567" },
+      { type: "call.outbound", direction: "out", phoneNumber: "+998901234567" },
+    ],
+    [
+      { direction: "outgoing", status: "completed", from: "101", to: "+998901234567" },
+      { type: "call.completed", direction: "out", phoneNumber: "+998901234567" },
+    ],
+    // Sipuni rasmiy formati (event 1/2/3, src_num/dst_num)
+    [
+      { event: "1", src_type: "1", src_num: "998901234567", dst_type: "2", dst_num: "101" },
+      { type: "call.inbound", direction: "in", phoneNumber: "998901234567" },
+    ],
+    [
+      {
+        event: "2",
+        status: "ANSWER",
+        src_type: "1",
+        src_num: "998901234567",
+        dst_type: "2",
+        dst_num: "101",
+        call_answer_timestamp: "1700000010",
+        timestamp: "1700000052",
+        call_record_link: "https://sipuni.com/records/abc.mp3",
+      },
+      {
+        type: "call.completed",
+        direction: "in",
+        phoneNumber: "998901234567",
+        durationSeconds: 42,
+        recordingUrl: "https://sipuni.com/records/abc.mp3",
+      },
+    ],
+    [
+      {
+        event: "2",
+        status: "NOANSWER",
+        src_type: "1",
+        src_num: "998901234567",
+        dst_num: "101",
+        call_answer_timestamp: "0",
+        timestamp: "1700000052",
+      },
+      { type: "call.missed", direction: "in", phoneNumber: "998901234567", durationSeconds: undefined },
+    ],
+    [
+      { event: "2", status: "BUSY", src_type: "2", src_num: "101", dst_type: "1", dst_num: "998901234567" },
+      { type: "call.outbound", direction: "out", phoneNumber: "998901234567" },
+    ],
+  ])("resolves the customer and direction of Sipuni event %j", async (raw, expected) => {
+    const { normalizeSipuniWebhook } = await import("@/lib/server/telephony/sipuni.adapter")
+    expect(normalizeSipuniWebhook({ call_id: "call-300", ...raw }, "sip-sipuni-uz")).toMatchObject(expected)
+  })
+
+  it("ignores Sipuni internal calls, which have no customer", async () => {
+    const { normalizeSipuniWebhook } = await import("@/lib/server/telephony/sipuni.adapter")
+    expect(
+      normalizeSipuniWebhook(
+        { call_id: "call-400", event: "1", src_type: "2", src_num: "101", dst_type: "2", dst_num: "102" },
+        "sip-sipuni-uz"
+      )
+    ).toBeNull()
   })
 
   it("returns null for Sipuni webhook with unknown direction", async () => {

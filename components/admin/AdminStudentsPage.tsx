@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, ChevronLeft, ChevronRight, Filter, GraduationCap, Hourglass, Plane, Search, Users, XOctagon } from 'lucide-react'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
@@ -24,6 +24,13 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { fetchWithNetworkError } from '@/lib/client/error-handling'
+import {
+  APPLICATION_WORKFLOW_STAGE_DEFINITIONS,
+  getApplicationWorkflowStageDefinition,
+} from '@/lib/shared/application-workflow'
+import { resolveCountry } from '@/lib/shared/countries'
+import { formatUzDate } from '@/lib/shared/uz-date'
 import { cn } from '@/lib/utils'
 
 import { PipelineDistributionWidget } from '@/components/dashboard/widgets/PipelineDistributionWidget'
@@ -71,6 +78,8 @@ interface AdminStudentsResponse {
   students: StudentRow[]
   pagination: { page: number; limit: number; total: number; totalPages: number }
   stats: {
+    /** Arizasi bor kontaktlar soni; qolgan ko'rsatkichlar arizalarni sanaydi */
+    students: number
     total: number
     accepted: number
     processing: number
@@ -82,34 +91,16 @@ interface AdminStudentsResponse {
   universities: Array<{ id: string; name: string; country: string }>
 }
 
-const STATUS_STYLES: Record<ApplicationStatus, { label: string; className: string }> = {
-  PREPARING: { label: 'Tayyorlovda', className: 'bg-blue-500/15 text-blue-500 border-blue-500/30' },
-  DOCUMENTS_COLLECTING: { label: 'Hujjat to\'plamoqda', className: 'bg-amber-500/15 text-amber-500 border-amber-500/30' },
-  SUBMITTED: { label: 'Topshirilgan', className: 'bg-sky-500/15 text-sky-500 border-sky-500/30' },
-  UNDER_REVIEW: { label: 'Ko\'rib chiqilmoqda', className: 'bg-yellow-500/15 text-yellow-500 border-yellow-500/30' },
-  INTERVIEW_SCHEDULED: { label: 'Suhbatga chaqirilgan', className: 'bg-violet-500/15 text-violet-500 border-violet-500/30' },
-  ACCEPTED: { label: 'Qabul qilingan', className: 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30' },
-  REJECTED: { label: 'Rad etilgan', className: 'bg-rose-500/15 text-rose-500 border-rose-500/30' },
-  ENROLLED: { label: 'O\'qishga qabul', className: 'bg-emerald-600/15 text-emerald-600 border-emerald-600/30' },
-  CANCELLED: { label: 'Bekor qilingan', className: 'bg-neutral-500/15 text-neutral-500 border-neutral-500/30' },
-}
-
-const COUNTRY_FLAGS: Record<string, string> = {
-  Turkiya: '🇹🇷',
-  AQSh: '🇺🇸',
-  USA: '🇺🇸',
-  'United States': '🇺🇸',
-  'O\'zbekiston': '🇺🇿',
-  Uzbekistan: '🇺🇿',
-  Avstraliya: '🇦🇺',
-  Australia: '🇦🇺',
-  Kanada: '🇨🇦',
-  Canada: '🇨🇦',
-  Germaniya: '🇩🇪',
-  Germany: '🇩🇪',
-  Buyuk: '🇬🇧',
-  UK: '🇬🇧',
-  Britaniya: '🇬🇧',
+const STATUS_STYLES: Record<ApplicationStatus, string> = {
+  PREPARING: 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30',
+  DOCUMENTS_COLLECTING: 'bg-amber-500/15 text-amber-800 dark:text-amber-400 border-amber-500/30',
+  SUBMITTED: 'bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/30',
+  UNDER_REVIEW: 'bg-yellow-500/15 text-yellow-800 dark:text-yellow-400 border-yellow-500/30',
+  INTERVIEW_SCHEDULED: 'bg-violet-500/15 text-violet-700 dark:text-violet-400 border-violet-500/30',
+  ACCEPTED: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30',
+  REJECTED: 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30',
+  ENROLLED: 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 border-emerald-600/30',
+  CANCELLED: 'bg-neutral-500/15 text-neutral-600 dark:text-neutral-400 border-neutral-500/30',
 }
 
 const PIE_PALETTE = [
@@ -125,11 +116,7 @@ const PIE_PALETTE = [
 ]
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString('uz-UZ', { day: '2-digit', month: 'short', year: 'numeric' })
-  } catch {
-    return iso
-  }
+  return formatUzDate(iso, { year: true })
 }
 
 function getInitials(name: string): string {
@@ -166,57 +153,67 @@ export function AdminStudentsPage() {
   const [universityId, setUniversityId] = useState('all')
   const [page, setPage] = useState(1)
   const [data, setData] = useState<AdminStudentsResponse | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
+  // Ekrandagi javob joriy so'rovniki bo'lmaguncha — yuklanmoqda
+  const url = buildQuery({ page, limit: LIMIT, q: debouncedSearch, status, universityId })
+  const [settledUrl, setSettledUrl] = useState<string | null>(null)
+  const loading = settledUrl !== url
+  const error = loading ? null : loadError
+  // A → B → A tez almashsa ham A'ning eski javobi "yuklangan" deb ko'rinmasin
+  if (loading && settledUrl !== null) setSettledUrl(null)
+
+  // Filtr va sahifa birga o'zgaradi: alohida effektda qaytarilsa, eski sahifa uchun ortiqcha so'rov ketadi
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedSearch(search), 400)
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search)
+      setPage(1)
+    }, 400)
     return () => clearTimeout(timer)
   }, [search])
 
   useEffect(() => {
-    setPage(1)
-  }, [debouncedSearch, status, universityId])
-
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const url = buildQuery({ page, limit: LIMIT, q: debouncedSearch, status, universityId })
-      const res = await fetch(url, { credentials: 'include' })
-      const body = await res.json().catch(() => ({})) as Partial<AdminStudentsResponse> & { error?: string }
-      if (!res.ok) throw new Error(body.error || "Talabalarni yuklab bo'lmadi")
-      setData(body as AdminStudentsResponse)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
-      setData(null)
-    } finally {
-      setLoading(false)
+    const controller = new AbortController()
+    const { signal } = controller
+    const fetchData = async () => {
+      try {
+        const res = await fetchWithNetworkError(url, { credentials: 'include', signal })
+        const body = await res.json().catch(() => ({})) as Partial<AdminStudentsResponse> & { error?: string }
+        if (signal.aborted) return
+        if (!res.ok) throw new Error(body.error || "Talabalarni yuklab bo'lmadi")
+        setData(body as AdminStudentsResponse)
+        setLoadError(null)
+      } catch (err) {
+        if (signal.aborted) return
+        setLoadError(err instanceof Error ? err.message : 'Xatolik yuz berdi')
+        setData(null)
+      } finally {
+        if (!signal.aborted) setSettledUrl(url)
+      }
     }
-  }, [debouncedSearch, page, status, universityId])
 
-  useEffect(() => {
     void fetchData()
-  }, [fetchData])
+    return () => controller.abort()
+  }, [url])
 
   const stats = data?.stats
   const pagination = data?.pagination
 
-  const pieData = useMemo(() => {
-    if (!data?.statusBreakdown.length) return []
-    return data.statusBreakdown.map((row, index) => ({
-      name: STATUS_STYLES[row.status]?.label || row.status,
-      value: row.count,
-      fill: PIE_PALETTE[index % PIE_PALETTE.length],
-    }))
-  }, [data?.statusBreakdown])
+  const statusBreakdown = data?.statusBreakdown
+  const pieData = useMemo(() => (statusBreakdown ?? []).map((row, index) => ({
+    name: getApplicationWorkflowStageDefinition(row.status).name,
+    value: row.count,
+    fill: PIE_PALETTE[index % PIE_PALETTE.length],
+  })), [statusBreakdown])
 
-  const totalCountry = data?.countryBreakdown.reduce((sum, item) => sum + item.count, 0) ?? 0
+  const totalApplications = stats?.total ?? 0
 
   const clearFilters = () => {
     setSearch('')
+    setDebouncedSearch('')
     setStatus('all')
     setUniversityId('all')
+    setPage(1)
   }
 
   return (
@@ -234,35 +231,36 @@ export function AdminStudentsPage() {
         <StatCard
           loading={loading && !data}
           title="Jami talabalar"
-          value={stats?.total ?? 0}
+          value={stats?.students}
+          hint={stats ? `${totalApplications} ta ariza` : undefined}
           icon={Users}
           tone="neutral"
         />
         <StatCard
           loading={loading && !data}
           title="Qabul qilingan"
-          value={stats?.accepted ?? 0}
+          value={stats?.accepted}
           icon={CheckCircle2}
           tone="positive"
         />
         <StatCard
           loading={loading && !data}
           title="Jarayonda"
-          value={stats?.processing ?? 0}
+          value={stats?.processing}
           icon={Hourglass}
           tone="warning"
         />
         <StatCard
           loading={loading && !data}
-          title="Rad etilgan"
-          value={stats?.rejected ?? 0}
+          title="Rad etilgan / bekor qilingan"
+          value={stats?.rejected}
           icon={XOctagon}
           tone="negative"
         />
         <StatCard
           loading={loading && !data}
           title="Viza olingan"
-          value={stats?.visaIssued ?? 0}
+          value={stats?.visaIssued}
           icon={Plane}
           tone="positive"
         />
@@ -274,25 +272,26 @@ export function AdminStudentsPage() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
+            aria-label="Talaba qidirish"
             placeholder="Ism, telefon yoki email bo'yicha qidirish"
             className="h-9 pl-9"
           />
         </div>
-        <Select value={status} onValueChange={setStatus}>
-          <SelectTrigger className="h-9 w-44">
+        <Select value={status} onValueChange={(value) => { setStatus(value); setPage(1) }}>
+          <SelectTrigger aria-label="Holat" className="h-9 w-44">
             <SelectValue placeholder="Holat" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Barcha holatlar</SelectItem>
-            {Object.entries(STATUS_STYLES).map(([key, meta]) => (
-              <SelectItem key={key} value={key}>
-                {meta.label}
+            {APPLICATION_WORKFLOW_STAGE_DEFINITIONS.map((stage) => (
+              <SelectItem key={stage.status} value={stage.status}>
+                {stage.name}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        <Select value={universityId} onValueChange={setUniversityId}>
-          <SelectTrigger className="h-9 w-56">
+        <Select value={universityId} onValueChange={(value) => { setUniversityId(value); setPage(1) }}>
+          <SelectTrigger aria-label="Universitet" className="h-9 w-56">
             <SelectValue placeholder="Universitet" />
           </SelectTrigger>
           <SelectContent>
@@ -309,7 +308,7 @@ export function AdminStudentsPage() {
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+      {!data ? null : <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <Card className="h-full overflow-hidden border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-sm">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-semibold">Davlatlar bo&apos;yicha</CardTitle>
@@ -317,12 +316,12 @@ export function AdminStudentsPage() {
           <CardContent className="space-y-2">
             {data?.countryBreakdown.length ? (
               data.countryBreakdown.map((row, index) => {
-                const percentage = totalCountry > 0 ? (row.count / totalCountry) * 100 : 0
+                const percentage = totalApplications > 0 ? (row.count / totalApplications) * 100 : 0
                 return (
                   <div key={row.country} className="space-y-1">
                     <div className="flex items-center justify-between text-xs">
                       <span className="flex items-center gap-1.5 text-neutral-700 dark:text-neutral-200">
-                        <span>{COUNTRY_FLAGS[row.country] ?? '🌐'}</span>
+                        <span>{resolveCountry(row.country).flag}</span>
                         {row.country}
                       </span>
                       <span className="text-neutral-500 dark:text-neutral-400 tabular-nums">
@@ -352,10 +351,12 @@ export function AdminStudentsPage() {
         <div className="lg:col-span-2">
           <PipelineDistributionWidget
             data={pieData}
+            title="Arizalar taqsimoti"
+            subtitle="Holatlar bo'yicha"
             className="h-full min-h-50"
           />
         </div>
-      </div>
+      </div>}
 
       <Card className="overflow-hidden border-border/70 bg-neutral-50 dark:bg-transparent pt-0">
         <CardContent className="p-0">
@@ -391,12 +392,11 @@ export function AdminStudentsPage() {
                 <TableRow>
                   <TableCell colSpan={7} className="py-12 text-center text-sm text-neutral-500 dark:text-neutral-400">
                     <GraduationCap className="mx-auto mb-2 size-8 opacity-40" />
-                    Filtr bo&apos;yicha talabalar topilmadi.
+                    {error ? 'Talabalar yuklanmadi.' : "Filtr bo'yicha talabalar topilmadi."}
                   </TableCell>
                 </TableRow>
               ) : (
                 (data?.students ?? []).map((student) => {
-                  const statusStyle = STATUS_STYLES[student.status]
                   return (
                     <TableRow key={student.id} className="border-border/40">
                       <TableCell>
@@ -415,14 +415,14 @@ export function AdminStudentsPage() {
                         </div>
                       </TableCell>
                       <TableCell className="text-sm">
-                        <span className="mr-1 text-base">{COUNTRY_FLAGS[student.country || ''] ?? '🌐'}</span>
+                        <span className="mr-1 text-base">{resolveCountry(student.country ?? '').flag}</span>
                         {student.country ?? '—'}
                       </TableCell>
                       <TableCell className="text-sm">{student.universityName}</TableCell>
                       <TableCell className="text-sm text-neutral-700 dark:text-neutral-300">{student.programName}</TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={cn('text-xs font-medium', statusStyle?.className)}>
-                          {statusStyle?.label || student.status}
+                        <Badge variant="outline" className={cn('text-xs font-medium', STATUS_STYLES[student.status])}>
+                          {getApplicationWorkflowStageDefinition(student.status).name}
                         </Badge>
                       </TableCell>
                       <TableCell className="text-sm text-neutral-700 dark:text-neutral-300">
@@ -450,6 +450,7 @@ export function AdminStudentsPage() {
                   variant="outline"
                   size="icon"
                   className="size-8"
+                  aria-label="Oldingi sahifa"
                   disabled={page <= 1 || loading}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                 >
@@ -459,6 +460,7 @@ export function AdminStudentsPage() {
                   variant="outline"
                   size="icon"
                   className="size-8"
+                  aria-label="Keyingi sahifa"
                   disabled={page >= pagination.totalPages || loading}
                   onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
                 >
@@ -479,9 +481,12 @@ function StatCard({
   icon: Icon,
   tone,
   loading,
+  hint,
 }: {
   title: string
-  value: number
+  /** Yuklanmagan bo'lsa "0" emas, chiziqcha ko'rsatiladi */
+  value: number | undefined
+  hint?: string
   icon: React.ComponentType<{ className?: string }>
   tone: 'positive' | 'negative' | 'warning' | 'neutral'
   loading?: boolean
@@ -505,8 +510,9 @@ function StatCard({
         {loading ? (
           <Skeleton className="h-7 w-16" />
         ) : (
-          <span className="text-2xl font-semibold text-neutral-950 dark:text-neutral-50 tabular-nums">{value}</span>
+          <span className="text-2xl font-semibold text-neutral-950 dark:text-neutral-50 tabular-nums">{value ?? '—'}</span>
         )}
+        {hint && !loading ? <span className="text-xs text-neutral-500 dark:text-neutral-400">{hint}</span> : null}
       </CardContent>
     </Card>
   )

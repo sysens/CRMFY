@@ -18,9 +18,13 @@ const transactionClientMock = {
 }
 
 const prismaMock = {
+  notification: {
+    createManyAndReturn: notificationCreateManyAndReturnMock,
+  },
   task: {
     findMany: taskFindManyMock,
     update: taskUpdateMock,
+    updateMany: taskUpdateManyMock,
     findFirst: taskFindFirstMock,
   },
   $transaction: vi.fn(async <T>(callback: (tx: typeof transactionClientMock) => Promise<T>) => callback(transactionClientMock)),
@@ -161,6 +165,25 @@ describe("TaskService.update", () => {
     expect(updateArgs.data.reminderSent).toBe(false)
   })
 
+  it("moves the reminder together with the due date", async () => {
+    const { taskService } = await import("@/lib/server/services/task/task.service")
+    const dueAt = new Date("2026-03-12T10:00:00.000Z")
+    const existing = { reminderAt: new Date("2026-03-12T09:30:00.000Z"), dueAt }
+    const updatedData = () => taskUpdateMock.mock.calls.at(-1)?.[0].data as Record<string, unknown>
+
+    // O'tmishga surilgan eslatma qayta yuborilmaydi
+    await taskService.update("task-1", "ws-1", { dueAt: new Date("2026-03-10T10:00:00.000Z") }, existing)
+    expect(updatedData().reminderAt).toEqual(new Date("2026-03-10T09:30:00.000Z"))
+    expect(updatedData()).not.toHaveProperty("reminderSent")
+
+    await taskService.update("task-1", "ws-1", { dueAt: new Date("2999-03-12T10:00:00.000Z") }, existing)
+    expect(updatedData()).toMatchObject({ reminderAt: new Date("2999-03-12T09:30:00.000Z"), reminderSent: false })
+
+    // Aniq berilgan eslatma surilmaydi
+    await taskService.update("task-1", "ws-1", { dueAt: new Date("2999-03-12T10:00:00.000Z"), reminderAt: null }, existing)
+    expect(updatedData().reminderAt).toBeNull()
+  })
+
   it("replaces assignees only when explicitly provided", async () => {
     const { taskService } = await import("@/lib/server/services/task/task.service")
 
@@ -168,6 +191,121 @@ describe("TaskService.update", () => {
 
     const updateArgs = taskUpdateMock.mock.calls[0][0] as { data: Record<string, unknown> }
     expect(updateArgs.data.assignees).toEqual({ set: [] })
+  })
+})
+
+describe("TaskService.complete", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("does not let a missed reminder fire when the task is reopened", async () => {
+    const { taskService } = await import("@/lib/server/services/task/task.service")
+
+    await taskService.complete("task-1", "ws-1", true)
+    expect(taskUpdateManyMock).not.toHaveBeenCalled()
+
+    await taskService.complete("task-1", "ws-1", false)
+    expect(taskUpdateManyMock).toHaveBeenCalledWith({
+      where: { id: { in: ["task-1"] }, workspaceId: "ws-1", reminderAt: { lte: expect.any(Date) } },
+      data: { reminderSent: true },
+    })
+    // Avval eslatma o'chiriladi, keyin vazifa ochiladi: orada worker eski eslatmani yubora olmaydi
+    expect(taskUpdateManyMock.mock.invocationCallOrder[0]).toBeLessThan(taskUpdateMock.mock.invocationCallOrder[1])
+  })
+})
+
+describe("TaskService.notifyTaskAssignment", () => {
+  it("notifies a person who is assigned to the same task again", async () => {
+    vi.useFakeTimers()
+    try {
+      const { taskService } = await import("@/lib/server/services/task/task.service")
+      notificationCreateManyAndReturnMock.mockReset().mockResolvedValue([])
+      const input = { workspaceId: "ws-1", taskId: "task-1", title: "Qo'ng'iroq", userIds: ["user-2"] }
+
+      await taskService.notifyTaskAssignment(input)
+      vi.advanceTimersByTime(1000)
+      await taskService.notifyTaskAssignment(input)
+
+      const keys = notificationCreateManyAndReturnMock.mock.calls.map(([args]) => args.data[0].dedupeKey)
+      expect(new Set(keys).size).toBe(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe("task payload", () => {
+  it("does not carry the amount of the linked deal", async () => {
+    const { taskService } = await import("@/lib/server/services/task/task.service")
+    taskFindFirstMock.mockReset().mockResolvedValue(null)
+
+    await taskService.findById("task-1", "ws-1")
+    expect(taskFindFirstMock.mock.calls[0][0].select.deal).toEqual({ select: { id: true, title: true } })
+  })
+})
+
+describe("tasks of a deleted lead or contact", () => {
+  it("are left out of the lists, the task page and the reminders", async () => {
+    const { processTaskReminders, taskService } = await import("@/lib/server/services/task/task.service")
+    const { LIVE_PARENT_TASK_WHERE } = await import("@/lib/server/services/task/task.repository")
+    taskFindManyMock.mockReset().mockResolvedValue([])
+    taskFindFirstMock.mockReset().mockResolvedValue(null)
+
+    await taskService.findMany({ workspaceId: "ws-1", visibleToUserId: "user-1" })
+    await taskService.findAllBuckets("ws-1")
+    for (const [args] of taskFindManyMock.mock.calls) {
+      expect(args.where.AND).toContainEqual(LIVE_PARENT_TASK_WHERE)
+    }
+
+    await processTaskReminders()
+    expect(taskFindManyMock.mock.calls.at(-1)?.[0].where).toMatchObject(LIVE_PARENT_TASK_WHERE)
+
+    await taskService.findById("task-1", "ws-1")
+    expect(taskFindFirstMock.mock.calls[0][0].where).toMatchObject(LIVE_PARENT_TASK_WHERE)
+  })
+})
+
+describe("buildTaskBaseWhere", () => {
+  it("counts a task without a deal in the branch of its owner", async () => {
+    const { buildTaskBaseWhere } = await import("@/lib/server/services/dashboard/optimized-stats")
+
+    const where = buildTaskBaseWhere(
+      { workspaceId: "ws-1", userId: "user-1", branchIdFilter: "branch-1", canViewAllTasks: true },
+      { onlyOpen: true }
+    )
+
+    expect(where.AND).toContainEqual({
+      OR: expect.arrayContaining([
+        { deal: { branchId: "branch-1" } },
+        expect.objectContaining({
+          branchId: null,
+          AND: expect.arrayContaining([
+            { owner: { memberships: { some: { workspaceId: "ws-1", branchId: "branch-1" } } } },
+          ]),
+        }),
+      ]),
+    })
+  })
+})
+
+describe("TaskService.findAllBuckets", () => {
+  it("returns tasks due after next week in the later bucket, without a gap", async () => {
+    const { taskService } = await import("@/lib/server/services/task/task.service")
+    taskFindManyMock.mockReset().mockImplementation(async ({ where }: { where: { dueAt: { lt?: Date } } }) =>
+      where.dueAt.lt ? [] : [{ id: "task-far" }]
+    )
+
+    const { buckets, totals } = await taskService.findAllBuckets("ws-1")
+
+    expect(buckets.later).toEqual([{ id: "task-far" }])
+    expect(totals.later).toBe(1)
+    const ranges = taskFindManyMock.mock.calls.map(([args]) => args.where.dueAt as { gte?: Date; lt?: Date })
+    expect(ranges.slice(1).map((range) => range.gte)).toEqual(ranges.slice(0, -1).map((range) => range.lt))
+
+    // Ustunning keyingi sahifasi xuddi shu oraliqdan davom etadi
+    await taskService.findMany({ workspaceId: "ws-1", preset: "later", offset: 200 })
+    expect(taskFindManyMock.mock.calls.at(-1)?.[0]).toMatchObject({ where: { dueAt: ranges[4] }, skip: 200 })
   })
 })
 

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server"
 import { logger } from "@/lib/server/logger"
 import { prisma } from "@/lib/server/db"
+import { enqueueDueChatTimeouts } from "@/lib/server/automations/timers"
 import { emitEvent } from "@/lib/server/events"
+import { createNotifications } from "@/lib/server/notifications"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { verifyCronAuth } from "@/lib/server/cron-auth"
 import { listLeadSlaEnabledWorkspaceIds } from "@/lib/server/workspace-automation-settings"
@@ -15,6 +17,7 @@ interface BreachedConversationRow {
   dealId: string | null
   leadId: string | null
   slaBreachAt: Date | null
+  contact: { name: string | null; phone: string | null } | null
 }
 
 /** Bitta cron ishga tushishida qayta ishlanadigan suhbatlar chegarasi. */
@@ -24,9 +27,10 @@ const SLA_CHECK_BATCH_LIMIT = 1000
  * Suhbat SLA (qabul qilish vaqti) tekshiruvi.
  *
  *  - `slaStatus = "breached"` belgisi va `chat.accept_timeout` eventi barcha workspace'lar
- *    uchun saqlanadi: bu event faqat foydalanuvchi o'zi sozlagan avtomatlashtirish
- *    ("chat_accept_timeout" trigger) va webhook obunalarini ishga tushiradi — ya'ni
- *    o'z-o'zidan opt-in.
+ *    uchun saqlanadi: bu event faqat foydalanuvchi o'zi sozlagan workflow va webhook
+ *    obunalarini ishga tushiradi — ya'ni o'z-o'zidan opt-in.
+ *  - "chat_accept_timeout" qoidalari shu 60 daqiqani emas, qoidada kiritilgan daqiqani
+ *    kutadi (enqueueDueChatTimeouts).
  *  - Qattiq kodlangan xodim bildirishnomalari va realtime ogohlantirish esa faqat
  *    SLA yoqilgan workspace'larda yuboriladi (default o'chiq; qarang:
  *    lib/server/workspace-automation-settings.ts).
@@ -36,6 +40,11 @@ export async function GET(req: NextRequest) {
   if (authError) return authError
 
   try {
+    // Qoidalar navbati xato bersa ham, SLA tekshiruvi ishlayveradi.
+    await enqueueDueChatTimeouts().catch((error: unknown) => {
+      logger.error({ err: error }, "Chat timeout automations could not be queued")
+    })
+
     const now = new Date()
 
     const breached = (await prisma.conversation.findMany({
@@ -43,6 +52,9 @@ export async function GET(req: NextRequest) {
         slaBreachAt: { lt: now },
         slaStatus: "ok",
         deletedAt: null,
+        // Bloklangan yoki arxivlangan suhbatga javob kutilmaydi. Yangi xabar arxivdan qaytaradi.
+        blockedAt: null,
+        archivedAt: null,
       },
       select: {
         id: true,
@@ -52,6 +64,7 @@ export async function GET(req: NextRequest) {
         dealId: true,
         leadId: true,
         slaBreachAt: true,
+        contact: { select: { name: true, phone: true } },
       },
       orderBy: { slaBreachAt: "asc" },
       take: SLA_CHECK_BATCH_LIMIT,
@@ -84,19 +97,12 @@ export async function GET(req: NextRequest) {
         userId: conversation.assignedUserId!,
         type: "sla_breach",
         title: "SLA buzildi",
-        body: `Suhbat ${conversation.externalChatId} belgilangan vaqtda qabul qilinmadi`,
+        body: `${conversation.contact?.name?.trim() || conversation.contact?.phone || conversation.externalChatId} bilan suhbat belgilangan vaqtda qabul qilinmadi`,
         link: `/inbox?id=${conversation.id}`,
         dedupeKey: `sla_breach:${conversation.id}:${conversation.slaBreachAt?.toISOString() ?? "none"}`,
       }))
 
-    let notified = 0
-    if (notifications.length > 0) {
-      const result = await prisma.notification.createMany({
-        data: notifications,
-        skipDuplicates: true,
-      })
-      notified = result.count
-    }
+    const notified = (await createNotifications(notifications)).length
 
     for (const conversation of notifiable) {
       broadcastRealtime(conversation.workspaceId, {

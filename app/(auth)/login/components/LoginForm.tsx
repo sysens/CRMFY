@@ -7,6 +7,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef } from 'react'
+import Link from 'next/link'
 import { detectCapsLock } from '@/lib/client/validation'
 import { clearSessionNotification, showSessionNotification } from '@/lib/client/session-notifications'
 import {
@@ -44,9 +45,11 @@ import { sanitizeReturnUrl } from '../utils/return-url'
 interface LoginFormProps {
   initialReturnUrl?: string
   resetStatus?: string
+  emailVerification?: 'success' | 'error'
+  sessionExpired?: boolean
 }
 
-export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
+export function LoginForm({ initialReturnUrl, resetStatus, emailVerification, sessionExpired }: LoginFormProps) {
   const returnUrl = sanitizeReturnUrl(initialReturnUrl ?? DEFAULT_RETURN_URL)
   const submitAttempted = useRef<boolean>(false)
   const resetToastShown = useRef(false)
@@ -143,13 +146,50 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
     if (resetStatus !== 'success') return
 
     resetToastShown.current = true
+    // Eski parol bilan qilingan urinishlar yangi parol bilan kirishni bloklamasin.
+    clearAttempts()
     showSessionNotification({
       key: 'login:reset-success',
       title: 'Parol yangilandi',
       description: 'Endi yangi parol bilan kiring.',
       type: 'success',
     })
-  }, [resetStatus])
+  }, [resetStatus, clearAttempts])
+
+  useEffect(() => {
+    if (!emailVerification) return
+
+    const notificationKey = `login:email-verification:${emailVerification}`
+    clearSessionNotification(notificationKey)
+    showSessionNotification(
+      emailVerification === 'success'
+        ? {
+            key: notificationKey,
+            title: 'Email tasdiqlandi',
+            description: 'Endi yangi email bilan kirasiz.',
+            type: 'success',
+          }
+        : {
+            key: notificationKey,
+            title: 'Email tasdiqlanmadi',
+            description: "Havola yaroqsiz yoki muddati o'tgan. Sozlamalardan emailni qayta o'zgartiring.",
+            type: 'error',
+          }
+    )
+  }, [emailVerification])
+
+  useEffect(() => {
+    if (!sessionExpired) return
+
+    const notificationKey = 'login:session-expired'
+    clearSessionNotification(notificationKey)
+    showSessionNotification({
+      key: notificationKey,
+      title: 'Sessiya muddati tugadi',
+      description: 'Davom etish uchun qayta kiring.',
+      type: 'warning',
+    })
+  }, [sessionExpired])
 
   useEffect(() => {
     if (!error) {
@@ -180,38 +220,20 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
     lastErrorNotificationKey.current = notificationKey
   }, [error])
 
-  // Clear errors on input change
+  // Clear the edited field's error on input change
   useEffect(() => {
-    if (submitAttempted.current) {
-      dismissError()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formData.email, formData.password]) // dismissError stable function, dependency kerak emas
+    if (submitAttempted.current) dismissError('email')
+  }, [formData.email, dismissError])
+
+  useEffect(() => {
+    if (submitAttempted.current) dismissError('password')
+  }, [formData.password, dismissError])
 
   // Handlers
   const handleEmailBlur = useCallback(() => {
-    setEmailTouched(true)
-  }, [setEmailTouched])
-
-  const handleEmailPaste = useCallback((e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault()
-    const pastedText = e.clipboardData.getData('text')
-    
-    // Sanitization - faqat XSS uchun xavfli belgilarni o'chirish
-    const sanitized = pastedText
-      .trim()
-      .replace(/\s+/g, '') // Remove all whitespace
-      .toLowerCase()
-      .replace(/[<>]/g, '') // Remove only XSS dangerous characters
-    
-    // Basic email format validation before setting
-    if (sanitized && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sanitized)) {
-      setFormData(prev => ({ ...prev, email: sanitized }))
-    } else if (sanitized) {
-      // If format is invalid, still set it but validation will show error
-      setFormData(prev => ({ ...prev, email: sanitized }))
-    }
-  }, [setFormData])
+    // Bo'sh maydonda xato chiqmaydi: u havolalarni surib, "Parolni unutdingizmi?" va "Hisob ochish"ga birinchi bosishni yo'qotardi
+    if (formData.email) setEmailTouched(true)
+  }, [formData.email, setEmailTouched])
 
   const handlePasswordKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
     const isCapsLock = detectCapsLock(e)
@@ -269,7 +291,7 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
     <Card className="w-full max-w-md mx-auto" onKeyDown={handleKeyDown}>
         <CardHeader className="text-center">
         <CardTitle className="text-3xl font-bold tracking-tight">CRMFY</CardTitle>
-        <CardDescription>Ta&apos;lim agentligingiz hisobiga kiring</CardDescription>
+        <CardDescription>Kompaniyangiz hisobiga kiring</CardDescription>
         {checkingSession ? (
           <p className="text-neutral-500 dark:text-neutral-400 text-xs" aria-live="polite">
             Sessiya tekshirilmoqda...
@@ -287,7 +309,7 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
             success={success}
             error={error}
             retryAfter={localBlocked ? remainingTime : retryAfter}
-            onDismissError={dismissError}
+            onDismissError={() => dismissError()}
             onCopyError={copyErrorToClipboard}
           />
 
@@ -299,7 +321,6 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
             emailTouched={emailTouched}
             emailValidation={emailValidation}
             onBlur={handleEmailBlur}
-            onPaste={handleEmailPaste}
             onSetEmailTouched={setEmailTouched}
             autoFocus={!checkingSession}
           />
@@ -334,10 +355,14 @@ export function LoginForm({ initialReturnUrl, resetStatus }: LoginFormProps) {
         </CardContent>
       </form>
 
-      <CardFooter className="flex justify-center border-t py-6">
-        <p className="text-neutral-500 dark:text-neutral-400 text-sm">
-          Akkauntingiz yo&apos;qmi? <span className="text-neutral-950 dark:text-neutral-50 font-semibold">Admin bilan bog&apos;laning</span>
+      <CardFooter className="flex flex-col justify-center gap-1 border-t py-6 text-center text-sm text-neutral-500 dark:text-neutral-400">
+        <p>
+          Akkauntingiz yo&apos;qmi?{' '}
+          <Link href="/register" className="text-primary hover:underline font-semibold">
+            Hisob ochish
+          </Link>
         </p>
+        <p>Jamoangizga qo&apos;shilish uchun admin bilan bog&apos;laning.</p>
       </CardFooter>
     </Card>
   )

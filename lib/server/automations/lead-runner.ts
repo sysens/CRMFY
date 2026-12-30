@@ -8,22 +8,25 @@
  *
  * Qo'llab-quvvatlanadigan triggerlar:
  *  - lead.status_changed → "stage_entry" (stageId = lid statusi/ustuni) va "lead_status_changed"
- *  - lead.created        → "lead_created" (qoida lid ustuniga bog'langan bo'lsa barcha xavfsiz
- *                          amallar; aks holda — avvalgidek faqat round-robin)
+ *  - lead.created        → lid tushgan ustunning "stage_entry" robotlari va "lead_created"
+ *                          (bitim voronkasiga bog'langan qoidalardan faqat round-robin)
  */
+import { bumpDashboardCacheVersion } from "../cache"
 import { prisma } from "../db"
 import { logger } from "../logger"
 import { recordAuditLog } from "../audit-logger"
 import { recordTimelineEvent, type AppEvent } from "../events"
 import { enqueueWebhookDelivery, type WebhookDeliveryPayload } from "../webhooks"
-import { broadcastToUsers } from "../pusher"
-import { normalizeLeadStageId } from "../lead-stages"
-import { distributeUnassignedLead } from "../services/lead-distribution.service"
+import { createNotifications } from "../notifications"
+import { findLeadColumnId } from "../lead-columns"
+import { listLeadStages, normalizeLeadStageId, type LeadStageItem } from "../lead-stages"
+import { assignLeadToUser, distributeUnassignedLead } from "../services/lead-distribution.service"
 import { readAutomationDepth, runInAutomationChain } from "./chain"
 import { acquireAutomationRuleGuard } from "./guard"
 import { resolveAutomationRecipients } from "./employee-alerts"
 import {
   addTimelineCommentActionSchema,
+  assignRoundRobinOnlineActionSchema,
   assignUserActionSchema,
   createTaskActionSchema,
   leadCreatedTriggerSchema,
@@ -72,11 +75,18 @@ type LeadRuleRecord = {
   id: string
   workspaceId: string
   kind: string
+  pipelineId: string | null
   stageId: string | null
   triggerType: string
   triggerConfigJson: unknown
+  conditionJson: unknown
   actions: Array<{ id: string; type: string; configJson: unknown; order: number }>
 }
+
+export type LeadPipeline = { id: string; stages: LeadStageItem[] }
+
+/** Lid turgan ustunlar: semantik status har bir lid voronkasida o'z ustuniga ega. */
+type LeadColumns = { stageIds: Set<string>; pipelineIds: Set<string> }
 
 const leadSelect = {
   id: true,
@@ -93,9 +103,50 @@ const leadSelect = {
   owner: { select: { name: true } },
 } as const
 
+const leadRuleSelect = {
+  id: true,
+  workspaceId: true,
+  kind: true,
+  pipelineId: true,
+  stageId: true,
+  triggerType: true,
+  triggerConfigJson: true,
+  conditionJson: true,
+  actions: { orderBy: { order: "asc" }, select: { id: true, type: true, configJson: true, order: true } },
+} as const
+
 function sameLeadStatus(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false
   return (normalizeLeadStageId(a) ?? a) === (normalizeLeadStageId(b) ?? b)
+}
+
+export async function loadLeadPipelines(workspaceId: string): Promise<LeadPipeline[]> {
+  const pipelines = await prisma.pipeline.findMany({
+    where: { workspaceId, entityType: "leads", deletedAt: null },
+    select: { id: true },
+  })
+  return Promise.all(
+    pipelines.map(async ({ id }) => ({ id, stages: await listLeadStages(workspaceId, id) }))
+  )
+}
+
+function resolveLeadColumns(pipelines: readonly LeadPipeline[], statuses: ReadonlyArray<string | null>): LeadColumns {
+  const columns: LeadColumns = { stageIds: new Set(), pipelineIds: new Set() }
+  for (const status of statuses) {
+    if (!status) continue
+    columns.stageIds.add(normalizeLeadStageId(status) ?? status)
+    for (const pipeline of pipelines) {
+      const columnId = findLeadColumnId(pipeline.stages, status)
+      if (!columnId) continue
+      columns.stageIds.add(columnId)
+      columns.pipelineIds.add(pipeline.id)
+    }
+  }
+  return columns
+}
+
+function isInColumn(columns: LeadColumns, stageId: string): boolean {
+  return columns.stageIds.has(normalizeLeadStageId(stageId) ?? stageId)
 }
 
 function leadDisplayName(lead: LeadRow): string {
@@ -209,8 +260,8 @@ async function runLeadAction(
         const message = render(config.message)
         const link = `/leads?id=${lead.id}`
         const bucket = Math.floor(Date.now() / NOTIFICATION_DEDUPE_BUCKET_MS)
-        await prisma.notification.createMany({
-          data: recipientIds.map((userId) => ({
+        await createNotifications(
+          recipientIds.map((userId) => ({
             workspaceId,
             userId,
             title,
@@ -218,11 +269,7 @@ async function runLeadAction(
             type: "AUTOMATION",
             link,
             dedupeKey: `automation:${rule.id}:${action.id}:lead:${lead.id}:${userId}:${bucket}`,
-          })),
-          skipDuplicates: true,
-        })
-        await broadcastToUsers(recipientIds, "notification", { title, message, type: "info", link }).catch(
-          (error: unknown) => logger.warn({ err: error }, "[automation] lead notification realtime failed")
+          }))
         )
         break
       }
@@ -259,6 +306,7 @@ async function runLeadAction(
           },
           select: { id: true, type: true, dueAt: true, ownerId: true },
         })
+        await bumpDashboardCacheVersion(workspaceId)
         await recordTimelineEvent({
           workspaceId,
           entityType: TimelineEntityType.task,
@@ -275,22 +323,30 @@ async function runLeadAction(
           await auditLeadAction({ rule, action, lead, status: "skipped", error: "user_not_member" })
           return
         }
-        if (lead.ownerId === parsed.data.userId) break
-        await prisma.lead.updateMany({
-          where: { id: lead.id, workspaceId, deletedAt: null },
-          data: { ownerId: parsed.data.userId },
-        })
+        // Mas'ul o'sha bo'lsa ham UNASSIGNED'dagi lid xodimga ko'rinmaydi — uni ustundan chiqarish kerak.
+        if (lead.ownerId === parsed.data.userId && lead.status !== "UNASSIGNED") break
+        const change = await assignLeadToUser({ workspaceId, leadId: lead.id, userId: parsed.data.userId })
+        if (!change) {
+          await auditLeadAction({ rule, action, lead, status: "skipped", error: "lead_not_found" })
+          return
+        }
         await recordTimelineEvent({
           workspaceId,
           entityType: TimelineEntityType.lead,
           entityId: lead.id,
           type: "automation.lead_owner_changed",
-          payload: { fromUserId: lead.ownerId, toUserId: parsed.data.userId, via: "automation", ruleId: rule.id },
+          payload: { fromUserId: change.previousOwnerId, toUserId: parsed.data.userId, via: "automation", ruleId: rule.id },
         })
         break
       }
       case "assign_round_robin_online": {
-        await distributeUnassignedLead({ workspaceId, leadId: lead.id })
+        const parsed = assignRoundRobinOnlineActionSchema.safeParse(action.configJson)
+        if (!parsed.success) throw new Error("invalid_config")
+        const result = await distributeUnassignedLead({ workspaceId, leadId: lead.id, robot: parsed.data })
+        if (result.status !== "assigned") {
+          await auditLeadAction({ rule, action, lead, status: "skipped", error: result.status })
+          return
+        }
         break
       }
       case "add_timeline_comment": {
@@ -390,6 +446,8 @@ async function executeLeadRule(input: {
   await runInAutomationChain({ triggerPayload: input.event.payload, ruleId: input.rule.id }, async () => {
     for (const action of actions) {
       await runLeadAction(action, input.rule, input.lead, input.event)
+      // Lidda kutish ishlamaydi — undan keyingi amallar (masalan SMS) darhol ketib qolmasligi kerak.
+      if (action.type === "wait_delay") break
     }
   })
 }
@@ -423,25 +481,24 @@ export async function runLeadStatusChangedAutomations(input: {
       kind: "rule",
       triggerType: { in: ["stage_entry", "lead_status_changed"] },
     },
-    select: {
-      id: true,
-      workspaceId: true,
-      kind: true,
-      stageId: true,
-      triggerType: true,
-      triggerConfigJson: true,
-      actions: { orderBy: { order: "asc" }, select: { id: true, type: true, configJson: true, order: true } },
-    },
+    select: leadRuleSelect,
   })
+  if (rules.length === 0) return
+
+  const pipelines = await loadLeadPipelines(input.workspaceId)
+  const toColumns = resolveLeadColumns(pipelines, [toStatus])
+  const fromColumns = resolveLeadColumns(pipelines, [fromStatus])
+  // NEW → "Yangi lid" ustuni ID'si kabi o'zgarishda karta joyidan siljimaydi, robot takrorlanmasin.
+  const isEntering = (stageId: string) => isInColumn(toColumns, stageId) && !isInColumn(fromColumns, stageId)
 
   for (const rule of rules) {
     if (rule.triggerType === "stage_entry") {
       const parsed = stageEntryTriggerSchema.safeParse(rule.triggerConfigJson)
-      if (!parsed.success || !sameLeadStatus(parsed.data.stageId, toStatus)) continue
+      if (!parsed.success || !isEntering(parsed.data.stageId)) continue
     } else {
       const parsed = leadStatusChangedTriggerSchema.safeParse(rule.triggerConfigJson)
-      if (!parsed.success || !sameLeadStatus(parsed.data.toStatus, toStatus)) continue
-      if (parsed.data.fromStatus && !sameLeadStatus(parsed.data.fromStatus, fromStatus)) continue
+      if (!parsed.success || !isEntering(parsed.data.toStatus)) continue
+      if (parsed.data.fromStatus && !isInColumn(fromColumns, parsed.data.fromStatus)) continue
     }
 
     await executeLeadRule({ rule, lead, event: input.event })
@@ -449,10 +506,10 @@ export async function runLeadStatusChangedAutomations(input: {
 }
 
 /**
- * lead.created → "lead_created" qoidalari.
- * Lid ustuniga bog'langan (rule.stageId yoki trigger stageId lid statusiga teng) qoidalar
- * barcha xavfsiz amallarni bajaradi. Bog'lanmagan (umumiy) qoidalar bitim yaratilganda ham
- * ishlagani uchun ikki marta ishlamasligi maqsadida lid uchun faqat round-robin bajariladi.
+ * lead.created → "lead_created" qoidalari va lid tushgan ustunning "stage_entry" robotlari.
+ * "Istalgan voronka" yoki lid voronkasiga mos qoidalar barcha xavfsiz amallarni bajaradi
+ * (umumiy qoidaning bitimdagi takrori triggers.ts'da to'xtatiladi). Bitim voronkasi yoki
+ * bosqichiga bog'langan qoidalar uchun faqat round-robin bajariladi.
  */
 export async function runLeadCreatedEntityAutomations(input: {
   workspaceId: string
@@ -463,33 +520,50 @@ export async function runLeadCreatedEntityAutomations(input: {
   if (!lead) return
 
   const rules = await prisma.automationRule.findMany({
-    where: { workspaceId: input.workspaceId, enabled: true, kind: "rule", triggerType: "lead_created" },
-    select: {
-      id: true,
-      workspaceId: true,
-      kind: true,
-      stageId: true,
-      triggerType: true,
-      triggerConfigJson: true,
-      actions: { orderBy: { order: "asc" }, select: { id: true, type: true, configJson: true, order: true } },
+    where: {
+      workspaceId: input.workspaceId,
+      enabled: true,
+      kind: "rule",
+      triggerType: { in: ["lead_created", "stage_entry"] },
     },
+    select: leadRuleSelect,
   })
+  if (rules.length === 0) return
+
+  const createdStatus = typeof input.event.payload?.status === "string" ? input.event.payload.status : lead.status
+  const pipelines = await loadLeadPipelines(input.workspaceId)
+  const createdColumns = resolveLeadColumns(pipelines, [createdStatus])
+  // Navbat kutgan paytda lid tarqatilgan bo'lishi mumkin — "yaratilganda" qoidasiga ikkala ustun ham mos.
+  const columns = resolveLeadColumns(pipelines, [createdStatus, lead.status])
 
   for (const rule of rules) {
+    if (rule.triggerType === "stage_entry") {
+      const parsed = stageEntryTriggerSchema.safeParse(rule.triggerConfigJson)
+      // Lid boshqa ustunga o'tib bo'lgan bo'lsa, robotlarni lead.status_changed ishga tushiradi.
+      if (!parsed.success || !sameLeadStatus(createdStatus, lead.status)) continue
+      if (isInColumn(createdColumns, parsed.data.stageId)) {
+        await executeLeadRule({ rule, lead, event: input.event })
+      }
+      continue
+    }
+
     const parsed = leadCreatedTriggerSchema.safeParse(rule.triggerConfigJson)
     if (!parsed.success) continue
-    const configuredStageId = parsed.data.stageId ?? null
-    if (configuredStageId && !sameLeadStatus(configuredStageId, lead.status)) continue
+    if (parsed.data.stageId && !isInColumn(columns, parsed.data.stageId)) continue
 
-    const isLeadScoped =
-      sameLeadStatus(configuredStageId, lead.status) || sameLeadStatus(rule.stageId, lead.status)
+    const ruleStageId = parsed.data.stageId ?? rule.stageId
+    const rulePipelineId = parsed.data.pipelineId ?? rule.pipelineId
+    const appliesToLead = ruleStageId
+      ? isInColumn(columns, ruleStageId)
+      : rulePipelineId
+        ? columns.pipelineIds.has(rulePipelineId)
+        : !rule.conditionJson // shartlar bitim maydonlari bo'yicha — bunday umumiy qoida bitimda bajariladi
 
-    if (isLeadScoped) {
+    if (appliesToLead) {
       await executeLeadRule({ rule, lead, event: input.event })
       continue
     }
 
-    // Avvalgi xatti-harakat: umumiy qoidalar uchun faqat round-robin taqsimlash.
     if (rule.actions.some((action) => action.type === "assign_round_robin_online")) {
       await executeLeadRule({
         rule,

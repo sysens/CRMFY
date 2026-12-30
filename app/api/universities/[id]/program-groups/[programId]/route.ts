@@ -5,6 +5,7 @@ import { invalidateUniversitiesCache } from "@/lib/server/cache/workspace-cache"
 import { getProgramDegreeErrorMessage } from "@/lib/server/program-degrees"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
+import { describeCatalogValidationError } from "@/lib/server/university-catalog"
 import {
   deleteProgramGroup,
   getProgramGroupErrorMessage,
@@ -23,7 +24,10 @@ export const PATCH = withAuth(
 
     const parsed = programGroupUpdateSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+      return badRequest(
+        describeCatalogValidationError(parsed.error),
+        parsed.error.flatten().fieldErrors
+      )
     }
 
     try {
@@ -42,7 +46,9 @@ export const PATCH = withAuth(
           return badRequest(getProgramDegreeErrorMessage(error))
         }
 
-        return badRequest(getProgramGroupErrorMessage(error))
+        if (error.message.startsWith("program_group_")) {
+          return badRequest(getProgramGroupErrorMessage(error))
+        }
       }
 
       throw error
@@ -58,7 +64,10 @@ export const DELETE = withAuth(
 
     const parsed = programGroupDeleteSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+      return badRequest(
+        describeCatalogValidationError(parsed.error),
+        parsed.error.flatten().fieldErrors
+      )
     }
 
     try {
@@ -72,7 +81,7 @@ export const DELETE = withAuth(
       await invalidateUniversitiesCache(auth.workspace.id)
       return jsonSuccess({ success: true })
     } catch (error) {
-      if (error instanceof Error) {
+      if (error instanceof Error && error.message.startsWith("program_group_")) {
         return badRequest(getProgramGroupErrorMessage(error))
       }
 

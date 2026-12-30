@@ -1,9 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Loader2, X, Plus } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { Loader2 } from 'lucide-react';
+import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -31,7 +31,7 @@ import type {
 } from '@/lib/types/inbox';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
-import { api } from '@/lib/client/api';
+import { api, getAccessErrorMessage } from '@/lib/client/api';
 import {
   fetchServiceTypes,
   fetchUniversitiesForPreference,
@@ -42,17 +42,21 @@ import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
 } from '@/lib/client/custom-fields';
+import { DEFAULT_CURRENCY_CODE } from '@/lib/currency';
 import { deriveProgramDegreeOptions } from '@/lib/program-degrees';
-import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy';
+import { VALIDATION_VALUE_NON_NEGATIVE } from '@/components/deals/constants';
+import { parseMoneyInputToCents } from '@/components/deals/utils/formatters';
 
-type LeadStatus = 'NEW' | 'CONTACTED' | 'QUALIFIED' | 'JUNK';
+type LeadStatus = 'NEW' | 'CONTACTED' | 'JUNK';
 
 const LEAD_STATUS_OPTIONS: Array<{ value: LeadStatus; label: string }> = [
   { value: 'NEW', label: 'Yangi' },
   { value: 'CONTACTED', label: "Bog'lanildi" },
-  { value: 'QUALIFIED', label: 'Saralandi' },
   { value: 'JUNK', label: 'Keraksiz' },
 ];
+
+const EMPTY_SELECT_VALUE = '__none__';
+const fromSelectValue = (value: string) => (value === EMPTY_SELECT_VALUE ? '' : value);
 
 interface CreateLeadModalProps {
   open: boolean;
@@ -60,6 +64,8 @@ interface CreateLeadModalProps {
   conversationId: string;
   conversation: Conversation | null;
   onCreated: () => void;
+  canCreateLead?: boolean;
+  canCreateDeal?: boolean;
 }
 
 interface UniversityOption {
@@ -127,8 +133,12 @@ export function CreateLeadModal({
   conversationId,
   conversation,
   onCreated,
+  canCreateLead = true,
+  canCreateDeal = true,
 }: CreateLeadModalProps) {
-  const [entityType, setEntityType] = useState<'lead' | 'deal'>('deal');
+  const [selectedType, setSelectedType] = useState<'lead' | 'deal'>('deal');
+  const entityType = !canCreateDeal ? 'lead' : !canCreateLead ? 'deal' : selectedType;
+  const conversationRef = useRef(conversation);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [username, setUsername] = useState('');
@@ -137,13 +147,12 @@ export function CreateLeadModal({
   const [pipelineId, setPipelineId] = useState('');
   const [stageId, setStageId] = useState('');
   const [leadStatus, setLeadStatus] = useState<LeadStatus>('NEW');
-  const [valueCents, setValueCents] = useState('0');
+  const [valueCents, setValueCents] = useState('');
   const [pipelines, setPipelines] = useState<Pipeline[]>([]);
   const [stages, setStages] = useState<Stage[]>([]);
   const [loading, setLoading] = useState(false);
   const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldValue>>({});
-  const [uploadingFieldId, setUploadingFieldId] = useState<string | null>(null);
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([]);
   const [serviceTypeId, setServiceTypeId] = useState('');
   const [universities, setUniversities] = useState<UniversityOption[]>([]);
@@ -155,20 +164,22 @@ export function CreateLeadModal({
   const selectedServiceType = serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null;
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general';
   // Universitet/fakultet/dastur maydonlari faqat "education" moduli yoqilgan workspace'larda.
-  const { isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings();
+  const { settings: workspaceSettings, isEnabled: isWorkspaceModuleEnabled } = useWorkspaceSettings();
   const educationModuleEnabled = isWorkspaceModuleEnabled('education');
   const isUniversityServiceType = educationModuleEnabled && selectedServiceTypeKey === 'university';
 
   useEffect(() => {
+    conversationRef.current = conversation;
+  }, [conversation]);
+
+  useEffect(() => {
     if (open) {
-      const prefill = buildPrefillFromConversation(conversation);
+      // Chat ro'yxati yangilanib turadi: har yangilanishda yozilgan ism o'chib ketmasin, faqat ochilganda to'ldiramiz.
+      const prefill = buildPrefillFromConversation(conversationRef.current);
       setFirstName(prefill.firstName);
       setLastName(prefill.lastName);
       setUsername(prefill.username);
 
-      void api.request<{ pipelines?: Pipeline[] }>('/api/pipelines')
-        .then((data) => setPipelines(data.pipelines || []))
-        .catch(() => setPipelines([]));
       void fetchServiceTypes()
         .then((types) => {
           setServiceTypes(types);
@@ -190,7 +201,7 @@ export function CreateLeadModal({
         });
     } else {
       setSelectedUniversityDetails(null);
-      setEntityType('deal');
+      setSelectedType('deal');
       setFirstName('');
       setLastName('');
       setUsername('');
@@ -199,9 +210,8 @@ export function CreateLeadModal({
       setPipelineId('');
       setStageId('');
       setLeadStatus('NEW');
-      setValueCents('0');
+      setValueCents('');
       setCustomFieldValues({});
-      setUploadingFieldId(null);
       setServiceTypeId('');
       setServiceTypes([]);
       setUniversities([]);
@@ -210,49 +220,78 @@ export function CreateLeadModal({
       setProgramDegree('');
       setProgramId('');
     }
-  }, [conversation, open]);
+  }, [conversationId, open]);
 
   useEffect(() => {
-    if (!open) {
-      return;
-    }
-    if (!serviceTypeId) {
-      setCustomFields([]);
-      return;
-    }
+    if (!open || entityType !== 'deal') return;
+    void api.request<{ pipelines?: Pipeline[] }>('/api/pipelines?purpose=deals')
+      .then((data) => setPipelines(data.pipelines || []))
+      .catch((err) => {
+        setPipelines([]);
+        toast.error(getAccessErrorMessage(err, "Voronkalarni yuklab bo'lmadi"));
+      });
+  }, [entityType, open]);
 
+  if (!serviceTypeId && customFields.length > 0) setCustomFields([]);
+
+  useEffect(() => {
+    if (!open || !serviceTypeId) return;
+
+    // Kechikkan javob endi tanlanmagan yo'nalish, voronka yoki universitet ma'lumotini qaytarib qo'ymasligi uchun
+    let cancelled = false;
     void api.request<{ definitions?: CustomFieldDefinition[] }>(
       `/api/custom-fields/definitions?entityType=${entityType}&serviceTypeKey=${encodeURIComponent(selectedServiceTypeKey)}`
     )
-      .then((data) => setCustomFields(data.definitions || []))
+      .then((data) => {
+        if (!cancelled) setCustomFields(data.definitions || []);
+      })
       .catch((err) => {
         console.warn('[CreateLeadModal] Custom fields yuklashda xatolik:', err);
-        setCustomFields([]);
+        if (!cancelled) setCustomFields([]);
       });
+    return () => {
+      cancelled = true;
+    };
   }, [entityType, open, selectedServiceTypeKey, serviceTypeId]);
 
   useEffect(() => {
-    if (pipelineId) {
-      void api.request<{ stages?: Stage[] }>(`/api/pipelines/${pipelineId}/stages`)
-        .then((data) => {
-          const list = data.stages || [];
-          setStages(list);
-          if (list.length > 0) setStageId(list[0].id);
-        })
-        .catch(() => setStages([]));
-    }
+    if (!pipelineId) return;
+
+    let cancelled = false;
+    void api.request<{ stages?: Stage[] }>(`/api/pipelines/${pipelineId}/stages`)
+      .then((data) => {
+        if (cancelled) return;
+        const list = data.stages || [];
+        setStages(list);
+        if (list.length > 0) setStageId(list[0].id);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setStages([]);
+        toast.error(getAccessErrorMessage(err, "Bosqichlarni yuklab bo'lmadi"));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pipelineId]);
 
-  useEffect(() => {
-    if (!open || !isUniversityServiceType) {
+  // Xizmat turi yoki universitet almashsa, unga bog'liq tanlovlar tozalanadi
+  const universityKey = open && isUniversityServiceType ? universityId : null;
+  const [prevUniversityKey, setPrevUniversityKey] = useState(universityKey);
+  if (universityKey !== prevUniversityKey) {
+    setPrevUniversityKey(universityKey);
+    if (universityKey === null) {
       setUniversities([]);
-      setSelectedUniversityDetails(null);
       setUniversityId('');
-      setFacultyId('');
-      setProgramDegree('');
-      setProgramId('');
-      return;
     }
+    if (!universityKey) setSelectedUniversityDetails(null);
+    setFacultyId('');
+    setProgramDegree('');
+    setProgramId('');
+  }
+
+  useEffect(() => {
+    if (!open || !isUniversityServiceType) return;
 
     void fetchUniversitiesForPreference()
       .then((items) => setUniversities(items))
@@ -260,29 +299,24 @@ export function CreateLeadModal({
   }, [isUniversityServiceType, open]);
 
   useEffect(() => {
-    if (!isUniversityServiceType || !universityId) {
-      setSelectedUniversityDetails(null);
-      setFacultyId('');
-      setProgramDegree('');
-      setProgramId('');
-      return;
-    }
+    if (!isUniversityServiceType || !universityId) return;
 
-    setFacultyId('');
-    setProgramDegree('');
-    setProgramId('');
+    let cancelled = false;
     void fetchUniversityDetails(universityId)
-      .then((details) => setSelectedUniversityDetails(details as UniversityDetails | null))
-      .catch(() => setSelectedUniversityDetails(null));
+      .then((details) => {
+        if (!cancelled) setSelectedUniversityDetails(details as UniversityDetails | null);
+      })
+      .catch(() => {
+        if (!cancelled) setSelectedUniversityDetails(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [isUniversityServiceType, universityId]);
 
   const faculties = selectedUniversityDetails?.faculties ?? [];
   const programs = selectedUniversityDetails?.programs ?? [];
   const programDegreeOptions = deriveProgramDegreeOptions(programs);
-
-  useEffect(() => {
-    setProgramId('');
-  }, [programDegree]);
 
   const programsByDegree = programs.filter((program) => {
     const matchesDegree = programDegree ? program.degree === programDegree : true;
@@ -292,12 +326,24 @@ export function CreateLeadModal({
 
   const handleSubmit = async () => {
     // Validate based on entity type
-    if (entityType === 'deal' && (!dealTitle || !pipelineId || !stageId)) {
+    const title = dealTitle.trim();
+    if (entityType === 'deal' && (!title || !pipelineId || !stageId)) {
       toast.error('Bitim nomi, voronka va bosqichni to\'ldiring');
       return;
     }
-    if (entityType === 'lead' && !dealTitle) {
+    if (entityType === 'lead' && !title) {
       toast.error('Lid nomini kiriting');
+      return;
+    }
+    const age = contactAge ? Number(contactAge) : undefined;
+    if (age !== undefined && (!Number.isInteger(age) || age < 1 || age > 120)) {
+      toast.error("Mijozning yoshi 1 dan 120 gacha butun son bo'lishi kerak");
+      return;
+    }
+
+    const dealValueCents = entityType === 'deal' ? parseMoneyInputToCents(valueCents) : 0;
+    if (dealValueCents === null) {
+      toast.error(VALIDATION_VALUE_NON_NEGATIVE);
       return;
     }
 
@@ -313,6 +359,12 @@ export function CreateLeadModal({
       )
     );
 
+    // Ism kanal profilidan to'ldiriladi: mijoz faqat operator uni o'zgartirgan bo'lsa qayta nomlanadi.
+    const prefill = buildPrefillFromConversation(conversationRef.current);
+    const typedFirstName = firstName.trim();
+    const typedLastName = lastName.trim();
+    const isNameEdited = typedFirstName !== prefill.firstName || typedLastName !== prefill.lastName;
+
     setLoading(true);
     try {
       const res = await fetchWithCsrf(`/api/inbox/conversations/${conversationId}/create-lead`, {
@@ -320,208 +372,37 @@ export function CreateLeadModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           entityType,
-          firstName: firstName.trim() || undefined,
-          lastName: lastName.trim() || undefined,
+          contactName: isNameEdited ? [typedFirstName, typedLastName].filter(Boolean).join(' ') || undefined : undefined,
+          firstName: typedFirstName || undefined,
+          lastName: typedLastName || undefined,
           username: username.trim() || undefined,
-          contactAge: contactAge ? parseInt(contactAge, 10) : undefined,
-          dealTitle,
+          contactAge: age,
+          dealTitle: title,
           leadStatus: entityType === 'lead' ? leadStatus : undefined,
           pipelineId: entityType === 'deal' ? pipelineId : undefined,
           stageId: entityType === 'deal' ? stageId : undefined,
-          valueCents: entityType === 'deal' ? ((parseInt(valueCents, 10) || 0) * 100) : 0,
+          valueCents: dealValueCents,
           serviceTypeId: serviceTypeId || undefined,
           universityId: isUniversityServiceType ? universityId || undefined : undefined,
           facultyId: isUniversityServiceType ? facultyId || undefined : undefined,
           programId: isUniversityServiceType ? programId || undefined : undefined,
-          customFields: buildCustomFieldPayload(scopedCustomValues),
+          customFields: buildCustomFieldPayload(scopedCustomValues, customFields),
         }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        toast.error(data.error || `${entityType === 'lead' ? 'Lid' : 'Bitim'} yaratishda xatolik yuz berdi`);
+        toast.error(data.error || `${entityType === 'lead' ? 'Lid' : 'Bitim'} yaratilmadi. Birozdan keyin qayta urinib ko'ring.`);
         return;
       }
       toast.success(entityType === 'lead' ? 'Lid muvaffaqiyatli yaratildi' : 'Bitim muvaffaqiyatli yaratildi');
       onCreated();
       onClose();
     } catch (err) {
-      console.warn('[CreateLeadModal] Lid yaratishda xatolik:', err);
-      toast.error('Lid yaratishda xatolik yuz berdi');
+      console.warn('[CreateLeadModal] Yaratishda xatolik:', err);
+      toast.error(`${entityType === 'lead' ? 'Lid' : 'Bitim'} yaratilmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.`);
     } finally {
       setLoading(false);
     }
-  };
-
-  const renderCustomField = (field: CustomFieldDefinition) => {
-    const currentValue = customFieldValues[field.id];
-
-    if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
-      return (
-        <Input
-          type={field.type === 'email' ? 'email' : 'text'}
-          value={(currentValue as string) || ''}
-          onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-          placeholder={`${field.label}ni kiriting`}
-          className="rounded-xl h-9"
-        />
-      );
-    }
-
-    if (field.type === 'number') {
-      return (
-        <Input
-          type="number"
-          value={typeof currentValue === 'string' || typeof currentValue === 'number' ? String(currentValue) : ''}
-          onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-          placeholder={`${field.label}ni kiriting`}
-          className="rounded-xl h-9"
-        />
-      );
-    }
-
-    if (field.type === 'date') {
-      return (
-        <Input
-          type="date"
-          value={(currentValue as string) || ''}
-          onChange={(e) => setCustomFieldValues(prev => ({ ...prev, [field.id]: e.target.value }))}
-          className="rounded-xl h-9"
-        />
-      );
-    }
-
-    if (field.type === 'boolean') {
-      return (
-        <label className="flex items-center gap-2 cursor-pointer h-9">
-          <Checkbox
-            checked={typeof currentValue === 'boolean' ? currentValue : false}
-            onCheckedChange={(checked) => setCustomFieldValues(prev => ({ ...prev, [field.id]: checked === true }))}
-            className="w-4 h-4 rounded border-border"
-          />
-          <span className="text-sm">{currentValue ? 'Ha' : "Yo'q"}</span>
-        </label>
-      );
-    }
-
-    if (field.type === 'single_select') {
-      return (
-        <Select value={typeof currentValue === 'string' ? currentValue : ''} onValueChange={(v) => setCustomFieldValues(prev => ({ ...prev, [field.id]: v }))}>
-          <SelectTrigger className="rounded-xl h-9">
-            <SelectValue placeholder="Tanlang..." />
-          </SelectTrigger>
-          <SelectContent className="rounded-xl">
-            {[...new Set(field.optionsJson || [])].map((opt: string, idx: number) => (
-              <SelectItem key={`${field.id}-s-${idx}`} value={opt}>{opt}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      );
-    }
-
-    if (field.type === 'multi_select') {
-      return (
-        <Select
-          value={Array.isArray(currentValue) && currentValue.length > 0 ? currentValue.join(',') : ''}
-          onValueChange={(v) => {
-            const current = Array.isArray(currentValue) ? currentValue : [];
-            const newValue = current.includes(v)
-              ? current.filter((x: string) => x !== v)
-              : [...current, v];
-            setCustomFieldValues(prev => ({ ...prev, [field.id]: newValue }));
-          }}
-        >
-          <SelectTrigger className="rounded-xl h-9">
-            <SelectValue placeholder="Tanlang...">
-              {Array.isArray(currentValue) && currentValue.length > 0
-                ? `${currentValue.length} ta tanlandi`
-                : 'Tanlang...'}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent className="rounded-xl">
-            {[...new Set(field.optionsJson || [])].map((opt: string, idx: number) => {
-              const isSelected = Array.isArray(currentValue) && currentValue.includes(opt);
-              return (
-                <SelectItem key={`${field.id}-m-${idx}`} value={opt} className={cn(isSelected && "bg-orange-500/10")}>
-                  <span className="flex items-center gap-2">
-                    <span className={cn("w-3 h-3 border rounded", isSelected ? "bg-orange-500 border-orange-500" : "border-muted-foreground")} />
-                    {opt}
-                  </span>
-                </SelectItem>
-              );
-            })}
-          </SelectContent>
-        </Select>
-      );
-    }
-
-    if (field.type === 'file') {
-      return (
-        <div className="space-y-2">
-          {currentValue && typeof currentValue === 'object' && 'url' in currentValue ? (
-            <div className="flex items-center justify-between p-2 bg-neutral-200 dark:bg-neutral-800 rounded-xl border border-border group">
-              <a href={(currentValue as { url: string }).url} target="_blank" rel="noopener noreferrer" className="text-xs text-orange-500 hover:underline truncate min-w-37.5 font-medium">
-                {(currentValue as { url: string }).url.split('/').pop()}
-              </a>
-              <button
-                type="button"
-                onClick={() => setCustomFieldValues(prev => ({ ...prev, [field.id]: null }))}
-                className="text-neutral-500 dark:text-neutral-400 hover:text-red-500 transition-colors"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ) : (
-            <div className="relative">
-              <input
-                type="file"
-                accept={UPLOAD_FILE_INPUT_ACCEPT}
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const formData = new FormData();
-                  formData.append('file', file);
-                  try {
-                    setUploadingFieldId(field.id);
-                    const res = await fetchWithCsrf('/api/upload', {
-                      method: 'POST',
-                      body: formData
-                    });
-                    if (res.ok) {
-                      const data = await res.json();
-                      setCustomFieldValues(prev => ({ ...prev, [field.id]: { url: data.url, text: data.text } }));
-                    }
-                  } catch(err) {
-                    toast.error('Fayl yuklashda xatolik yuz berdi');
-                    console.warn('[CreateLeadModal] Fayl yuklashda xatolik:', err);
-                  } finally {
-                    setUploadingFieldId(null);
-                  }
-                }}
-                className="hidden"
-                id={`file-inbox-${field.id}`}
-                disabled={uploadingFieldId === field.id}
-              />
-              <label
-                htmlFor={`file-inbox-${field.id}`}
-                className={cn(
-                  "flex items-center justify-center w-full h-9 border border-dashed border-border rounded-xl cursor-pointer hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 transition-colors text-xs text-neutral-500 dark:text-neutral-400 font-medium",
-                  uploadingFieldId === field.id && "opacity-50 cursor-not-allowed"
-                )}
-              >
-                {uploadingFieldId === field.id ? (
-                  <Loader2 size={14} className="animate-spin mr-1" />
-                ) : (
-                  <Plus size={14} className="mr-1" />
-                )}
-                {uploadingFieldId === field.id ? 'Yuklanmoqda...' : 'Yuklash'}
-              </label>
-            </div>
-          )}
-        </div>
-      );
-    }
-
-    return null;
   };
 
   return (
@@ -537,33 +418,34 @@ export function CreateLeadModal({
             <RadioGroup
               className="flex gap-3 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3"
               value={entityType}
-              onValueChange={(value) => setEntityType(value as 'lead' | 'deal')}
+              onValueChange={(value) => setSelectedType(value as 'lead' | 'deal')}
             >
-              <label className={cn(
+              {canCreateLead && <label className={cn(
                 "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
                 entityType === 'lead'
-                  ? "bg-orange-500/10 border-orange-500 text-orange-500 font-bold"
-                  : "bg-neutral-50 dark:bg-neutral-950 border-border hover:border-orange-500/50"
+                  ? "bg-primary/10 border-primary text-primary font-bold"
+                  : "bg-neutral-50 dark:bg-neutral-950 border-border hover:border-primary/50"
               )}>
                 <RadioGroupItem value="lead" />
                 <span className="text-sm">Lid</span>
-              </label>
-              <label className={cn(
+              </label>}
+              {canCreateDeal && <label className={cn(
                 "flex-1 flex items-center gap-2 cursor-pointer p-3 rounded-lg transition-all border-2",
                 entityType === 'deal'
-                  ? "bg-orange-500/10 border-orange-500 text-orange-500 font-bold"
-                  : "bg-neutral-50 dark:bg-neutral-950 border-border hover:border-orange-500/50"
+                  ? "bg-primary/10 border-primary text-primary font-bold"
+                  : "bg-neutral-50 dark:bg-neutral-950 border-border hover:border-primary/50"
               )}>
                 <RadioGroupItem value="deal" />
                 <span className="text-sm">Bitim</span>
-              </label>
+              </label>}
             </RadioGroup>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Ism</Label>
+              <Label htmlFor="create-lead-first-name" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Ism</Label>
               <Input
+                id="create-lead-first-name"
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Ixtiyoriy"
@@ -571,8 +453,9 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Familya</Label>
+              <Label htmlFor="create-lead-last-name" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Familya</Label>
               <Input
+                id="create-lead-last-name"
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Ixtiyoriy"
@@ -583,8 +466,9 @@ export function CreateLeadModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Username</Label>
+              <Label htmlFor="create-lead-username" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Username</Label>
               <Input
+                id="create-lead-username"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="Ixtiyoriy"
@@ -592,8 +476,9 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Mijozning yoshi</Label>
+              <Label htmlFor="create-lead-age" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Mijozning yoshi</Label>
               <Input
+                id="create-lead-age"
                 type="number"
                 min={1}
                 max={120}
@@ -608,8 +493,9 @@ export function CreateLeadModal({
           {entityType === 'lead' && (
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid nomi *</Label>
+                <Label htmlFor="create-lead-lead-title" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid nomi *</Label>
                 <Input
+                  id="create-lead-lead-title"
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
                   placeholder="Lid nomini kiriting"
@@ -617,9 +503,9 @@ export function CreateLeadModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid bosqichi</Label>
+                <Label htmlFor="create-lead-lead-status" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid bosqichi</Label>
                 <Select value={leadStatus} onValueChange={(v) => setLeadStatus(v as LeadStatus)}>
-                  <SelectTrigger className="rounded-xl">
+                  <SelectTrigger id="create-lead-lead-status" className="rounded-xl">
                     <SelectValue placeholder="Bosqichni tanlang" />
                   </SelectTrigger>
                   <SelectContent className="rounded-xl">
@@ -637,9 +523,11 @@ export function CreateLeadModal({
           {entityType === 'deal' && (
             <>
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim qiymati ($)</Label>
+                <Label htmlFor="create-lead-deal-value" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim qiymati ({workspaceSettings?.defaultCurrency ?? DEFAULT_CURRENCY_CODE})</Label>
                 <Input
-                  type="number"
+                  id="create-lead-deal-value"
+                  type="text"
+                  inputMode="decimal"
                   value={valueCents}
                   onChange={(e) => setValueCents(e.target.value)}
                   placeholder="0"
@@ -647,8 +535,9 @@ export function CreateLeadModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim nomi *</Label>
+                <Label htmlFor="create-lead-deal-title" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim nomi *</Label>
                 <Input
+                  id="create-lead-deal-title"
                   value={dealTitle}
                   onChange={(e) => setDealTitle(e.target.value)}
                   placeholder="Bitim nomini kiriting"
@@ -657,9 +546,15 @@ export function CreateLeadModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Voronka *</Label>
-                  <Select value={pipelineId} onValueChange={setPipelineId}>
-                    <SelectTrigger className="rounded-xl">
+                  <Label htmlFor="create-lead-pipeline" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Voronka *</Label>
+                  <Select
+                    value={pipelineId}
+                    onValueChange={(value) => {
+                      setPipelineId(value);
+                      setStageId('');
+                    }}
+                  >
+                    <SelectTrigger id="create-lead-pipeline" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
@@ -670,9 +565,9 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich *</Label>
+                  <Label htmlFor="create-lead-stage" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich *</Label>
                   <Select value={stageId} onValueChange={setStageId} disabled={!pipelineId}>
-                    <SelectTrigger className="rounded-xl">
+                    <SelectTrigger id="create-lead-stage" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
@@ -687,9 +582,9 @@ export function CreateLeadModal({
           )}
 
           <div className="space-y-1.5">
-            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Xizmat yo'nalishi</Label>
+            <Label htmlFor="create-lead-service-type" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Xizmat yo'nalishi</Label>
             <Select value={serviceTypeId || undefined} onValueChange={setServiceTypeId}>
-              <SelectTrigger className="rounded-xl">
+              <SelectTrigger id="create-lead-service-type" className="rounded-xl">
                 <SelectValue placeholder="Tanlang" />
               </SelectTrigger>
               <SelectContent className="rounded-xl">
@@ -707,12 +602,13 @@ export function CreateLeadModal({
               <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet va dastur</Label>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet nomi</Label>
-                  <Select value={universityId} onValueChange={setUniversityId}>
-                    <SelectTrigger className="rounded-xl">
+                  <Label htmlFor="create-lead-university" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet nomi</Label>
+                  <Select value={universityId} onValueChange={(value) => setUniversityId(fromSelectValue(value))}>
+                    <SelectTrigger id="create-lead-university" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
+                      {universityId ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {universities.map((u) => (
                         <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
                       ))}
@@ -720,19 +616,20 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Fakultet</Label>
+                  <Label htmlFor="create-lead-faculty" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Fakultet</Label>
                   <Select
                     value={facultyId}
                     onValueChange={(value) => {
-                      setFacultyId(value);
+                      setFacultyId(fromSelectValue(value));
                       setProgramId('');
                     }}
                     disabled={!universityId}
                   >
-                    <SelectTrigger className="rounded-xl">
+                    <SelectTrigger id="create-lead-faculty" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
+                      {facultyId ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {faculties.map((f) => (
                         <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
                       ))}
@@ -742,12 +639,20 @@ export function CreateLeadModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur darajasi</Label>
-                  <Select value={programDegree} onValueChange={setProgramDegree} disabled={!universityId}>
-                    <SelectTrigger className="rounded-xl">
+                  <Label htmlFor="create-lead-degree" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur darajasi</Label>
+                  <Select
+                    value={programDegree}
+                    onValueChange={(value) => {
+                      setProgramDegree(fromSelectValue(value));
+                      setProgramId('');
+                    }}
+                    disabled={!universityId}
+                  >
+                    <SelectTrigger id="create-lead-degree" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
+                      {programDegree ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {programDegreeOptions.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
                       ))}
@@ -755,16 +660,17 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur nomi</Label>
+                  <Label htmlFor="create-lead-program" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur nomi</Label>
                   <Select
                     value={programId}
-                    onValueChange={setProgramId}
+                    onValueChange={(value) => setProgramId(fromSelectValue(value))}
                     disabled={!universityId || programsByDegree.length === 0}
                   >
-                    <SelectTrigger className="rounded-xl">
+                    <SelectTrigger id="create-lead-program" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent className="rounded-xl">
+                      {programId ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {programsByDegree.map((p) => (
                         <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                       ))}
@@ -781,8 +687,13 @@ export function CreateLeadModal({
               <div className="grid grid-cols-2 gap-3">
                 {customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
-                    {renderCustomField(field)}
+                    <label htmlFor={`create-lead-field-${field.id}`} className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}{field.required ? ' *' : ''}</label>
+                    <CustomFieldValueInput
+                      id={`create-lead-field-${field.id}`}
+                      field={field}
+                      value={customFieldValues[field.id]}
+                      onChange={(value) => setCustomFieldValues((prev) => ({ ...prev, [field.id]: value }))}
+                    />
                   </div>
                 ))}
               </div>
@@ -791,7 +702,7 @@ export function CreateLeadModal({
 
           <Button
             onClick={handleSubmit}
-            disabled={loading || !dealTitle || (entityType === 'deal' && (!pipelineId || !stageId))}
+            disabled={loading || !dealTitle.trim() ||(entityType === 'deal' && (!pipelineId || !stageId))}
             className="h-12 w-full rounded-xl"
           >
             {loading ? <Loader2 className="animate-spin mr-2" size={16} /> : null}

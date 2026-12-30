@@ -3,18 +3,23 @@
 // https://docs.sentry.io/platforms/javascript/guides/nextjs/
 
 import * as Sentry from "@sentry/nextjs";
+import { config as configureZod } from "zod/v4/core";
 import {
   getBrowserSentryDsn,
   getSentryEnvironment,
   getSentryRelease,
   isBrowserReplayEnabled,
   isSentryEnabledForCurrentRuntime,
+  SENTRY_DATA_COLLECTION,
 } from "@/lib/shared/sentry-runtime";
 import {
   getSentryTraceSampleRateForName,
   shouldDropSentryTransaction,
 } from "@/lib/shared/sentry-performance";
 import { shouldDropClientSentryEvent } from "@/lib/shared/sentry-event-filter";
+
+// CSP eval'ni taqiqlaydi: zod uni sinab ko'rmasin, aks holda Firefox konsolida xato chiqadi
+configureZod({ jitless: true })
 
 const sentryEnabled = isSentryEnabledForCurrentRuntime()
 const replayEnabled = isBrowserReplayEnabled()
@@ -30,10 +35,12 @@ if (sentryEnabled) {
     integrations: replayEnabled ? [Sentry.replayIntegration()] : [],
 
     tracesSampler: (samplingContext) => getSentryTraceSampleRateForName(samplingContext.name),
-    enableLogs: process.env.NODE_ENV !== 'production',
+    // The default 'stream' mode ignores beforeSendTransaction, which drops health and cron traces
+    traceLifecycle: 'static',
+    beforeSendLog: (log) => (process.env.NODE_ENV === 'production' ? null : log),
     replaysSessionSampleRate: replayEnabled ? 0.1 : 0,
     replaysOnErrorSampleRate: replayEnabled ? 1.0 : 0,
-    sendDefaultPii: process.env.NODE_ENV !== 'production',
+    dataCollection: { ...SENTRY_DATA_COLLECTION, userInfo: process.env.NODE_ENV !== 'production' },
     
     beforeSend(event) {
       if (shouldDropClientSentryEvent(event)) {

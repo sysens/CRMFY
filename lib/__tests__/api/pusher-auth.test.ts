@@ -119,6 +119,19 @@ describe("POST /api/pusher/auth", () => {
     expect(authorizeChannel).toHaveBeenCalled()
   })
 
+  it.each([
+    { name: "a JSON body", body: JSON.stringify({ socket_id: "123.456" }) },
+    { name: "an empty body", body: undefined },
+    { name: "a wrong socket id", body: new URLSearchParams({ socket_id: "abc", channel_name: "private-user-user-1" }) },
+  ])("answers 400 to $name", async ({ body }) => {
+    const { POST } = await import("@/app/api/pusher/auth/route")
+
+    const response = await POST(new NextRequest("http://localhost:3000/api/pusher/auth", { method: "POST", body }))
+
+    expect(response.status).toBe(400)
+    expect(authorizeChannel).not.toHaveBeenCalled()
+  })
+
   it("forbids the legacy shared workspace channel", async () => {
     hasPermissionForAuth.mockResolvedValue(true)
     const { POST } = await import("@/app/api/pusher/auth/route")

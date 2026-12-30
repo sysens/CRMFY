@@ -9,8 +9,10 @@
 
 import { logger } from "../logger"
 import { bumpDashboardCacheVersion } from "../cache"
-import { listLeadStages, normalizeLeadStageId } from "../lead-stages"
+import { findLeadColumnId, mapLegacyLeadStatusesToColumns } from "../lead-columns"
+import { listLeadStages, normalizeLeadStageId, type LeadStageItem } from "../lead-stages"
 import type { TransactionClient } from "../db/transaction-client"
+import { BOARD_TOP_ORDER } from "./deal/deal.enums"
 import * as repository from "./lead.repository"
 
 /** Lead status definitions for kanban board */
@@ -20,15 +22,6 @@ export const LEAD_STATUSES = [
   { id: "CONVERTED", name: "Bitimga o'tdi", color: "#8b5cf6" },
   { id: "JUNK", name: "Keraksiz", color: "#ef4444" },
 ] as const
-
-const LEGACY_STAGE_FALLBACK_ORDER = ["NEW", "CONTACTED", "CONVERTED", "JUNK"] as const
-
-const LEGACY_STAGE_NAME_KEYWORDS: Readonly<Record<(typeof LEGACY_STAGE_FALLBACK_ORDER)[number], readonly string[]>> = {
-  NEW: ["yangi", "new"],
-  CONTACTED: ["aloqa", "contact"],
-  CONVERTED: ["bitim", "convert"],
-  JUNK: ["keraksiz", "junk", "rad"],
-}
 
 function mapLeadStatus<T extends { status: string }>(lead: T): T {
   const normalizedStatus = normalizeLeadStageId(lead.status)
@@ -40,10 +33,6 @@ function mapLeadStatus<T extends { status: string }>(lead: T): T {
     ...lead,
     status: normalizedStatus,
   }
-}
-
-function normalizeStageName(value: string): string {
-  return value.trim().toLocaleLowerCase("uz-UZ")
 }
 
 const KANBAN_DEFAULT_LIMIT = 50
@@ -60,6 +49,15 @@ function isConvertedStageId(stageId: string): boolean {
 
 function isUnassignedStageId(stageId: string): boolean {
   return normalizeLeadStageId(stageId) === "UNASSIGNED"
+}
+
+/** Ustun → unga tushadigan status kalitlari (stage id + shu ustunda ko'rinadigan eski statuslar) */
+function mapColumnStatusKeys(leadStages: readonly LeadStageItem[]): Map<string, string[]> {
+  const statusKeysByColumn = new Map(leadStages.map((stage) => [stage.id, [stage.id]]))
+  for (const [legacyStatus, stageId] of mapLegacyLeadStatusesToColumns(leadStages)) {
+    statusKeysByColumn.get(stageId)?.push(legacyStatus)
+  }
+  return statusKeysByColumn
 }
 
 type KanbanLeadRow = Awaited<ReturnType<typeof repository.findKanbanColumnLeads>>[number]
@@ -84,6 +82,9 @@ export interface LeadKanbanOptions {
   cursor?: string | null
   /** Bitta kartani qaytarish (realtime) */
   leadId?: string
+  /** Qidiruv: lid va unga bog'langan mijozning ismi, telefoni, emaili */
+  q?: string
+  leadSourceId?: string
 }
 
 export interface LeadFilters {
@@ -138,11 +139,29 @@ export interface LeadUpdateInput {
   boardOrder?: number
 }
 
+/** Karta doskada qayerga qo'yilgani: ustundagi yuqori qo'shnisi (null — ustun boshi) */
+export interface LeadBoardPosition {
+  afterLeadId: string | null
+  pipelineId?: string | null
+}
+
 type LeadDbClient = TransactionClient
 
 export class LeadService {
-  private async getNextBoardOrder(workspaceId: string, status: string, db?: LeadDbClient) {
-    return repository.findNextLeadBoardOrder(workspaceId, status, db)
+  private async openBoardSlot(workspaceId: string, status: string, position: LeadBoardPosition) {
+    const leadStages = await listLeadStages(workspaceId, position.pipelineId)
+    const columnId = findLeadColumnId(leadStages, status) ?? status
+    return repository.openLeadBoardSlotAfter({
+      workspaceId,
+      statusKeys: mapColumnStatusKeys(leadStages).get(columnId) ?? [status],
+      afterLeadId: position.afterLeadId,
+    })
+  }
+
+  /** Lidni o'z ustuni ichida ko'chiradi (egasi, orgUnit va status o'zgarmaydi) */
+  async moveWithinColumn(id: string, workspaceId: string, status: string, position: LeadBoardPosition) {
+    const boardOrder = await this.openBoardSlot(workspaceId, status, position)
+    await repository.setLeadBoardOrder(id, workspaceId, boardOrder)
   }
 
   async findMany(filters: LeadFilters) {
@@ -174,7 +193,7 @@ export class LeadService {
     const boardOrder =
       typeof data.boardOrder === "number" && Number.isInteger(data.boardOrder) && data.boardOrder >= 0
         ? data.boardOrder
-        : await this.getNextBoardOrder(workspaceId, targetStatus, db)
+        : BOARD_TOP_ORDER
 
     const lead = await repository.createLeadRecord(
       {
@@ -198,7 +217,7 @@ export class LeadService {
     return mapLeadStatus(lead)
   }
 
-  async update(id: string, workspaceId: string, input: LeadUpdateInput) {
+  async update(id: string, workspaceId: string, input: LeadUpdateInput, position?: LeadBoardPosition) {
     const normalizedStatus = input.status !== undefined
       ? normalizeLeadStageId(input.status) ?? input.status
       : undefined
@@ -214,7 +233,9 @@ export class LeadService {
     }
 
     if (normalizedStatus && normalizedStatus !== existingLead.status && input.boardOrder === undefined) {
-      data.boardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
+      data.boardOrder = position?.afterLeadId
+        ? await this.openBoardSlot(workspaceId, normalizedStatus, position)
+        : BOARD_TOP_ORDER
     }
     if (normalizedStatus && normalizedStatus !== existingLead.status) {
       data.statusChangedAt = new Date()
@@ -248,10 +269,9 @@ export class LeadService {
 
   async updateStatus(id: string, workspaceId: string, status: string) {
     const normalizedStatus = normalizeLeadStageId(status) ?? status
-    const nextBoardOrder = await this.getNextBoardOrder(workspaceId, normalizedStatus)
     const lead = await repository.updateLeadRecord(id, workspaceId, {
       status: normalizedStatus,
-      boardOrder: nextBoardOrder,
+      boardOrder: BOARD_TOP_ORDER,
       statusChangedAt: new Date(),
     })
 
@@ -291,31 +311,11 @@ export class LeadService {
       stageIdByNormalized.set(normalized, stage.id)
       stageIdByNormalized.set(stage.id, stage.id)
     }
-    const nonUnassignedStages = leadStages.filter((stage) => {
-      const normalized = normalizeLeadStageId(stage.id) ?? stage.id
-      return normalized !== "UNASSIGNED"
-    })
-    const legacyFallbackStageIds = new Map<string, string>()
-    for (const [index, legacyStatus] of LEGACY_STAGE_FALLBACK_ORDER.entries()) {
-      if (stageIdByNormalized.has(legacyStatus)) {
-        continue
-      }
-
-      const keywords = LEGACY_STAGE_NAME_KEYWORDS[legacyStatus]
-      const keywordMatch = nonUnassignedStages.find((stage) => {
-        const stageName = normalizeStageName(stage.name)
-        return keywords.some((keyword) => stageName.includes(keyword))
-      })
-      const positionalMatch = nonUnassignedStages[index] ?? null
-      const fallbackStageId = keywordMatch?.id ?? positionalMatch?.id ?? null
-      if (fallbackStageId) {
-        legacyFallbackStageIds.set(legacyStatus, fallbackStageId)
-      }
-    }
+    const legacyFallbackStageIds = mapLegacyLeadStatusesToColumns(leadStages)
 
     const resolveColumnId = (lead: { status: string; deals?: Array<{ stageId: string }> }) => {
       const normalizedStatus = normalizeLeadStageId(lead.status) ?? lead.status
-      const selectedPipelineDealStageId = pipelineId ? lead.deals?.[0]?.stageId ?? null : null
+      const selectedPipelineDealStageId = useDealMapping ? lead.deals?.[0]?.stageId ?? null : null
       const selectedPipelineDealStageKey =
         normalizeLeadStageId(selectedPipelineDealStageId) ?? selectedPipelineDealStageId
       const selectedPipelineMappedStatus = selectedPipelineDealStageKey
@@ -329,16 +329,16 @@ export class LeadService {
         ?? lead.status
     }
 
-    // Ustun → unga tushadigan status kalitlari (stage id + legacy fallback statuslar)
-    const statusKeysByColumn = new Map<string, string[]>()
-    for (const stage of leadStages) {
-      statusKeysByColumn.set(stage.id, [stage.id])
-    }
-    for (const [legacyStatus, stageId] of legacyFallbackStageIds.entries()) {
-      statusKeysByColumn.get(stageId)?.push(legacyStatus)
-    }
+    const statusKeysByColumn = mapColumnStatusKeys(leadStages)
 
-    const scope = { workspaceId, ownerId, pipelineId, useDealMapping }
+    const scope = {
+      workspaceId,
+      ownerId,
+      pipelineId,
+      useDealMapping,
+      q: options.q,
+      leadSourceId: options.leadSourceId,
+    }
     const now = new Date()
 
     const toCards = async (leads: KanbanLeadRow[]) => {
@@ -401,9 +401,7 @@ export class LeadService {
     const columns = await Promise.all(
       targetStages.map(async (stage) => {
         const statusKeys = statusKeysByColumn.get(stage.id) ?? [stage.id]
-        const hiddenForScope =
-          isConvertedStageId(stage.id) || (Boolean(ownerId) && isUnassignedStageId(stage.id))
-        if (hiddenForScope) {
+        if (Boolean(ownerId) && isUnassignedStageId(stage.id)) {
           return { stage, rows: [] as KanbanLeadRow[], total: 0, hasMore: false, nextCursor: null as string | null }
         }
 
@@ -414,9 +412,11 @@ export class LeadService {
           limit,
           cursor: options.status ? options.cursor ?? null : null,
         }
+        // Bitimga o'tgan lidlar kartasi doskada chiqmaydi (ular Bitimlarda), lekin soni haqiqiy bo'lishi kerak
+        const isConverted = isConvertedStageId(stage.id)
         const [fetched, total] = await Promise.all([
-          repository.findKanbanColumnLeads(query),
-          repository.countKanbanColumnLeads(query),
+          isConverted ? ([] as KanbanLeadRow[]) : repository.findKanbanColumnLeads(query),
+          repository.countKanbanColumnLeads({ ...query, includeConverted: isConverted || stage.isConversion }),
         ])
         const hasMore = fetched.length > limit
         const page = hasMore ? fetched.slice(0, limit) : fetched
@@ -451,7 +451,7 @@ export class LeadService {
         total,
         hasMore,
         nextCursor,
-        isConversion: isConvertedStageId(stage.id),
+        isConversion: isConvertedStageId(stage.id) || stage.isConversion,
       })),
       leads: await toCards(uniqueRows),
     }

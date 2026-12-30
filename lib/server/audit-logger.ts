@@ -2,7 +2,7 @@ import { prisma } from "./db"
 import { logger } from "./logger"
 import { getIP } from "./rate-limit"
 import type { TransactionClient } from "./db/transaction-client"
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 
 export type AuditPayload = Record<string, unknown>
 type AuditLogRecord = Awaited<ReturnType<typeof prisma.auditLog.create>>

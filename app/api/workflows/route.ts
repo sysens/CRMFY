@@ -8,6 +8,7 @@ import {
   workflowService,
   workflowUpdateSchema,
 } from "@/lib/server/services/workflow"
+import { workflowErrorResponse } from "./_helpers"
 
 async function ensureWorkflowPermission(
   auth: AuthenticatedContext,
@@ -45,7 +46,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = workflowCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+    return badRequest(parsed.error.issues[0].message, parsed.error.flatten().fieldErrors)
   }
 
   try {
@@ -60,7 +61,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
     return jsonSuccess({ workflow }, 201)
   } catch (error) {
-    return badRequest(error instanceof Error ? error.message : "Workflow yaratilmadi")
+    const response = workflowErrorResponse(error)
+    if (response) {
+      return response
+    }
+    throw error
   }
 })
 
@@ -77,7 +82,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
   const parsed = workflowUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+    return badRequest(parsed.error.issues[0].message, parsed.error.flatten().fieldErrors)
   }
 
   try {
@@ -88,7 +93,11 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
     return jsonSuccess({ workflow })
   } catch (error) {
-    return badRequest(error instanceof Error ? error.message : "Workflow yangilanmadi")
+    const response = workflowErrorResponse(error)
+    if (response) {
+      return response
+    }
+    throw error
   }
 })
 

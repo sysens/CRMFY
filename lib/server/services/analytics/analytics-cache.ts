@@ -16,8 +16,11 @@ const ANALYTICS_CACHE_SCHEMA = "v1"
 export const ANALYTICS_CACHE_TTL = {
   /** Shu vaqt ichida natija to'g'ridan-to'g'ri qaytariladi (sekund). */
   freshTtl: 60,
-  /** Shu vaqtgacha eski natija qaytarilib, fonda yangilanadi (sekund). */
-  staleTtl: 600,
+  /**
+   * freshTtl bilan teng: eskirgan natija qaytarilmaydi. Xabar, qo'ng'iroq va inbox lidlari kesh
+   * versiyasini oshirmaydi, shuning uchun "Yangilash" aks holda 10 daqiqagacha eski sonlarni ko'rsatardi.
+   */
+  staleTtl: 60,
 } as const
 
 type CacheParam = string | number | boolean | null | undefined

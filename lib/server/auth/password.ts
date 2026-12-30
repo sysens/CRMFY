@@ -52,7 +52,8 @@ export function sessionExpiry(days = 30): Date {
 }
 
 export const PASSWORD_MIN_LENGTH = 12 // Increased from 8 for better security
-export const PASSWORD_MAX_LENGTH = 128
+// bcrypt faqat birinchi 72 baytni o'qiydi: undan uzun parolning qolgan qismi himoya bermaydi
+export const PASSWORD_MAX_BYTES = 72
 
 // Common weak passwords to reject
 const COMMON_PASSWORDS = new Set([
@@ -82,8 +83,8 @@ export function validatePasswordStrength(password: string): {
     errors.push(`Parol kamida ${PASSWORD_MIN_LENGTH} ta belgidan iborat bo'lishi kerak`)
   }
 
-  if (password.length > PASSWORD_MAX_LENGTH) {
-    errors.push(`Parol ${PASSWORD_MAX_LENGTH} ta belgidan oshmasligi kerak`)
+  if (Buffer.byteLength(password) > PASSWORD_MAX_BYTES) {
+    errors.push(`Parol juda uzun: ko'pi bilan ${PASSWORD_MAX_BYTES} ta lotin harfi, raqam yoki belgi`)
   }
 
   // Check for uppercase letter

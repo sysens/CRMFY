@@ -117,6 +117,10 @@ function removeProgramDegree(degrees: ProgramDegreeOption[], degreeId: string): 
   return degrees.filter((item) => item.id !== degreeId)
 }
 
+function quotedName(items: { id: string; name: string }[] | undefined, id: string): string {
+  return `"${items?.find((item) => item.id === id)?.name ?? 'Nomsiz'}"`
+}
+
 export function useUniversities() {
   const { confirmAsync } = useConfirmDialog()
   const [universities, setUniversities] = useState<University[]>([])
@@ -127,6 +131,7 @@ export function useUniversities() {
   const [permissions, setPermissions] = useState<UniversityPermissions>(EMPTY_PERMISSIONS)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const [refreshCount, setRefreshCount] = useState(0)
   const [error, setError] = useState<string | null>(null)
 
   const loadPermissions = useCallback(async () => {
@@ -162,50 +167,43 @@ export function useUniversities() {
     return Array.isArray(data.degrees) ? data.degrees : []
   }, [])
 
-  const hydrate = useCallback(async (options?: { silent?: boolean }) => {
-    if (!options?.silent) {
-      setLoading(true)
-    } else {
-      setRefreshing(true)
-    }
-    setError(null)
+  useEffect(() => {
+    const hydrate = async () => {
+      try {
+        const nextPermissions = await loadPermissions()
+        setPermissions(nextPermissions)
 
-    try {
-      const nextPermissions = await loadPermissions()
-      setPermissions(nextPermissions)
+        if (!nextPermissions.canView) {
+          setUniversities([])
+          setProgramDegrees([])
+          setCustomFieldDefinitions([])
+          setError("Bu bo'limga kirish huquqingiz yo'q.")
+          return
+        }
 
-      if (!nextPermissions.canView) {
+        const [universityList, definitions, degreeOptions] = await Promise.all([
+          loadUniversities(),
+          loadCustomFieldDefinitions(),
+          loadProgramDegrees(),
+        ])
+
+        setUniversities(universityList)
+        setProgramDegrees(degreeOptions)
+        setCustomFieldDefinitions(definitions)
+      } catch (loadError) {
+        const message = getErrorMessage(loadError, "Universitetlarni yuklashda xatolik")
+        setError(message)
         setUniversities([])
         setProgramDegrees([])
         setCustomFieldDefinitions([])
-        setError("Bu bo'limga kirish huquqingiz yo'q.")
-        return
+      } finally {
+        setLoading(false)
+        setRefreshing(false)
       }
-
-      const [universityList, definitions, degreeOptions] = await Promise.all([
-        loadUniversities(),
-        loadCustomFieldDefinitions(),
-        loadProgramDegrees(),
-      ])
-
-      setUniversities(universityList)
-      setProgramDegrees(degreeOptions)
-      setCustomFieldDefinitions(definitions)
-    } catch (loadError) {
-      const message = getErrorMessage(loadError, "Universitetlarni yuklashda xatolik")
-      setError(message)
-      setUniversities([])
-      setProgramDegrees([])
-      setCustomFieldDefinitions([])
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
     }
-  }, [loadCustomFieldDefinitions, loadPermissions, loadProgramDegrees, loadUniversities])
 
-  useEffect(() => {
     void hydrate()
-  }, [hydrate])
+  }, [loadCustomFieldDefinitions, loadPermissions, loadProgramDegrees, loadUniversities, refreshCount])
 
   const refreshUniversityById = useCallback(
     async (universityId: string) => {
@@ -262,7 +260,7 @@ export function useUniversities() {
     async (id: string) => {
       const confirmed = await confirmAsync({
         title: "Universitetni o'chirish",
-        message: "Universitetni o'chirishni xohlaysizmi?",
+        message: `${quotedName(universities, id)} universitetini o'chirishni xohlaysizmi?`,
         confirmLabel: "O'chirish",
         cancelLabel: "Bekor qilish",
         variant: "destructive",
@@ -284,7 +282,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync]
+    [confirmAsync, universities]
   )
 
   const handleAddFaculty = useCallback(
@@ -331,9 +329,10 @@ export function useUniversities() {
 
   const handleDeleteFaculty = useCallback(
     async (universityId: string, facultyId: string) => {
+      const faculties = universities.find((item) => item.id === universityId)?.faculties
       const confirmed = await confirmAsync({
         title: "Fakultetni o'chirish",
-        message: "Fakultetni o'chirishni xohlaysizmi?",
+        message: `${quotedName(faculties, facultyId)} fakultetini o'chirishni xohlaysizmi?`,
         confirmLabel: "O'chirish",
         cancelLabel: "Bekor qilish",
         variant: "destructive",
@@ -357,7 +356,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversityById]
+    [confirmAsync, refreshUniversityById, universities]
   )
 
   const handleCreateProgramGroup = useCallback(
@@ -415,9 +414,10 @@ export function useUniversities() {
       representativeProgramId: string,
       sourceProgramIds: string[]
     ) => {
+      const programs = universities.find((item) => item.id === universityId)?.programs
       const confirmed = await confirmAsync({
         title: "Dasturni o'chirish",
-        message: "Dasturni o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi.",
+        message: `${quotedName(programs, representativeProgramId)} dasturini o'chirishni xohlaysizmi? Bog'langan arizalar bo'lsa o'chirib bo'lmaydi.`,
         confirmLabel: "O'chirish",
         cancelLabel: "Bekor qilish",
         variant: "destructive",
@@ -445,7 +445,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync, refreshUniversityById]
+    [confirmAsync, refreshUniversityById, universities]
   )
 
   const handleCreateProgramDegree = useCallback(
@@ -507,7 +507,7 @@ export function useUniversities() {
     async (id: string) => {
       const confirmed = await confirmAsync({
         title: "Darajani o'chirish",
-        message: "Darajani o'chirishni xohlaysizmi?",
+        message: `${quotedName(programDegrees, id)} darajasini o'chirishni xohlaysizmi?`,
         confirmLabel: "O'chirish",
         cancelLabel: "Bekor qilish",
         variant: "destructive",
@@ -531,7 +531,7 @@ export function useUniversities() {
         return false
       }
     },
-    [confirmAsync]
+    [confirmAsync, programDegrees]
   )
 
   return {
@@ -542,7 +542,11 @@ export function useUniversities() {
     loading,
     refreshing,
     error,
-    refresh: () => hydrate({ silent: true }),
+    refresh: () => {
+      setRefreshing(true)
+      setError(null)
+      setRefreshCount((count) => count + 1)
+    },
     refreshUniversityById,
     handleCreate,
     handleUpdate,

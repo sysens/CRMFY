@@ -1,7 +1,8 @@
-import type { InputJsonValue } from "@prisma/client/runtime/library"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "../db"
 import { recordTimelineEvent } from "../events"
 import type { JsonObject } from "@/lib/shared/json"
+import { upsertAutomationDetails } from "./automation-runtime-store"
 import type { AutomationContext } from "./types"
 import type {
   CreatePaymentLinkActionConfig,
@@ -14,6 +15,7 @@ import {
   createPaymentResourceRecord,
   loadDealPaymentContext,
   renderPaymentDescription,
+  resolveCurrency,
   toJsonObject,
 } from "./payment-runtime"
 
@@ -38,6 +40,16 @@ export async function handleCreatePaymentLinkAction(
     workspaceId: ctx.workspaceId,
     deal,
     config,
+  })
+
+  // Keyingi robotlar (SMS, xabar) havolani {{runtime.paymentLink}} orqali mijozga yuboradi.
+  await upsertAutomationDetails({
+    workspaceId: ctx.workspaceId,
+    entityType: "automation_runtime",
+    entityId: deal.id,
+    detailsType: "payment_link",
+    values: { paymentLink: publicUrl },
+    updatedByUserId: deal.ownerId,
   })
 
   await recordTimelineEvent({
@@ -66,7 +78,7 @@ export async function handleProcessAutoPaymentAction(
   const failureReason = hasPaymentMethod ? "provider_runtime_not_configured" : "payment_method_missing"
   const details = await loadDealPaymentContext(ctx.workspaceId, deal)
   const amountCents = config.amountCents > 0 ? config.amountCents : details?.valueCents ?? 0
-  const currency = config.currency || details?.currency || "USD"
+  const currency = resolveCurrency(config, details)
   const payment = await prisma.crmPayment.create({
     data: {
       workspaceId: ctx.workspaceId,

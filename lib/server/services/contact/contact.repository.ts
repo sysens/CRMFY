@@ -12,8 +12,10 @@
  */
 
 import { Prisma } from "@prisma/client"
-import type { InputJsonValue } from "@prisma/client/runtime/library"
-import { CustomFieldEntityType, type Provider } from "@/lib/shared/prisma-enums"
+import type { InputJsonValue } from "@prisma/client/runtime/client"
+import { phoneLookupCandidates } from "@/lib/shared/phone"
+import { CustomFieldEntityType, TimelineEntityType, type Provider } from "@/lib/shared/prisma-enums"
+import { buildContactSearchWhere } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import {
   ContactIdentityInput,
@@ -27,7 +29,6 @@ type ContactExportRow,
 } from "./contact.types"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
-const INSENSITIVE_MODE = "insensitive" as const
 type ContactIdentityLookupFilter =
   | { provider: Provider; externalId: string }
   | { provider: Provider; username: string }
@@ -100,13 +101,7 @@ export async function findContacts(
   const where = {
     workspaceId,
     deletedAt: null,
-    ...(q && {
-      OR: [
-        { name: { contains: q, mode: INSENSITIVE_MODE } },
-        { email: { contains: q, mode: INSENSITIVE_MODE } },
-        { phone: { contains: q } },
-      ],
-    }),
+    ...(q && buildContactSearchWhere(q)),
     ...(ownerId && { ownerId }),
     ...(!canViewAll && userId && { ownerId: userId }),
     ...(leadSourceId && { leadSourceId }),
@@ -186,17 +181,6 @@ export async function findCustomFieldValues(
       },
     },
   })) as ContactCustomFieldValueRow[]
-}
-
-export async function findContactById(id: string, workspaceId: string, db: DbClient = prisma) {
-  return db.contact.findFirst({
-    where: { id, workspaceId, deletedAt: null },
-    include: {
-      owner: { select: { id: true, name: true, email: true } },
-      leadSource: { select: { id: true, name: true } },
-      identities: true,
-    },
-  })
 }
 
 export async function findContactByEmail(
@@ -371,6 +355,52 @@ export async function softDeleteContact(id: string, workspaceId: string, db: DbC
   })
 }
 
+/**
+ * Savatchadagi mijoz yana yozsa, kontakti ro'yxatga qaytadi. Telefoni yoki emaili shu orada boshqa faol
+ * kontaktga o'tgan bo'lsa (ular faol kontaktlar orasida yagona), kanal identity'si o'sha kontaktga ulanadi.
+ *
+ * @returns suhbat bog'lanishi kerak bo'lgan kontakt ID'si
+ */
+export async function restoreContactOnInbound(
+  input: { workspaceId: string; contactId: string; provider: Provider },
+  db: DbClient = prisma,
+): Promise<string> {
+  const { workspaceId, contactId, provider } = input
+  const contact = await db.contact.findUnique({
+    where: { id: contactId, workspaceId },
+    select: { phone: true, email: true, deletedAt: true },
+  })
+  if (!contact?.deletedAt) return contactId
+
+  const liveContact =
+    (await findContactByPhoneCandidates(workspaceId, phoneLookupCandidates(contact.phone), undefined, db)) ??
+    (contact.email ? await findContactByEmail(workspaceId, contact.email, undefined, db) : null)
+  if (liveContact) {
+    await db.contactIdentity.updateMany({
+      where: { workspaceId, contactId, provider },
+      data: { contactId: liveContact.id },
+    })
+    return liveContact.id
+  }
+
+  const restored = await db.contact.updateMany({
+    where: { id: contactId, workspaceId, deletedAt: { not: null } },
+    data: { deletedAt: null },
+  })
+  if (restored.count > 0) {
+    await db.timelineEvent.create({
+      data: {
+        workspaceId,
+        entityType: TimelineEntityType.contact,
+        entityId: contactId,
+        type: "contact.restored",
+        payloadJson: { provider },
+      },
+    })
+  }
+  return contactId
+}
+
 export async function archiveContact(id: string, workspaceId: string, db: DbClient = prisma) {
   return db.contact.update({
     where: { id, workspaceId },
@@ -458,11 +488,7 @@ export async function searchContacts(workspaceId: string, query: string, limit =
     where: {
       workspaceId,
       deletedAt: null,
-      OR: [
-        { name: { contains: query, mode: "insensitive" } },
-        { email: { contains: query, mode: "insensitive" } },
-        { phone: { contains: query } },
-      ],
+      ...buildContactSearchWhere(query),
     },
     select: {
       id: true,
@@ -510,13 +536,7 @@ export async function findContactsWithMetadata(
   const where = {
     workspaceId,
     deletedAt: null,
-    ...(q && {
-      OR: [
-        { name: { contains: q, mode: INSENSITIVE_MODE } },
-        { email: { contains: q, mode: INSENSITIVE_MODE } },
-        { phone: { contains: q } },
-      ],
-    }),
+    ...(q && buildContactSearchWhere(q)),
     ...(ownerId && { ownerId }),
     ...(leadSourceId && { leadSourceId }),
     ...(!includeArchived && { archivedAt: null }),

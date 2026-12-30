@@ -15,6 +15,7 @@ import { captureError } from "@/lib/server/monitoring"
 import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/webhook-security"
 import { normalizeUtelDomain } from "@/lib/server/utel/payload"
 import { processUtelWebhook, resolveUtelAccountBySecret } from "@/lib/server/utel/webhook-handler"
+import { enqueueUtelWebhookRetry } from "@/lib/server/utel/webhook-retry"
 import type { UtelWebhookPayload } from "@/lib/server/utel/types"
 
 const UTEL_WEBHOOK_MAX_BODY_BYTES = 64 * 1024
@@ -101,6 +102,7 @@ export async function POST(
         apiBaseUrl: account.apiBaseUrl,
         accessTokenEncrypted: account.accessTokenEncrypted,
         defaultOwnerUserId: account.defaultOwnerUserId,
+        defaultExtension: account.defaultExtension,
       },
       payload: rawPayload,
     })
@@ -116,8 +118,13 @@ export async function POST(
       { err: error, workspaceId: account.workspaceId, eventName: rawPayload.data?.name },
       "[utel] webhook processing failed",
     )
-    // Return 200 to prevent Utel from retrying — we logged the error for debugging
-    return NextResponse.json({ ok: true, error: "internal_error" })
+    try {
+      await enqueueUtelWebhookRetry({ accountId: account.id, payload: rawPayload })
+      return NextResponse.json({ ok: true, queued: true })
+    } catch {
+      // Event saqlanmadi ham, navbatga ham tushmadi: 2xx qaytarilsa Utel uni yetkazilgan deb hisoblaydi.
+      return NextResponse.json({ error: "internal_error" }, { status: 500 })
+    }
   }
 }
 

@@ -1,6 +1,23 @@
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { PrismaPg } from '@prisma/adapter-pg'
 import { PrismaClient } from '@prisma/client'
-import { logger } from './utils/logger'
+import { config as loadDotenv } from 'dotenv'
 
+// Imports run before server.ts code, and the Prisma client no longer reads .env by itself.
+function loadEnvironment(): void {
+  const candidates = [
+    resolve(process.cwd(), '.env'),
+    resolve(process.cwd(), '..', '.env'),
+  ]
+
+  for (const envPath of candidates) {
+    if (!existsSync(envPath)) continue
+    loadDotenv({ path: envPath, override: false })
+  }
+}
+
+loadEnvironment()
 process.env.CRMFY_SERVICE_NAME = process.env.CRMFY_SERVICE_NAME || 'telegram'
 
 function readPositiveIntegerEnv(name: string, fallback: number): number {
@@ -10,48 +27,56 @@ function readPositiveIntegerEnv(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
 }
 
-function buildTelegramDatabaseUrl(): string | undefined {
-  const baseUrl = process.env.DATABASE_URL
-  if (!baseUrl) return undefined
+// This service is built alone, so the rules of lib/server/db/adapter.ts are repeated here.
+function createDatabaseAdapter(databaseUrl: string): PrismaPg {
+  const url = new URL(databaseUrl)
 
-  const url = new URL(baseUrl)
-  url.searchParams.set(
-    'connection_limit',
-    String(readPositiveIntegerEnv('DATABASE_CONNECTION_LIMIT', 3))
-  )
-  url.searchParams.set(
-    'pool_timeout',
-    String(readPositiveIntegerEnv('DATABASE_POOL_TIMEOUT_SECONDS', 10))
-  )
-  url.searchParams.set(
-    'connect_timeout',
-    String(readPositiveIntegerEnv('DATABASE_CONNECT_TIMEOUT_SECONDS', 10))
-  )
-
-  if (url.hostname.toLowerCase().includes('-pooler.')) {
-    url.searchParams.set('pgbouncer', 'true')
-    url.searchParams.set('statement_cache_size', '0')
+  if (!url.searchParams.has('sslmode')) {
+    const isLocalHost = /^([^.]+|127\.0\.0\.1|.+\.(local|internal))$/i.test(url.hostname)
+    const sslMode = process.env.DATABASE_SSLMODE?.trim() || (isLocalHost ? undefined : 'require')
+    if (sslMode) url.searchParams.set('sslmode', sslMode)
   }
 
-  return url.toString()
+  // pg reads require/prefer as verify-full; in Prisma they accept any certificate unless sslaccept=strict.
+  if (
+    ['require', 'prefer'].includes(url.searchParams.get('sslmode') ?? '') &&
+    url.searchParams.get('sslaccept') !== 'strict'
+  ) {
+    url.searchParams.set('uselibpqcompat', 'true')
+  }
+
+  return new PrismaPg({
+    connectionString: url.toString(),
+    max: readPositiveIntegerEnv('DATABASE_CONNECTION_LIMIT', 3),
+    connectionTimeoutMillis:
+      Math.max(
+        readPositiveIntegerEnv('DATABASE_POOL_TIMEOUT_SECONDS', 10),
+        readPositiveIntegerEnv('DATABASE_CONNECT_TIMEOUT_SECONDS', 10)
+      ) * 1000,
+    idleTimeoutMillis: 300_000,
+    allowExitOnIdle: true,
+  })
+}
+
+// A failed check throws: utils/crash-handler.ts reports it and ends the process.
+if (!process.env.DATABASE_URL) {
+  throw new Error('DATABASE_URL not set in environment variables')
 }
 
 export const prisma = new PrismaClient({
-  datasourceUrl: buildTelegramDatabaseUrl(),
+  adapter: createDatabaseAdapter(process.env.DATABASE_URL),
 })
 
 const API_ID_STR = process.env.TELEGRAM_API_ID
 const API_HASH_ENV = process.env.TELEGRAM_API_HASH
 
 if (!API_ID_STR || !API_HASH_ENV) {
-  logger.error('TELEGRAM_API_ID or TELEGRAM_API_HASH not set in environment variables')
-  process.exit(1)
+  throw new Error('TELEGRAM_API_ID or TELEGRAM_API_HASH not set in environment variables')
 }
 
 const parsedApiId = parseInt(API_ID_STR, 10)
 if (isNaN(parsedApiId)) {
-  logger.error(`Invalid TELEGRAM_API_ID: ${API_ID_STR}`)
-  process.exit(1)
+  throw new Error(`Invalid TELEGRAM_API_ID: ${API_ID_STR}`)
 }
 
 export const API_ID = parsedApiId

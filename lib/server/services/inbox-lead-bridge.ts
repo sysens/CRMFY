@@ -14,20 +14,29 @@ import type { Prisma } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import { emitEvent } from "@/lib/server/events"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
+import { getWorkspaceLeadStageFilterIds } from "@/lib/server/lead-stages"
 import { logger } from "@/lib/server/logger"
-import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
+import { Provider, StageType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import {
   distributeUnassignedLead,
   requeueLeadForDistribution,
 } from "@/lib/server/services/lead-distribution.service"
 
-const OPEN_LEAD_STATUSES = ["UNASSIGNED", "NEW", "CONTACTED"]
-
 type OpenLeadForBridge = {
   id: string
   status: string
   ownerId: string | null
+}
+
+type ClosedLeadStatuses = { converted: string[]; lost: string[] }
+
+type ExistingInboxRecord = {
+  leadId: string | null
+  /** Konvertatsiya qilingan lid yoki ochiq bitimda null: ularning egasi va suhbati o'zgarmaydi. */
+  openLead: OpenLeadForBridge | null
+  linkConversation: boolean
+  skipped: "deal_exists" | "lead_exists" | "blocked"
 }
 
 interface EnsureLeadParams {
@@ -43,7 +52,26 @@ interface EnsureLeadParams {
 export interface EnsureLeadResult {
   leadId: string | null
   created: boolean
-  skipped: "per_user_mode" | "lead_exists" | null
+  skipped: "per_user_mode" | "deal_exists" | "lead_exists" | "blocked" | null
+}
+
+/** Voronka ustunlari ixtiyoriy ID'ga ega, shuning uchun ochiq emas, yopiq statuslar aniqlanadi. */
+export async function getClosedLeadStatuses(workspaceId: string): Promise<ClosedLeadStatuses> {
+  const closedStages = await prisma.stage.findMany({
+    where: {
+      workspaceId,
+      stageType: { in: [StageType.won, StageType.lost] },
+      pipeline: { entityType: "leads" },
+    },
+    select: { id: true, stageType: true },
+  })
+  const stageIdsOf = (stageType: StageType) =>
+    closedStages.filter((stage) => stage.stageType === stageType).map((stage) => stage.id)
+
+  return {
+    converted: [...getWorkspaceLeadStageFilterIds(workspaceId, "CONVERTED"), ...stageIdsOf(StageType.won)],
+    lost: [...getWorkspaceLeadStageFilterIds(workspaceId, "JUNK"), ...stageIdsOf(StageType.lost)],
+  }
 }
 
 async function reconcileExistingOpenLead(params: {
@@ -94,42 +122,60 @@ async function reconcileExistingOpenLead(params: {
   })
 }
 
-async function findOpenLeadForConversation(
+async function findExistingRecordForConversation(
   client: Pick<Prisma.TransactionClient, "conversation" | "lead">,
-  params: EnsureLeadParams
-): Promise<{ lead: OpenLeadForBridge; linkConversation: boolean } | null> {
+  params: EnsureLeadParams,
+  closed: ClosedLeadStatuses
+): Promise<ExistingInboxRecord | null> {
   const conversation = await client.conversation.findUnique({
     where: { id: params.conversationId },
-    select: { leadId: true },
+    select: { leadId: true, blockedAt: true, deal: { select: { status: true, deletedAt: true } } },
   })
 
-  if (conversation?.leadId) {
-    const existingLead = await client.lead.findFirst({
-      where: {
-        id: conversation.leadId,
-        workspaceId: params.workspaceId,
-        deletedAt: null,
-        status: { in: OPEN_LEAD_STATUSES },
-      },
-      select: { id: true, status: true, ownerId: true },
-    })
-    if (existingLead) {
-      return { lead: existingLead, linkConversation: false }
-    }
+  // Bloklangan mijozning xabari saqlanadi, lekin undan lid ochilmaydi va lid qayta tarqatilmaydi.
+  if (conversation?.blockedAt) {
+    return { leadId: conversation.leadId, openLead: null, linkConversation: false, skipped: "blocked" }
   }
 
-  const openLeadForContact = await client.lead.findFirst({
-    where: {
-      workspaceId: params.workspaceId,
-      contactId: params.contactId,
-      deletedAt: null,
-      status: { in: OPEN_LEAD_STATUSES },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { id: true, status: true, ownerId: true },
-  })
+  if (conversation?.deal && !conversation.deal.deletedAt && conversation.deal.status === "open") {
+    return { leadId: conversation.leadId, openLead: null, linkConversation: false, skipped: "deal_exists" }
+  }
 
-  return openLeadForContact ? { lead: openLeadForContact, linkConversation: true } : null
+  const select = { id: true, status: true, ownerId: true }
+  const openLeads: Prisma.LeadWhereInput = {
+    workspaceId: params.workspaceId,
+    deletedAt: null,
+    status: { notIn: [...closed.converted, ...closed.lost] },
+  }
+  // Egasi ishdan ketgan konvertatsiya lidi mijozni hech kimga ko'rsatmaydi — u holda yangi lid tarqatiladi.
+  const convertedLeads: Prisma.LeadWhereInput = {
+    workspaceId: params.workspaceId,
+    deletedAt: null,
+    status: { in: closed.converted },
+    owner: { memberships: { some: { workspaceId: params.workspaceId } } },
+  }
+
+  const linkedLead = conversation?.leadId
+    ? await client.lead.findFirst({
+        where: { id: conversation.leadId, OR: [openLeads, convertedLeads] },
+        select,
+      })
+    : null
+  const orderBy = { createdAt: "desc" as const }
+  const lead =
+    linkedLead ??
+    (await client.lead.findFirst({ where: { ...openLeads, contactId: params.contactId }, orderBy, select })) ??
+    (await client.lead.findFirst({ where: { ...convertedLeads, contactId: params.contactId }, orderBy, select }))
+  if (!lead) {
+    return null
+  }
+
+  return {
+    leadId: lead.id,
+    openLead: closed.converted.includes(lead.status) ? null : lead,
+    linkConversation: !linkedLead,
+    skipped: "lead_exists",
+  }
 }
 
 /**
@@ -147,17 +193,20 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
       return { leadId: null, created: false, skipped: "per_user_mode" }
     }
 
-    // Fast path (no lock): conversation/contact already has an open lead.
-    const existing = await findOpenLeadForConversation(prisma, params)
+    // Fast path (no lock): conversation/contact already has a lead or an open deal.
+    const closedStatuses = await getClosedLeadStatuses(params.workspaceId)
+    const existing = await findExistingRecordForConversation(prisma, params, closedStatuses)
     if (existing) {
       if (existing.linkConversation) {
         await prisma.conversation.update({
           where: { id: params.conversationId },
-          data: { leadId: existing.lead.id },
+          data: { leadId: existing.leadId },
         })
       }
-      await reconcileExistingOpenLead({ workspaceId: params.workspaceId, lead: existing.lead })
-      return { leadId: existing.lead.id, created: false, skipped: "lead_exists" }
+      if (existing.openLead) {
+        await reconcileExistingOpenLead({ workspaceId: params.workspaceId, lead: existing.openLead })
+      }
+      return { leadId: existing.leadId, created: false, skipped: existing.skipped }
     }
 
     // Lead source'ni topamiz/yaratamiz
@@ -183,15 +232,15 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
       const lockKey = `${params.workspaceId}|inbox-lead|${params.contactId}`
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`
 
-      const concurrent = await findOpenLeadForConversation(tx, params)
+      const concurrent = await findExistingRecordForConversation(tx, params, closedStatuses)
       if (concurrent) {
         if (concurrent.linkConversation) {
           await tx.conversation.update({
             where: { id: params.conversationId },
-            data: { leadId: concurrent.lead.id },
+            data: { leadId: concurrent.leadId },
           })
         }
-        return { created: false as const, lead: concurrent.lead }
+        return { created: false as const, existing: concurrent }
       }
 
       const createdLead = await tx.lead.create({
@@ -200,6 +249,8 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
           contactId: params.contactId,
           ownerId: null,
           title,
+          phone: contact?.phone,
+          email: contact?.email,
           status: "UNASSIGNED",
           leadSourceId: leadSource.id,
         },
@@ -215,8 +266,10 @@ export async function ensureLeadForConversation(params: EnsureLeadParams): Promi
     })
 
     if (!outcome.created) {
-      await reconcileExistingOpenLead({ workspaceId: params.workspaceId, lead: outcome.lead })
-      return { leadId: outcome.lead.id, created: false, skipped: "lead_exists" }
+      if (outcome.existing.openLead) {
+        await reconcileExistingOpenLead({ workspaceId: params.workspaceId, lead: outcome.existing.openLead })
+      }
+      return { leadId: outcome.existing.leadId, created: false, skipped: outcome.existing.skipped }
     }
 
     const lead = outcome.lead

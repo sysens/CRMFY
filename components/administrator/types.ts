@@ -1,17 +1,17 @@
+export interface WorkspaceSummary {
+  id: string
+  name: string
+  isPaid: boolean
+  trialEndsAt: string | null
+}
+
 export interface User {
   id: string
   email: string
   name: string | null
   isAdmin: boolean
   createdAt: string
-  memberships: {
-    workspace: {
-      id: string
-      name: string
-      isPaid: boolean
-      trialEndsAt: string | null
-    }
-  }[]
+  memberships: { workspace: WorkspaceSummary }[]
 }
 
 export interface CreationResult {

@@ -3,7 +3,6 @@ import { prisma } from '@/lib/server/db'
 import {
   findContacts,
   findCustomFieldValues,
-  findContactById,
   findContactByEmail,
   findContactByPhone,
   createContact,
@@ -113,6 +112,7 @@ describe('Contact Repository', () => {
             { name: { contains: 'john', mode: 'insensitive' } },
             { email: { contains: 'john', mode: 'insensitive' } },
             { phone: { contains: 'john' } },
+            { identities: { some: expect.any(Object) } },
           ],
         }),
         select: expect.any(Object),
@@ -248,38 +248,6 @@ describe('Contact Repository', () => {
       })
 
       expect(result).toEqual([])
-    })
-  })
-
-  describe('findContactById', () => {
-    it('should find contact by ID and workspace', async () => {
-      const mockContact = {
-        id: 'contact-1',
-        name: 'John Doe',
-        workspaceId: 'ws-1',
-        owner: { id: 'user-1', name: 'Owner' },
-        leadSource: { id: 'ls-1', name: 'Website' },
-        identities: [],
-      }
-
-      mockPrismaContactFindFirst.mockResolvedValue(mockContact)
-
-      const result = await findContactById('contact-1', 'ws-1')
-
-      expect(prisma.contact.findFirst).toHaveBeenCalledWith({
-        where: { id: 'contact-1', workspaceId: 'ws-1', deletedAt: null },
-        include: expect.any(Object),
-      })
-
-      expect(result).toEqual(mockContact)
-    })
-
-    it('should return null for non-existent contact', async () => {
-      mockPrismaContactFindFirst.mockResolvedValue(null)
-
-      const result = await findContactById('non-existent', 'ws-1')
-
-      expect(result).toBeNull()
     })
   })
 
@@ -458,10 +426,10 @@ describe('Contact Service Helpers', () => {
   })
 
   describe('formatName', () => {
-    it('should capitalize each word in name', () => {
+    it('should capitalize only words typed in lowercase', () => {
       expect(formatName('john doe')).toBe('John Doe')
-      expect(formatName('MARY SMITH')).toBe('Mary Smith')
-      expect(formatName('jAnE dOe')).toBe('Jane Doe')
+      expect(formatName('Abdul-Aziz McDonald')).toBe('Abdul-Aziz McDonald')
+      expect(formatName('OOO TEXNO servis')).toBe('OOO TEXNO Servis')
     })
 
     it('should handle single names', () => {

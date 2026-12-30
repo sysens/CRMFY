@@ -1,10 +1,14 @@
 "use client"
 
+import { useId, useState } from "react"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { parseMoneyInputToCents } from "@/lib/currency"
+import { cn } from "@/lib/utils"
+import { centsToValue } from "../utils/formatters"
 import type { AutomationConfigRecord, AutomationConfigValue } from "./types"
 
 export type SetConfig = (key: string, value: AutomationConfigValue) => void
@@ -14,33 +18,129 @@ export function readString(config: AutomationConfigRecord, key: string): string 
   return typeof value === "string" || typeof value === "number" || typeof value === "boolean" ? String(value) : ""
 }
 
-function readBoolean(config: AutomationConfigRecord, key: string): boolean {
-  return config[key] === true
+function readBoolean(config: AutomationConfigRecord, key: string, fallback: boolean): boolean {
+  const value = config[key]
+  return typeof value === "boolean" ? value : fallback
 }
 
-function readStringArray(config: AutomationConfigRecord, key: string): string[] {
+export function readStringArray(config: AutomationConfigRecord, key: string): string[] {
   const value = config[key]
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
 }
 
-function parseCsv(value: string): string[] {
-  return value.split(",").map((item) => item.trim()).filter(Boolean)
+/** Bo‘sh maydon 0 ga aylanmasin: "" saqlashda tashlab yuboriladi (api.ts) */
+export function parseNumberInput(value: string): number | "" {
+  return value === "" ? "" : Number(value)
 }
 
-export function TextField({ label, field, config, setConfig }: { label: string; field: string; config: AutomationConfigRecord; setConfig: SetConfig }) {
+/** Xom matn shu yerda turadi: ro‘yxatdan qayta yig‘ilsa, yozilgan vergul darhol yo‘qolib qoladi */
+export function CommaListInput({
+  id,
+  onChange,
+  placeholder,
+  value,
+}: {
+  id?: string
+  onChange: (items: string[]) => void
+  placeholder?: string
+  value: string[]
+}) {
+  const [text, setText] = useState(() => value.join(", "))
+  return (
+    <Input
+      id={id}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value)
+        onChange(event.target.value.split(",").map((item) => item.trim()).filter(Boolean))
+      }}
+      placeholder={placeholder}
+    />
+  )
+}
+
+/** Summa butun birlikda yoziladi, sozlamada esa tiyinda saqlanadi */
+export function MoneyField({ label, field, config, setConfig }: { label: string; field: string; config: AutomationConfigRecord; setConfig: SetConfig }) {
+  const id = useId()
+  const cents = readString(config, field)
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
-      <Input value={readString(config, field)} onChange={(event) => setConfig(field, event.target.value)} />
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="number"
+        min={0}
+        step="any"
+        value={cents === "" ? "" : centsToValue(Number(cents))}
+        onChange={(event) => {
+          const next = event.target.value === "" ? "" : parseMoneyInputToCents(event.target.value)
+          if (next !== null) setConfig(field, next)
+        }}
+      />
     </div>
   )
 }
 
-export function NumberField({ label, field, config, setConfig }: { label: string; field: string; config: AutomationConfigRecord; setConfig: SetConfig }) {
+/** Har qatordagi "nomi=narx": ekranda butun birlikda, sozlamada tiyinda. Tokenli qatorga tegilmaydi. */
+function mapLinePrices(text: string, convert: (amount: string) => number | null): string {
+  return text.replace(/^([^=\n]+=[ \t]*)(\d[\d\s.,]*?)(?=[^\d\n]*$)/gm, (line, name: string, amount: string) => {
+    const price = convert(amount)
+    return price === null ? line : `${name}${price}`
+  })
+}
+
+/** Xom matn CommaListInput dagidek shu yerda turadi */
+export function PricedLinesField({ label, field, config, setConfig, placeholder }: { label: string; field: string; config: AutomationConfigRecord; setConfig: SetConfig; placeholder?: string }) {
+  const id = useId()
+  const [text, setText] = useState(() => mapLinePrices(readString(config, field), (amount) => centsToValue(Number(amount.replace(/\D/g, "")))))
+  return (
+    <div className="space-y-2 md:col-span-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        id={id}
+        value={text}
+        onChange={(event) => {
+          setText(event.target.value)
+          // Bu yerda nuqta ham minglik ajratgich: "1.500.000"
+          setConfig(field, mapLinePrices(event.target.value, (amount) => parseMoneyInputToCents(amount.replace(/\.(?=\d{3}(?!\d))/g, ""))))
+        }}
+        placeholder={placeholder}
+      />
+    </div>
+  )
+}
+
+interface ConfigFieldProps {
+  label: string
+  field: string
+  config: AutomationConfigRecord
+  setConfig: SetConfig
+  placeholder?: string
+}
+
+export function TextField({ label, field, config, setConfig, placeholder }: ConfigFieldProps) {
+  const id = useId()
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
-      <Input type="number" value={readString(config, field)} onChange={(event) => setConfig(field, Number(event.target.value || 0))} />
+      <Label htmlFor={id}>{label}</Label>
+      <Input id={id} value={readString(config, field)} onChange={(event) => setConfig(field, event.target.value)} placeholder={placeholder} />
+    </div>
+  )
+}
+
+export function NumberField({ label, field, config, setConfig, placeholder, min }: ConfigFieldProps & { min?: number }) {
+  const id = useId()
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        type="number"
+        min={min}
+        value={readString(config, field)}
+        onChange={(event) => setConfig(field, parseNumberInput(event.target.value))}
+        placeholder={placeholder}
+      />
     </div>
   )
 }
@@ -51,18 +151,18 @@ export function SelectField({
   config,
   setConfig,
   options,
-}: {
-  label: string
-  field: string
-  config: AutomationConfigRecord
-  setConfig: SetConfig
-  options: Array<[string, string]>
+  fallback = options[0]?.[0],
+}: Omit<ConfigFieldProps, "placeholder"> & {
+  options: ReadonlyArray<readonly [string, string]>
+  /** Sozlama hali saqlanmagan bo‘lsa, serverdagi standart qiymat */
+  fallback?: string
 }) {
+  const id = useId()
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
-      <Select value={readString(config, field) || options[0]?.[0]} onValueChange={(value) => setConfig(field, value)}>
-        <SelectTrigger><SelectValue /></SelectTrigger>
+      <Label htmlFor={id}>{label}</Label>
+      <Select value={readString(config, field) || fallback} onValueChange={(value) => setConfig(field, value)}>
+        <SelectTrigger id={id}><SelectValue /></SelectTrigger>
         <SelectContent>
           {options.map(([value, title]) => <SelectItem key={value} value={value}>{title}</SelectItem>)}
         </SelectContent>
@@ -71,12 +171,28 @@ export function SelectField({
   )
 }
 
-export function ValuesText({ label, config, setConfig }: { label: string; config: AutomationConfigRecord; setConfig: SetConfig }) {
-  const field = config.fieldsText !== undefined ? "fieldsText" : "valuesText"
+export function TextAreaField({ label, field, config, setConfig, placeholder, maxLength }: ConfigFieldProps & { maxLength?: number }) {
+  const id = useId()
   return (
     <div className="space-y-2 md:col-span-2">
-      <Label>{label}</Label>
-      <Textarea value={readString(config, field)} onChange={(event) => setConfig(field, event.target.value)} />
+      <Label htmlFor={id}>{label}</Label>
+      <Textarea
+        id={id}
+        value={readString(config, field)}
+        maxLength={maxLength}
+        onChange={(event) => setConfig(field, event.target.value)}
+        placeholder={placeholder}
+      />
+    </div>
+  )
+}
+
+export function CommaListField({ label, field, config, setConfig, placeholder }: ConfigFieldProps) {
+  const id = useId()
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <CommaListInput id={id} value={readStringArray(config, field)} onChange={(items) => setConfig(field, items)} placeholder={placeholder} />
     </div>
   )
 }
@@ -84,17 +200,31 @@ export function ValuesText({ label, config, setConfig }: { label: string; config
 export function FieldsCsv({ config, setConfig }: { config: AutomationConfigRecord; setConfig: SetConfig }) {
   return (
     <div className="space-y-2 md:col-span-2">
-      <Label>Olinadigan maydonlar</Label>
-      <Input value={readStringArray(config, "fields").join(", ")} onChange={(event) => setConfig("fields", parseCsv(event.target.value))} placeholder="Bo‘sh bo‘lsa barchasi" />
+      <CommaListField label="Olinadigan maydonlar" field="fields" config={config} setConfig={setConfig} placeholder="Bo‘sh bo‘lsa barchasi" />
+      <p className="text-xs text-neutral-500 dark:text-neutral-400">
+        Keyingi robotlar matnida {"{{runtime.maydon}}"} ko‘rinishida ishlatiladi, masalan {"{{runtime.phone}}"}.
+      </p>
     </div>
   )
 }
 
-export function BooleanSwitch({ label, field, config, setConfig }: { label: string; field: string; config: AutomationConfigRecord; setConfig: SetConfig }) {
+export function BooleanSwitch({
+  label,
+  field,
+  config,
+  setConfig,
+  fallback = false,
+  className,
+}: Omit<ConfigFieldProps, "placeholder"> & {
+  /** Sozlama hali saqlanmagan bo‘lsa, serverdagi standart qiymat */
+  fallback?: boolean
+  className?: string
+}) {
+  const id = useId()
   return (
-    <div className="flex items-center gap-2 pt-2">
-      <Switch checked={readBoolean(config, field)} onCheckedChange={(checked) => setConfig(field, checked)} />
-      <span className="text-sm text-neutral-500 dark:text-neutral-400">{label}</span>
+    <div className={cn("flex items-center gap-2 pt-2", className)}>
+      <Switch id={id} checked={readBoolean(config, field, fallback)} onCheckedChange={(checked) => setConfig(field, checked)} />
+      <label htmlFor={id} className="text-sm text-neutral-500 dark:text-neutral-400">{label}</label>
     </div>
   )
 }

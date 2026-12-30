@@ -147,6 +147,7 @@ describe('Sanitize Functions', () => {
     it('keeps non-ASCII letters', () => {
       expect(sanitizeSearchQuery('Олим Şükrü')).toBe('Олим Şükrü')
       expect(sanitizeSearchQuery("Gʻayrat O'g'il")).toBe("Gʻayrat O'g'il")
+      expect(sanitizeSearchQuery("O‘tkir G’ani G`ulom")).toBe("O‘tkir G’ani G`ulom")
     })
   })
 

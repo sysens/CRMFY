@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { leadService } from "@/lib/server/services/lead.service"
 import {
@@ -49,6 +50,15 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
 
   try {
     const created = await leadManagementService.convertLead(auth, id, pipelineId, stageId, ownerId ?? null)
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "deal",
+      entityId: created.id,
+      payload: { convertedFromLeadId: id, pipelineId, stageId },
+      userId: auth.user.id,
+      workspaceId,
+      req,
+    })
 
     return NextResponse.json({ success: true, dealId: created.id })
   } catch (err) {

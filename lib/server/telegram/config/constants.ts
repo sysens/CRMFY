@@ -5,15 +5,15 @@
  * bir joyda to'plangan va dokumentatsiyalangan.
  */
 
+/** Telegram's own service account: it delivers login codes, which must never reach the shared inbox. */
+export const TELEGRAM_SERVICE_USER_ID = '777000'
+
 /**
  * Cache TTL (Time To Live) - seconds
  */
 export const CACHE_TTL = {
   /** User info cache - 5 minutes */
   USER_INFO: 300,
-  
-  /** Chat ID validation cache - 1 hour */
-  CHAT_VALIDATION: 3600,
   
   /** Session validity check - 5 minutes */
   SESSION_CHECK: 300,

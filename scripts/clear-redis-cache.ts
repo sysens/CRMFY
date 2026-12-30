@@ -2,7 +2,12 @@
 import Redis from 'ioredis'
 import * as dotenv from 'dotenv'
 
+import { isCacheKey } from './lib/cache-keys'
+
 dotenv.config()
+
+// Navbatlar va sessiyalar ham shu Redis'da: ularni faqat alohida, ochiq nomlangan bayroq o'chiradi
+const flushEverything = process.argv.includes('--flush-everything')
 
 const redis = new Redis(process.env.REDIS_URL!, {
   maxRetriesPerRequest: 3,
@@ -13,12 +18,18 @@ const redis = new Redis(process.env.REDIS_URL!, {
 })
 
 async function main() {
+  if (flushEverything) {
+    console.warn(
+      'WARNING: --flush-everything deletes ALL Redis keys. Lost for good: unsent and unprocessed messages, ' +
+        'delayed automations and workflow waits, webhook retries. All users are logged out and rate limits are reset.'
+    )
+  }
   if (!process.argv.includes('--yes')) {
     console.error('Refusing to clear Redis cache without --yes flag')
     process.exit(1)
   }
 
-  console.log('🧹 Clearing Redis cache...\n')
+  console.log(flushEverything ? '🧹 Deleting all Redis keys...\n' : '🧹 Clearing Redis cache...\n')
 
   try {
     await redis.connect()
@@ -30,7 +41,7 @@ async function main() {
     do {
       const result = await redis.scan(cursor, 'MATCH', '*', 'COUNT', 500)
       cursor = result[0]
-      const keys = result[1]
+      const keys = flushEverything ? result[1] : result[1].filter(isCacheKey)
 
       if (keys.length > 0) {
         await redis.del(...keys)
@@ -44,7 +55,11 @@ async function main() {
       console.log('Cache is already empty')
     }
 
-    console.log('\n✅ Cache cleared successfully!')
+    console.log(
+      flushEverything
+        ? '\n✅ Redis is empty: queues and sessions were deleted too'
+        : '\n✅ Cache cleared. Queued messages, sessions and rate limits were kept'
+    )
   } catch (err) {
     console.error('❌ Error:', err)
     process.exit(1)

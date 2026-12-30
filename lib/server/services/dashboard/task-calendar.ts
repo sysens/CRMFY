@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/server/db"
-import { zonedTimeToUtc } from "@/lib/server/services/analytics/time-zone"
+import { formatZonedDateTime, zonedTimeToUtc } from "@/lib/server/services/analytics/time-zone"
 import { buildTaskBaseWhere } from "./optimized-stats"
 import type { TaskCalendarStats } from "./types"
 
@@ -51,6 +51,7 @@ export async function fetchTaskCalendarMonth(filters: TaskCalendarFilters): Prom
     tasks: visible.map((task) => ({
       createdAt: task.createdAt.toISOString(),
       dueAt: task.dueAt.toISOString(),
+      dueAtLocal: formatZonedDateTime(task.dueAt, filters.timeZone),
       id: task.id,
       isDone: task.isDone,
       title: task.title?.trim() || "Nomsiz vazifa",

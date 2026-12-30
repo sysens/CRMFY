@@ -2,20 +2,21 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
 import { DeadlineType } from "@/lib/shared/prisma-enums"
 
 const deadlineCreateSchema = z.object({
   type: z.nativeEnum(DeadlineType),
-  title: z.string().min(1).max(200),
+  title: z.string().trim().min(1, "Muddat nomini kiriting").max(200, "Muddat nomi 200 ta belgidan oshmasin"),
   dueDate: z.string().datetime(),
   description: z.string().optional().nullable(),
 })
 
 const deadlineUpdateSchema = z.object({
   type: z.nativeEnum(DeadlineType).optional(),
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().trim().min(1, "Muddat nomini kiriting").max(200, "Muddat nomi 200 ta belgidan oshmasin").optional(),
   dueDate: z.string().datetime().optional(),
   description: z.string().optional().nullable(),
   isCompleted: z.boolean().optional(),
@@ -34,7 +35,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   const deadlines = await auth.db.applicationDeadline.findMany({
     where: { applicationId },
@@ -60,7 +61,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   const deadline = await auth.db.applicationDeadline.create({
     data: {
@@ -71,6 +72,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       dueDate: new Date(parsed.data.dueDate),
       description: parsed.data.description,
     },
+  })
+
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "application",
+    entityId: applicationId,
+    payload: { change: "deadline_created", deadlineId: deadline.id, ...parsed.data },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
   })
 
   return jsonSuccess({ deadline }, 201)
@@ -97,12 +108,12 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   const existing = await auth.db.applicationDeadline.findFirst({
     where: { id: deadlineId, applicationId },
   })
-  if (!existing) return notFound("Deadline not found")
+  if (!existing) return notFound("Muddat topilmadi")
 
   const updateData: Record<string, unknown> = {}
 
@@ -118,10 +129,26 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       updateData.completedAt = null
     }
   }
+  // Muddat ko'chirilsa yoki qayta ochilsa, "muddat yaqinlashdi" eventi yana bir marta chiqishi kerak.
+  const isMoved =
+    parsed.data.dueDate !== undefined && new Date(parsed.data.dueDate).getTime() !== existing.dueDate.getTime()
+  if (isMoved || (parsed.data.isCompleted === false && existing.isCompleted)) {
+    updateData.reminderSent = false
+  }
 
   const deadline = await auth.db.applicationDeadline.update({
     where: { id: deadlineId },
     data: updateData,
+  })
+
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "application",
+    entityId: applicationId,
+    payload: { change: "deadline_updated", deadlineId, ...parsed.data },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
   })
 
   return jsonSuccess({ deadline })
@@ -143,10 +170,24 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
+
+  const existing = await auth.db.applicationDeadline.findFirst({
+    where: { id: deadlineId, applicationId },
+  })
+  if (!existing) return notFound("Muddat topilmadi")
 
   await auth.db.applicationDeadline.delete({
     where: { id: deadlineId },
+  })
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "application",
+    entityId: applicationId,
+    payload: { change: "deadline_deleted", deadlineId, title: existing.title },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
   })
 
   return jsonSuccess({ success: true })

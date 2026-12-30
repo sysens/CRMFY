@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import "@testing-library/jest-dom"
 import type { ReactNode } from "react"
 import { SWRConfig } from "swr"
@@ -59,6 +59,28 @@ describe("analytics widgets", () => {
     expect(screen.queryByText("Qayta urinish")).not.toBeInTheDocument()
   })
 
+  it("shows call durations in clear units and lets the viewer open every employee", async () => {
+    const counts = { total: 7, incoming: 3, outgoing: 3, missed: 1 }
+    const employees = Array.from({ length: 7 }, (_, index) => ({
+      userId: `u-${index}`,
+      userName: `Xodim ${index}`,
+      ...counts,
+      avgDurationSeconds: 0,
+    }))
+    fetchMock.mockResolvedValue(
+      jsonResponse({ summary: { ...counts, avgDurationSeconds: 3900, totalDurationSeconds: 3900 }, employees }, 200)
+    )
+
+    renderWithSWR(<CallAnalytics />)
+
+    expect(await screen.findByText(/1 soat 5 daq/)).toBeInTheDocument()
+    expect(screen.getByText("Butun davr uchun")).toBeInTheDocument()
+    expect(screen.queryByText("Xodim 6")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Yana 2 ta xodim" }))
+    expect(screen.getByText("Xodim 6")).toBeInTheDocument()
+  })
+
   it("formats funnel values in the response currency and shows the other-currency note", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(
@@ -90,6 +112,41 @@ describe("analytics widgets", () => {
 
     expect(await screen.findByText(formatAnalyticsMoney(1500, "EUR", { compact: true }))).toBeInTheDocument()
     expect(screen.getByText("Boshqa valyutadagi bitimlar summaga qo'shilmagan (1 ta)")).toBeInTheDocument()
+    expect(screen.getByText("So'nggi 30 kunda yaratilgan bitimlar")).toBeInTheDocument()
+  })
+
+  it("keeps the pipeline selector when the chosen pipeline is gone and only one is left", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({ funnel: [], pipeline: null, pipelines: [{ id: "p1", name: "Asosiy" }], totalDeals: 0 }, 200)
+    )
+
+    renderWithSWR(<SalesFunnel />)
+
+    expect(await screen.findByText("Voronka ma'lumotlari mavjud emas")).toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Voronka" })).toBeInTheDocument()
+  })
+
+  it("does not present ROI, ROAS and CAC as results when no spend was entered", () => {
+    render(
+      <RoiMetrics
+        currency="USD"
+        metrics={{
+          totalRevenue: 200,
+          totalSpend: 0,
+          totalProfit: 200,
+          overallRoi: 0,
+          roas: 0,
+          cac: 0,
+          ltv: 200,
+          newCustomers: 1,
+          totalLeads: 4,
+          conversionRate: 25,
+        }}
+      />
+    )
+
+    expect(screen.getAllByText("Hisoblanmadi")).toHaveLength(3)
+    expect(screen.queryByText("0.0%")).not.toBeInTheDocument()
   })
 
   it("hides spend-based ROI metrics when spend is not visible", () => {

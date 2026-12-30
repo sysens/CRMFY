@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/server/db"
+import { createNotifications } from "@/lib/server/notifications"
 import { InternalMessageFilters, InternalMessageCreateInput, MentionNotificationData } from "./internal-message.types"
 
 const authorSelect = {
@@ -73,15 +74,10 @@ export async function createMentionNotifications(data: MentionNotificationData) 
       type: "mention",
       title: "Sizni belgilashdi",
       body: `${authorName || 'Foydalanuvchi'} sizni "${entityName || entityType}" ${entityType === 'contact' ? 'kontakti' : 'bitimi'} izohida belgiladi`,
-      link: `/${entityType === 'contact' ? 'contacts' : 'deals'}?id=${entityId}`,
+      link: entityType === 'contact' ? `/contacts/${entityId}` : `/deals?id=${entityId}`,
     }))
 
-  if (notifications.length > 0) {
-    await prisma.notification.createMany({
-      data: notifications,
-      skipDuplicates: true,
-    })
-  }
+  await createNotifications(notifications)
 
   return notifications.length
 }

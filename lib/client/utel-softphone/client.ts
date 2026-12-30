@@ -10,8 +10,10 @@ export function createUtelSoftphoneTabId(): string {
   return `tab-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
 
+export const UTEL_SOFTPHONE_CONFIG_URL = "/api/utel/softphone/config"
+
 export async function readUtelSoftphoneConfig(): Promise<UtelSoftphoneConfig> {
-  const res = await fetch("/api/utel/softphone/config", {
+  const res = await fetch(UTEL_SOFTPHONE_CONFIG_URL, {
     credentials: "include",
     cache: "no-store",
   })
@@ -31,7 +33,7 @@ export function softphoneDisabledMessage(config: UtelSoftphoneConfig): string {
   if (config.enabled) return ""
   switch (config.reason) {
     case "not_operator":
-      return "CRM softphone call center operator rolidagi hodimlar uchun yoqiladi."
+      return "CRM softphone call center operator rolidagi xodimlar uchun yoqiladi."
     case "mapping_not_found":
       return "Sizga CRM softphone yoqilgan UTEL extension biriktirilmagan."
     case "admin_mapping_not_found":

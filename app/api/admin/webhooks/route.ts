@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
@@ -8,6 +9,7 @@ import { CHANNEL_PROVIDER, type ChannelProvider } from "@/lib/constants"
 import {
   isSensitiveKey,
   sanitizeSensitiveJson,
+  SENSITIVE_KEY_PATTERNS,
   type RedactableJsonValue,
 } from "@/lib/shared/redaction"
 
@@ -29,6 +31,11 @@ type WebhookLogWhere = {
     | { externalEventId: { contains: string; mode: "insensitive" } }
     | { message: { contains: string; mode: "insensitive" } }
   >
+}
+
+interface LogKey {
+  id: string
+  createdAt: Date
 }
 
 interface WebhookLogRow {
@@ -128,12 +135,13 @@ function normalizeWebhookStatusFilter(status: string | null): string[] | null {
 
   const normalized = status.trim().toLowerCase()
   switch (normalized) {
+    // Kanallar jurnalga turlicha yozadi: Zernio "received", takroriy hodisalar "deduped", xatolar "error"
     case "success":
     case "processed":
-      return ["processed"]
+      return ["processed", "received", "deduped"]
     case "error":
     case "failed":
-      return ["failed"]
+      return ["failed", "error"]
     default:
       return [status]
   }
@@ -141,6 +149,47 @@ function normalizeWebhookStatusFilter(status: string | null): string[] | null {
 
 function isWebhookProvider(value: string): value is ChannelProvider {
   return WEBHOOK_PROVIDERS.includes(value as ChannelProvider)
+}
+
+/** Forma arizalari: qidiruv ID, forma nomi va yuborilgan qiymatlar (ism, telefon...) bo'yicha ishlaydi. */
+async function findFormSubmissionKeys(
+  workspaceId: string,
+  query: string | undefined,
+  take: number
+): Promise<[number, LogKey[]]> {
+  // Maydon nomlari formaga qarab o'zgaradi, Prisma esa JSON qiymatlaridan faqat aniq yo'l bo'yicha qidiradi.
+  // Javobda yashiriladigan maydonlar (captcha tokeni, parol...) qidiruvda ham qatnashmaydi.
+  const needle = Prisma.sql`lower(${query ?? ""}::text)`
+  const source = Prisma.sql`
+    FROM "WebformSubmission" s
+    JOIN "Webform" w ON w."id" = s."webformId"
+    WHERE s."workspaceId" = ${workspaceId}
+    ${query
+      ? Prisma.sql`AND (
+          strpos(lower(s."id"), ${needle}) > 0
+          OR strpos(lower(w."name"), ${needle}) > 0
+          OR EXISTS (
+            SELECT 1
+            FROM jsonb_each_text(
+              CASE WHEN jsonb_typeof(s."payloadJson") = 'object' THEN s."payloadJson" ELSE '{}'::jsonb END
+            ) AS field
+            WHERE regexp_replace(lower(field.key), '[^a-z0-9]', '', 'g') !~ ${SENSITIVE_KEY_PATTERNS.join("|")}
+              AND strpos(lower(field.value), ${needle}) > 0
+          )
+        )`
+      : Prisma.empty}
+  `
+
+  const [countRows, keys] = await Promise.all([
+    prisma.$queryRaw<Array<{ count: number }>>(Prisma.sql`SELECT COUNT(*)::int AS "count" ${source}`),
+    prisma.$queryRaw<LogKey[]>(Prisma.sql`
+      SELECT s."id", s."createdAt" ${source}
+      ORDER BY s."createdAt" DESC, s."id" DESC
+      LIMIT ${take}
+    `),
+  ])
+
+  return [countRows[0]?.count ?? 0, keys]
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -178,39 +227,45 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     (!providerParam || providerParam === "form" || providerParam === "all") &&
     (!statusValues || statusValues.includes("processed"))
 
-  const [logTotal, rawLogs] = includeWebhookLogs
+  // Ikkala manbadan sahifa oxirigacha bo'lgan yengil kalitlar o'qiladi, birlashtirib saralanadi va
+  // faqat shu sahifaning to'liq yozuvlari yuklanadi — manbalar alohida `skip` qilinsa yozuvlar tushib qoladi.
+  // shortcut: chuqur sahifada offset+limit ta kalit o'qiladi, sekinlashsa kursorli sahifalashga o'tkazing
+  const keyLimit = offset + limit
+
+  const [logTotal, logKeys]: [number, LogKey[]] = includeWebhookLogs
     ? await Promise.all([
         prisma.webhookLog.count({ where }),
         prisma.webhookLog.findMany({
           where,
-          orderBy: { createdAt: "desc" },
-          take: limit,
-          skip: offset,
+          select: { id: true, createdAt: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: keyLimit,
         }),
       ])
-    : [0, [] as WebhookLogRow[]]
+    : [0, []]
 
-  const formWhere = query
-    ? {
-        workspaceId,
-        OR: [
-          { id: { contains: query, mode: "insensitive" as const } },
-          { webform: { name: { contains: query, mode: "insensitive" as const } } },
-        ],
-      }
-    : { workspaceId }
+  const [formTotal, formKeys] = includeFormSubmissions
+    ? await findFormSubmissionKeys(workspaceId, query, keyLimit)
+    : [0, []]
 
-  const [formTotal, formRows] = includeFormSubmissions
-    ? await Promise.all([
-        prisma.webformSubmission.count({ where: formWhere }),
-        prisma.webformSubmission.findMany({
-          where: formWhere,
-          orderBy: { createdAt: "desc" },
-          take: limit,
-          skip: offset,
-        }),
-      ])
-    : [0, [] as Array<never>]
+  const pageKeys = [
+    ...logKeys.map((key) => ({ ...key, isForm: false })),
+    ...formKeys.map((key) => ({ ...key, isForm: true })),
+  ]
+    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+    .slice(offset, offset + limit)
+
+  const logIds = pageKeys.filter((key) => !key.isForm).map((key) => key.id)
+  const formIds = pageKeys.filter((key) => key.isForm).map((key) => key.id)
+
+  const [rawLogs, formRows] = await Promise.all([
+    logIds.length > 0
+      ? prisma.webhookLog.findMany({ where: { id: { in: logIds }, workspaceId } })
+      : [],
+    formIds.length > 0
+      ? prisma.webformSubmission.findMany({ where: { id: { in: formIds }, workspaceId } })
+      : [],
+  ])
 
   const logs = (rawLogs as WebhookLogRow[]).map((log: WebhookLogRow) => ({
     ...log,
@@ -247,9 +302,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     createdAt: row.createdAt,
   }))
 
-  const combined = [...logs, ...formLogs]
-    .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
-    .slice(0, limit)
+  const rowsById = new Map([...logs, ...formLogs].map((row) => [row.id, row]))
+  const combined = pageKeys.flatMap((key) => {
+    const row = rowsById.get(key.isForm ? `webform:${key.id}` : key.id)
+    return row ? [row] : []
+  })
 
   return jsonSuccess({ logs: combined, total: logTotal + formTotal })
 })

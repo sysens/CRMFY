@@ -8,7 +8,6 @@ export const SCRIPT_NODE_TYPES = [
 export type ScriptNodeType = (typeof SCRIPT_NODE_TYPES)[number]
 
 export interface ScriptOptionDraft {
-  id: string
   label: string
   nextNodeId?: string
 }
@@ -50,10 +49,25 @@ export function createDraftId(prefix: string): string {
   return fallbackDraftId(prefix)
 }
 
-export function createEmptyScriptNode(order: number): ScriptNodeDraft {
+/** O'chirilgan qadamga havola qolmaydi: keyingi qadamlar uning oldingisiga ulanadi, variantlar "Tanlanmagan" bo'ladi */
+export function removeScriptNode(nodes: ScriptNodeDraft[], nodeId: string): ScriptNodeDraft[] {
+  // Boshlang'ich qadam o'chsa, uning birinchi davomi boshlanish bo'ladi, qolganlari shunga ulanadi: skript faqat bitta boshlanishdan ochiladi
+  const newParentId =
+    nodes.find((node) => node.id === nodeId)?.parentId ?? nodes.find((node) => node.parentId === nodeId)?.id ?? null
+  return nodes
+    .filter((node) => node.id !== nodeId)
+    .map((node, index) => ({
+      ...node,
+      order: index,
+      parentId: node.parentId !== nodeId ? node.parentId : newParentId === node.id ? null : newParentId,
+      options: node.options.map((option) => (option.nextNodeId === nodeId ? { label: option.label } : option)),
+    }))
+}
+
+export function createEmptyScriptNode(order: number, parentId: string | null = null): ScriptNodeDraft {
   return {
     id: createDraftId("script-node"),
-    parentId: null,
+    parentId,
     type: "question",
     title: "",
     content: "",

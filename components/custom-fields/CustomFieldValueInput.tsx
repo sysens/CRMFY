@@ -37,6 +37,8 @@ export interface CustomFieldValueInputDefinition {
 }
 
 interface CustomFieldValueInputProps {
+  /** Ko'rinib turgan `<label htmlFor>` bilan bog'lash uchun */
+  id?: string
   field: CustomFieldValueInputDefinition
   value: CustomFieldFormValue | undefined
   disabled?: boolean
@@ -44,6 +46,8 @@ interface CustomFieldValueInputProps {
   onChange: (value: CustomFieldFormValue) => void
   onCommit?: (value: CustomFieldFormValue) => void | Promise<void>
 }
+
+const EMPTY_SELECT_VALUE = '__none__'
 
 function getStringValue(value: CustomFieldFormValue | undefined) {
   if (typeof value === 'string') return value
@@ -67,6 +71,7 @@ function getFileValue(value: CustomFieldFormValue | undefined) {
 }
 
 export function CustomFieldValueInput({
+  id,
   field,
   value,
   disabled,
@@ -83,7 +88,11 @@ export function CustomFieldValueInput({
   if (field.type === 'text' || field.type === 'phone' || field.type === 'email') {
     return (
       <Input
-        type={field.type === 'email' ? 'email' : 'text'}
+        id={id}
+        // type="email" emas: eski noto'g'ri qiymat brauzer tekshiruvida butun formani saqlatmay qo'yadi, serverda esa o'zi tekshiriladi
+        type="text"
+        inputMode={field.type === 'phone' ? 'tel' : field.type === 'email' ? 'email' : undefined}
+        aria-label={field.label}
         value={stringValue}
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => void onCommit?.(stringValue)}
@@ -96,7 +105,9 @@ export function CustomFieldValueInput({
   if (field.type === 'number') {
     return (
       <Input
+        id={id}
         type="number"
+        aria-label={field.label}
         value={stringValue}
         onChange={(event) => onChange(event.target.value)}
         onBlur={() => void onCommit?.(stringValue)}
@@ -109,7 +120,9 @@ export function CustomFieldValueInput({
   if (field.type === 'date') {
     return (
       <Input
+        id={id}
         type="date"
+        aria-label={field.label}
         value={stringValue}
         onChange={(event) => {
           const nextValue = event.target.value
@@ -125,6 +138,8 @@ export function CustomFieldValueInput({
     return (
       <label className="flex items-center gap-2 cursor-pointer">
         <Checkbox
+          id={id}
+          aria-label={field.label}
           checked={booleanValue}
           onCheckedChange={(checked) => {
             const nextValue = checked === true
@@ -143,16 +158,20 @@ export function CustomFieldValueInput({
     return (
       <Select
         value={stringValue}
-        onValueChange={(nextValue) => {
+        onValueChange={(selected) => {
+          const nextValue = selected === EMPTY_SELECT_VALUE ? null : selected
           onChange(nextValue)
           void onCommit?.(nextValue)
         }}
         disabled={disabled}
       >
-        <SelectTrigger className="w-full">
+        <SelectTrigger id={id} aria-label={field.label} className="w-full">
           <SelectValue placeholder={placeholder ?? 'Tanlang'} />
         </SelectTrigger>
         <SelectContent className="z-[80]">
+          {!field.required && stringValue ? (
+            <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem>
+          ) : null}
           {(field.optionsJson ?? []).map((option) => (
             <SelectItem key={option} value={option}>
               {option}
@@ -165,13 +184,14 @@ export function CustomFieldValueInput({
 
   if (field.type === 'multi_select') {
     return (
-      <div className="flex flex-wrap gap-2">
+      <div role="group" aria-label={field.label} className="flex flex-wrap gap-2">
         {(field.optionsJson ?? []).map((option) => {
           const isSelected = arrayValue.includes(option)
           return (
             <button
               key={option}
               type="button"
+              aria-pressed={isSelected}
               disabled={disabled}
               onClick={() => {
                 const nextValue = isSelected
@@ -183,7 +203,7 @@ export function CustomFieldValueInput({
               className={cn(
                 'rounded-full border px-3 py-1 text-xs transition-colors',
                 isSelected
-                  ? 'border-orange-500 bg-orange-500 text-white'
+                  ? 'border-primary bg-primary text-white'
                   : 'border-border bg-neutral-200 dark:bg-neutral-800 text-neutral-950 dark:text-neutral-50'
               )}
             >
@@ -205,12 +225,13 @@ export function CustomFieldValueInput({
                 href={fileValue.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="truncate text-sm text-orange-500 hover:underline"
+                className="truncate text-sm text-primary hover:underline"
               >
                 {fileValue.text || fileValue.url.split('/').pop()}
               </a>
               <button
                 type="button"
+                aria-label={`${field.label} faylini olib tashlash`}
                 disabled={disabled}
                 onClick={() => {
                   onChange(null)
@@ -224,7 +245,7 @@ export function CustomFieldValueInput({
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-xs text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-xs text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
                 onClick={() => downloadFile(fileValue.url, fileValue.text)}
               >
                 <Download className="h-3.5 w-3.5" />
@@ -232,7 +253,7 @@ export function CustomFieldValueInput({
               </button>
               <button
                 type="button"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-xs text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:bg-neutral-800"
+                className="inline-flex items-center gap-1 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-2 py-1 text-xs text-neutral-950 dark:text-neutral-50 transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
                 onClick={() => printFile(fileValue.url, fileValue.text)}
               >
                 <Printer className="h-3.5 w-3.5" />
@@ -243,10 +264,12 @@ export function CustomFieldValueInput({
         ) : (
           <div className="relative">
             <input
-              id={`custom-field-file-${field.id}`}
+              id={id ?? `custom-field-file-${field.id}`}
               type="file"
+              aria-label={`${field.label}: fayl yuklash`}
               accept={UPLOAD_FILE_INPUT_ACCEPT}
-              className="hidden"
+              // `hidden` maydonga klaviatura bilan yetib bo'lmaydi
+              className="peer sr-only"
               disabled={disabled || uploading}
               onChange={async (event) => {
                 const file = event.target.files?.[0]
@@ -263,7 +286,7 @@ export function CustomFieldValueInput({
                   })
                   const body = await response.json().catch(() => ({}))
                   if (!response.ok) {
-                    throw new Error(body.error || 'Upload failed')
+                    throw new Error(body.error || 'Faylni yuklashda xatolik')
                   }
 
                   const nextValue = {
@@ -282,9 +305,9 @@ export function CustomFieldValueInput({
               }}
             />
             <label
-              htmlFor={`custom-field-file-${field.id}`}
+              htmlFor={id ?? `custom-field-file-${field.id}`}
               className={cn(
-                'flex h-10 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-sm text-neutral-500 dark:text-neutral-400 transition-colors hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50',
+                'peer-focus-visible:ring-2 peer-focus-visible:ring-primary flex h-10 cursor-pointer items-center justify-center rounded-lg border border-dashed border-border text-sm text-neutral-500 dark:text-neutral-400 transition-colors hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50',
                 (disabled || uploading) && 'cursor-not-allowed opacity-50'
               )}
             >

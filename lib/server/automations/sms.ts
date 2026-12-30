@@ -1,4 +1,4 @@
-import { normalizePhone } from "@/lib/server/contacts"
+import { getWorkspacePhoneCountry, normalizePhone } from "@/lib/server/contacts"
 import { decryptSecret } from "@/lib/server/crypto"
 import { sendHttpsmsMessage } from "@/lib/server/httpsms-client"
 
@@ -18,7 +18,7 @@ export async function sendAutomationSms(input: {
   body: string
   requestId: string
 }): Promise<AutomationSmsResult> {
-  const to = normalizePhone(input.to ?? null)
+  const to = normalizePhone(input.to, await getWorkspacePhoneCountry(input.workspaceId))
   if (!to) {
     return { success: false, to: null, error: "sms_recipient_phone_missing" }
   }
@@ -43,7 +43,6 @@ export async function sendAutomationSms(input: {
       from,
       to,
       content: input.body,
-      encrypted: Boolean(account.credentials?.encrypted),
       requestId: input.requestId,
     })
     return { success: true, to, messageId: response.id ?? null }

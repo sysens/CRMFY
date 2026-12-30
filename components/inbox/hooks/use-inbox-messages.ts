@@ -158,9 +158,36 @@ function buildMessagesUrl(conversationId: string, cursor: string | null): string
   return `${nextUrl.pathname}${nextUrl.search}`
 }
 
+/**
+ * Qayta olingan oxirgi sahifadan oldingi, avval yuklab bo'lingan xabarlarni saqlab qoladi.
+ * Sahifa tarix bilan kesishmasa saqlamaydi: aks holda orada ko'rinmas bo'shliq qolardi.
+ */
+export function mergeLatestMessagePage(
+  loaded: Message[],
+  loadedCursor: string | null,
+  page: MessagesResponse
+): MessagesResponse {
+  const overlapIndex = loaded.findIndex((message) => message.id === page.messages[0]?.id)
+  if (page.nextCursor === null || overlapIndex <= 0) return page
+  return { messages: [...loaded.slice(0, overlapIndex), ...page.messages], nextCursor: loadedCursor }
+}
+
+/** So'rov ketayotganda kelgan yoki hali yuborilayotgan xabarlar server javobida yo'q — ular yo'qolmasin. */
+export function keepNewerMessages(loaded: Message[], page: MessagesResponse): MessagesResponse {
+  const pageIds = new Set(page.messages.map((message) => message.id))
+  const newestAt = Date.parse(page.messages.at(-1)?.createdAt ?? '') || 0
+  const newer = loaded.filter(
+    (message) =>
+      !pageIds.has(message.id) &&
+      (isOptimisticOutgoingMessage(message) || Date.parse(message.createdAt) > newestAt)
+  )
+  return newer.length > 0 ? { ...page, messages: [...page.messages, ...newer] } : page
+}
+
 export function useInboxMessages() {
   const [messages, setMessages] = useState<Message[]>([])
   const [messagesLoading, setMessagesLoading] = useState(false)
+  const [messagesFailed, setMessagesFailed] = useState(false)
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -174,7 +201,7 @@ export function useInboxMessages() {
     [activeConvId]
   )
 
-  const { data, error, mutate } = useSWR<MessagesResponse>(key, messagesFetcher, {
+  const { data, mutate } = useSWR<MessagesResponse>(key, messagesFetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 1000,
   })
@@ -223,19 +250,17 @@ export function useInboxMessages() {
   }, [activeConvId])
 
   useEffect(() => {
-    if (!activeConvId || !data?.messages) return
-    messagesRef.current = data.messages
-    nextCursorRef.current = data.nextCursor
-    setNextCursor(data.nextCursor)
-    saveCache(activeConvId, data.messages)
-    setMessages(data.messages)
+    // `syncRemoteCache` yozgan ma'lumotning o'zi qaytsa, u allaqachon ekranda.
+    if (!activeConvId || !data?.messages || data.messages === messagesRef.current) return
+    const next = mergeLatestMessagePage(messagesRef.current, nextCursorRef.current, data)
+    messagesRef.current = next.messages
+    nextCursorRef.current = next.nextCursor
+    setNextCursor(next.nextCursor)
+    saveCache(activeConvId, next.messages)
+    setMessages(next.messages)
+    setMessagesFailed(false)
     setMessagesLoading(false)
-  }, [activeConvId, data?.messages, data?.nextCursor, saveCache])
-
-  useEffect(() => {
-    if (!error) return
-    setMessagesLoading(false)
-  }, [error])
+  }, [activeConvId, data, saveCache])
 
   const syncMessages = useCallback(
     (updater: Message[] | ((prevMessages: Message[]) => Message[])) => {
@@ -260,52 +285,50 @@ export function useInboxMessages() {
 
       activeConvIdRef.current = convId
       setActiveConvId(convId)
-      nextCursorRef.current = null
-      setNextCursor(null)
-      if (hasCachedData && cached) {
-        messagesRef.current = cached
-        setMessages(cached)
-        setMessagesLoading(false)
+      if (currentActiveConvId !== convId) {
+        // Yangi chat yuklanmay qolsa ham oldingi mijozning xabarlari ko'rinib turmasin.
+        const initialMessages = cached ?? []
+        messagesRef.current = initialMessages
+        setMessages(initialMessages)
+        // Kursor — eng eski xabar ID'si; keshdan oldinroq xabar bor-yo'qligini server sahifasi aytadi.
+        nextCursorRef.current = initialMessages[0]?.id ?? null
+        setNextCursor(null)
+      }
+      if (!opts?.silent) {
+        setMessagesFailed(false)
+        setMessagesLoading(!hasCachedData)
       }
 
-      if (!opts?.silent && !hasCachedData) setMessagesLoading(true)
-
       try {
-        if (currentActiveConvId === convId) {
-          const next = await mutate()
-          if (next?.messages && activeConvIdRef.current === convId && fetchRequestIdRef.current === requestId) {
-            messagesRef.current = next.messages
-            nextCursorRef.current = next.nextCursor
-            setNextCursor(next.nextCursor)
-            saveCache(convId, next.messages)
-            setMessages(next.messages)
-          }
-        } else {
-          const next = await messagesFetcher(buildMessagesUrl(convId, null))
-          if (activeConvIdRef.current !== convId || fetchRequestIdRef.current !== requestId) {
-            return { success: true }
-          }
-          messagesRef.current = next.messages
-          nextCursorRef.current = next.nextCursor
-          setNextCursor(next.nextCursor)
-          saveCache(convId, next.messages)
-          setMessages(next.messages)
+        const page = await messagesFetcher(buildMessagesUrl(convId, null))
+        if (activeConvIdRef.current !== convId || fetchRequestIdRef.current !== requestId) {
+          return { success: true }
         }
+        const next = mergeLatestMessagePage(
+          messagesRef.current,
+          nextCursorRef.current,
+          keepNewerMessages(messagesRef.current, page)
+        )
+        messagesRef.current = next.messages
+        setMessages(next.messages)
+        setMessagesFailed(false)
+        syncRemoteCache(convId, next.messages, next.nextCursor)
         return { success: true }
       } catch (err) {
         if (activeConvIdRef.current !== convId || fetchRequestIdRef.current !== requestId) {
           return { success: true }
         }
         console.warn('[InboxPage] Xabarlarni yuklashda xatolik:', err)
-        if (!opts?.silent) toast.error("Xabarlarni yuklashda xatolik")
+        if (messagesRef.current.length === 0) setMessagesFailed(true)
+        else if (!opts?.silent) toast.error("Xabarlarni yuklashda xatolik")
         return { success: false }
       } finally {
-        if (!opts?.silent && activeConvIdRef.current === convId && fetchRequestIdRef.current === requestId) {
+        if (activeConvIdRef.current === convId && fetchRequestIdRef.current === requestId) {
           setMessagesLoading(false)
         }
       }
     },
-    [loadCache, mutate, saveCache]
+    [loadCache, syncRemoteCache]
   )
 
   const loadOlderMessages = useCallback(async () => {
@@ -446,11 +469,13 @@ export function useInboxMessages() {
     setNextCursor(null)
     setLoadingOlderMessages(false)
     setMessagesLoading(false)
+    setMessagesFailed(false)
   }, [])
 
   return {
     messages,
     messagesLoading,
+    messagesFailed,
     hasMoreMessages: nextCursor !== null,
     loadingOlderMessages,
     fetchMessages,

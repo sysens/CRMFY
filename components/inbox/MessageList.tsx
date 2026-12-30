@@ -6,46 +6,54 @@ import type { Message } from '@/lib/types/inbox';
 import { Button } from '@/components/ui/button';
 import { MessageBubble } from './MessageBubble';
 
+const NEAR_BOTTOM_PX = 120;
+
 interface MessageListProps {
   messages: Message[];
   loading: boolean;
+  failed?: boolean;
+  onRetry?: () => void;
   hasMoreMessages: boolean;
   loadingOlderMessages: boolean;
   onLoadOlderMessages: () => void;
+  onResend?: (messageIds: string[]) => void;
 }
 
 export function MessageList({
   messages,
   loading,
+  failed,
+  onRetry,
   hasMoreMessages,
   loadingOlderMessages,
   onLoadOlderMessages,
+  onResend,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const previousStateRef = useRef<{ length: number; lastId: string | null }>({
-    length: 0,
+  const previousStateRef = useRef<{ lastId: string | null; scrollHeight: number }>({
     lastId: null,
+    scrollHeight: 0,
   });
 
   useLayoutEffect(() => {
-    if (loading) return;
-    const nextLength = messages.length;
-    if (nextLength === 0) {
-      previousStateRef.current = { length: 0, lastId: null };
-      return;
-    }
-
-    const nextLastId = messages[nextLength - 1]?.id ?? null;
+    const scroller = messagesEndRef.current?.closest('[data-message-scroll]');
     const previous = previousStateRef.current;
-    const shouldScrollToBottom = previous.length === 0 || previous.lastId !== nextLastId;
+    const lastMessage = loading ? undefined : messages[messages.length - 1];
 
-    if (shouldScrollToBottom) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+    if (lastMessage && lastMessage.id !== previous.lastId) {
+      const isSameChat = messages.some((message) => message.id === previous.lastId);
+      const wasNearBottom =
+        !scroller ||
+        previous.scrollHeight - scroller.scrollTop - scroller.clientHeight < NEAR_BOTTOM_PX;
+      // Yuqorida eski xabarlarni o'qiyotgan xodimni mijozning yangi xabari pastga tortib ketmasin.
+      if (!isSameChat || lastMessage.direction === 'out' || wasNearBottom) {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
+      }
     }
 
     previousStateRef.current = {
-      length: nextLength,
-      lastId: nextLastId,
+      lastId: lastMessage?.id ?? null,
+      scrollHeight: scroller?.scrollHeight ?? 0,
     };
   }, [loading, messages]);
 
@@ -79,6 +87,17 @@ export function MessageList({
     );
   }
 
+  if (messages.length === 0 && failed) {
+    return (
+      <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 text-sm text-neutral-500 dark:text-neutral-400">
+        <span>Xabarlarni yuklab bo&apos;lmadi</span>
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Qayta urinish
+        </Button>
+      </div>
+    );
+  }
+
   if (messages.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full text-neutral-500 dark:text-neutral-400 opacity-30">
@@ -107,7 +126,7 @@ export function MessageList({
         </div>
       ) : null}
       {groupedMessages.map((msg) => (
-        <MessageBubble key={msg.id} message={msg} />
+        <MessageBubble key={msg.id} message={msg} onResend={onResend} />
       ))}
       <div ref={messagesEndRef} className="h-4" />
     </div>

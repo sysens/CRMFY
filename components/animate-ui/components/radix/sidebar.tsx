@@ -326,7 +326,7 @@ function SidebarTrigger({ className, onClick, ...props }: SidebarTriggerProps) {
       {...props}
     >
       <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">Menyuni ochish yoki yopish</span>
     </Button>
   );
 }
@@ -340,10 +340,10 @@ function SidebarRail({ className, ...props }: SidebarRailProps) {
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Toggle Sidebar"
+      aria-label="Menyuni ochish yoki yopish"
       tabIndex={-1}
       onClick={toggleSidebar}
-      title="Toggle Sidebar"
+      title="Menyuni ochish yoki yopish"
       className={cn(
         'hover:after:bg-sidebar-border absolute inset-y-0 z-20 hidden w-4 -translate-x-1/2 transition-all ease-linear group-data-[side=left]:-right-4 group-data-[side=right]:left-0 after:absolute after:inset-y-0 after:left-1/2 after:w-[2px] sm:flex',
         'in-data-[side=left]:cursor-w-resize in-data-[side=right]:cursor-e-resize',
@@ -358,11 +358,12 @@ function SidebarRail({ className, ...props }: SidebarRailProps) {
   );
 }
 
-type SidebarInsetProps = React.ComponentProps<'main'>;
+type SidebarInsetProps = React.ComponentProps<'div'>;
 
+// `<main>` emas: sahifaning o'z `<main>`i shu o'ram ichida (Header undan tashqarida)
 function SidebarInset({ className, ...props }: SidebarInsetProps) {
   return (
-    <main
+    <div
       data-slot="sidebar-inset"
       className={cn(
         'bg-neutral-50 dark:bg-neutral-950 relative flex w-full flex-1 flex-col',

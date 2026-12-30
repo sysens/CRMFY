@@ -5,10 +5,10 @@ import { useSearchParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
   DndContext,
-  DragOverlay,
-  closestCorners,
+  KeyboardCode,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   defaultDropAnimationSideEffects,
@@ -24,6 +24,7 @@ import {
   SortableContext,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable'
+import { Button } from '@/components/ui/button'
 import { MESSAGE_NO_PIPELINE } from './constants'
 
 import { DealCard } from './DealCard'
@@ -40,11 +41,21 @@ import { api } from '@/lib/client/api'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import type { DealColumn } from './types'
 import { WorkflowBoardEditDialog, type WorkflowBoardEditValue } from '@/components/kanban/WorkflowBoardEditDialog'
+import { WorkflowDragOverlay } from '@/components/kanban/WorkflowDragOverlay'
 import {
   getWorkflowColumnId,
   SortableWorkflowKanbanColumn,
+  workflowAutoScroll,
+  workflowCardCollisionDetection,
   workflowColumnSortableId,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
+
+// Kartada Enter bitimni ochadi, sudrash faqat Probel bilan boshlanadi
+const DRAG_KEYBOARD_CODES = {
+  start: [KeyboardCode.Space],
+  cancel: [KeyboardCode.Esc],
+  end: [KeyboardCode.Space, KeyboardCode.Enter, KeyboardCode.Tab],
+}
 
 function DealsBoardInner() {
   const {
@@ -53,6 +64,8 @@ function DealsBoardInner() {
     stageManagement,
     dragDrop,
     canSelectDeals,
+    dealPermissions,
+    canViewAutomations,
     pipelinePermissions,
     selectedDealId,
     setSelectedDealId,
@@ -88,11 +101,16 @@ function DealsBoardInner() {
   }
 
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 8 },
+    }),
+    // Telefonda barmoq surilsa taxta aylanadi, karta bosib turilgandan keyingina ko'tariladi
+    useSensor(TouchSensor, {
+      activationConstraint: { delay: 250, tolerance: 8 },
     }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
+      keyboardCodes: DRAG_KEYBOARD_CODES,
     }),
   )
 
@@ -151,23 +169,14 @@ function DealsBoardInner() {
         const overIndex = kanban.columns.findIndex((column) => column.id === overColumnId)
         if (activeIndex < 0 || overIndex < 0) return
 
-        const reorderedColumns = arrayMove(kanban.columns, activeIndex, overIndex)
-        kanban.setColumns(reorderedColumns)
+        kanban.setColumns(arrayMove(kanban.columns, activeIndex, overIndex))
         try {
-          await Promise.all(
-            reorderedColumns.map((column, index) =>
-              api.request(`/api/stages/${column.id}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  color: column.color,
-                  name: column.title,
-                  order: index,
-                  stageType: column.stageType || 'normal',
-                }),
-              })
-            )
-          )
+          // Qolgan bosqichlarni server o'zi suradi va qayta raqamlaydi
+          await api.request(`/api/stages/${activeColumnId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ order: overIndex + 1 }),
+          })
           await kanban.fetchBoard()
         } catch (error) {
           toast.error(error instanceof Error ? error.message : "Board tartibini saqlab bo'lmadi")
@@ -185,6 +194,10 @@ function DealsBoardInner() {
     dragDrop.handleDragCancel(event)
   }
 
+  const editingStagePosition = editingStageColumn
+    ? kanban.columns.findIndex((column) => column.id === editingStageColumn.id) + 1
+    : 0
+
   const handleSaveStageEdit = async (value: WorkflowBoardEditValue) => {
     if (!editingStageColumn) return
 
@@ -196,7 +209,7 @@ function DealsBoardInner() {
         body: JSON.stringify({
           color: value.color,
           name: value.title,
-          order: value.order,
+          ...(value.order !== editingStagePosition ? { order: value.order } : {}),
           stageType: editingStageColumn.stageType || 'normal',
         }),
       })
@@ -227,16 +240,35 @@ function DealsBoardInner() {
         overdueCount={kanban.overdueCount}
         totalsByCurrency={kanban.totalsByCurrency}
         defaultCurrency={workspaceSettings?.defaultCurrency}
-        onCreateDeal={handleCreateDeal}
-        onOpenAutomation={() => {
-          setAutomationStageId(kanban.columns[0]?.id ?? null)
-          setIsAutomationOpen(true)
-        }}
+        canExport={dealPermissions.canExport}
+        onCreateDeal={dealPermissions.canCreate ? handleCreateDeal : undefined}
+        onOpenAutomation={
+          canViewAutomations
+            ? () => {
+                setAutomationStageId(kanban.columns[0]?.id ?? null)
+                setIsAutomationOpen(true)
+              }
+            : undefined
+        }
+        filterLabels={kanban.urlFilterLabels}
+        onClearFilters={kanban.clearUrlFilters}
       />
 
+      {kanban.loadError ? (
+        <div
+          role="alert"
+          className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-neutral-500 dark:text-neutral-400"
+        >
+          {kanban.loadError}
+          <Button type="button" variant="outline" size="sm" onClick={kanban.retryLoad}>
+            Qayta urinish
+          </Button>
+        </div>
+      ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={workflowCardCollisionDetection}
+          autoScroll={workflowAutoScroll}
           onDragStart={handleBoardDragStart}
           onDragOver={handleBoardDragOver}
           onDragEnd={handleBoardDragEnd}
@@ -258,16 +290,20 @@ function DealsBoardInner() {
                         showEducationBadges={showEducationBadges}
                         isLoadingMore={kanban.loadingMoreColumnIds.has(col.id)}
                         onLoadMore={kanban.loadMoreColumn}
+                        isFiltered={kanban.isFiltered}
+                        onShowClosed={() => kanban.setShowClosedDeals(true)}
                         selectedDeals={bulkActions.selectedDeals}
                         canSelectDeals={canSelectDeals}
+                        canMoveDeals={dealPermissions.canEdit}
                         onSelectDeal={bulkActions.toggleDealSelection}
                         onDealClick={setSelectedDealId}
                         canEditStage={pipelinePermissions.canEdit}
                         canDeleteStage={pipelinePermissions.canDelete}
+                        canViewAutomations={canViewAutomations}
                         editingStageId={stageManagement.editingStageId}
                         stageNameInput={stageManagement.stageNameInput}
                         stageTypeInput={stageManagement.stageTypeInput}
-                        dragHandleProps={dragHandleProps}
+                        dragHandleProps={pipelinePermissions.canEdit ? dragHandleProps : undefined}
                         onEditStage={() => setEditingStageColumn(col)}
                         onStageNameChange={stageManagement.setStageNameInput}
                         onStageTypeChange={stageManagement.setStageTypeInput}
@@ -278,7 +314,7 @@ function DealsBoardInner() {
                           setAutomationStageId(id)
                           setIsAutomationOpen(true)
                         }}
-                        onAddDeal={handleCreateDeal}
+                        onAddDeal={dealPermissions.canCreate ? handleCreateDeal : undefined}
                         onToggleCollapsed={toggleCollapsedStage}
                       />
                     )}
@@ -299,6 +335,8 @@ function DealsBoardInner() {
           <BulkActionsBar
             selectedCount={bulkActions.selectedDeals.size}
             columns={kanban.columns}
+            canMove={dealPermissions.canEdit}
+            canDelete={dealPermissions.canDelete}
             onMove={(stageId) => bulkActions.handleBulkAction('move', stageId)}
             onDelete={() => bulkActions.handleBulkAction('delete')}
             onCancel={bulkActions.clearSelection}
@@ -307,15 +345,17 @@ function DealsBoardInner() {
           />
         )}
 
-        <DragOverlay dropAnimation={dropAnimation}>
+        <WorkflowDragOverlay dropAnimation={dropAnimation}>
           {dragDrop.activeDeal ? (
             <DealCard deal={dragDrop.activeDeal} showEducationBadges={showEducationBadges} />
           ) : null}
-        </DragOverlay>
+        </WorkflowDragOverlay>
       </DndContext>
+      )}
 
       {selectedDealId && (
         <DealDetailModal
+          key={selectedDealId}
           dealId={selectedDealId}
           onClose={handleCloseDetail}
           onUpdated={() => {
@@ -329,6 +369,7 @@ function DealsBoardInner() {
           pipelineId={kanban.activePipelineId}
           stages={kanban.columns}
           initialStageId={createInitialStageId}
+          canAssignOwner={dealPermissions.canAssignOwner}
           onClose={() => {
             setIsCreateModalOpen(false)
             setCreateInitialStageId(null)
@@ -362,7 +403,7 @@ function DealsBoardInner() {
         open={Boolean(editingStageColumn)}
         initialTitle={editingStageColumn?.title ?? ''}
         initialColor={editingStageColumn?.color ?? '#FF7A3F'}
-        initialOrder={editingStageColumn ? kanban.columns.findIndex((column) => column.id === editingStageColumn.id) : 0}
+        initialOrder={editingStagePosition}
         isSaving={savingStageEditId === editingStageColumn?.id}
         onOpenChange={(open) => {
           if (!open) setEditingStageColumn(null)

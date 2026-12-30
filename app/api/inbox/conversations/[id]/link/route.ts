@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { conversationErrorResponse, INVALID_CONVERSATION_INPUT } from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationService } from "@/lib/server/services/conversation.service"
 
@@ -21,7 +22,7 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
 
   const parsed = linkSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Invalid body", issues: parsed.error.flatten() }, { status: 400 })
+    return NextResponse.json({ error: INVALID_CONVERSATION_INPUT, issues: parsed.error.flatten() }, { status: 400 })
   }
 
   const { contactId, dealId } = parsed.data
@@ -29,13 +30,6 @@ export const POST = withAuth<RouteParams>(async (req, auth, params) => {
     const conversation = await conversationService.linkConversation(auth, params!.id, contactId, dealId)
     return NextResponse.json({ conversation })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Conversation not found"
-    const status =
-      message === "Forbidden" || message.startsWith("Forbidden:")
-        ? 403
-        : message.endsWith("not found") || message === "Conversation not found"
-          ? 404
-          : 400
-    return NextResponse.json({ error: message }, { status })
+    return conversationErrorResponse(error)
   }
 })

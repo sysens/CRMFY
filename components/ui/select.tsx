@@ -10,7 +10,9 @@ import { cn } from "@/lib/utils"
 function Select({
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  // `value={x || undefined}`: Radix undefined qiymatda o'zi eslab qolgan eski tanlovni ko'rsatadi, forma esa bo'sh qoladi
+  const controlledValue = "value" in props ? { value: props.value ?? "" } : {}
+  return <SelectPrimitive.Root data-slot="select" {...props} {...controlledValue} />
 }
 
 function SelectGroup({
@@ -38,21 +40,17 @@ function SelectTrigger({
       data-slot="select-trigger"
       data-size={size}
       className={cn(
-        "flex w-fit items-center justify-between gap-2 whitespace-nowrap rounded-xl border border-border/70 bg-neutral-950/8 px-3 py-2 text-sm shadow-[0_0_20px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all outline-none hover:bg-neutral-950/12 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-neutral-500 dark:text-neutral-400 data-[size=default]:h-9 data-[size=sm]:h-8 dark:bg-neutral-950/40 dark:hover:bg-neutral-900/70 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2",
+        "flex w-fit items-center justify-between gap-2 whitespace-nowrap rounded-xl border border-border/70 bg-neutral-950/8 px-3 py-2 text-sm shadow-[0_0_20px_rgba(0,0,0,0.08)] backdrop-blur-xl transition-all outline-none hover:bg-neutral-950/12 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:cursor-not-allowed disabled:opacity-50 data-[placeholder]:text-neutral-500 dark:data-[placeholder]:text-neutral-400 data-[size=default]:h-9 data-[size=sm]:h-8 dark:bg-neutral-950/40 dark:hover:bg-neutral-900/70 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:data-[slot=select-value]:line-clamp-1 *:data-[slot=select-value]:flex *:data-[slot=select-value]:items-center *:data-[slot=select-value]:gap-2",
         className
       )}
       {...props}
     >
       {children}
       <SelectPrimitive.Icon asChild>
-        <motion.span
-          aria-hidden="true"
-          className="ml-1 inline-flex"
-          transition={{ duration: 0.35, ease: "easeInOut", type: "spring" }}
-          whileTap={{ scale: 0.95 }}
-        >
+        {/* whileTap bu yerda ishlatilmasin: motion belgiga tabindex="0" qo'shadi va Tab nomsiz elementga tushadi */}
+        <span className="ml-1 inline-flex">
           <ChevronDownIcon className="size-4 opacity-65" />
-        </motion.span>
+        </span>
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )

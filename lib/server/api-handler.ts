@@ -22,7 +22,7 @@
 
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth, AuthContext } from "./auth"
-import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden, moduleDisabled } from "./responses"
+import { handleApiError, unauthorized, noWorkspace, rateLimited, forbidden, localizeErrorResponse, moduleDisabled } from "./responses"
 import { logger } from "./logger"
 import { validateCsrfToken, isMutatingMethod } from "./csrf"
 import { rateLimit, getIP } from "./rate-limit"
@@ -139,10 +139,10 @@ export function withAuth<T = Record<string, never>>(
         member: auth.membership!,
         db,
       }
-      response = await runWithDbRequestScope(
+      response = await localizeErrorResponse(await runWithDbRequestScope(
         { workspaceId: auth.workspace.id },
         () => handler(req, authenticatedAuth, params)
-      )
+      ))
       return response
     } catch (error) {
       response = handleApiError(error, "withAuth")
@@ -179,6 +179,7 @@ export function withOptionalAuth<T = Record<string, never>>(
       } else {
         response = await handler(req, auth, params)
       }
+      response = await localizeErrorResponse(response)
       return response
     } catch (error) {
       response = handleApiError(error, "withOptionalAuth")

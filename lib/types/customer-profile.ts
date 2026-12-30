@@ -1,3 +1,6 @@
+/** Profilga yuklanadigan eng yangi qo'ng'iroqlar soni; ro'yxat shu songa yetsa UI ogohlantiradi */
+export const CUSTOMER_PROFILE_CALL_LIMIT = 50
+
 export type CustomerProfileFileSource = "contact" | "lead" | "deal" | "document"
 
 export interface CustomerProfileNamedRef {
@@ -65,6 +68,8 @@ export interface CustomerProfileLead {
   phone: string | null
   email: string | null
   status: string
+  /** Bosqich nomi: `status` maxsus bosqichlarda ID bo'ladi */
+  statusLabel: string
   createdAt: string
   statusChangedAt: string
   serviceType: CustomerProfileServiceRef | null
@@ -95,6 +100,7 @@ export interface CustomerProfileDeal {
 export interface CustomerProfileApplication {
   id: string
   status: string
+  statusLabel: string
   visaStatus: string | null
   notes: string | null
   createdAt: string

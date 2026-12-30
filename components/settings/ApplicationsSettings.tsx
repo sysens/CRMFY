@@ -87,20 +87,19 @@ function ApplicationsSettingsContent() {
   const [selectedApp, setSelectedApp] = useState<Application | null>(null)
   const [pagination, setPagination] = useState({ page: 1, total: 0, totalPages: 0 })
 
-  const fetchApplications = useCallback(async () => {
-    try {
-      const params = new URLSearchParams({ page: String(pagination.page), limit: '20' })
-      if (statusFilter !== 'all') params.set('status', statusFilter)
-      
-      const res = await fetch(`/api/applications?${params}`)
+  const fetchApplications = useCallback(() => {
+    const params = new URLSearchParams({ page: String(pagination.page), limit: '20' })
+    if (statusFilter !== 'all') params.set('status', statusFilter)
+
+    return fetch(`/api/applications?${params}`).then(async (res) => {
       const data = await res.json()
       setApplications(data.applications || [])
       setPagination({ page: data.page, total: data.total, totalPages: data.totalPages })
-    } catch {
+    }).catch(() => {
       toast.error('Arizalarni yuklashda xatolik')
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
+    })
   }, [pagination.page, statusFilter])
 
   useEffect(() => {
@@ -193,8 +192,8 @@ function ApplicationsSettingsContent() {
             <CardContent className="p-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-4">
-                  <div className="p-2 bg-orange-500/10 rounded-lg">
-                    <FileText className="w-5 h-5 text-orange-500" />
+                  <div className="p-2 bg-primary/10 rounded-lg">
+                    <FileText className="w-5 h-5 text-primary" />
                   </div>
                   <div>
                     <div className="flex items-center gap-2">

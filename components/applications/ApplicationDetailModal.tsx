@@ -1,10 +1,11 @@
 'use client'
 
-import { useState } from 'react'
-import { FileText, FolderUp, StickyNote, UserRound, X } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { CalendarClock, FileText, FolderUp, Plane, StickyNote, Trash2, UserRound, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
@@ -14,8 +15,12 @@ import { SaveToggle } from '@/components/ui/save-toggle'
 import { StackingTabs } from '@/components/ui/stacking-tabs'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
+import { addMention, encodeMentions, formatMentions, parseMentions, type MentionedMember } from '@/lib/shared/mentions'
 import type { ApplicationStatus } from '@/lib/shared/prisma-enums'
+import { formatUzDate } from '@/lib/shared/uz-date'
 import type { ApplicationBoardItem } from './application-board-types'
+import DeadlineTracker from './DeadlineTracker'
+import VisaTracker from './VisaTracker'
 
 interface ApplicationStatusOption {
   color: string
@@ -25,43 +30,66 @@ interface ApplicationStatusOption {
 
 interface ApplicationDetailModalProps {
   application: ApplicationBoardItem
+  canDelete: boolean
+  canEdit: boolean
   onClose: () => void
   onUpdated: () => Promise<void> | void
   statusOptions: ApplicationStatusOption[]
 }
 
 function formatDate(value: string | null): string {
-  if (!value) return 'Kiritilmagan'
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return 'Kiritilmagan'
-  return date.toLocaleDateString('uz-UZ')
+  if (!value || Number.isNaN(new Date(value).getTime())) return 'Kiritilmagan'
+  return formatUzDate(value, { year: true })
 }
 
 export function ApplicationDetailModal({
   application,
+  canDelete,
+  canEdit,
   onClose,
   onUpdated,
   statusOptions,
 }: ApplicationDetailModalProps) {
-  const [status, setStatus] = useState<ApplicationStatus>(application.status)
-  const [notes, setNotes] = useState(application.notes ?? '')
+  // Faqat foydalanuvchi o'zgartirgan qiymat saqlanadi: tegilmagani hamkasb o'zgarishini bosib ketmasin
+  const [statusDraft, setStatusDraft] = useState<ApplicationStatus | null>(null)
+  const [notesDraft, setNotesDraft] = useState<string | null>(null)
+  const status = statusDraft ?? application.status
+  const storedNotes = application.notes ?? ''
+  const notes = notesDraft ?? formatMentions(storedNotes)
+  const mentionedRef = useRef<MentionedMember[]>([])
+  const updateNotes = (value: string) => {
+    // Belgilanganlar tahrir boshlangandagi izohdan olinadi: doska yangilansa ham ular yo'qolmasin
+    if (notesDraft === null) mentionedRef.current = parseMentions(storedNotes)
+    setNotesDraft(value)
+  }
+  const { confirmAsync } = useConfirmDialog()
   const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null)
-  const [activeTab, setActiveTab] = useState<'info' | 'notes' | 'documents'>('info')
+  const [activeTab, setActiveTab] = useState<'info' | 'notes' | 'documents' | 'visa' | 'deadlines'>('info')
   const { isEnabled } = useWorkspaceSettings()
   const randevuEnabled = isEnabled('tr_residence')
   const [isSaving, setIsSaving] = useState(false)
   const selectedStatus = statusOptions.find((option) => option.status === status)
 
   const handleSave = async () => {
+    const nextNotes =
+      notesDraft === null
+        ? storedNotes.trim()
+        : encodeMentions(notesDraft, mentionedRef.current).trim()
+    const changes = {
+      ...(nextNotes !== storedNotes.trim() ? { notes: nextNotes || null } : {}),
+      ...(status !== application.status ? { status } : {}),
+    }
+    if (Object.keys(changes).length === 0) {
+      onClose()
+      return
+    }
+
     setIsSaving(true)
     try {
       const response = await fetchWithCsrf(`/api/applications/${application.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          notes: notes.trim() || null,
-          status,
-        }),
+        body: JSON.stringify(changes),
       })
       const body = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
@@ -73,15 +101,43 @@ export function ApplicationDetailModal({
       onClose()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Ariza ma'lumotlarini saqlab bo'lmadi")
+      // SaveToggle xatoni shu orqali biladi, aks holda "Saqlandi" deb ko'rsatadi
+      throw error
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    const confirmed = await confirmAsync({
+      title: "Arizani o'chirish",
+      message: "Ariza to'lovlari, viza ma'lumotlari va muddatlari bilan birga butunlay o'chiriladi. Davom etasizmi?",
+      confirmLabel: "O'chirish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
+    setIsSaving(true)
+    try {
+      const response = await fetchWithCsrf(`/api/applications/${application.id}`, { method: 'DELETE' })
+      const body = (await response.json().catch(() => ({}))) as { error?: string }
+      // 404: arizani hamkasb allaqachon o'chirgan, doskadagi eski karta ham yo'qolishi kerak
+      if (!response.ok && response.status !== 404) throw new Error(body.error || "Arizani o'chirib bo'lmadi")
+
+      toast.success("Ariza o'chirildi")
+      onClose()
+      await onUpdated()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Arizani o'chirib bo'lmadi")
     } finally {
       setIsSaving(false)
     }
   }
 
   const handleRandevuDataExtracted = async (data: ExtractedData) => {
-    const contactId = application.contact.id
     try {
-      const response = await fetchWithCsrf(`/api/contacts/${contactId}`, {
+      const response = await fetchWithCsrf(`/api/applications/${application.id}/randevu`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -105,10 +161,9 @@ export function ApplicationDetailModal({
     if (!member) return
 
     const label = member.name?.trim() || 'Xodim'
-    setNotes((current) => {
-      const separator = current.length > 0 && !current.endsWith(' ') ? ' ' : ''
-      return `${current}${separator}@[${label}](${member.id}) `
-    })
+    const separator = notes.length > 0 && !notes.endsWith(' ') ? ' ' : ''
+    updateNotes(`${notes}${separator}@${label} `)
+    mentionedRef.current = addMention(mentionedRef.current, notes, { id: member.id, name: label })
   }
 
   return (
@@ -124,7 +179,7 @@ export function ApplicationDetailModal({
 
         <div className="flex items-center justify-between border-b border-neutral-200/70 bg-neutral-100/65 px-6 py-4 dark:border-neutral-800/80 dark:bg-neutral-900/65">
           <div className="flex min-w-0 items-center gap-3">
-            <div className="rounded-xl bg-orange-400/12 p-2 text-orange-500">
+            <div className="rounded-xl bg-primary/12 p-2 text-primary">
               <FileText className="h-5 w-5" />
             </div>
             <div className="min-w-0">
@@ -136,7 +191,7 @@ export function ApplicationDetailModal({
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full">
+          <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full" aria-label="Yopish">
             <X className="h-5 w-5" />
           </Button>
         </div>
@@ -149,6 +204,8 @@ export function ApplicationDetailModal({
               { value: 'info', label: "Ma'lumotlar", icon: <FileText className="h-4 w-4" /> },
               { value: 'notes', label: 'Eslatmalar', icon: <StickyNote className="h-4 w-4" /> },
               { value: 'documents', label: 'Hujjatlar', icon: <FolderUp className="h-4 w-4" /> },
+              { value: 'visa', label: 'Viza', icon: <Plane className="h-4 w-4" /> },
+              { value: 'deadlines', label: 'Muddatlar', icon: <CalendarClock className="h-4 w-4" /> },
             ]}
           />
         </div>
@@ -159,7 +216,7 @@ export function ApplicationDetailModal({
           <div className="grid gap-4 md:grid-cols-2">
             <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
               <div className="mb-3 flex items-center gap-2 text-sm font-bold text-neutral-950 dark:text-neutral-50">
-                <UserRound className="h-4 w-4 text-orange-500" />
+                <UserRound className="h-4 w-4 text-primary" />
                 Mijoz
               </div>
               <div className="space-y-2 text-sm text-neutral-500 dark:text-neutral-400">
@@ -172,7 +229,11 @@ export function ApplicationDetailModal({
             <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
               <div className="mb-3 text-sm font-bold text-neutral-950 dark:text-neutral-50">Ariza holati</div>
               <div className="space-y-3">
-                <Select value={status} onValueChange={(value) => setStatus(value as ApplicationStatus)}>
+                <Select
+                  value={status}
+                  onValueChange={(value) => setStatusDraft(value as ApplicationStatus)}
+                  disabled={!canEdit}
+                >
                   <SelectTrigger className="h-10 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80">
                     <SelectValue />
                   </SelectTrigger>
@@ -205,17 +266,21 @@ export function ApplicationDetailModal({
 
           {activeTab === 'notes' ? (
           <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
-            <label className="mb-2 block text-sm font-bold text-neutral-950 dark:text-neutral-50">Izoh</label>
-            <MemberPicker
-              value={mentionMember}
-              onChange={handleMentionMember}
-              placeholder="@ xodimni belgilang"
-              purpose="mentions"
-              className="mb-3 max-w-xs"
-            />
+            <label htmlFor="application-notes" className="mb-2 block text-sm font-bold text-neutral-950 dark:text-neutral-50">Izoh</label>
+            {canEdit ? (
+              <MemberPicker
+                value={mentionMember}
+                onChange={handleMentionMember}
+                placeholder="@ xodimni belgilang"
+                purpose="mentions"
+                className="mb-3 max-w-xs"
+              />
+            ) : null}
             <Textarea
+              id="application-notes"
+              readOnly={!canEdit}
               value={notes}
-              onChange={(event) => setNotes(event.target.value)}
+              onChange={(event) => updateNotes(event.target.value)}
               placeholder="Ariza bo'yicha izoh yozing..."
               className="min-h-32 resize-none rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80"
             />
@@ -226,24 +291,52 @@ export function ApplicationDetailModal({
             <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/72 p-4 shadow-sm backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-900/62">
               <h3 className="text-sm font-bold text-neutral-950 dark:text-neutral-50">Randevu faylini yuklash</h3>
               <p className="mb-4 mt-1 text-xs text-neutral-500 dark:text-neutral-400">
-                Randevu PDF fayli shu ariza kontaktiga biriktiriladi.
+                PDF fayldan randevu ma&apos;lumotlari o&apos;qib olinib, mijoz kartasiga yoziladi. Faylning o&apos;zi saqlanmaydi.
               </p>
-              {randevuEnabled ? (
-                <RandevuPdfUpload variant="full" onDataExtracted={handleRandevuDataExtracted} />
-              ) : (
+              {!randevuEnabled ? (
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   &quot;Turkiya yashash ruxsatnomasi&quot; moduli yoqilmagan. Uni Sozlamalar → Modullar bo&apos;limidan yoqish mumkin.
                 </p>
+              ) : canEdit ? (
+                <RandevuPdfUpload variant="full" onDataExtracted={handleRandevuDataExtracted} />
+              ) : (
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Fayl yuklash uchun arizani tahrirlash huquqi kerak.
+                </p>
               )}
+              {randevuEnabled &&
+              (application.contact.randevuRegistrationNumber || application.contact.randevuDocumentNumber) ? (
+                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                  <InfoTile label="Ro'yxat raqami" value={application.contact.randevuRegistrationNumber || 'Kiritilmagan'} />
+                  <InfoTile label="Hujjat raqami" value={application.contact.randevuDocumentNumber || 'Kiritilmagan'} />
+                </div>
+              ) : null}
             </div>
+          ) : null}
+
+          {activeTab === 'visa' ? <VisaTracker applicationId={application.id} canEdit={canEdit} /> : null}
+
+          {activeTab === 'deadlines' ? (
+            <DeadlineTracker applicationId={application.id} canDelete={canDelete} canEdit={canEdit} />
           ) : null}
         </div>
 
         <div className="flex items-center justify-end gap-2 border-t border-neutral-200/70 bg-neutral-50/86 px-6 py-3 backdrop-blur dark:border-neutral-800/80 dark:bg-neutral-950/86">
+          {canDelete ? (
+            <Button
+              variant="ghost"
+              className="mr-auto text-destructive hover:text-destructive"
+              onClick={() => void handleDelete()}
+              disabled={isSaving}
+            >
+              <Trash2 className="h-4 w-4" />
+              O&apos;chirish
+            </Button>
+          ) : null}
           <Button variant="outline" onClick={onClose} disabled={isSaving}>
-            Bekor
+            {canEdit ? 'Bekor' : 'Yopish'}
           </Button>
-          <SaveToggle disabled={isSaving} loading={isSaving} onClick={handleSave} />
+          {canEdit ? <SaveToggle disabled={isSaving} loading={isSaving} onClick={handleSave} /> : null}
         </div>
       </DialogContent>
     </Dialog>

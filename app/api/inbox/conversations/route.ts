@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { CONVERSATION_SEARCH_MAX_QUERY_LENGTH } from "@/lib/server/inbox/search-query"
 import { conversationService } from "@/lib/server/services/conversation.service"
 import { Provider, type Provider as ProviderValue } from "@/lib/shared/prisma-enums"
 
@@ -32,6 +33,8 @@ export const GET = withAuth(async (req, auth) => {
   const provider = parseProviderFilter(url.searchParams.get("provider"))
   const unreadOnly = url.searchParams.get("unreadOnly") === "true"
   const includeArchived = url.searchParams.get("includeArchived") === "true"
+  const blockedOnly = url.searchParams.get("blockedOnly") === "true"
+  const q = url.searchParams.get("q")?.trim().slice(0, CONVERSATION_SEARCH_MAX_QUERY_LENGTH) || undefined
   const includeStatus = url.searchParams.get("includeStatus") !== "false"
   const result = await conversationService.listConversations(auth, {
     limit,
@@ -41,6 +44,8 @@ export const GET = withAuth(async (req, auth) => {
     provider,
     unreadOnly,
     includeArchived,
+    blockedOnly,
+    q,
     includeStatus,
   })
 

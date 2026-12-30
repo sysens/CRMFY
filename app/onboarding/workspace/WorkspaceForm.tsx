@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Loader2 } from "lucide-react"
+import { clearCsrfToken } from "@/lib/client/api"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import {
   DEFAULT_INDUSTRY,
@@ -65,7 +66,8 @@ export default function WorkspaceForm() {
       })
 
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Xatolik yuz berdi')
+      // 409: ish maydoni allaqachon ochilgan (masalan, boshqa oynada)
+      if (!res.ok && res.status !== 409) throw new Error(data.error || 'Xatolik yuz berdi')
 
       router.push('/dashboard')
     } catch (err) {
@@ -75,11 +77,26 @@ export default function WorkspaceForm() {
     }
   }
 
+  // Bu sahifada menyu yo'q: boshqa hisob bilan kirmoqchi bo'lgan foydalanuvchi shu yerdan chiqadi
+  const handleLogout = async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await fetchWithCsrf('/api/auth/logout', { method: 'POST', cache: 'no-store' })
+      if (!res.ok) throw new Error()
+      clearCsrfToken()
+      window.location.replace('/login')
+    } catch {
+      setError('Chiqishda xatolik yuz berdi')
+      setLoading(false)
+    }
+  }
+
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950 flex items-center justify-center p-4">
       <Card className="w-full max-w-2xl">
         <CardHeader className="text-center">
-          <div className="bg-orange-500/10 text-orange-500 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl">
+          <div className="bg-primary/10 text-primary w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 text-2xl">
             🏢
           </div>
           <CardTitle>Workspace yaratish</CardTitle>
@@ -163,6 +180,15 @@ export default function WorkspaceForm() {
               ) : (
                 'Ishni boshlash'
               )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              disabled={loading}
+              onClick={() => void handleLogout()}
+            >
+              Boshqa hisob bilan kirish
             </Button>
           </CardContent>
         </form>

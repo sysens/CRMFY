@@ -15,9 +15,27 @@ export interface Stage {
   stageType: StageType
 }
 
+export type PipelineEntityType = 'deals' | 'leads' | 'applications'
+
+export const PIPELINE_ENTITY_LABELS: Record<PipelineEntityType, string> = {
+  deals: 'Bitimlar',
+  leads: 'Lidlar',
+  applications: 'Hujjatlar',
+}
+
+export interface PipelinePermissions {
+  createPipeline: boolean
+  editPipeline: boolean
+  deletePipeline: boolean
+  createStage: boolean
+  editStage: boolean
+  deleteStage: boolean
+}
+
 export interface Pipeline {
   id: string
   name: string
+  entityType?: PipelineEntityType
   departmentId: string | null
   orgUnitId: string | null
   department?: {

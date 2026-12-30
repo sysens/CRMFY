@@ -11,7 +11,7 @@ import { EmptyState } from './EmptyState'
 import { UserList } from './UserList'
 import { UserCreateForm } from './UserCreateForm'
 import { User, DeleteModalState } from './types'
-import { api } from '@/lib/client/api'
+import { api, getAccessErrorMessage } from '@/lib/client/api'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 
@@ -25,15 +25,15 @@ const UserDeleteModal = dynamic(
 )
 
 export function AdministratorPage() {
-  const { users, smtpConfigured, isLoading, isUnauthorized, isError, errorMessage, mutate } = useUsers()
+  const { workspaces, users, smtpConfigured, isLoading, isUnauthorized, isError, mutate } = useUsers()
   const [deleteModal, setDeleteModal] = useState<DeleteModalState>({ open: false, user: null })
   
   const { deleteUser, isDeleting } = useDeleteUser((userId) => {
-    // Optimistic update - remove user from list immediately
+    // Optimistic update - hisob o'chmaydi, faqat kompaniyalardan chiqariladi
     mutate(
       (data) => data ? {
         ...data,
-        users: data.users.filter(u => u.id !== userId)
+        users: data.users.map(u => u.id === userId ? { ...u, memberships: [] } : u)
       } : undefined,
       false
     )
@@ -49,8 +49,8 @@ export function AdministratorPage() {
       })
       toast.success(currentStatus ? 'Trial holatiga o\'tkazildi' : 'Pro holatiga o\'tkazildi')
       mutate()
-    } catch {
-      toast.error('Yangilashda xatolik')
+    } catch (error) {
+      toast.error(getAccessErrorMessage(error, 'Yangilashda xatolik'))
     }
   }
 
@@ -92,9 +92,7 @@ export function AdministratorPage() {
       {isError && !isUnauthorized ? (
         <Card className="border-destructive/30 bg-destructive/5 shadow-sm">
           <CardContent className="flex items-center justify-between gap-3 p-4">
-            <p className="text-sm text-destructive">
-              {errorMessage || "Administrator ma'lumotlarini yuklab bo'lmadi"}
-            </p>
+            <p className="text-sm text-destructive">Administrator ma&apos;lumotlarini yuklab bo&apos;lmadi</p>
             <Button type="button" variant="outline" onClick={() => mutate()}>
               <RefreshCw className="h-4 w-4" />
               Qayta urinish
@@ -108,11 +106,14 @@ export function AdministratorPage() {
         onSuccess={() => mutate()} 
       />
       
-      <UserList 
-        users={users}
-        onDelete={handleDeleteClick}
-        onTogglePayment={handleTogglePayment}
-      />
+      {isError && workspaces.length === 0 ? null : (
+        <UserList
+          workspaces={workspaces}
+          users={users}
+          onDelete={handleDeleteClick}
+          onTogglePayment={handleTogglePayment}
+        />
+      )}
 
       <UserDeleteModal
         state={deleteModal}

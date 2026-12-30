@@ -4,7 +4,7 @@
  * Login forma boshqaruvi uchun custom hook
  */
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useSyncExternalStore } from 'react'
 import type { LoginFormData } from '../types'
 import { 
   STORAGE_KEY_LOGIN_EMAIL, 
@@ -20,6 +20,8 @@ interface UseLoginFormReturn {
   setCapsLockOn: (on: boolean) => void
 }
 
+const subscribeNoop = () => () => {}
+
 export function useLoginForm(): UseLoginFormReturn {
   const [formData, setFormData] = useState<LoginFormData>({
     email: '',
@@ -30,9 +32,12 @@ export function useLoginForm(): UseLoginFormReturn {
   const [showPassword, setShowPassword] = useState(false)
   const [capsLockOn, setCapsLockOn] = useState(false)
 
-  useEffect(() => {
+  // Serverda localStorage yo'q: saqlangan qiymatlar gidratsiyadan keyin o'qiladi
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false)
+  if (hydrated && !hasLoadedStoredLogin) {
+    setHasLoadedStoredLogin(true)
     try {
-      const savedEmail = sessionStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
+      const savedEmail = localStorage.getItem(STORAGE_KEY_LOGIN_EMAIL) || ''
       const rememberMe = localStorage.getItem(STORAGE_KEY_REMEMBER_ME) === 'true'
 
       setFormData((current) => ({
@@ -40,10 +45,10 @@ export function useLoginForm(): UseLoginFormReturn {
         email: savedEmail,
         rememberMe,
       }))
-    } finally {
-      setHasLoadedStoredLogin(true)
+    } catch {
+      // Brauzer xotirasi bloklangan bo'lsa ham forma ishlashi kerak.
     }
-  }, [])
+  }
 
   // Save email preference after browser storage has been loaded.
   useEffect(() => {
@@ -53,10 +58,11 @@ export function useLoginForm(): UseLoginFormReturn {
 
     try {
       if (formData.rememberMe && formData.email) {
-        sessionStorage.setItem(STORAGE_KEY_LOGIN_EMAIL, formData.email)
+        localStorage.setItem(STORAGE_KEY_LOGIN_EMAIL, formData.email)
         localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'true')
       } else if (!formData.rememberMe) {
-        // Only update rememberMe preference, don't clear email until logout
+        // Umumiy kompyuterda email keyingi odamga ko'rinib qolmasin
+        localStorage.removeItem(STORAGE_KEY_LOGIN_EMAIL)
         localStorage.setItem(STORAGE_KEY_REMEMBER_ME, 'false')
       }
     } catch {

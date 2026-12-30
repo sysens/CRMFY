@@ -4,6 +4,7 @@ import { z } from "zod"
 import { prisma } from "@/lib/server/db"
 import { deleteSession, getAuth, hashPassword, invalidateAllUserSessions } from "@/lib/server/auth"
 import { AuditAction, recordAuditLog } from "@/lib/server/audit-logger"
+import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { logger } from "@/lib/server/logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { Role } from "@/lib/shared/workspace-role"
@@ -22,7 +23,7 @@ interface WorkspaceCountRow {
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const auth = await getAuth(req, { applyWorkspaceScope: false })
+  const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -71,7 +72,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
  */
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
-  const auth = await getAuth(req, { applyWorkspaceScope: false })
+  const auth = await getAuth(req)
   if (!auth || !auth.user.isAdmin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   }
@@ -151,6 +152,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
       await prisma.$transaction([
         prisma.workspaceMember.deleteMany({ where: { userId: id } }),
+        prisma.orgUnit.updateMany({ where: { managerUserId: id }, data: { managerUserId: null } }),
+        prisma.utelExtensionMapping.updateMany({ where: { userId: id }, data: { userId: null, softphoneEnabled: false } }),
+        prisma.utelAccount.updateMany({ where: { defaultOwnerUserId: id }, data: { defaultOwnerUserId: null } }),
         prisma.onboardingToken.deleteMany({ where: { userId: id } }),
         prisma.passwordResetToken.deleteMany({ where: { userId: id } }),
         prisma.refreshToken.deleteMany({ where: { userId: id } }),
@@ -162,6 +166,9 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
       await invalidateAllUserSessions(id).catch((err: unknown) => {
         logger.warn({ err, userId: id }, "[Admin] Failed to invalidate deactivated user sessions")
       })
+
+      // Dashboard vidjetlarida olib tashlangan xodim qolib ketmasligi uchun
+      await Promise.all(user.memberships.map((membership) => bumpDashboardCacheVersion(membership.workspaceId)))
 
       await Promise.all(
         user.memberships.map((membership) =>

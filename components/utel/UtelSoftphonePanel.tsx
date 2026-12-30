@@ -1,6 +1,7 @@
 "use client"
 
 import { Loader2, Phone, PhoneIncoming, PhoneOff, Power, X } from "lucide-react"
+import { usePathname } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -22,10 +23,13 @@ const statusLabel = {
 export function UtelSoftphonePanel() {
   const softphone = useUtelSoftphone()
   const visible = softphone.status !== "offline" || softphone.error
+  // Inbox'da o'ng pastki burchakda "Yuborish" tugmasi turadi; telefon uni yopmasligi kerak.
+  const position = usePathname()?.startsWith("/inbox") ? "bottom-32" : "bottom-5"
 
   if (!visible) {
+    if (!softphone.config?.enabled) return null
     return (
-      <div className="fixed bottom-5 right-5 z-50">
+      <div className={cn("fixed right-5 z-50", position)}>
         <Button
           type="button"
           size="icon"
@@ -51,11 +55,11 @@ export function UtelSoftphonePanel() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="utel-incoming-call-title"
-          className="w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-orange-500/30 bg-neutral-50 p-5 shadow-2xl dark:bg-neutral-950"
+          className="w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-primary/30 bg-neutral-50 p-5 shadow-2xl dark:bg-neutral-950"
         >
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-orange-500/15 text-orange-500">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
                 <PhoneIncoming className="h-6 w-6 animate-pulse" />
               </div>
               <div className="min-w-0">
@@ -82,6 +86,15 @@ export function UtelSoftphonePanel() {
               <X className="h-4 w-4" />
             </Button>
           </div>
+
+          {softphone.error ? (
+            <p
+              role="alert"
+              className="mt-4 rounded-md bg-red-500/10 px-2 py-1 text-xs leading-5 text-red-600 dark:text-red-300"
+            >
+              {softphone.error}
+            </p>
+          ) : null}
 
           <div className="mt-6 grid grid-cols-2 gap-3">
             <Button
@@ -110,7 +123,12 @@ export function UtelSoftphonePanel() {
   }
 
   return (
-    <div className="fixed bottom-5 right-5 z-50 w-[min(22rem,calc(100vw-2rem))] rounded-xl border border-border bg-neutral-50/95 p-3 shadow-2xl backdrop-blur dark:bg-neutral-950/95">
+    <div
+      className={cn(
+        "fixed right-5 z-50 max-h-[calc(100dvh-9rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto rounded-xl border border-border bg-neutral-50/95 p-3 shadow-2xl backdrop-blur dark:bg-neutral-950/95",
+        position,
+      )}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -130,7 +148,10 @@ export function UtelSoftphonePanel() {
             {softphone.activeNumber ?? (softphone.config?.enabled ? `Extension ${softphone.config.extension}` : "UTEL WebRTC")}
           </p>
           {softphone.error ? (
-            <p className="mt-2 rounded-md bg-red-500/10 px-2 py-1 text-xs leading-5 text-red-600 dark:text-red-300">
+            <p
+              role="alert"
+              className="mt-2 rounded-md bg-red-500/10 px-2 py-1 text-xs leading-5 text-red-600 dark:text-red-300"
+            >
               {softphone.error}
             </p>
           ) : null}

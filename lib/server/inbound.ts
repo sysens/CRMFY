@@ -12,6 +12,7 @@ import { broadcastToWorkspace } from "./realtime"
 import { ensureLeadSource } from "./lead-sources"
 import { logger } from "./logger"
 import { invalidateConversationsCache } from "./cache/workspace-cache"
+import { ensureLeadForConversation } from "./services/inbox-lead-bridge"
 
 export const INBOUND_MESSAGE_QUEUE = "inbound-messages"
 
@@ -104,7 +105,7 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
     throw new Error(`Concurrent processing for chat ${externalChatId}. Retrying...`)
   }
 
-  let committed: { conversationId: string; savedMessage: Message } | null = null
+  let committed: { conversationId: string; contactId: string; savedMessage: Message } | null = null
 
   try {
     committed = await prisma.$transaction(async (tx: TransactionClient) => {
@@ -307,7 +308,7 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
         data: { lastMessageAt: messageAt },
       })
 
-      return { conversationId: conversation.id, savedMessage }
+      return { conversationId: conversation.id, contactId, savedMessage }
     })
   } finally {
     await redis
@@ -323,7 +324,9 @@ export async function processInboundMessage(job: InboundMessageJob): Promise<voi
 
   // Side effects run only after the transaction committed, so consumers can read the
   // message. Failures here must not trigger a job retry: the message is already stored.
-  const { conversationId, savedMessage } = committed
+  const { conversationId, contactId, savedMessage } = committed
+
+  await ensureLeadForConversation({ workspaceId, conversationId, contactId, provider })
 
   try {
     await recordTimelineEvent({

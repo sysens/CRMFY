@@ -15,7 +15,7 @@ export const POST = withAuth<{ id: string }>(
   async (req: NextRequest, auth: AuthenticatedContext, params: { id: string }) => {
     const parsed = workflowFormSubmissionSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+      return badRequest(parsed.error.issues[0].message, parsed.error.flatten().fieldErrors)
     }
 
     try {

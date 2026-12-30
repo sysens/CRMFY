@@ -26,16 +26,6 @@ const updateSchema = z.object({
     .optional(),
 })
 
-function extractContactName(
-  chat: { id: number; username?: string; first_name?: string; last_name?: string },
-): string {
-  return (
-    chat.username ||
-    [chat.first_name, chat.last_name].filter(Boolean).join(' ') ||
-    `Telegram ${chat.id}`
-  )
-}
-
 function validateWebhookSecret(incomingSecret: string, envSecret: string | undefined): boolean {
   if (!envSecret) return false
   return incomingSecret === envSecret
@@ -96,46 +86,6 @@ describe('Telegram Webhook Validation', () => {
     
     const result = updateSchema.safeParse(payload)
     expect(result.success).toBe(true)
-  })
-})
-
-describe('Contact Name Extraction', () => {
-  it('should prefer username when available', () => {
-    const chat = {
-      id: 123,
-      username: 'johndoe',
-      first_name: 'John',
-      last_name: 'Doe',
-    }
-    
-    expect(extractContactName(chat)).toBe('johndoe')
-  })
-  
-  it('should use first and last name when no username', () => {
-    const chat = {
-      id: 123,
-      first_name: 'John',
-      last_name: 'Doe',
-    }
-    
-    expect(extractContactName(chat)).toBe('John Doe')
-  })
-  
-  it('should use first name only when no last name', () => {
-    const chat = {
-      id: 123,
-      first_name: 'John',
-    }
-    
-    expect(extractContactName(chat)).toBe('John')
-  })
-  
-  it('should fallback to Telegram chat ID when no name info', () => {
-    const chat = {
-      id: 12345678,
-    }
-    
-    expect(extractContactName(chat)).toBe('Telegram 12345678')
   })
 })
 

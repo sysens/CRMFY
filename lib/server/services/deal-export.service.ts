@@ -2,6 +2,8 @@ import type { Prisma } from "@prisma/client"
 import { logger } from "@/lib/server/logger"
 import { escapeCsvCell } from "@/lib/shared/csv"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { formatZonedDateTime } from "@/lib/server/services/analytics/time-zone"
+import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
 import * as repository from "@/lib/server/services/deal/deal.repository"
 
 type ExportDealRow = {
@@ -47,7 +49,9 @@ export class DealExportService {
     return new ReadableStream({
       async start(controller) {
         try {
-          controller.enqueue(encoder.encode(headers.join(",") + "\n"))
+          const timeZone = await getWorkspaceTimeZone(input.workspaceId)
+          // BOM: Excel faylni UTF-8 deb ochishi uchun
+          controller.enqueue(encoder.encode("\uFEFF" + headers.join(",") + "\n"))
 
           // Keyset (cursor) sahifalash: eksport davomida yangi bitim qo'shilsa ham
           // qatorlar takrorlanmaydi yoki tushib qolmaydi (offset'dan farqli).
@@ -74,7 +78,7 @@ export class DealExportService {
                   deal.stage?.name || "",
                   deal.contact?.name || deal.contact?.email || "",
                   deal.owner?.name || deal.owner?.email || "",
-                  deal.createdAt.toISOString(),
+                  formatZonedDateTime(deal.createdAt, timeZone),
                 ]
                 return row.map((cell) => escapeCsvCell(cell)).join(",")
               })

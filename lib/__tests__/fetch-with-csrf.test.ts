@@ -63,4 +63,13 @@ describe("fetchWithCsrf", () => {
     expect(secondHeaders.get("x-csrf-token")).toBe("fresh-token")
     expect(response.status).toBe(200)
   })
+
+  it("explains a lost connection in Uzbek, but passes an abort through unchanged", async () => {
+    vi.mocked(fetch).mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    await expect(fetchWithCsrf("/api/tasks")).rejects.toThrow(/^Internet aloqasi yo'q/)
+
+    const abort = new DOMException("The operation was aborted.", "AbortError")
+    vi.mocked(fetch).mockRejectedValueOnce(abort)
+    await expect(fetchWithCsrf("/api/tasks")).rejects.toBe(abort)
+  })
 })

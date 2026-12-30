@@ -7,6 +7,7 @@ import { sileo } from "sileo"
 
 import { InstagramCard } from "@/components/ui/integration-card"
 import { Button } from "@/components/ui/button"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Input } from "@/components/ui/input"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import {
@@ -48,46 +49,50 @@ function cleanZernioOAuthParams() {
   }
 }
 
+function readOAuthError(): string | null {
+  if (typeof window === "undefined") return null
+  const params = new URLSearchParams(window.location.search)
+  if (params.get("platform") !== "instagram" || params.get("zernio") !== "error") return null
+  return params.get("message") || "Instagram ulashda xatolik"
+}
+
 export function InstagramSettings() {
   const [statusData, setStatusData] = useState<ZernioStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // Karta serverda chizilmaydi (SettingsPage avval skelet ko'rsatadi), shuning uchun URL shu yerda o'qiladi
+  const [errorMessage, setErrorMessage] = useState(readOAuthError)
   const [apiKeyDialogOpen, setApiKeyDialogOpen] = useState(false)
   const [apiKeyInput, setApiKeyInput] = useState("")
   const [savingApiKey, setSavingApiKey] = useState(false)
+  const { confirmAsync } = useConfirmDialog()
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const res = await fetch("/api/integrations/zernio/status?platform=instagram")
+  const fetchStatus = useCallback(() =>
+    fetch("/api/integrations/zernio/status?platform=instagram").then(async (res) => {
       if (!res.ok) return
       const data = (await res.json()) as ZernioStatusResponse
       setStatusData(data)
-    } catch {
+    }).catch(() => {
       console.error("Failed to fetch Instagram status")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [])
+    }), [])
 
   useEffect(() => {
     void fetchStatus()
 
-    if (typeof window === "undefined") return
     const params = new URLSearchParams(window.location.search)
-    const zernioStatus = params.get("zernio")
-    const platform = params.get("platform")
-    const message = params.get("message")
+    const oauthError = readOAuthError()
 
-    if (platform === "instagram") {
-      if (zernioStatus === "error") {
-        setErrorMessage(message || "Instagram ulashda xatolik")
-        cleanZernioOAuthParams()
-      } else if (zernioStatus === "success") {
-        cleanZernioOAuthParams()
-        void fetchStatus()
-      }
+    if (oauthError) {
+      // Kartochkadagi matn qisqarib qoladi, sabab to'liq ko'rinishi kerak.
+      sileo.error({ title: oauthError })
+      cleanZernioOAuthParams()
+    } else if (params.get("platform") === "instagram" && params.get("zernio") === "success") {
+      sileo.success({ title: "Instagram ulandi" })
+      cleanZernioOAuthParams()
+      void fetchStatus()
     }
   }, [fetchStatus])
 
@@ -120,6 +125,11 @@ export function InstagramSettings() {
     } finally {
       setSavingApiKey(false)
     }
+  }
+
+  const handleReplaceApiKey = () => {
+    setErrorMessage(null)
+    setApiKeyDialogOpen(true)
   }
 
   const handleConnect = async () => {
@@ -167,6 +177,15 @@ export function InstagramSettings() {
   }
 
   const handleDisconnect = async () => {
+    const confirmed = await confirmAsync({
+      title: "Instagramni uzish",
+      message: "Yangi xabarlar kelmay qoladi. Qayta ulash uchun API kalit va Instagram'ga kirish yana kerak bo'ladi.",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
+
     setDisconnecting(true)
     setErrorMessage(null)
     try {
@@ -188,17 +207,20 @@ export function InstagramSettings() {
   }
 
   const isConnected = statusData?.account?.status === "connected"
+  const isBroken = statusData?.account?.status === "error"
   const hasApiKey = statusData?.hasApiKey ?? false
 
   const description = useMemo(() => {
     if (!isConnected) {
-      return errorMessage || "Instagram Direct"
+      if (errorMessage) return errorMessage
+      if (isBroken) return hasApiKey ? "Ulanish uzilgan, qayta ulang" : "API kalit yaroqsiz, yangisini kiriting"
+      return "Instagram Direct"
     }
     const username = statusData?.account?.username || statusData?.account?.displayName
     return username ? `@${username}` : "Instagram ulangan"
-  }, [errorMessage, isConnected, statusData?.account?.username, statusData?.account?.displayName])
+  }, [errorMessage, isConnected, isBroken, hasApiKey, statusData?.account?.username, statusData?.account?.displayName])
 
-  const actionLabel = hasApiKey ? "Ulash" : "API Kalit"
+  const actionLabel = !hasApiKey ? "API Kalit" : isBroken ? "Qayta ulash" : "Ulash"
 
   return (
     <>
@@ -208,9 +230,11 @@ export function InstagramSettings() {
         description={description}
         status={isConnected ? "online" : "offline"}
         loading={loading}
-        onDisconnect={isConnected ? handleDisconnect : undefined}
+        onDisconnect={isConnected || isBroken ? handleDisconnect : undefined}
         onAction={!isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
+        onManage={!isConnected && hasApiKey ? handleReplaceApiKey : undefined}
+        manageLabel="Kalitni almashtirish"
         actionDisabled={connecting}
         disconnectDisabled={disconnecting}
         footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
@@ -219,7 +243,7 @@ export function InstagramSettings() {
           <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
             <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
             <span>
-              Zernio orqali Instagram DMs, comments, analytics va scheduling ulash mumkin.
+              Zernio orqali Instagram xabarlarini ulash mumkin.
             </span>
           </div>
         ) : null}
@@ -248,6 +272,7 @@ export function InstagramSettings() {
 
           <Input
             placeholder="zrn_..."
+            aria-label="Zernio API kalit"
             value={apiKeyInput}
             onChange={(e) => setApiKeyInput(e.target.value)}
             onKeyDown={(e) => {

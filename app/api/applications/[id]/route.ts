@@ -3,11 +3,14 @@ import { Prisma } from "@prisma/client"
 import { z } from "zod"
 
 import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
-import { jsonSuccess, badRequest, notFound, forbidden } from "@/lib/server/responses"
+import { jsonSuccess, badRequest, notFound, forbidden, conflict } from "@/lib/server/responses"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
+import { getApplicationStatusDates } from "@/lib/shared/application-workflow"
 import { ApplicationStatus, PaymentStatus, PaymentType, VisaStatus } from "@/lib/shared/prisma-enums"
 import { createMentionNotifications } from "@/lib/server/mention-notifications"
+import { emitStatusChanged } from "@/lib/server/status-events"
 
 const applicationUpdateSchema = z.object({
   status: z.nativeEnum(ApplicationStatus).optional(),
@@ -45,7 +48,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext,
     },
   })
 
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
   return jsonSuccess({ application })
 }, { requiredModule: "education" })
 
@@ -67,41 +70,62 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
       program: { select: { name: true } },
     },
   })
-  if (!existing) return notFound("Application not found")
+  if (!existing) return notFound("Ariza topilmadi")
 
   const updateData: Prisma.ApplicationUpdateInput = { ...parsed.data }
   if (parsed.data.status && parsed.data.status !== existing.status) {
-    updateData.statusChangedAt = new Date()
+    const now = new Date()
+    updateData.statusChangedAt = now
+    Object.assign(updateData, getApplicationStatusDates(existing, parsed.data.status, now))
   }
 
-  if (parsed.data.status === ApplicationStatus.SUBMITTED && !existing.submittedAt) {
-    updateData.submittedAt = new Date()
-  }
-  if (parsed.data.status === ApplicationStatus.ACCEPTED && !existing.acceptedAt) {
-    updateData.acceptedAt = new Date()
-  }
-  if (parsed.data.status === ApplicationStatus.REJECTED && !existing.rejectedAt) {
-    updateData.rejectedAt = new Date()
+  let application
+  try {
+    application = await auth.db.application.update({
+      where: { id: existing.id },
+      data: updateData,
+      include: {
+        contact: { select: { id: true, name: true, email: true } },
+        university: { select: { id: true, name: true } },
+        program: { select: { id: true, name: true, degree: true } },
+        payments: true,
+      },
+    })
+  } catch (error) {
+    // Bekor qilingan ariza qayta ochilganda shu dastur bo'yicha boshqa faol ariza bo'lishi mumkin
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return conflict("Bu talaba uchun ushbu dastur bo'yicha faol ariza allaqachon mavjud")
+    }
+    throw error
   }
 
-  const application = await auth.db.application.update({
-    where: { id: existing.id },
-    data: updateData,
-    include: {
-      contact: { select: { id: true, name: true, email: true } },
-      university: { select: { id: true, name: true } },
-      program: { select: { id: true, name: true, degree: true } },
-      payments: true,
-    },
+  await createAuditLog({
+    action: AuditAction.UPDATE,
+    entityType: "application",
+    entityId: existing.id,
+    payload: { previousStatus: existing.status, ...parsed.data },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
   })
+
+  if (parsed.data.status) {
+    await emitStatusChanged({
+      workspaceId: auth.workspace.id,
+      entity: "application",
+      entityId: existing.id,
+      fromStatus: existing.status,
+      toStatus: parsed.data.status,
+      actorUserId: auth.user.id,
+    })
+  }
 
   if (parsed.data.notes && parsed.data.notes !== existing.notes) {
     await createMentionNotifications({
-      authorId: auth.user.id,
-      authorName: auth.user.name,
-      authorRole: auth.member.role,
+      auth,
       body: parsed.data.notes,
-      entityId: existing.id,
+      previousBody: existing.notes,
+      entity: existing,
       entityTitle: `${existing.contact.name || "Mijoz"} - ${existing.university.name} / ${existing.program.name}`,
       entityType: "application",
       workspaceId: auth.workspace.id,
@@ -122,9 +146,23 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   const application = await auth.db.application.findFirst({
     where: { id: applicationId, workspaceId: auth.workspace.id },
   })
-  if (!application) return notFound("Application not found")
+  if (!application) return notFound("Ariza topilmadi")
 
   await auth.db.application.delete({ where: { id: applicationId } })
+  await createAuditLog({
+    action: AuditAction.DELETE,
+    entityType: "application",
+    entityId: applicationId,
+    payload: {
+      contactId: application.contactId,
+      universityId: application.universityId,
+      programId: application.programId,
+      status: application.status,
+    },
+    userId: auth.user.id,
+    workspaceId: auth.workspace.id,
+    req,
+  })
   return jsonSuccess({ success: true })
 }, { requiredModule: "education" })
 
@@ -142,7 +180,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       return badRequest("Invalid body", parsed.error.flatten())
     }
     if (!isSupportedCurrencyInput(parsed.data.currency)) {
-      return badRequest("Unsupported currency. Allowed: USD, UZS, RUB, EUR, TR")
+      return badRequest("Bu valyuta qo'llab-quvvatlanmaydi. Ruxsat etilganlari: USD, UZS, RUB, EUR, TR")
     }
 
     const applicationId = params?.id
@@ -151,7 +189,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     const application = await auth.db.application.findFirst({
       where: { id: applicationId, workspaceId: auth.workspace.id },
     })
-    if (!application) return notFound("Application not found")
+    if (!application) return notFound("Ariza topilmadi")
 
     const payment = await auth.db.applicationPayment.create({
       data: {
@@ -164,6 +202,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
         dueDate: parsed.data.dueDate ? new Date(parsed.data.dueDate) : null,
         notes: parsed.data.notes,
       },
+    })
+
+    await createAuditLog({
+      action: AuditAction.UPDATE,
+      entityType: "application",
+      entityId: applicationId,
+      payload: { change: "payment_created", paymentId: payment.id, ...parsed.data },
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
     })
 
     return jsonSuccess({ payment }, 201)

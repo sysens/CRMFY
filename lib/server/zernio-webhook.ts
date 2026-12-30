@@ -13,6 +13,12 @@ import { Provider } from "@/lib/shared/prisma-enums"
 type UnknownRecord = Record<string, unknown>
 
 export const ZERNIO_WEBHOOK_MESSAGE_EVENTS = new Set(["message.received", "message.sent"])
+/** Saqlangan xabar o'zgargani haqidagi event'lar: chatning vaqti o'zgarmaydi, oddiy sync uni ko'rmaydi. */
+export const ZERNIO_WEBHOOK_MESSAGE_CHANGE_EVENTS = new Set([
+  "message.read",
+  "message.edited",
+  "message.deleted",
+])
 
 const HMAC_SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
 
@@ -205,6 +211,14 @@ export async function resolveZernioMessageWebhookChannelAccounts(
   }
 
   return matches
+}
+
+/** Payload'dagi chat identifikatorlari: platforma ID'si CRM'dagi `externalChatId` bilan bir xil. */
+export function zernioWebhookConversationIds(payload: UnknownRecord): string[] {
+  const conversation = payload.conversation
+  if (typeof conversation !== "object" || conversation === null) return []
+  const { platformConversationId, id } = conversation as UnknownRecord
+  return [pickString(platformConversationId), pickString(id)].filter((value) => value !== null)
 }
 
 /** @deprecated `resolveZernioMessageWebhookChannelAccounts` dan foydalaning. */

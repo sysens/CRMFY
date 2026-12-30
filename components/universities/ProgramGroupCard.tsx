@@ -76,7 +76,14 @@ export function ProgramGroupCard({
           {onEdit || onDelete ? (
             <div className="flex shrink-0 items-center gap-1">
             {onEdit ? (
-              <Button type="button" size="icon" variant="ghost" className="h-8 w-8" onClick={onEdit}>
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-8 w-8"
+                aria-label={`${program.name}: tahrirlash`}
+                onClick={onEdit}
+              >
                 <Pencil className="h-4 w-4" />
               </Button>
             ) : null}
@@ -86,6 +93,7 @@ export function ProgramGroupCard({
                 size="icon"
                 variant="ghost"
                 className="h-8 w-8 text-destructive hover:text-destructive"
+                aria-label={`${program.name}: o'chirish`}
                 disabled={deleteDisabled}
                 onClick={onDelete}
               >

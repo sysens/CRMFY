@@ -6,6 +6,7 @@ import { useDealsKanban } from '../hooks/useDealsKanban'
 import { useBulkActions } from '../hooks/useBulkActions'
 import { useStageManagement } from '../hooks/useStageManagement'
 import { useDealDragDrop } from '../hooks/useDealDragDrop'
+import { useDealsRealtime } from '../hooks/useDealsRealtime'
 
 interface DealsContextType {
   kanban: ReturnType<typeof useDealsKanban>
@@ -14,6 +15,14 @@ interface DealsContextType {
   dragDrop: ReturnType<typeof useDealDragDrop>
   userRole: string | null
   canSelectDeals: boolean
+  dealPermissions: {
+    canCreate: boolean
+    canEdit: boolean
+    canDelete: boolean
+    canExport: boolean
+    canAssignOwner: boolean
+  }
+  canViewAutomations: boolean
   pipelinePermissions: {
     canCreate: boolean
     canEdit: boolean
@@ -38,10 +47,11 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     kanban.columns,
     kanban.setColumns,
     kanban.dealsById,
-    kanban.fetchBoard
+    kanban.fetchBoard,
+    kanban.searchQuery.trim().length > 0
   )
 
-  const { data: meData } = useSWR<{ membership?: { role: string } }>('/api/me', meFetcher, { revalidateOnFocus: false })
+  const { data: meData } = useSWR<{ membership?: { role: string }; workspace?: { id: string } }>('/api/me', meFetcher, { revalidateOnFocus: false })
   const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
     '/api/me/permissions',
     permissionsFetcher,
@@ -51,13 +61,29 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = userRole === 'admin'
   const dealsPermissions = permissionData?.permissions?.deals
   const dealStagesPermissions = permissionData?.permissions?.deal_stages ?? permissionData?.permissions?.stages
-  const canSelectDeals = isAdmin || !!dealsPermissions?.delete
+  const dealPermissions = {
+    canCreate: isAdmin || !!dealsPermissions?.create,
+    canEdit: isAdmin || !!dealsPermissions?.edit,
+    canDelete: isAdmin || !!dealsPermissions?.delete,
+    canExport: isAdmin || !!dealsPermissions?.export,
+    canAssignOwner: isAdmin || !!dealsPermissions?.edit_all,
+  }
+  const canSelectDeals = dealPermissions.canEdit || dealPermissions.canDelete
+  const canViewAutomations = isAdmin || !!permissionData?.permissions?.automations?.view
   const bulkActions = useBulkActions(kanban.fetchBoard, canSelectDeals, kanban.dealsById)
   const pipelinePermissions = {
     canCreate: isAdmin || !!dealStagesPermissions?.create,
     canEdit: isAdmin || !!dealStagesPermissions?.edit,
     canDelete: isAdmin || !!dealStagesPermissions?.delete,
   }
+
+  // Bitimlar kanaliga faqat hamma bitimni ko'ra oladiganlar ulanadi (/api/pusher/auth qoidasi)
+  const canSubscribeDeals = isAdmin || !!dealsPermissions?.view_all
+  useDealsRealtime(
+    canSubscribeDeals ? meData?.workspace?.id ?? null : null,
+    dragDrop.activeDeal !== null,
+    kanban.fetchBoard
+  )
 
   const [selectedDealId, setSelectedDealId] = useState<string | null>(null)
 
@@ -68,6 +94,8 @@ export function DealsProvider({ children }: { children: React.ReactNode }) {
     dragDrop,
     userRole,
     canSelectDeals,
+    dealPermissions,
+    canViewAutomations,
     pipelinePermissions,
     selectedDealId,
     setSelectedDealId,

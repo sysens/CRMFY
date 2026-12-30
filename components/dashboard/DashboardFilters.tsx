@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { Calendar as CalendarIcon } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Input } from '@/components/ui/input'
@@ -20,6 +21,31 @@ interface DashboardFiltersProps {
   allBranches: { id: string; name: string }[]
 }
 
+/** Qiymat URL'da turadi va kechikib yangilanadi: mahalliy qoralamasiz klaviaturada yozilayotgan yil har raqamda o'chib ketardi */
+function DateFilterInput({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value)
+  const [prevValue, setPrevValue] = useState(value)
+  if (value !== prevValue) {
+    setPrevValue(value)
+    setDraft(value)
+  }
+
+  return (
+    <Input
+      type="date"
+      aria-label={label}
+      value={draft}
+      onChange={(e) => {
+        const next = e.target.value
+        setDraft(next)
+        // Yil to'liq yozilmaguncha ("0002-12-29") filtr o'zgarmaydi
+        if (!next || next >= '1000') onChange(next)
+      }}
+      className="h-8 w-32.5 rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
+    />
+  )
+}
+
 export function DashboardFilters({
   period, setPeriod,
   pipelineId, setPipelineId,
@@ -31,7 +57,7 @@ export function DashboardFilters({
   allBranches,
 }: DashboardFiltersProps) {
   const triggerClassName =
-    'h-9 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-900/65 font-semibold shadow-sm backdrop-blur-xl transition hover:bg-neutral-50/75 dark:bg-neutral-900/60 focus:ring-orange-500/25'
+    'h-9 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-900/65 font-semibold shadow-sm backdrop-blur-xl transition hover:bg-neutral-50/75 dark:hover:bg-neutral-800/80 focus:ring-primary/25'
 
   return (
     <div className="flex flex-wrap gap-3 items-center">
@@ -54,19 +80,9 @@ export function DashboardFilters({
       {period === 'custom' && (
         <div className="flex flex-col gap-1 animate-in fade-in slide-in-from-left-2 duration-200">
           <div className="flex items-center gap-2 rounded-xl border border-border/70 bg-neutral-50 dark:bg-neutral-900/65 p-1 shadow-sm backdrop-blur-xl">
-            <Input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="h-8 w-32.5 rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
-            />
+            <DateFilterInput label="Boshlanish sanasi" value={startDate} onChange={setStartDate} />
             <span className="text-neutral-500 dark:text-neutral-400">-</span>
-            <Input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="h-8 w-32.5 rounded-lg border-none bg-transparent text-xs focus-visible:ring-0"
-            />
+            <DateFilterInput label="Tugash sanasi" value={endDate} onChange={setEndDate} />
             <CalendarIcon size={14} className="text-neutral-500 dark:text-neutral-400 mr-1" />
           </div>
           {validationError ? (

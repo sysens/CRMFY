@@ -13,11 +13,11 @@ interface CreateTemplateBody {
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "view"))) {
-    return NextResponse.json({ error: "Missing permission: inbox:view" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda tayyor javoblarni ko'rish huquqi yo'q." }, { status: 403 })
   }
 
   const templates = await prisma.inboxTemplate.findMany({
@@ -31,25 +31,25 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await getAuth(req)
   if (!auth || !auth.workspace) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    return NextResponse.json({ error: "Sessiya muddati tugadi, qayta kiring" }, { status: 401 })
   }
   const csrf = await validateCsrfToken(req)
   if (!csrf.valid) {
     return NextResponse.json({ error: "Invalid CSRF token" }, { status: 403 })
   }
-  if (!auth.membership) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!auth.membership) return NextResponse.json({ error: "Sizda bu amalni bajarish huquqi yo'q." }, { status: 403 })
   if (!(await hasResourceActionForAuth(auth, "inbox", "create"))) {
-    return NextResponse.json({ error: "Missing permission: inbox:create" }, { status: 403 })
+    return NextResponse.json({ error: "Sizda tayyor javob qo'shish huquqi yo'q." }, { status: 403 })
   }
 
   const body = (await req.json()) as CreateTemplateBody
 
   if (!body.name || typeof body.name !== "string" || !body.name.trim()) {
-    return NextResponse.json({ error: "name is required" }, { status: 400 })
+    return NextResponse.json({ error: "Tayyor javob nomini kiriting" }, { status: 400 })
   }
 
   if (!body.body || typeof body.body !== "string" || !body.body.trim()) {
-    return NextResponse.json({ error: "body is required" }, { status: 400 })
+    return NextResponse.json({ error: "Tayyor javob matnini kiriting" }, { status: 400 })
   }
 
   const shortcut = body.shortcut?.trim() || null
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
       where: { workspaceId_shortcut: { workspaceId: auth.workspace.id, shortcut } },
     })
     if (existing) {
-      return NextResponse.json({ error: "shortcut already exists" }, { status: 409 })
+      return NextResponse.json({ error: "Bu qisqa buyruq allaqachon band" }, { status: 409 })
     }
   }
 

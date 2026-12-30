@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
+import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { toast } from "sonner"
 
@@ -26,22 +27,21 @@ const PenaltyRulesSettings = () => {
   const [savingId, setSavingId] = useState<string | null>(null)
 
   useEffect(() => {
+    const loadRules = async () => {
+      try {
+        const res = await fetch("/api/salary/penalty-rules", { credentials: "include" })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(body.error || "Jarima qoidalarini yuklab bo'lmadi")
+        setRules(body.rules || [])
+      } catch (err) {
+        toast.error(resolveErrorToastMessage(err, "Jarima qoidalarini yuklab bo'lmadi. Internet aloqasini tekshiring."))
+      } finally {
+        setLoading(false)
+      }
+    }
+
     void loadRules()
   }, [])
-
-  const loadRules = async () => {
-    setLoading(true)
-    try {
-      const res = await fetch("/api/salary/penalty-rules", { credentials: "include" })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Failed to load")
-      setRules(body.rules || [])
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Yuklashda xatolik")
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleSave = async (rule: PenaltyRule) => {
     setSavingId(rule.id)
@@ -91,19 +91,21 @@ const PenaltyRulesSettings = () => {
             {rules.map((rule) => (
               <div
                 key={rule.id}
-                className="grid grid-cols-1 gap-3 rounded-lg border border-border/60 bg-neutral-50 p-4 dark:bg-neutral-950 md:grid-cols-[1.4fr,1fr,1fr,auto,auto]"
+                className="grid grid-cols-1 gap-3 rounded-lg border border-border/60 bg-neutral-50 p-4 dark:bg-neutral-950 md:grid-cols-[1.4fr_1fr_1fr_auto_auto]"
               >
                 <div className="space-y-1">
-                  <Label className="text-xs">Tavsif</Label>
+                  <Label htmlFor={`${rule.id}-label`} className="text-xs">Tavsif</Label>
                   <Input
+                    id={`${rule.id}-label`}
                     value={rule.label}
                     onChange={(e) => updateLocal(rule.id, { label: e.target.value })}
                   />
                   <p className="text-[10px] text-neutral-500">code: {rule.code}</p>
                 </div>
                 <div className="space-y-1">
-                  <Label className="text-xs">Shtraf summasi (so&apos;m)</Label>
+                  <Label htmlFor={`${rule.id}-amount`} className="text-xs">Shtraf summasi (so&apos;m)</Label>
                   <Input
+                    id={`${rule.id}-amount`}
                     type="number"
                     inputMode="numeric"
                     min={0}
@@ -113,25 +115,35 @@ const PenaltyRulesSettings = () => {
                     }
                   />
                 </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Kechikish chegarasi (daqiqa)</Label>
-                  <Input
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    value={rule.thresholdMinutes ?? ""}
-                    placeholder="—"
-                    onChange={(e) => {
-                      const raw = e.target.value.trim()
-                      updateLocal(rule.id, {
-                        thresholdMinutes: raw === "" ? null : Number(raw),
-                      })
-                    }}
-                  />
-                </div>
+                {rule.code === "ABSENT" ? (
+                  <p className="self-end text-xs text-neutral-500 dark:text-neutral-400">
+                    Ish kunida umuman kelmagan xodimga qo&apos;llanadi.
+                  </p>
+                ) : (
+                  <div className="space-y-1">
+                    <Label htmlFor={`${rule.id}-threshold`} className="text-xs">
+                      {rule.code === "EARLY_LEAVE" ? "Erta ketish chegarasi (daqiqa)" : "Kechikish chegarasi (daqiqa)"}
+                    </Label>
+                    <Input
+                      id={`${rule.id}-threshold`}
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      value={rule.thresholdMinutes ?? ""}
+                      placeholder="—"
+                      onChange={(e) => {
+                        const raw = e.target.value.trim()
+                        updateLocal(rule.id, {
+                          thresholdMinutes: raw === "" ? null : Number(raw),
+                        })
+                      }}
+                    />
+                  </div>
+                )}
                 <div className="flex flex-col items-start gap-1">
-                  <Label className="text-xs">Yoqilgan</Label>
+                  <Label htmlFor={`${rule.id}-enabled`} className="text-xs">Yoqilgan</Label>
                   <Switch
+                    id={`${rule.id}-enabled`}
                     checked={rule.enabled}
                     onCheckedChange={(checked) => updateLocal(rule.id, { enabled: checked })}
                   />

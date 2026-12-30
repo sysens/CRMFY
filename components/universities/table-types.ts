@@ -1,3 +1,5 @@
+import type { ApplicationStatus } from "@/lib/shared/prisma-enums"
+
 import type { University } from "./types"
 
 export interface UniversityTableRow extends University {
@@ -36,7 +38,7 @@ export interface ApplicationTableRow {
     facultyId?: string | null
     faculty?: { id: string; name: string } | null
   }
-  status: string
+  status: ApplicationStatus
   deal: {
     id: string
     title: string

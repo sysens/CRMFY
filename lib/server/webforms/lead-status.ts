@@ -2,7 +2,7 @@ import { StageType } from "@/lib/shared/prisma-enums"
 
 import { normalizeLeadStageId } from "@/lib/server/lead-stages"
 
-interface WebformLeadStage {
+export interface WebformLeadStage {
   id: string
   name: string
   stageType: StageType
@@ -29,4 +29,13 @@ export function deriveLeadStatusFromStage(stage: WebformLeadStage | null | undef
   }
 
   return normalizedStageId ?? stage.id
+}
+
+/** Yakuniy bosqichdagi yangi lid doskada ko'rinmaydi yoki darhol "Keraksiz" bo'ladi — formaga tanlab bo'lmaydi */
+export function isClosedWebformStage(stage: WebformLeadStage): boolean {
+  return (
+    stage.stageType === StageType.won ||
+    stage.stageType === StageType.lost ||
+    ["CONVERTED", "JUNK"].includes(deriveLeadStatusFromStage(stage))
+  )
 }

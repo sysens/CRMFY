@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Loader2, Plus, RefreshCw, Save, Trash, ToggleLeft, ToggleRight, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,12 @@ import {
 import { Checkbox } from "@/components/ui/checkbox"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
+import { describeRuleError } from "@/components/deals/automation/api"
+import { LEAD_SAFE_ACTION_TYPES } from "@/components/deals/automation/automationEntityContext"
+import { ACTION_TYPES, CHANGE_FIELDS } from "@/components/deals/automation/automationLabels"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { DEAL_STATUS_LABELS } from "@/lib/constants"
+import { parseMoneyInputToCents } from "@/lib/currency"
 
 const TRIGGER_TYPES = [
   { value: 'stage_entry', label: 'Bosqichga kirish' },
@@ -30,34 +35,11 @@ const TRIGGER_TYPES = [
   { value: 'time_based', label: 'Vaqtga asoslangan (bosqichdan keyin)' },
 ] as const
 
-const ACTION_TYPES = [
-  { value: 'create_task', label: 'Vazifa yaratish' },
-  { value: 'add_tag', label: 'Teg qo\'shish' },
-  { value: 'remove_tag', label: 'Tegni olib tashlash' },
-  { value: 'assign_user', label: 'Xodimga biriktirish' },
-  { value: 'assign_round_robin_online', label: 'Online operatorlarga navbat bilan biriktirish' },
-  { value: 'change_field', label: 'Maydonni o\'zgartirish' },
-  { value: 'complete_task', label: 'Vazifani yakunlash' },
-  { value: 'send_email', label: 'Email yuborish' },
-  { value: 'send_webhook', label: 'Webhook yuborish' },
-  { value: 'send_sms', label: 'SMS yuborish' },
-  { value: 'send_notification', label: 'Bildirishnoma yuborish' },
-  { value: 'wait_delay', label: 'Kutish (delay)' },
-] as const
-
 const TASK_TYPES = [
   { value: 'call', label: 'Qo\'ng\'iroq' },
   { value: 'meet', label: 'Uchrashuv' },
   { value: 'message', label: 'Xabar' },
   { value: 'email', label: 'Email' },
-] as const
-
-const CHANGE_FIELDS = [
-  { value: 'ownerId', label: 'Mas\'ul' },
-  { value: 'leadSource', label: 'Lid manbasi' },
-  { value: 'status', label: 'Holat' },
-  { value: 'stageId', label: 'Bosqich' },
-  { value: 'valueCents', label: 'Narxi ($)' },
 ] as const
 
 interface Stage {
@@ -69,6 +51,7 @@ interface Stage {
 interface Pipeline {
   id: string
   name: string
+  entityType?: string
   stages: Stage[]
 }
 
@@ -121,6 +104,7 @@ interface TriggerConfig {
 
 interface AutomationRule {
   id: string
+  name?: string | null
   pipelineId: string | null
   stageId: string | null
   triggerType: (typeof TRIGGER_TYPES)[number]['value']
@@ -148,7 +132,6 @@ type TriggerValues = {
 
 interface PipelinesResponse {
   pipelines?: Pipeline[]
-  error?: string
 }
 
 interface RulesResponse {
@@ -157,11 +140,11 @@ interface RulesResponse {
 
 interface OrgStructureResponse {
   flatUnits?: OrgUnitOption[]
-  error?: string
 }
 
 interface RuleResponse {
   error?: string
+  issues?: Record<string, string[]>
 }
 
 const defaultTriggerValues: TriggerValues = {
@@ -177,14 +160,21 @@ const defaultTriggerValues: TriggerValues = {
 const defaultAction = (): ActionDraft => ({ type: 'add_tag', config: { tag: '' } })
 const normalizeOptionalSelectValue = (value: string) => (value && value !== 'any' ? value : undefined)
 
-const AutomationsSettings = () => {
+interface AutomationsSettingsProps {
+  canCreate?: boolean
+  canEdit?: boolean
+  canDelete?: boolean
+}
+
+const AutomationsSettings = ({ canCreate = true, canEdit = true, canDelete = true }: AutomationsSettingsProps) => {
   const { confirmAsync } = useConfirmDialog()
   const [pipelines, setPipelines] = useState<Pipeline[]>([])
   const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([])
   const [rules, setRules] = useState<AutomationRule[]>([])
 
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  // Boshidan true: sahifa ochilishi bilan birinchi yuklash ketadi
+  const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const [newRule, setNewRule] = useState<{
@@ -200,37 +190,47 @@ const AutomationsSettings = () => {
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
-  const allStages = useMemo(() => pipelines.flatMap((p) => p.stages.map((s) => ({ ...s, pipelineName: p.name }))), [pipelines])
+  const allStages = useMemo(
+    () =>
+      pipelines.flatMap((p) =>
+        p.stages.map((s) => ({ ...s, pipelineId: p.id, pipelineName: p.name, entityType: p.entityType ?? 'deals' }))
+      ),
+    [pipelines]
+  )
 
-  useEffect(() => {
-    void loadInitial()
-  }, [])
-
-  const loadInitial = async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const [pipelinesRes, rulesRes, orgUnitsRes] = await Promise.all([
-        fetch('/api/pipelines'),
-        fetch('/api/automations/rules'),
-        fetch('/api/org-structure'),
-      ])
+  const fetchInitial = useCallback(() =>
+    Promise.all([
+      fetch('/api/pipelines'),
+      fetch('/api/automations/rules'),
+      fetch('/api/org-structure'),
+    ]).then(async ([pipelinesRes, rulesRes, orgUnitsRes]) => {
       const pipelinesBody: PipelinesResponse = await pipelinesRes.json().catch(() => ({}))
       const rulesBody = await rulesRes.json().catch(() => []) as AutomationRule[] | RulesResponse
       const orgUnitsBody: OrgStructureResponse = await orgUnitsRes.json().catch(() => ({}))
-      if (!pipelinesRes.ok) throw new Error(pipelinesBody.error || 'Failed to load pipelines')
-      if (!rulesRes.ok) throw new Error((rulesBody as RulesResponse).error || 'Failed to load automation rules')
-      if (!orgUnitsRes.ok) throw new Error(orgUnitsBody.error || "Bo'limlarni yuklab bo'lmadi")
-      setPipelines(pipelinesBody.pipelines || [])
+      if (!rulesRes.ok) throw new Error(describeRuleError(rulesBody as RulesResponse, "Avtomatizatsiya qoidalarini yuklab bo'lmadi"))
       setRules(rulesBody as AutomationRule[])
+      // Voronka va bo'limlar faqat yangi qoida formasiga kerak: ularga ruxsat bo'lmasa ham qoidalar ko'rinadi.
+      setPipelines(pipelinesBody.pipelines || [])
       setOrgUnits((orgUnitsBody.flatUnits || []).filter((unit) => unit.type === 'DEPARTMENT'))
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load automations')
-    } finally {
+      if (!pipelinesRes.ok && canCreate) {
+        setError("Voronkalar yuklanmadi, shuning uchun yangi qoidaga bosqich tanlab bo'lmaydi")
+      }
+    }).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : "Avtomatizatsiyalarni yuklab bo'lmadi")
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
+    }), [canCreate])
+
+  const loadInitial = () => {
+    setRefreshing(true)
+    setError(null)
+    return fetchInitial()
   }
+
+  useEffect(() => {
+    void fetchInitial()
+  }, [fetchInitial])
 
   const resetForm = () => {
     setNewRule({ triggerType: 'stage_entry', enabled: true, pipelineId: '', stageId: '', triggerValues: defaultTriggerValues, actions: [defaultAction()] })
@@ -308,7 +308,8 @@ const AutomationsSettings = () => {
             field: action.config.field || 'ownerId',
             value:
               action.config.field === 'valueCents'
-                ? Number(action.config.value ?? 0)
+                // Maydon asosiy valyutada kiritiladi, bitim esa sent/tiyinda saqlanadi
+                ? parseMoneyInputToCents(String(action.config.value ?? ''))
                 : action.config.value || action.config.stageId || '',
           },
           order: index,
@@ -338,7 +339,7 @@ const AutomationsSettings = () => {
         return {
           type: action.type,
           configJson: {
-            phone: action.config.phone || '',
+            phone: action.config.phone || undefined,
             body: action.config.body || '',
           },
           order: index,
@@ -371,39 +372,42 @@ const AutomationsSettings = () => {
     setError(null)
     try {
       const triggerConfig = buildTriggerConfig()
-      if (newRule.triggerType === 'stage_entry' && !triggerConfig.stageId) throw new Error('Stage is required for stage entry trigger')
-      if (newRule.triggerType === 'time_based' && (!triggerConfig.stageId || !triggerConfig.afterMinutes)) throw new Error('Stage and delay are required for time-based trigger')
+      if (newRule.triggerType === 'stage_entry' && !triggerConfig.stageId) throw new Error('Bosqichni tanlang')
+      if (newRule.triggerType === 'time_based' && (!triggerConfig.stageId || !triggerConfig.afterMinutes)) throw new Error('Bosqich va kutish vaqtini kiriting')
 
-      if (newRule.actions.length === 0) throw new Error('Add at least one action')
+      if (newRule.actions.length === 0) throw new Error("Kamida bitta amal qo'shing")
+      const stage = allStages.find((item) => item.id === triggerConfig.stageId)
+      const scopeEntityType = stage?.entityType ?? pipelines.find((item) => item.id === triggerConfig.pipelineId)?.entityType
       for (const action of newRule.actions) {
+        if (scopeEntityType === 'leads' && !LEAD_SAFE_ACTION_TYPES.has(action.type)) {
+          throw new Error(`Lid voronkasida bu amal ishlamaydi: ${ACTION_TYPES.find((item) => item.value === action.type)?.label}`)
+        }
         if ((action.type === 'add_tag' || action.type === 'remove_tag') && !String(action.config.tag || '').trim()) {
-          throw new Error('Tag is required for tag actions')
+          throw new Error('Tegni kiriting')
         }
         if (action.type === 'assign_user' && !String(action.config.userId || '').trim()) {
-          throw new Error('User ID is required for assign user action')
+          throw new Error('Biriktiriladigan xodimni tanlang')
         }
         if (action.type === 'assign_round_robin_online' && !String(action.config.roleName || 'Operator').trim()) {
           throw new Error('Round-robin uchun rol nomi majburiy')
         }
         if (action.type === 'change_field' && (action.config.value === undefined || String(action.config.value).trim() === '')) {
-          throw new Error('Value is required for change field action')
+          throw new Error('Maydonning yangi qiymatini kiriting')
+        }
+        if (action.type === 'change_field' && action.config.field === 'valueCents' && parseMoneyInputToCents(String(action.config.value)) === null) {
+          throw new Error("Narxni raqamda kiriting, masalan 1500000")
         }
         if (action.type === 'complete_task' && !String(action.config.taskId || '').trim()) {
-          throw new Error('Task ID is required for complete task action')
+          throw new Error('Vazifa ID sini kiriting')
         }
         if (action.type === 'send_email' && !String(action.config.body || '').trim()) {
-          throw new Error('Email body is required')
+          throw new Error('Email matni majburiy')
         }
         if (action.type === 'send_webhook' && !String(action.config.url || '').trim()) {
-          throw new Error('Webhook URL is required')
+          throw new Error('Webhook URL majburiy')
         }
-        if (action.type === 'send_sms') {
-          if (!String(action.config.phone || '').trim()) {
-            throw new Error('SMS uchun telefon raqami majburiy')
-          }
-          if (!String(action.config.body || '').trim()) {
-            throw new Error('SMS matni majburiy')
-          }
+        if (action.type === 'send_sms' && !String(action.config.body || '').trim()) {
+          throw new Error('SMS matni majburiy')
         }
         if (action.type === 'send_notification') {
           if (!String(action.config.subject || '').trim()) {
@@ -414,7 +418,7 @@ const AutomationsSettings = () => {
           }
         }
         if (action.type === 'wait_delay' && Number(action.config.delayMinutes ?? 0) <= 0) {
-          throw new Error('Delay daqiqasi 0 dan katta bo\'lishi kerak')
+          throw new Error('Kutish vaqti 0 dan katta bo\'lishi kerak')
         }
       }
 
@@ -434,11 +438,10 @@ const AutomationsSettings = () => {
         actions: actionsPayload,
       }
 
-      if (newRule.triggerType === 'stage_entry') payload.stageId = triggerConfig.stageId
-      if (newRule.triggerType === 'time_based') payload.stageId = triggerConfig.stageId
-      if (newRule.triggerType === 'lead_created') {
-        payload.pipelineId = triggerConfig.pipelineId ?? undefined
-        payload.stageId = triggerConfig.stageId ?? undefined
+      if (newRule.triggerType !== 'message_received') {
+        // Bosqich voronkasi ham yuboriladi: qoida board'dagi robotlar oynasida ko'rinadi, standart lid bosqichi esa usiz saqlanmaydi.
+        payload.pipelineId = triggerConfig.pipelineId ?? stage?.pipelineId
+        payload.stageId = triggerConfig.stageId
       }
 
       const res = await fetchWithCsrf('/api/automations/rules', {
@@ -447,12 +450,12 @@ const AutomationsSettings = () => {
         body: JSON.stringify(payload),
       })
       const body: RuleResponse = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to create rule')
+      if (!res.ok) throw new Error(describeRuleError(body, "Qoidani yaratib bo'lmadi"))
 
       resetForm()
       await loadInitial()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create rule')
+      setError(err instanceof Error ? err.message : "Qoidani yaratib bo'lmadi")
     } finally {
       setCreating(false)
     }
@@ -468,10 +471,10 @@ const AutomationsSettings = () => {
         body: JSON.stringify({ enabled: !rule.enabled }),
       })
       const body: RuleResponse = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to update rule')
+      if (!res.ok) throw new Error(describeRuleError(body, "Qoidani o'zgartirib bo'lmadi"))
       await loadInitial()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update rule')
+      setError(err instanceof Error ? err.message : "Qoidani o'zgartirib bo'lmadi")
     } finally {
       setTogglingId(null)
     }
@@ -492,30 +495,40 @@ const AutomationsSettings = () => {
     try {
       const res = await fetchWithCsrf(`/api/automations/rules/${id}`, { method: 'DELETE' })
       const body: RuleResponse = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || 'Failed to delete rule')
+      if (!res.ok) throw new Error(describeRuleError(body, "Qoidani o'chirib bo'lmadi"))
       await loadInitial()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete rule')
+      setError(err instanceof Error ? err.message : "Qoidani o'chirib bo'lmadi")
     } finally {
       setDeletingId(null)
     }
   }
 
-  const stageOptions = allStages.map((s) => ({ value: s.id, label: `${s.pipelineName || ''} – ${s.name}` }))
+  const toStageOptions = (stages: typeof allStages) =>
+    stages.map((s) => ({ value: s.id, label: `${s.pipelineName || ''} – ${s.name}` }))
+  const dealStageOptions = toStageOptions(allStages.filter((s) => s.entityType === 'deals'))
+  // Muddatli qoida faqat bitimlarda ishlaydi, bosqichga kirish - bitim va lidlarda; arizalar bosqichida hech biri ishlamaydi.
+  const dealAndLeadStages = allStages.filter((s) => s.entityType === 'deals' || s.entityType === 'leads')
+  const triggerStageOptions = newRule.triggerType === 'time_based' ? dealStageOptions : toStageOptions(dealAndLeadStages)
+  const leadCreatedPipelineId = normalizeOptionalSelectValue(newRule.triggerValues.leadCreatedPipelineId)
+  const leadCreatedStageOptions = toStageOptions(
+    dealAndLeadStages.filter((s) => !leadCreatedPipelineId || s.pipelineId === leadCreatedPipelineId)
+  )
   const orgUnitOptions = orgUnits.map((unit) => ({ value: unit.id, label: unit.name }))
 
   const renderActionFields = (action: ActionDraft, index: number) => {
+    const fieldId = (name: string) => `action-${index}-${name}`
     switch (action.type) {
         case 'create_task':
           return (
             <div className="grid gap-3 md:grid-cols-3">
               <div className="space-y-1">
-                <Label>Vazifa turi</Label>
+                <Label htmlFor={fieldId('taskType')}>Vazifa turi</Label>
                 <Select
                   value={String(action.config.taskType || 'call')}
                   onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, taskType: v } }))}
                 >
-                  <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                  <SelectTrigger id={fieldId('taskType')} className="bg-neutral-50 dark:bg-neutral-950 border-border">
                     <SelectValue placeholder="Tanlang" />
                   </SelectTrigger>
                   <SelectContent>
@@ -528,16 +541,18 @@ const AutomationsSettings = () => {
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label>Mas'ul</Label>
+                <Label htmlFor={fieldId('ownerId')}>Mas'ul</Label>
                 <MemberPicker
+                  id={fieldId('ownerId')}
                   value={action.config.ownerId ? { id: String(action.config.ownerId), name: null } : null}
                   onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, ownerId: v?.id || '' } }))}
                   placeholder="Mas'ulni tanlang"
                 />
               </div>
               <div className="space-y-1">
-                <Label>Muddati (daqiqa)</Label>
+                <Label htmlFor={fieldId('dueInMinutes')}>Muddati (daqiqa)</Label>
                 <Input
+                  id={fieldId('dueInMinutes')}
                   type="number"
                   value={
                     typeof action.config.dueInMinutes === 'number' || typeof action.config.dueInMinutes === 'string'
@@ -554,8 +569,9 @@ const AutomationsSettings = () => {
         case 'remove_tag':
           return (
             <div className="space-y-1">
-              <Label>Teg</Label>
+              <Label htmlFor={fieldId('tag')}>Teg</Label>
               <Input
+                id={fieldId('tag')}
                 value={String(action.config.tag || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, tag: e.target.value } }))}
                 placeholder="vip"
@@ -565,8 +581,9 @@ const AutomationsSettings = () => {
         case 'assign_user':
           return (
             <div className="space-y-1">
-              <Label>Xodim</Label>
+              <Label htmlFor={fieldId('userId')}>Xodim</Label>
               <MemberPicker
+                id={fieldId('userId')}
                 value={action.config.userId ? { id: String(action.config.userId), name: null } : null}
                 onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, userId: v?.id || '' } }))}
                 placeholder="Xodimni tanlang"
@@ -578,9 +595,10 @@ const AutomationsSettings = () => {
             <div className="space-y-4">
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Rol nomi</Label>
+                  <Label htmlFor={fieldId('roleName')}>Rol nomi</Label>
                   <Input
-                    value={String(action.config.roleName || 'Operator')}
+                    id={fieldId('roleName')}
+                    value={String(action.config.roleName ?? 'Operator')}
                     onChange={(e) =>
                       updateAction(index, (draft) => ({
                         ...draft,
@@ -594,7 +612,7 @@ const AutomationsSettings = () => {
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label>Bo'lim</Label>
+                  <Label htmlFor={fieldId('orgUnitId')}>Bo'lim</Label>
                   <Select
                     value={String(action.config.orgUnitId || 'pipeline')}
                     onValueChange={(value) =>
@@ -607,7 +625,7 @@ const AutomationsSettings = () => {
                       }))
                     }
                   >
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                    <SelectTrigger id={fieldId('orgUnitId')} className="bg-neutral-50 dark:bg-neutral-950 border-border">
                       <SelectValue placeholder="Pipeline bo'limi" />
                     </SelectTrigger>
                     <SelectContent>
@@ -645,35 +663,35 @@ const AutomationsSettings = () => {
           return (
             <div className="grid gap-3 md:grid-cols-2">
               <div className="space-y-1">
-                <Label>Maydon</Label>
+                <Label htmlFor={fieldId('field')}>Maydon</Label>
                 <Select
                   value={String(action.config.field || 'ownerId')}
                   onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, field: v, value: '' } }))}
                 >
-                  <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                  <SelectTrigger id={fieldId('field')} className="bg-neutral-50 dark:bg-neutral-950 border-border">
                     <SelectValue placeholder="Tanlang" />
                   </SelectTrigger>
                   <SelectContent>
-                    {CHANGE_FIELDS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value}>
-                        {opt.label}
+                    {CHANGE_FIELDS.map(([value, label]) => (
+                      <SelectItem key={value} value={value}>
+                        {label}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1">
-                <Label>Qiymat</Label>
+                <Label htmlFor={fieldId('value')}>Qiymat</Label>
                 {action.config.field === 'stageId' ? (
                   <Select
                     value={String(action.config.value || '')}
                     onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: v } }))}
                   >
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                    <SelectTrigger id={fieldId('value')} className="bg-neutral-50 dark:bg-neutral-950 border-border">
                       <SelectValue placeholder="Bosqichni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
-                      {stageOptions.map((opt) => (
+                      {dealStageOptions.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>
                           {opt.label}
                         </SelectItem>
@@ -682,12 +700,30 @@ const AutomationsSettings = () => {
                   </Select>
                 ) : action.config.field === 'ownerId' ? (
                   <MemberPicker
+                    id={fieldId('value')}
                     value={action.config.value ? { id: String(action.config.value), name: null } : null}
                     onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: v?.id || '' } }))}
                     placeholder="Mas'ulni tanlang"
                   />
+                ) : action.config.field === 'status' ? (
+                  <Select
+                    value={String(action.config.value || '')}
+                    onValueChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: v } }))}
+                  >
+                    <SelectTrigger id={fieldId('value')} className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                      <SelectValue placeholder="Holatni tanlang" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(DEAL_STATUS_LABELS).map(([value, label]) => (
+                        <SelectItem key={value} value={value}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
                   <Input
+                    id={fieldId('value')}
                     value={String(action.config.value ?? '')}
                     onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, value: e.target.value } }))}
                     placeholder="Qiymat"
@@ -699,11 +735,12 @@ const AutomationsSettings = () => {
       case 'complete_task':
         return (
           <div className="space-y-1">
-            <Label>Task ID</Label>
+            <Label htmlFor={fieldId('taskId')}>Vazifa ID</Label>
             <Input
+              id={fieldId('taskId')}
               value={String(action.config.taskId || '')}
               onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, taskId: e.target.value } }))}
-              placeholder="task id"
+              placeholder="ID kiriting"
             />
           </div>
         )
@@ -712,16 +749,18 @@ const AutomationsSettings = () => {
           <div className="space-y-3">
             <div className="grid gap-3 md:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Kimga (ixtiyoriy)</Label>
+                  <Label htmlFor={fieldId('to')}>Kimga (ixtiyoriy)</Label>
                   <Input
+                    id={fieldId('to')}
                     value={String(action.config.to || '')}
                     onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, to: e.target.value } }))}
                     placeholder="mijoz@misol.uz"
                   />
                 </div>
                 <div className="space-y-1">
-                  <Label>Mavzu</Label>
+                  <Label htmlFor={fieldId('subject')}>Mavzu</Label>
                   <Input
+                    id={fieldId('subject')}
                     value={String(action.config.subject || '')}
                     onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, subject: e.target.value } }))}
                     placeholder="Eslatma"
@@ -729,8 +768,9 @@ const AutomationsSettings = () => {
                 </div>
               </div>
               <div className="space-y-1">
-                <Label>Matn</Label>
+                <Label htmlFor={fieldId('body')}>Matn</Label>
                 <Textarea
+                  id={fieldId('body')}
                   className="min-h-25"
                   value={String(action.config.body || '')}
                   onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
@@ -743,16 +783,18 @@ const AutomationsSettings = () => {
         return (
           <div className="grid gap-3 md:grid-cols-2">
             <div className="space-y-1">
-              <Label>URL</Label>
+              <Label htmlFor={fieldId('url')}>URL</Label>
               <Input
+                id={fieldId('url')}
                 value={String(action.config.url || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, url: e.target.value } }))}
                 placeholder="https://example.com/webhook"
               />
             </div>
             <div className="space-y-1">
-              <Label>Maxfiy kalit (ixtiyoriy)</Label>
+              <Label htmlFor={fieldId('secret')}>Maxfiy kalit (ixtiyoriy)</Label>
               <Input
+                id={fieldId('secret')}
                 value={String(action.config.secret || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, secret: e.target.value } }))}
                 placeholder="secret"
@@ -764,16 +806,19 @@ const AutomationsSettings = () => {
         return (
           <div className="space-y-3">
             <div className="space-y-1">
-              <Label>Telefon raqami</Label>
+              <Label htmlFor={fieldId('phone')}>Telefon raqami (ixtiyoriy)</Label>
               <Input
+                id={fieldId('phone')}
                 value={String(action.config.phone || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, phone: e.target.value } }))}
                 placeholder="+998901234567"
               />
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">Bo'sh qoldirilsa, SMS mijoz telefoniga yuboriladi.</p>
             </div>
             <div className="space-y-1">
-              <Label>SMS matni</Label>
+              <Label htmlFor={fieldId('body')}>SMS matni</Label>
               <Textarea
+                id={fieldId('body')}
                 className="min-h-25"
                 value={String(action.config.body || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, body: e.target.value } }))}
@@ -786,24 +831,27 @@ const AutomationsSettings = () => {
         return (
           <div className="space-y-3">
             <div className="space-y-1">
-              <Label>Qabul qiluvchi (ixtiyoriy)</Label>
+              <Label htmlFor={fieldId('recipientId')}>Qabul qiluvchi (ixtiyoriy)</Label>
               <MemberPicker
+                id={fieldId('recipientId')}
                 value={action.config.recipientId ? { id: String(action.config.recipientId), name: null } : null}
                 onChange={(v) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, recipientId: v?.id || '' } }))}
-                placeholder="Bitim egasi bo\'sh qolsa ishlatiladi"
+                placeholder="Bo'sh qolsa — bitim mas'uli"
               />
             </div>
             <div className="space-y-1">
-              <Label>Sarlavha</Label>
+              <Label htmlFor={fieldId('subject')}>Sarlavha</Label>
               <Input
+                id={fieldId('subject')}
                 value={String(action.config.subject || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, subject: e.target.value } }))}
                 placeholder="Bildirishnoma sarlavhasi"
               />
             </div>
             <div className="space-y-1">
-              <Label>Matn</Label>
+              <Label htmlFor={fieldId('message')}>Matn</Label>
               <Textarea
+                id={fieldId('message')}
                 className="min-h-25"
                 value={String(action.config.message || '')}
                 onChange={(e) => updateAction(index, (draft) => ({ ...draft, config: { ...draft.config, message: e.target.value } }))}
@@ -815,8 +863,9 @@ const AutomationsSettings = () => {
       case 'wait_delay':
         return (
           <div className="space-y-1">
-            <Label>Kutish vaqti (daqiqa)</Label>
+            <Label htmlFor={fieldId('delayMinutes')}>Kutish vaqti (daqiqa)</Label>
             <Input
+              id={fieldId('delayMinutes')}
               type="number"
               min={1}
               value={
@@ -837,7 +886,7 @@ const AutomationsSettings = () => {
   const describeTrigger = (rule: AutomationRule) => {
     switch (rule.triggerType) {
       case 'stage_entry':
-        return `Bitim ${rule.stage?.name || rule.triggerConfigJson?.stageId || 'bosqich'}ga kirganda`
+        return `${rule.stage ? `"${rule.stage.name}" bosqichiga` : 'Bosqichga'} kirganda${rule.pipeline ? ` (${rule.pipeline.name} voronkasida)` : ''}`
       case 'lead_created':
         return `Lid yaratilganda${rule.pipeline ? ` (${rule.pipeline.name} voronkasida)` : ''}`
       case 'message_received':
@@ -845,14 +894,14 @@ const AutomationsSettings = () => {
       case 'time_based':
         return `${rule.stage?.name || 'bosqich'}da ${rule.triggerConfigJson?.afterMinutes ?? '?'} daqiqa turgandan so'ng`
       default:
-        return rule.triggerType
+        return `Voronka triggeri${rule.pipeline ? ` (${rule.pipeline.name} voronkasida)` : ''}`
     }
   }
 
   const describeAction = (action: AutomationAction) => {
     switch (action.type) {
       case 'create_task':
-        return `${action.configJson?.type || 'vazifa'} yaratish`
+        return `Vazifa yaratish: ${TASK_TYPES.find((item) => item.value === action.configJson?.type)?.label ?? 'Vazifa'}`
       case 'add_tag':
         return `"${action.configJson?.tag || ''}" tegini qo'shish`
       case 'remove_tag':
@@ -862,7 +911,7 @@ const AutomationsSettings = () => {
       case 'assign_round_robin_online':
         return `Online xodimlarga navbat bilan biriktirish`
       case 'change_field':
-        return `Maydonni o'zgartirish: ${action.configJson?.field || 'maydon'}`
+        return `Maydonni o'zgartirish: ${CHANGE_FIELDS.find(([value]) => value === action.configJson?.field)?.[1] ?? 'maydon'}`
       case 'complete_task':
         return `Vazifani yakunlash`
       case 'send_email':
@@ -876,7 +925,8 @@ const AutomationsSettings = () => {
       case 'wait_delay':
         return `${action.configJson?.delayMinutes || 0} daqiqa kutish`
       default:
-        return action.type
+        // Boshqa robotlar voronkadagi robotlar oynasida sozlanadi va u yerda to'liq ko'rinadi
+        return 'Voronka roboti'
     }
   }
 
@@ -899,7 +949,7 @@ const AutomationsSettings = () => {
       <CardContent className="space-y-6">
         {error && <div className="rounded-md border border-destructive/20 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div>}
 
-        <div className="rounded-md border border-border">
+        {canCreate && <div className="rounded-md border border-border">
           <div className="flex items-center justify-between px-4 py-3">
             <div className="space-y-1">
               <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Qoida yaratish</h3>
@@ -914,12 +964,12 @@ const AutomationsSettings = () => {
             <div className="space-y-4 px-4 py-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-1">
-                  <Label>Trigger turi</Label>
-                  <Select 
-                    value={newRule.triggerType} 
+                  <Label htmlFor="rule-trigger-type">Trigger turi</Label>
+                  <Select
+                    value={newRule.triggerType}
                     onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerType: v as (typeof TRIGGER_TYPES)[number]['value'] }))}
                   >
-                    <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                    <SelectTrigger id="rule-trigger-type" className="bg-neutral-50 dark:bg-neutral-950 border-border">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -934,7 +984,7 @@ const AutomationsSettings = () => {
 
                 {(newRule.triggerType === 'stage_entry' || newRule.triggerType === 'time_based') && (
                   <div className="space-y-1">
-                    <Label>Bosqich (Stage)</Label>
+                    <Label htmlFor="rule-stage">Bosqich (Stage)</Label>
                     <Select 
                       value={newRule.triggerType === 'stage_entry' ? tv.stageEntryStageId : tv.timeStageId} 
                       onValueChange={(v) => setNewRule((prev) => ({ 
@@ -945,11 +995,11 @@ const AutomationsSettings = () => {
                         } 
                       }))}
                     >
-                      <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                      <SelectTrigger id="rule-stage" className="bg-neutral-50 dark:bg-neutral-950 border-border">
                         <SelectValue placeholder="Bosqichni tanlang" />
                       </SelectTrigger>
                       <SelectContent>
-                        {stageOptions.map((opt) => (
+                        {triggerStageOptions.map((opt) => (
                           <SelectItem key={opt.value} value={opt.value}>
                             {opt.label}
                           </SelectItem>
@@ -961,26 +1011,18 @@ const AutomationsSettings = () => {
 
                 {newRule.triggerType === 'lead_created' && (
                   <>
-                    {/*
-                      TODO(pipeline-entity-type): bu picker hozircha barcha voronkalarni ko'rsatadi, lid
-                      voronkalari esa boshqa joylarda (`/api/pipelines?purpose=leads` — WebformsSettings,
-                      LeadsBoard) server tomonidagi nom bo'yicha kalit so'z filtri ("lid", "lead", "call center")
-                      bilan ajratiladi (app/api/pipelines/route.ts → pipelineMatchesPurpose). Pipeline.entityType
-                      paydo bo'lgach, bu yerda ham, o'sha endpointda ham nom o'rniga entityType === 'lead' bo'yicha
-                      filtrlash kerak. Hozircha xatti-harakat ataylab o'zgartirilmagan.
-                    */}
                     <div className="space-y-1">
-                      <Label>Voronka (Pipeline - ixtiyoriy)</Label>
+                      <Label htmlFor="rule-lead-pipeline">Voronka (Pipeline - ixtiyoriy)</Label>
                       <Select 
                         value={tv.leadCreatedPipelineId} 
-                        onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, leadCreatedPipelineId: v } }))}
+                        onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, leadCreatedPipelineId: v, leadCreatedStageId: '' } }))}
                       >
-                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                        <SelectTrigger id="rule-lead-pipeline" className="bg-neutral-50 dark:bg-neutral-950 border-border">
                           <SelectValue placeholder="Istalgan voronka" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="any">Istalgan voronka</SelectItem>
-                          {pipelines.map((p) => (
+                          {pipelines.filter((p) => p.entityType !== 'applications').map((p) => (
                             <SelectItem key={p.id} value={p.id}>
                               {p.name}
                             </SelectItem>
@@ -989,17 +1031,17 @@ const AutomationsSettings = () => {
                       </Select>
                     </div>
                     <div className="space-y-1">
-                      <Label>Bosqich (Stage - ixtiyoriy)</Label>
+                      <Label htmlFor="rule-lead-stage">Bosqich (Stage - ixtiyoriy)</Label>
                       <Select 
                         value={tv.leadCreatedStageId} 
                         onValueChange={(v) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, leadCreatedStageId: v } }))}
                       >
-                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border">
+                        <SelectTrigger id="rule-lead-stage" className="bg-neutral-50 dark:bg-neutral-950 border-border">
                           <SelectValue placeholder="Istalgan bosqich" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="any">Istalgan bosqich</SelectItem>
-                          {stageOptions.map((opt) => (
+                          {leadCreatedStageOptions.map((opt) => (
                             <SelectItem key={opt.value} value={opt.value}>
                               {opt.label}
                             </SelectItem>
@@ -1013,16 +1055,18 @@ const AutomationsSettings = () => {
                 {newRule.triggerType === 'message_received' && (
                   <>
                     <div className="space-y-1">
-                      <Label>Kanal (Channel - ixtiyoriy)</Label>
+                      <Label htmlFor="rule-channel">Kanal (Channel - ixtiyoriy)</Label>
                       <Input
+                        id="rule-channel"
                         value={tv.messageChannel}
                         onChange={(e) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, messageChannel: e.target.value } }))}
                         placeholder="telegram"
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label>Suhbat ID (Conversation ID - ixtiyoriy)</Label>
+                      <Label htmlFor="rule-conversation">Suhbat ID (Conversation ID - ixtiyoriy)</Label>
                       <Input
+                        id="rule-conversation"
                         value={tv.messageConversationId}
                         onChange={(e) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, messageConversationId: e.target.value } }))}
                         placeholder="ID kiriting"
@@ -1033,10 +1077,12 @@ const AutomationsSettings = () => {
 
                 {newRule.triggerType === 'time_based' && (
                   <div className="space-y-1">
-                    <Label>Kutish vaqti (daqiqa)</Label>
+                    <Label htmlFor="rule-after-minutes">Kutish vaqti (daqiqa)</Label>
                     <Input
+                      id="rule-after-minutes"
                       type="number"
-                      value={tv.timeAfterMinutes}
+                      min={1}
+                      value={tv.timeAfterMinutes || ''}
                       onChange={(e) => setNewRule((prev) => ({ ...prev, triggerValues: { ...prev.triggerValues, timeAfterMinutes: Number(e.target.value) } }))}
                       placeholder="60"
                     />
@@ -1069,14 +1115,15 @@ const AutomationsSettings = () => {
                     <div key={index} className="rounded-md border border-border p-4">
                       <div className="flex items-center justify-between">
                         <div className="space-y-1">
-                          <Label className="text-xs uppercase text-neutral-500 dark:text-neutral-400">{index + 1}-Amal</Label>
+                          <Label htmlFor={`action-${index}-type`} className="text-xs uppercase text-neutral-500 dark:text-neutral-400">{index + 1}-Amal</Label>
                           <Select
                             value={action.type}
                             onValueChange={(v) =>
-                              updateAction(index, () => ({ type: v as ActionDraft['type'], config: {} }))
+                              // Select "Mas'ul"ni ko'rsatadi - qiymat maydoni ham xodim tanlagich bo'lishi uchun u configda tursin
+                              updateAction(index, () => ({ type: v as ActionDraft['type'], config: v === 'change_field' ? { field: 'ownerId' } : {} }))
                             }
                           >
-                            <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border w-[200px]">
+                            <SelectTrigger id={`action-${index}-type`} className="bg-neutral-50 dark:bg-neutral-950 border-border w-[200px]">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -1088,7 +1135,7 @@ const AutomationsSettings = () => {
                             </SelectContent>
                           </Select>
                         </div>
-                        <Button variant="ghost" size="sm" onClick={() => removeAction(index)}>
+                        <Button variant="ghost" size="sm" aria-label="Amalni olib tashlash" onClick={() => removeAction(index)}>
                           <X className="h-4 w-4" />
                         </Button>
                       </div>
@@ -1103,8 +1150,8 @@ const AutomationsSettings = () => {
                 </div>
               </div>
             </div>
-          </div>
-    
+          </div>}
+
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Mavjud qoidalar</h3>
@@ -1125,36 +1172,40 @@ const AutomationsSettings = () => {
                 <TableBody>
                     {rules.map((rule) => (
                       <TableRow key={rule.id}>
-                        <TableCell className="max-w-xs text-sm text-neutral-950 dark:text-neutral-50">{describeTrigger(rule)}</TableCell>
+                        <TableCell className="max-w-xs text-sm text-neutral-950 dark:text-neutral-50">
+                          {rule.name && <div className="font-medium">{rule.name}</div>}
+                          <div>{describeTrigger(rule)}</div>
+                        </TableCell>
                         <TableCell className="space-y-1 text-sm text-neutral-500 dark:text-neutral-400">
                           {rule.actions.map((action) => (
-                            <div key={action.id} className="flex items-center gap-2">
-                              <span className="rounded bg-neutral-200 dark:bg-neutral-800 px-2 py-0.5 text-xs uppercase text-neutral-500 dark:text-neutral-400">{action.type}</span>
-                              <span>{describeAction(action)}</span>
-                            </div>
+                            <div key={action.id}>{describeAction(action)}</div>
                           ))}
                         </TableCell>
                         <TableCell>
                           <div className="flex items-center gap-2 text-sm text-neutral-950 dark:text-neutral-50">
                             {rule.enabled ? <ToggleRight className="h-4 w-4 text-green-600" /> : <ToggleLeft className="h-4 w-4 text-neutral-500 dark:text-neutral-400" />}
-                            <span>{rule.enabled ? 'Yoqilgan' : 'O\'chirilgan'}</span>
+                            <span>{rule.enabled ? 'Yoqilgan' : 'To\'xtatilgan'}</span>
                           </div>
                         </TableCell>
                       <TableCell className="text-right space-x-2">
-                        <Button variant="outline" size="sm" onClick={() => toggleRule(rule)} disabled={togglingId === rule.id}>
-                          {togglingId === rule.id ? <Loader2 className="h-4 w-4 animate-spin" /> : rule.enabled ? <ToggleLeft className="h-4 w-4" /> : <ToggleRight className="h-4 w-4" />}
-                          <span className="ml-2">{rule.enabled ? 'O\'chirish' : 'Yoqish'}</span>
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="text-destructive hover:text-destructive/90"
-                          onClick={() => handleDelete(rule.id)}
-                          disabled={deletingId === rule.id}
-                        >
-                          {deletingId === rule.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash className="h-4 w-4" />}
-                          <span className="ml-2">O'chirish</span>
-                        </Button>
+                        {canEdit && (
+                          <Button variant="outline" size="sm" onClick={() => toggleRule(rule)} disabled={togglingId === rule.id}>
+                            {togglingId === rule.id ? <Loader2 className="h-4 w-4 animate-spin" /> : rule.enabled ? <ToggleLeft className="h-4 w-4" /> : <ToggleRight className="h-4 w-4" />}
+                            <span className="ml-2">{rule.enabled ? 'To\'xtatish' : 'Yoqish'}</span>
+                          </Button>
+                        )}
+                        {canDelete && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive/90"
+                            onClick={() => handleDelete(rule.id)}
+                            disabled={deletingId === rule.id}
+                          >
+                            {deletingId === rule.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash className="h-4 w-4" />}
+                            <span className="ml-2">O'chirish</span>
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

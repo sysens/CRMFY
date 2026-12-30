@@ -5,6 +5,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
 import { orgStructureService } from "@/lib/server/services"
+import { withOrgStructureErrors } from "../../org-structure/_errors"
 
 const updateDepartmentSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -36,17 +37,19 @@ export const PATCH = withAuth<{ id: string }>(
       return notFound("Department topilmadi")
     }
 
-    const orgUnit = await orgStructureService.update(auth.workspace.id, orgUnitId, parsed.data)
-    if (!orgUnit) {
-      return notFound("Department topilmadi")
-    }
+    return withOrgStructureErrors(async () => {
+      const orgUnit = await orgStructureService.update(auth.workspace.id, orgUnitId, parsed.data)
+      if (!orgUnit) {
+        return notFound("Department topilmadi")
+      }
 
-    return jsonSuccess({
-      department: {
-        id: params.id,
-        branchId: parsed.data.branchId ?? orgUnit.compatibility.branchId,
-        name: orgUnit.name,
-      },
+      return jsonSuccess({
+        department: {
+          id: params.id,
+          branchId: parsed.data.branchId ?? orgUnit.compatibility.branchId,
+          name: orgUnit.name,
+        },
+      })
     })
   }
 )
@@ -62,7 +65,9 @@ export const DELETE = withAuth<{ id: string }>(
       return notFound("Department topilmadi")
     }
 
-    await orgStructureService.delete(auth.workspace.id, orgUnitId)
-    return jsonSuccess({ success: true })
+    return withOrgStructureErrors(async () => {
+      await orgStructureService.delete(auth.workspace.id, orgUnitId)
+      return jsonSuccess({ success: true })
+    })
   }
 )

@@ -181,7 +181,9 @@ export function buildTrackedEmailHtml(input: {
 
   const trackedLinks = input.html.replace(
     /href=(["'])(https?:\/\/[^"']+)\1/gi,
-    (match: string, quote: string, href: string) => {
+    (match: string, quote: string, rawHref: string) => {
+      // HTML atributida & belgisi &amp; bo'lib yoziladi, yo'naltirishda esa haqiqiy manzil kerak.
+      const href = rawHref.replace(/&amp;/gi, "&")
       if (!isTrackableUrl(href)) {
         return match
       }

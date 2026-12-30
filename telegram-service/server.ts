@@ -1,6 +1,5 @@
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { config as loadDotenv } from 'dotenv'
+// First: the imports below check the environment and throw when it is incomplete.
+import './utils/crash-handler'
 import { handleAuthRequest } from './handlers/auth'
 import { handleActivateClient } from './handlers/activate-client'
 import { initializeTelegramClients, startTempClientCleanup } from './clients'
@@ -19,39 +18,25 @@ import { handleGetPeerInfo } from './handlers/get-peer-info'
 import { activeClients, healthCheckIntervals, tempClients } from './state'
 import { startConnectionManager } from './utils/connection-manager'
 import { updateActivity } from './utils/connection-manager'
-function loadEnvironment(): void {
-  const candidates = [
-    resolve(process.cwd(), '.env'),
-    resolve(process.cwd(), '..', '.env'),
-  ]
 
-  for (const envPath of candidates) {
-    if (!existsSync(envPath)) continue
-    loadDotenv({ path: envPath, override: false })
-  }
-}
-
-loadEnvironment()
 process.env.CRMFY_SERVICE_NAME = process.env.CRMFY_SERVICE_NAME || "telegram"
 
 
 // ✅ Validate encryption key on startup
 const ENCRYPTION_KEY = process.env.TELEGRAM_ENCRYPTION_KEY
 if (!ENCRYPTION_KEY) {
-  logger.error('TELEGRAM_ENCRYPTION_KEY is not set!')
-  logger.error('Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"')
-  process.exit(1)
+  throw new Error(
+    'TELEGRAM_ENCRYPTION_KEY is not set! Generate one with: node -e "console.log(require(\'crypto\').randomBytes(32).toString(\'hex\'))"'
+  )
 }
 
-if (ENCRYPTION_KEY.length !== 64) {
-  logger.error('TELEGRAM_ENCRYPTION_KEY must be 64 hex characters (32 bytes)')
-  process.exit(1)
+if (!/^[0-9a-f]{64}$/i.test(ENCRYPTION_KEY)) {
+  throw new Error('TELEGRAM_ENCRYPTION_KEY must be 64 hex characters (32 bytes)')
 }
 
 const SERVICE_API_KEY = process.env.TELEGRAM_SERVICE_API_KEY
 if (!SERVICE_API_KEY) {
-  logger.error('TELEGRAM_SERVICE_API_KEY is not set!')
-  process.exit(1)
+  throw new Error('TELEGRAM_SERVICE_API_KEY is not set!')
 }
 
 // ✅ Validate R2 configuration
@@ -61,8 +46,7 @@ const R2_SECRET_ACCESS_KEY = process.env.R2_SECRET_ACCESS_KEY
 const R2_BUCKET_NAME = process.env.R2_BUCKET_NAME
 
 if (!R2_ACCOUNT_ID || !R2_ACCESS_KEY_ID || !R2_SECRET_ACCESS_KEY || !R2_BUCKET_NAME) {
-  logger.error('R2 configuration incomplete. Required: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME')
-  process.exit(1)
+  throw new Error('R2 configuration incomplete. Required: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME')
 }
 
 const { subscriber, publisher } = initRedis()
@@ -328,17 +312,12 @@ async function gracefulShutdown(signal: string) {
 process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 process.on('SIGINT', () => gracefulShutdown('SIGINT'))
 
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason) => {
   const msg = reason instanceof Error ? reason.message : String(reason)
   // TIMEOUT (GramJS update loop) – process o'chmasin, client reconnect qiladi
   if (msg === 'TIMEOUT') {
     logger.warn('Unhandled TIMEOUT (update loop), service continues')
     return
   }
-  logger.error('Unhandled Rejection at:', promise, 'reason:', reason)
-})
-
-process.on('uncaughtException', (error) => {
-  logger.error('Uncaught Exception:', error)
-  process.exit(1)
+  logger.error('Unhandled Rejection:', reason)
 })

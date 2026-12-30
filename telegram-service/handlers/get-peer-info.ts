@@ -4,6 +4,7 @@ import type { TelegramClient } from 'telegram'
 import { logger } from '../utils/logger'
 import { safeRedisPublish, telegramChannels } from '../utils/redis'
 import { activeClients } from '../state'
+import { connectClient } from '../utils/client-connection'
 import type { GetPeerInfoData } from '../utils/types'
 import type { Redis } from 'ioredis'
 
@@ -43,7 +44,7 @@ export async function handleGetPeerInfo(publisher: Redis | null, data: GetPeerIn
 
     if (!client.connected) {
       try {
-        await client.connect()
+        await connectClient(client)
       } catch (connectErr) {
         const message = connectErr instanceof Error ? connectErr.message : String(connectErr)
         logger.debug(`[getPeerInfo] Client connect failed: ${message}`)

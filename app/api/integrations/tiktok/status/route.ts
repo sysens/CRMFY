@@ -6,6 +6,7 @@ import { Provider } from "@/lib/shared/prisma-enums"
 import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { logger } from "@/lib/server/logger"
 import { notifyIntegrationActivity } from "@/lib/server/monitoring/activity-alerts"
+import { isTikTokReconnectRequired } from "@/lib/server/tiktok-client"
 import { softDisconnectChannelAccount } from "../../_lib/channel-account-lifecycle"
 
 export async function GET(req: NextRequest) {
@@ -21,7 +22,6 @@ export async function GET(req: NextRequest) {
     where: {
       workspaceId: auth.workspace.id,
       provider: Provider.tiktok,
-      userId: auth.session.userId,
       status: { not: "disconnected" },
     },
     orderBy: {
@@ -33,14 +33,17 @@ export async function GET(req: NextRequest) {
       status: true,
       externalId: true,
       createdAt: true,
+      credentials: true,
     },
   })
 
   return NextResponse.json({
-    accounts,
+    accounts: accounts.map(({ credentials, ...account }) => ({
+      ...account,
+      status: isTikTokReconnectRequired({ status: account.status, credentials }) ? "error" : account.status,
+    })),
     configured: {
       business: Boolean(process.env.TIKTOK_BUSINESS_APP_ID && process.env.TIKTOK_BUSINESS_APP_SECRET),
-      loginKit: Boolean(process.env.TIKTOK_CLIENT_KEY && process.env.TIKTOK_CLIENT_SECRET),
     },
   })
 }
@@ -69,7 +72,6 @@ export async function DELETE(req: NextRequest) {
     where: {
       id,
       workspaceId: auth.workspace.id,
-      userId: auth.session.userId,
       provider: Provider.tiktok,
       status: { not: "disconnected" },
     },

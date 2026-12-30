@@ -8,9 +8,7 @@ export const RANDEVU_CONFIG = {
   // Retry settings
   MAX_ATTEMPTS: 5,
   RETRY_DELAY_MS: 1000,
-  
-  // Session settings
-  SESSION_TIMEOUT_MS: 5 * 60 * 1000, // 5 minutes
+  CHECK_TIMEOUT_MS: 45_000, // butun tekshiruv uchun, barcha urinishlar bilan
   
   // Captcha settings
   CAPTCHA_LENGTH: 8,
@@ -33,24 +31,35 @@ export const RANDEVU_CONFIG = {
   ALLOWED_FILE_TYPES: ['application/pdf'],
 } as const;
 
+/** PDF ariza kartasidan ham, kontakt formasidan ham yuklanadi. "applications" esa ta'lim moduli o'chiq bo'lsa hech kimda yo'q. */
+export const RANDEVU_PERMISSIONS = [
+  { resource: 'applications', action: 'view' },
+  { resource: 'contacts', action: 'create' },
+  { resource: 'contacts', action: 'edit' },
+] as const;
+
 export const RANDEVU_MESSAGES = {
   // Success messages
   SUCCESS: 'Muvaffaqiyatli!',
   
   // Error messages
-  API_LIMIT_REACHED: 'API limit tugadi. Iltimos, keyinroq qayta urinib ko\'ring.',
+  API_LIMIT_REACHED: 'Captcha yechilmadi (yechish xizmatining limiti tugagan bo\'lishi mumkin). Iltimos, keyinroq qayta urinib ko\'ring.',
+  SITE_UNAVAILABLE: 'e-ikamet sayti hozir javob bermayapti. Birozdan keyin qayta urinib ko\'ring.',
   CAPTCHA_SOLVER_DISABLED: 'Avtomatik tekshirish o\'chirilgan (captcha yechish xizmati sozlanmagan).',
   INVALID_CREDENTIALS: 'Ma\'lumotlar noto\'g\'ri yoki ariza topilmadi',
   MAX_ATTEMPTS_REACHED: (attempts: number) => `${attempts} ta urinishdan keyin muvaffaqiyatsiz`,
-  UNKNOWN_ERROR: 'Noma\'lum xatolik',
+  CHECK_FAILED: 'Tekshirib bo\'lmadi. Birozdan keyin qayta urinib ko\'ring.',
+  FILE_READ_FAILED: 'Faylni o\'qib bo\'lmadi. Qayta urinib ko\'ring.',
   
   // Validation messages
   NO_FILE: 'Fayl yuklanmadi',
   FILE_TOO_LARGE: 'Fayl hajmi juda katta (max 10MB)',
   INVALID_FILE_TYPE: 'Faqat PDF fayl qabul qilinadi',
+  UNREADABLE_PDF: 'PDF fayl ochilmadi: u shikastlangan yoki parol bilan yopilgan bo\'lishi mumkin. Faylni qaytadan yuklab olib, yana urinib ko\'ring.',
   MISSING_CHECK_TYPE: 'checkType (email yoki phone) ko\'rsatilishi kerak',
   MISSING_DATA: 'PDF\'dan kerakli ma\'lumotlar topilmadi',
   MISSING_PHONE: 'PDF\'da telefon raqami topilmadi. Email orqali tekshirishni tanlang yoki PDF\'ni tekshiring.',
+  INVALID_PHONE: 'Telefon raqami Turkiya formatida bo\'lishi kerak (masalan, +90 555 123 45 67)',
   MISSING_EMAIL: 'PDF\'da email topilmadi. Telefon orqali tekshirishni tanlang yoki PDF\'ni tekshiring.',
   
   // Info messages

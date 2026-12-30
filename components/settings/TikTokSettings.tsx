@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { ExternalLink, Music2 } from "lucide-react"
 import { sileo } from "sileo"
 
+import { Button } from "@/components/ui/button"
+import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { TikTokCard } from "@/components/ui/integration-card"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
@@ -19,7 +21,6 @@ interface TikTokStatusResponse {
   accounts: TikTokAccount[]
   configured: {
     business: boolean
-    loginKit: boolean
   }
 }
 
@@ -45,34 +46,35 @@ async function readStatus(): Promise<TikTokStatusResponse | null> {
   return (await res.json()) as TikTokStatusResponse
 }
 
+function readOAuthError(): string | null {
+  if (typeof window === "undefined") return null
+  const params = new URLSearchParams(window.location.search)
+  return params.get("tiktok") === "error" ? params.get("message") || "TikTok ulashda xatolik" : null
+}
+
 export function TikTokSettings() {
   const [statusData, setStatusData] = useState<TikTokStatusResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [connecting, setConnecting] = useState(false)
   const [disconnecting, setDisconnecting] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  // Karta serverda chizilmaydi (SettingsPage avval skelet ko'rsatadi), shuning uchun URL shu yerda o'qiladi
+  const [errorMessage, setErrorMessage] = useState(readOAuthError)
+  const { confirmAsync } = useConfirmDialog()
 
-  const fetchStatus = useCallback(async () => {
-    try {
-      const data = await readStatus()
+  const fetchStatus = useCallback(() =>
+    readStatus().then((data) => {
       if (data) setStatusData(data)
-    } catch {
+    }).catch(() => {
       setErrorMessage("TikTok statusini yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
-    }
-  }, [])
+    }), [])
 
   useEffect(() => {
     void fetchStatus()
 
-    if (typeof window === "undefined") return
-    const params = new URLSearchParams(window.location.search)
-    const tiktokStatus = params.get("tiktok")
-    const message = params.get("message")
-
+    const tiktokStatus = new URLSearchParams(window.location.search).get("tiktok")
     if (tiktokStatus === "error") {
-      setErrorMessage(message || "TikTok ulashda xatolik")
       cleanTikTokOAuthParams()
     } else if (tiktokStatus === "success") {
       cleanTikTokOAuthParams()
@@ -81,6 +83,9 @@ export function TikTokSettings() {
   }, [fetchStatus])
 
   const activeAccount = statusData?.accounts.find((account) => account.status === "connected")
+  const brokenAccount = statusData?.accounts.find((account) => account.status === "error")
+  const shownAccount = activeAccount ?? brokenAccount
+  const otherAccounts = statusData?.accounts.filter((account) => account.id !== shownAccount?.id) ?? []
   const hasBusinessConfig = statusData?.configured.business ?? false
 
   const handleConnect = async () => {
@@ -96,13 +101,20 @@ export function TikTokSettings() {
     window.location.href = "/api/integrations/tiktok/connect"
   }
 
-  const handleDisconnect = async () => {
-    if (!activeAccount) return
+  const handleDisconnect = async (accountId: string) => {
+    const confirmed = await confirmAsync({
+      title: "TikTok akkauntni uzish",
+      message: "Yangi xabarlar kelmay qoladi. Qayta ulash uchun TikTok'ga yana kirib, ruxsat berish kerak bo'ladi.",
+      confirmLabel: "Uzish",
+      cancelLabel: "Bekor qilish",
+      variant: "destructive",
+    })
+    if (!confirmed) return
 
     setDisconnecting(true)
     setErrorMessage(null)
     try {
-      const res = await fetchWithCsrf(`/api/integrations/tiktok/status?id=${activeAccount.id}`, {
+      const res = await fetchWithCsrf(`/api/integrations/tiktok/status?id=${accountId}`, {
         method: "DELETE",
       })
       if (!res.ok) {
@@ -120,9 +132,9 @@ export function TikTokSettings() {
 
   const description = useMemo(() => {
     if (activeAccount) return activeAccount.name || "TikTok Business ulangan"
-    if (errorMessage) return errorMessage
-    return hasBusinessConfig ? "TikTok Direct Message" : "Business API env talab qilinadi"
-  }, [activeAccount, errorMessage, hasBusinessConfig])
+    if (brokenAccount) return "Ruxsat tugagan, qayta ulang"
+    return hasBusinessConfig ? "TikTok xabarlari" : "Serverda hali sozlanmagan"
+  }, [activeAccount, brokenAccount, hasBusinessConfig])
 
   return (
     <TikTokCard
@@ -130,29 +142,55 @@ export function TikTokSettings() {
       title="TikTok"
       description={description}
       status={activeAccount ? "online" : "offline"}
-      statusSubtitle={activeAccount?.externalId ? `ID: ${activeAccount.externalId.slice(-8)}` : undefined}
+      statusSubtitle={shownAccount?.externalId ? `ID: ${shownAccount.externalId.slice(-8)}` : undefined}
       loading={loading}
-      onDisconnect={activeAccount ? () => void handleDisconnect() : undefined}
+      onDisconnect={shownAccount ? () => void handleDisconnect(shownAccount.id) : undefined}
       onAction={!activeAccount ? () => void handleConnect() : undefined}
-      actionLabel={connecting ? "Ulanmoqda..." : "Ulash"}
+      actionLabel={connecting ? "Ulanmoqda..." : brokenAccount ? "Qayta ulash" : "Ulash"}
       actionDisabled={connecting || loading}
       disconnectDisabled={disconnecting || loading}
       footerNote={
         !activeAccount && hasBusinessConfig
           ? "Business API: DM webhook va javob yuborish"
           : !activeAccount
-            ? "TIKTOK_BUSINESS_APP_ID va TIKTOK_BUSINESS_APP_SECRET kerak"
+            ? "Tizim administratoriga murojaat qiling"
             : undefined
       }
     >
-      {!activeAccount ? (
-        <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
-          <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-          <span>
-            TikTok Business API orqali kelgan Direct Message inboxga tushadi, inboxdan yozilgan javob esa
-            TikTok conversationga yuboriladi.
-          </span>
-        </div>
+      {!activeAccount || errorMessage || otherAccounts.length > 0 ? (
+        <>
+          {errorMessage ? (
+            <p role="alert" className="text-[11px] text-destructive">{errorMessage}</p>
+          ) : null}
+          {!activeAccount ? (
+            <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+              <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <span>
+                {brokenAccount
+                  ? "TikTok ulanishi ishlamayapti: xabarlar kelmaydi va yuborilmaydi. \"Qayta ulash\" tugmasini bosib, xabarlarga barcha ruxsatlarni bering."
+                  : "TikTok'da yozilgan shaxsiy xabarlar Xabarlar bo'limiga tushadi, u yerdan yozilgan javob esa TikTok suhbatiga yuboriladi."}
+              </span>
+            </div>
+          ) : null}
+          {otherAccounts.map((account) => (
+            <div
+              key={account.id}
+              className="flex items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400"
+            >
+              <span>{account.status === "error" ? `${account.name}: ruxsat tugagan` : account.name}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs hover:text-destructive"
+                aria-label={`Uzish: ${account.name}`}
+                onClick={() => void handleDisconnect(account.id)}
+                disabled={disconnecting || loading}
+              >
+                Uzish
+              </Button>
+            </div>
+          ))}
+        </>
       ) : null}
     </TikTokCard>
   )

@@ -117,8 +117,9 @@ export function SalesActivityWidget({
                   />
                 }
               />
-              <Area dataKey="won" fill="url(#fillWonDeals)" stackId="activity" stroke="var(--color-won)" type="natural" />
-              <Area dataKey="created" fill="url(#fillCreatedDeals)" stackId="activity" stroke="var(--color-created)" type="natural" />
+              {/* monotone: "natural" egri chizig'i keskin o'zgarishdan oldin noldan pastga tushib ketadi */}
+              <Area dataKey="created" fill="url(#fillCreatedDeals)" stroke="var(--color-created)" type="monotone" />
+              <Area dataKey="won" fill="url(#fillWonDeals)" stroke="var(--color-won)" type="monotone" />
               <ChartLegend content={<ChartLegendContent className="-mt-1 justify-start px-1" />} />
             </AreaChart>
           </ChartContainer>
@@ -143,17 +144,9 @@ function buildActivityChartData(forecast: ForecastPoint[]): ActivityChartPoint[]
     }))
 }
 
+/** Server har kun uchun bitta nuqta yuboradi (bo'sh kunlar ham bor) */
 function filterByTimeRange(data: ActivityChartPoint[], timeRange: TimeRange): ActivityChartPoint[] {
-  if (data.length === 0 || !isIsoDate(data[data.length - 1].date)) {
-    return data
-  }
-
-  const referenceDate = new Date(data[data.length - 1].date)
-  const daysToSubtract = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90
-  const startDate = new Date(referenceDate)
-  startDate.setDate(startDate.getDate() - daysToSubtract)
-
-  return data.filter((item) => new Date(item.date) >= startDate)
+  return data.slice(timeRange === '7d' ? -7 : timeRange === '30d' ? -30 : -90)
 }
 
 const UZ_MONTH_SHORT_LABELS = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyn', 'Iyl', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'] as const

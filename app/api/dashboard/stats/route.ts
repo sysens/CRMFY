@@ -134,7 +134,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   ])
   const customDateKey = period === "custom" ? `${customStartDate}:${customEndDate}` : ""
   const cacheKey = [
-    "dashboard:stats:v9",
+    "dashboard:stats:v11",
     workspaceId,
     cacheVersion,
     pipelineIdFilter || "all",

@@ -1,4 +1,4 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
+import { PrismaClientKnownRequestError } from "@prisma/client/runtime/client"
 import { NextRequest } from "next/server"
 import { z } from "zod"
 
@@ -12,9 +12,19 @@ import {
   upsertCustomFieldValues,
 } from "@/lib/server/custom-fields"
 import { prisma } from "@/lib/server/db"
-import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { hasAnyResourceActionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
-import { serializeUniversityListWithMetrics, serializeUniversityWithMetrics } from "@/lib/server/universities"
+import {
+  UNIVERSITY_PICKER_PERMISSIONS,
+  serializeUniversityListWithMetrics,
+  serializeUniversityWithMetrics,
+} from "@/lib/server/universities"
+import {
+  UNSUPPORTED_CURRENCY_MESSAGE,
+  catalogUrlSchema,
+  describeCatalogValidationError,
+  tuitionFeeSchema,
+} from "@/lib/server/university-catalog"
 import { customFieldValueSchema } from "@/lib/validations/schemas"
 import { UNIVERSITY_SERVICE_TYPE_KEY } from "@/lib/service-types"
 import { isSupportedCurrencyInput, normalizeCurrencyForStorage } from "@/lib/currency"
@@ -31,12 +41,12 @@ const facultyInputSchema = z.union([
 
 const programInputSchema = z.object({
   name: z.string().trim().min(2).max(200),
-  facultyName: z.string().trim().min(2).max(200).optional(),
+  facultyName: z.string().trim().min(2).max(200).optional().nullable(),
   degree: z.string().trim().min(1).max(120),
   language: z.string().trim().min(1).max(120).default("Turkish"),
   hasDiplomaThesis: z.boolean().optional().default(false),
   durationYears: z.number().min(0.5).max(10).default(4),
-  tuitionFee: z.number().int().min(0).optional().nullable(),
+  tuitionFee: tuitionFeeSchema,
   currency: z.string().trim().min(1).max(12).default("USD"),
   description: z.string().trim().max(4000).optional().nullable(),
   requirements: z.string().trim().max(4000).optional().nullable(),
@@ -47,9 +57,9 @@ const universityCreateSchema = z.object({
   name: z.string().trim().min(2).max(200),
   country: z.string().trim().min(2).max(120).default("Turkey"),
   city: z.string().trim().min(2).max(120).default("Istanbul"),
-  website: z.string().url().optional().nullable(),
-  logoUrl: z.string().url().optional().nullable(),
-  brochurePdfUrl: z.string().url().optional().nullable(),
+  website: catalogUrlSchema,
+  logoUrl: catalogUrlSchema,
+  brochurePdfUrl: catalogUrlSchema,
   brochurePdfFileName: z.string().trim().max(255).optional().nullable(),
   brochurePdfSizeBytes: z.number().int().min(0).max(10 * 1024 * 1024).optional().nullable(),
   description: z.string().trim().max(4000).optional().nullable(),
@@ -102,7 +112,11 @@ function findDuplicateProgramInputs(programs: Array<z.infer<typeof programInputS
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   if (!(await hasResourceActionForAuth(auth, "universities", "view"))) {
-    return forbidden("Missing permission: universities:view")
+    if (!(await hasAnyResourceActionForAuth(auth, UNIVERSITY_PICKER_PERMISSIONS))) {
+      return forbidden("Missing permission: universities:view")
+    }
+    const options = await getCachedUniversities(auth.workspace.id)
+    return jsonSuccess({ universities: options.map(({ id, name }) => ({ id, name })) })
   }
 
   const url = new URL(req.url)
@@ -132,7 +146,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       })
     : await getCachedUniversities(auth.workspace.id)
 
-  const serializedUniversities = await serializeUniversityListWithMetrics(
+  const serializedUniversities = await serializeUniversityListWithMetrics<{ id: string }>(
     auth.workspace.id,
     universities
   )
@@ -147,14 +161,17 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = universityCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(
+      describeCatalogValidationError(parsed.error),
+      parsed.error.flatten() as Record<string, unknown>
+    )
   }
 
   const workspaceId = auth.workspace.id
   const body = parsed.data
   const duplicateProgramInputs = findDuplicateProgramInputs(body.programs)
   if (duplicateProgramInputs.length > 0) {
-    return badRequest(`Duplicate programs in request: ${duplicateProgramInputs.join(", ")}`)
+    return badRequest(`Bir xil dastur ikki marta kiritilgan: ${duplicateProgramInputs.join(", ")}`)
   }
 
   let normalizedPrograms: Array<z.infer<typeof programInputSchema>> = []
@@ -174,9 +191,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   for (const program of normalizedPrograms) {
     if (!isSupportedCurrencyInput(program.currency)) {
-      return badRequest(
-        `Unsupported currency for program "${program.name}". Allowed: USD, UZS, RUB, EUR, TR`
-      )
+      return badRequest(`${program.name}: ${UNSUPPORTED_CURRENCY_MESSAGE}`)
     }
   }
 
@@ -243,7 +258,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           },
           select: { id: true, name: true },
         })
-        facultyMap.set(faculty.name, faculty.id)
+        facultyMap.set(faculty.name.toLocaleLowerCase(), faculty.id)
       }
 
       for (const program of normalizedPrograms) {
@@ -251,7 +266,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
           data: {
             workspaceId,
             universityId: university.id,
-            facultyId: program.facultyName ? facultyMap.get(program.facultyName.trim()) ?? null : null,
+            facultyId: program.facultyName ? facultyMap.get(program.facultyName.trim().toLocaleLowerCase()) ?? null : null,
             name: program.name,
             degree: program.degree,
             language: program.language,
@@ -279,19 +294,19 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     })
   } catch (error) {
     if (error instanceof Error && error.message === "duplicate_university_name") {
-      return badRequest("University with this name already exists")
+      return badRequest("Bu nomdagi universitet allaqachon mavjud")
     }
     if (error instanceof CustomFieldValidationError) {
       return badRequest(getCustomFieldValidationMessage(error))
     }
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return badRequest("University with this name already exists")
+      return badRequest("Bu nomdagi universitet allaqachon mavjud")
     }
     throw error
   }
 
   if (!universityId) {
-    return badRequest("University could not be created")
+    return badRequest("Universitetni yaratib bo'lmadi")
   }
 
   await invalidateUniversitiesCache(workspaceId)
@@ -309,7 +324,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   )
 
   if (!university) {
-    return notFound("University not found")
+    return notFound("Universitet topilmadi")
   }
 
   return jsonSuccess({ university }, 201)

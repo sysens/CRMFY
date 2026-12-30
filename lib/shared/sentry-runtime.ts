@@ -1,3 +1,22 @@
+// Sentry 11 collects user info, cookies, bodies and query data unless each is turned off here.
+export const SENTRY_DATA_COLLECTION = {
+  userInfo: false,
+  cookies: false,
+  httpHeaders: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
+  httpBodies: [],
+  urlQueryParams: false,
+  graphQL: { variables: false },
+  genAI: { inputs: false, outputs: false },
+  databaseQueryData: false,
+  queues: false,
+  frameContextLines: 7,
+}
+
+// Next.js starts its request span as a bare "GET", so the sampler has to read the path from the attributes.
+export function getSentrySamplingName(context: { name: string; attributes?: Record<string, unknown> }): string {
+  return String(context.attributes?.["url.path"] ?? context.attributes?.["http.target"] ?? context.name).replace(/\?.*$/, "")
+}
+
 function isTruthy(value: string | undefined): boolean {
   return value === "1" || value === "true"
 }

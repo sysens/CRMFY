@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  createOutboundMessages: vi.fn(),
+  enqueue: vi.fn(),
+  isZernio: vi.fn(),
+}))
+
+vi.mock("@/lib/server/app-url", () => ({ getAppUrlBaseForInternalFetch: () => "" }))
+vi.mock("@/lib/server/cache/workspace-cache", () => ({ invalidateConversationsCache: vi.fn() }))
+vi.mock("@/lib/server/events", () => ({ emitEvent: vi.fn() }))
+vi.mock("@/lib/server/logger", () => ({
+  logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() },
+}))
+vi.mock("@/lib/server/outbound", () => ({ enqueueOutboundMessage: mocks.enqueue }))
+vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime: vi.fn(async () => {}) }))
+vi.mock("@/lib/server/services/conversation-access", () => ({ assertConversationAccess: vi.fn(async () => true) }))
+vi.mock("@/lib/server/zernio-inbox-actions", () => ({ isZernioInboxAccount: mocks.isZernio }))
+vi.mock("@/lib/server/services/conversation.repository", () => ({
+  findConversationPermissionRecord: vi.fn(async () => ({
+    id: "conv-1",
+    firstResponseAt: new Date(),
+    assignedUserId: null,
+    channelAccount: { provider: "instagram", userId: null, members: [] },
+    contact: null,
+    lead: null,
+  })),
+  runConversationTransaction: (handler: (tx: unknown) => Promise<unknown>) => handler({}),
+  createOutboundMessages: mocks.createOutboundMessages,
+  updateConversationAfterSend: vi.fn(),
+  findMessagesByIds: vi.fn(async () => []),
+}))
+
+import type { AuthenticatedContext } from "@/lib/server/api-handler"
+import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
+import { findConversationPermissionRecord } from "@/lib/server/services/conversation.repository"
+
+const auth = { workspace: { id: "ws-1" }, user: { id: "u-1" } } as unknown as AuthenticatedContext
+const photo = { url: "https://r2.test/uploads/ws-1/a.jpg", mediaType: "image/jpeg" }
+
+describe("sending a file with a caption", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.createOutboundMessages.mockImplementation(
+      async (input: { text: string; attachments: unknown[] }) => [
+        { id: `${input.attachments.length ? "file" : "text"}:${input.text}`, createdAt: new Date() },
+      ]
+    )
+  })
+
+  it.each([
+    ["two messages through Zernio, which delivers them separately", "facebook", true, ["file:", "text:Narxlar"]],
+    ["two messages on a directly connected Instagram account", "instagram", false, ["file:", "text:Narxlar"]],
+    ["one message on other channels", "whatsapp", false, ["file:Narxlar"]],
+  ])("makes %s", async (_case, provider, isZernio, expectedIds) => {
+    mocks.isZernio.mockReturnValue(isZernio)
+    vi.mocked(findConversationPermissionRecord).mockResolvedValueOnce({
+      id: "conv-1",
+      firstResponseAt: new Date(),
+      channelAccount: { provider, userId: null, members: [] },
+    } as never)
+
+    const result = await conversationMessageService.sendMessage(
+      auth,
+      "conv-1",
+      { text: "Narxlar", attachments: [photo] },
+      "http://localhost"
+    )
+
+    expect(result.messages.map((item) => item.id)).toEqual(expectedIds)
+    expect(mocks.enqueue.mock.calls.map((call) => call[0].messageId)).toEqual(expectedIds)
+  })
+
+  it.each([
+    ["telegram", 1024, 1],
+    ["telegram", 1025, 2],
+    ["whatsapp", 1024, 1],
+    ["whatsapp", 1025, 2],
+  ])("sends a %s file with %i characters of text as %i message(s)", async (provider, length, count) => {
+    mocks.isZernio.mockReturnValue(false)
+    vi.mocked(findConversationPermissionRecord).mockResolvedValueOnce({
+      id: "conv-1",
+      firstResponseAt: new Date(),
+      channelAccount: { provider, userId: null, members: [] },
+    } as never)
+    const text = "a".repeat(length)
+
+    const result = await conversationMessageService.sendMessage(auth, "conv-1", { text, attachments: [photo] }, "")
+
+    expect(result.messages.map((item) => item.id)).toEqual(count === 1 ? [`file:${text}`] : ["file:", `text:${text}`])
+  })
+})

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
+import { mapLegacyLeadStatusesToColumns } from "@/lib/server/lead-columns"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import {
   ADMIN_ONLY_LEAD_STAGE_IDS,
@@ -28,6 +30,13 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   const url = new URL(req.url)
   const pipelineId = url.searchParams.get("pipelineId") || undefined
 
+  if (pipelineId) {
+    const pipelineScope = await ensurePipelineScope(auth, auth.workspace.id, pipelineId)
+    if (pipelineScope.failure) {
+      return NextResponse.json({ error: pipelineScope.failure.error }, { status: pipelineScope.failure.status })
+    }
+  }
+
   const stages = await listLeadStages(auth.workspace.id, pipelineId)
 
   // Admin-only bosqichlarni (masalan, UNASSIGNED = "Saralanmaganlar")
@@ -38,7 +47,11 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     ? stages
     : stages.filter((stage) => !ADMIN_ONLY_LEAD_STAGE_IDS.has(stage.id))
 
-  return jsonSuccess({ stages: filteredStages })
+  return jsonSuccess({
+    stages: filteredStages,
+    // Lid oynasi semantik statusni (NEW, JUNK...) board'dagi ustun nomi bilan ko'rsatishi uchun
+    statusColumns: Object.fromEntries(mapLegacyLeadStatusesToColumns(stages)),
+  })
 })
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -69,6 +82,15 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
       color: parsed.data.color,
       order: parsed.data.order,
       pipelineId: parsed.data.pipelineId,
+    })
+    await createAuditLog({
+      action: AuditAction.CREATE,
+      entityType: "stage",
+      entityId: stage.id,
+      payload: parsed.data,
+      userId: auth.user.id,
+      workspaceId: auth.workspace.id,
+      req,
     })
     return jsonSuccess({ stage }, 201)
   } catch (error) {

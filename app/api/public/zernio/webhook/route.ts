@@ -1,4 +1,3 @@
-import { PrismaClientKnownRequestError } from "@prisma/client/runtime/library"
 import { NextRequest, NextResponse } from "next/server"
 
 import { prisma } from "@/lib/server/db"
@@ -8,10 +7,12 @@ import { protectWebhookRequest, readWebhookBodyWithLimit } from "@/lib/server/we
 import {
   resolveZernioMessageWebhookChannelAccounts,
   verifyZernioWebhookSignature,
+  ZERNIO_WEBHOOK_MESSAGE_CHANGE_EVENTS,
   ZERNIO_WEBHOOK_MESSAGE_EVENTS,
+  zernioWebhookConversationIds,
   type ZernioWebhookChannelAccountMatch,
 } from "@/lib/server/zernio-webhook"
-import { syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
+import { refreshZernioConversationMessages, syncConnectedZernioInboxes } from "@/lib/server/zernio-inbox-sync"
 
 export const dynamic = "force-dynamic"
 export const runtime = "nodejs"
@@ -77,7 +78,8 @@ export async function POST(request: NextRequest) {
   const eventId =
     idFromPayload ?? (headerTrimmed && headerTrimmed.length > 0 ? headerTrimmed : null)
 
-  if (!ZERNIO_WEBHOOK_MESSAGE_EVENTS.has(event)) {
+  const changesStoredMessage = ZERNIO_WEBHOOK_MESSAGE_CHANGE_EVENTS.has(event)
+  if (!changesStoredMessage && !ZERNIO_WEBHOOK_MESSAGE_EVENTS.has(event)) {
     return NextResponse.json({ ok: true, skipped: event || true })
   }
 
@@ -106,7 +108,11 @@ export async function POST(request: NextRequest) {
     if (eventId && (await isDuplicateZernioWebhookEvent(matched, eventId, event, runId))) {
       continue
     }
-    triggerZernioInboxSync(matched, event)
+    if (changesStoredMessage) {
+      triggerZernioMessageRefresh(matched, event, zernioWebhookConversationIds(parsed))
+    } else {
+      triggerZernioInboxSync(matched, event)
+    }
     triggered += 1
   }
 
@@ -123,32 +129,54 @@ async function isDuplicateZernioWebhookEvent(
   event: string,
   runId: string | null,
 ): Promise<boolean> {
-  try {
-    await prisma.webhookLog.create({
-      data: {
-        workspaceId: matched.workspaceId,
-        provider: matched.provider,
-        externalEventId:
-          eventId.length > 2048 ? `${eventId.slice(0, 2045)}…` : eventId,
-        status: "received",
-        metadata: {
-          provider: "zernio_inbox_webhook",
-          event,
-          channelAccountId: matched.id,
-          ...(runId ? { runId } : {}),
-        },
+  const externalEventId = eventId.length > 2048 ? `${eventId.slice(0, 2045)}…` : eventId
+
+  // WebhookLog'da unique indeks yo'q (boshqa kanallar bitta hodisaga bir nechta yozuv qoldiradi), shuning
+  // uchun takror o'qib aniqlanadi. Zernio qayta yuborishda hodisa ID'sini o'zgartirmaydi.
+  // shortcut: bir vaqtda kelgan ikki nusxa o'tib ketishi mumkin, lekin sync akkaunt bo'yicha lock ostida va takrorga chidamli
+  const existing = await prisma.webhookLog.findFirst({
+    where: {
+      workspaceId: matched.workspaceId,
+      provider: matched.provider,
+      externalEventId,
+      metadata: { path: ["channelAccountId"], equals: matched.id },
+    },
+    select: { id: true },
+  })
+  if (existing) return true
+
+  await prisma.webhookLog.create({
+    data: {
+      workspaceId: matched.workspaceId,
+      provider: matched.provider,
+      externalEventId,
+      status: "received",
+      metadata: {
+        provider: "zernio_inbox_webhook",
+        event,
+        channelAccountId: matched.id,
+        ...(runId ? { runId } : {}),
       },
-    })
-    return false
-  } catch (error) {
-    if (
-      error instanceof PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      return true
-    }
-    throw error
-  }
+    },
+  })
+  return false
+}
+
+function triggerZernioMessageRefresh(
+  matched: ZernioWebhookChannelAccountMatch,
+  event: string,
+  externalChatIds: string[],
+): void {
+  void refreshZernioConversationMessages({
+    workspaceId: matched.workspaceId,
+    channelAccountId: matched.id,
+    externalChatIds,
+  }).catch((err: unknown) => {
+    logger.warn(
+      { err, channelAccountId: matched.id, event },
+      "[zernio] webhook: message refresh failed",
+    )
+  })
 }
 
 function triggerZernioInboxSync(matched: ZernioWebhookChannelAccountMatch, event: string): void {

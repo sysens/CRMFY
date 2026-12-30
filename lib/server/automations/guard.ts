@@ -38,13 +38,16 @@ export async function acquireAutomationRuleGuard(input: {
   }
 }
 
-/** Bir martalik (idempotent) bajarilish qulfi — takroriy joblarni bloklash uchun. */
-export async function acquireOnceLock(key: string, ttlSeconds: number): Promise<boolean> {
+/**
+ * Bir martalik (idempotent) bajarilish qulfi — takroriy joblarni bloklash uchun.
+ * `whenUnavailable` — Redis ishlamaganda qaytadigan javob.
+ */
+export async function acquireOnceLock(key: string, ttlSeconds: number, whenUnavailable = true): Promise<boolean> {
   try {
     const acquired = await redis.set(key, "1", { ex: ttlSeconds, nx: true })
     return Boolean(acquired)
   } catch (error) {
-    logger.warn({ err: error, key }, "[automation] once-lock unavailable, continuing")
-    return true
+    logger.warn({ err: error, key, continued: whenUnavailable }, "[automation] once-lock unavailable")
+    return whenUnavailable
   }
 }

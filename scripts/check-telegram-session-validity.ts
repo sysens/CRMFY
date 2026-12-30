@@ -1,8 +1,9 @@
 // Check if Telegram sessions are still valid
 import { PrismaClient } from '@prisma/client'
 import { Redis } from 'ioredis'
+import { createPgAdapter } from '../lib/server/db/adapter'
 
-const prisma = new PrismaClient()
+const prisma = new PrismaClient({ adapter: createPgAdapter(process.env.DATABASE_URL) })
 
 const allowInsecureTls = process.env.REDIS_TLS_INSECURE === "true"
 const REDIS_URL = process.env.REDIS_URL

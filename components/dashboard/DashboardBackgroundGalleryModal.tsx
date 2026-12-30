@@ -7,10 +7,9 @@ import useSWR, { useSWRConfig } from "swr"
 
 import { DashboardGalleryUpload } from "@/components/dashboard/DashboardGalleryUpload"
 import { KineticBackgroundGallery } from "@/components/dashboard/KineticBackgroundGallery"
-import { Button, buttonVariants } from "@/components/ui/button"
-import { Modal, ModalBody, ModalContent, ModalTrigger } from "@/components/ui/animated-modal"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { api } from "@/lib/client/api"
-import { cn } from "@/lib/utils"
 import type { DashboardBackgroundImage } from "@/lib/types/api"
 import type { FileWithPreview } from "@/hooks/use-file-upload"
 
@@ -147,9 +146,23 @@ export function DashboardBackgroundGalleryModal() {
       setUploading(true)
       try {
         const uploadedImages: DashboardBackgroundImage[] = []
+        const failedNames: string[] = []
+        let failureReason = ""
         for (const uploadable of imageFiles) {
-          const uploaded = await api.upload.file(uploadable.file)
-          uploadedImages.push(createGalleryImage(uploadable, uploaded.url))
+          try {
+            const uploaded = await api.upload.file(uploadable.file)
+            uploadedImages.push(createGalleryImage(uploadable, uploaded.url))
+          } catch (uploadError) {
+            failedNames.push(uploadable.file.name)
+            failureReason = uploadError instanceof Error ? uploadError.message : "Rasm yuklashda xatolik yuz berdi"
+          }
+        }
+
+        if (failedNames.length > 0) {
+          toast.error(`Yuklanmadi: ${failedNames.join(", ")}`, { description: failureReason })
+        }
+        if (uploadedImages.length === 0) {
+          return
         }
 
         const uploadedUrls = new Set(uploadedImages.map((image) => image.url))
@@ -162,12 +175,13 @@ export function DashboardBackgroundGalleryModal() {
           backgroundImageUrl: uploadedImages[0]?.url ?? selectedUrl,
           backgroundGalleryImages: nextGalleryImages,
         })
-        setResetUploadToken((value) => value + 1)
-        toast.success("Rasm galleryga saqlandi")
-      } catch (uploadError) {
-        const message = uploadError instanceof Error ? uploadError.message : "Rasm yuklashda xatolik yuz berdi"
+        toast.success("Rasm galereyaga saqlandi")
+      } catch (saveError) {
+        const message = saveError instanceof Error ? saveError.message : "Rasmni galereyaga saqlab bo'lmadi"
         toast.error(message)
       } finally {
+        // Xatoda ham tozalanadi: aks holda qayta tanlangan rasm "ro'yxatda bor" deb yuklanmay qoladi
+        setResetUploadToken((value) => value + 1)
         setUploading(false)
       }
     },
@@ -203,7 +217,7 @@ export function DashboardBackgroundGalleryModal() {
           backgroundImageUrl: selectedUrl === image.url ? null : selectedUrl,
           backgroundGalleryImages: nextGalleryImages,
         })
-        toast.success("Rasm gallerydan olib tashlandi")
+        toast.success("Rasm galereyadan olib tashlandi")
       } catch (removeError) {
         const message = removeError instanceof Error ? removeError.message : "Rasmni o'chirib bo'lmadi"
         toast.error(message)
@@ -232,58 +246,58 @@ export function DashboardBackgroundGalleryModal() {
   }, [saveDashboardConfig, selectedUrl])
 
   return (
-    <Modal>
-      <ModalTrigger
-        className={cn(
-          buttonVariants({ variant: "outline", size: "sm" }),
-          "h-9 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-900/65 font-bold shadow-sm backdrop-blur-xl hover:bg-neutral-50/75 dark:bg-neutral-900/60"
-        )}
-      >
-        <Images className="h-4 w-4" />
-        Galareya
-      </ModalTrigger>
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 rounded-xl border-border/70 bg-neutral-50 dark:bg-neutral-900/65 font-bold shadow-sm backdrop-blur-xl hover:bg-neutral-50/75 dark:hover:bg-neutral-800/80"
+        >
+          <Images className="h-4 w-4" />
+          Galereya
+        </Button>
+      </DialogTrigger>
 
-      <ModalBody className="w-[min(96vw,980px)] min-h-[580px] md:max-w-[980px]">
-        <ModalContent className="gap-5 p-5 md:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
-            <div className="min-w-0">
-              <h2 className="truncate text-lg font-black tracking-tight text-neutral-950 dark:text-neutral-50">Dashboard galareyasi</h2>
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">{galleryImages.length}/{MAX_GALLERY_IMAGES} rasm</p>
-            </div>
-
-            {selectedUrl ? (
-              <Button type="button" variant="outline" size="sm" onClick={() => void handleClearBackground()} disabled={working}>
-                {savingImageId === "clear-background" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Fonni tozalash
-              </Button>
-            ) : null}
+      <DialogContent className="flex max-h-[90vh] min-h-[min(580px,90vh)] max-w-[980px] flex-col gap-5 overflow-hidden p-5 md:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
+          <div className="min-w-0">
+            <DialogTitle className="truncate font-black leading-tight tracking-tight">Dashboard galereyasi</DialogTitle>
+            <DialogDescription>{galleryImages.length}/{MAX_GALLERY_IMAGES} rasm</DialogDescription>
           </div>
 
-          <DashboardGalleryUpload
-            accept={ACCEPTED_BACKGROUND_IMAGES}
-            disabled={working}
-            maxFiles={MAX_UPLOAD_FILES}
-            maxSize={MAX_UPLOAD_SIZE_BYTES}
-            onFilesAdded={handleFilesAdded}
-            resetToken={resetUploadToken}
-            uploading={uploading}
-          />
+          {selectedUrl ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleClearBackground()} disabled={working}>
+              {savingImageId === "clear-background" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              Fonni tozalash
+            </Button>
+          ) : null}
+        </div>
 
-          {error ? (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-              Gallery ma'lumotlarini yuklab bo'lmadi
-            </div>
-          ) : (
-            <KineticBackgroundGallery
-              images={galleryImages}
-              onRemove={handleRemove}
-              onSelect={handleSelect}
-              selectedUrl={selectedUrl}
-              working={working}
-            />
-          )}
-        </ModalContent>
-      </ModalBody>
-    </Modal>
+        <DashboardGalleryUpload
+          accept={ACCEPTED_BACKGROUND_IMAGES}
+          // Saqlash butun ro'yxatni almashtiradi: ro'yxat yuklanmasdan yuborilsa, eski rasmlar o'chib ketadi
+          disabled={working || !data?.user}
+          maxFiles={MAX_UPLOAD_FILES}
+          maxSize={MAX_UPLOAD_SIZE_BYTES}
+          onFilesAdded={handleFilesAdded}
+          resetToken={resetUploadToken}
+          uploading={uploading}
+        />
+
+        {error ? (
+          <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+            Galereya ma'lumotlarini yuklab bo'lmadi
+          </div>
+        ) : (
+          <KineticBackgroundGallery
+            images={galleryImages}
+            onRemove={handleRemove}
+            onSelect={handleSelect}
+            selectedUrl={selectedUrl}
+            working={working}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   )
 }

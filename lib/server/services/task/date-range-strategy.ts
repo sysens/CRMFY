@@ -38,12 +38,19 @@ export class NextWeekStrategy implements DateRangeStrategy {
   }
 }
 
+export class LaterStrategy implements DateRangeStrategy {
+  calculate(boundaries: DateBoundaries) {
+    return { gte: boundaries.startOfNextWeek }
+  }
+}
+
 export class DateRangeStrategyFactory {
   private static strategies: Record<string, DateRangeStrategy> = {
     overdue: new OverdueStrategy(),
     today: new TodayStrategy(),
     tomorrow: new TomorrowStrategy(),
     next_week: new NextWeekStrategy(),
+    later: new LaterStrategy(),
   }
 
   static getStrategy(preset: string): DateRangeStrategy | undefined {

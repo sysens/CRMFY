@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
@@ -20,7 +20,8 @@ import {
   buildFeeBounds,
   buildInitialUniversityFilters,
   buildUniversityFilterOptions,
-  mergeEditingUniversity,
+  resolveUniversityFilters,
+  syncTuitionRange,
 } from '@/components/universities/university-filter-utils'
 import {
   buildUniversityDirectoryRows,
@@ -38,7 +39,7 @@ export default function UniversitiesPage() {
   const [previewUniversity, setPreviewUniversity] = useState<UniversityPdfPreviewTarget | null>(null)
   const [directoryMode, setDirectoryMode] = useState<UniversityDirectoryMode>('universities')
   const [loadingEditUniversity, setLoadingEditUniversity] = useState(false)
-  const [filters, setFilters] = useState<UniversityFilters>(() =>
+  const [selectedFilters, setFilters] = useState<UniversityFilters>(() =>
     buildInitialUniversityFilters([0, 100000])
   )
 
@@ -66,20 +67,30 @@ export default function UniversitiesPage() {
     handleDeleteProgramGroup,
   } = useUniversities()
 
-  const feeBounds = useMemo(() => buildFeeBounds(universities), [universities])
+  const filters = useMemo(
+    () => resolveUniversityFilters(universities, selectedFilters),
+    [selectedFilters, universities]
+  )
+
+  const feeBounds = useMemo(
+    () => buildFeeBounds(universities, filters.currency),
+    [filters.currency, universities]
+  )
+
+  const previousFeeRef = useRef({ currency: filters.currency, bounds: filters.tuitionRange })
 
   useEffect(() => {
+    const previous = previousFeeRef.current
+    previousFeeRef.current = { currency: filters.currency, bounds: feeBounds }
     setFilters((current) => ({
       ...current,
+      // Boshqa valyutada tanlangan oraliq yangi valyutada ma'nosiz
       tuitionRange:
-        current.tuitionRange[0] === 0 && current.tuitionRange[1] === 100000
-          ? feeBounds
-          : [
-              Math.max(feeBounds[0], current.tuitionRange[0]),
-              Math.min(feeBounds[1], current.tuitionRange[1] || feeBounds[1]),
-            ],
+        previous.currency === filters.currency
+          ? syncTuitionRange(current.tuitionRange, previous.bounds, feeBounds)
+          : feeBounds,
     }))
-  }, [feeBounds])
+  }, [feeBounds, filters.currency])
 
   const directoryRows = useMemo(
     () => buildUniversityDirectoryRows(universities, filters, feeBounds, directoryMode),
@@ -95,29 +106,19 @@ export default function UniversitiesPage() {
     setFilters(buildInitialUniversityFilters(feeBounds))
   }, [feeBounds])
 
-  useEffect(() => {
-    if (!editingUniversityId) {
-      return
-    }
-
-    if (loadingEditUniversity) {
-      return
-    }
-
-    const nextEditingUniversity =
-      universities.find((university) => university.id === editingUniversityId) ?? null
-
-    if (nextEditingUniversity) {
-      setEditingUniversity((current) => mergeEditingUniversity(current, nextEditingUniversity))
-    }
-  }, [editingUniversityId, loadingEditUniversity, universities])
+  // Ochiq oyna ro'yxatning yangilangan nusxasini ko'rsatadi; ro'yxatdan chiqib ketsa oxirgisi qoladi
+  const listedUniversity =
+    editingUniversityId && !loadingEditUniversity
+      ? universities.find((university) => university.id === editingUniversityId)
+      : undefined
+  if (listedUniversity && listedUniversity !== editingUniversity) {
+    setEditingUniversity(listedUniversity)
+  }
 
   const handleUniversityClick = useCallback(
     (universityId: string) => {
       if (!permissions.canViewApplications) {
-        toast.error(
-          "Talabalar ro'yxatini ko'rish uchun universities:view va applications:view huquqlari kerak"
-        )
+        toast.error("Talabalar ro'yxatini ko'rish uchun arizalarni ko'rish huquqi kerak")
         return
       }
       router.push(`/university/${universityId}/students`)
@@ -187,15 +188,14 @@ export default function UniversitiesPage() {
           </p>
           {!permissions.canViewApplications ? (
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
-              Eslatma: sizda `applications:view` huquqi yo&apos;q, shuning uchun talabalar/arizalar
-              sahifasiga o&apos;tish cheklangan. Bu bo&apos;lim uchun `universities:view` va
-              `applications:view` ikkalasi ham kerak.
+              Eslatma: sizda arizalarni ko&apos;rish huquqi yo&apos;q, shuning uchun universitet
+              talabalari ro&apos;yxati ochilmaydi.
             </p>
           ) : null}
         </div>
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void refresh()} disabled={refreshing}>
+          <Button variant="outline" onClick={refresh} disabled={refreshing}>
             <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
             Yangilash
           </Button>
@@ -204,9 +204,9 @@ export default function UniversitiesPage() {
             canCreate={permissions.canCreate}
             degreeOptions={programDegrees}
             customFieldDefinitions={customFieldDefinitions}
-            onCreateProgramDegree={handleCreateProgramDegree}
-            onUpdateProgramDegree={handleUpdateProgramDegree}
-            onDeleteProgramDegree={handleDeleteProgramDegree}
+            onCreateProgramDegree={permissions.canEdit ? handleCreateProgramDegree : undefined}
+            onUpdateProgramDegree={permissions.canEdit ? handleUpdateProgramDegree : undefined}
+            onDeleteProgramDegree={permissions.canDelete ? handleDeleteProgramDegree : undefined}
             onOpenChange={setIsCreateOpen}
             onSubmit={handleCreate}
           />
@@ -281,9 +281,9 @@ export default function UniversitiesPage() {
         onAddFaculty={handleAddFaculty}
         onUpdateFaculty={handleUpdateFaculty}
         onDeleteFaculty={handleDeleteFaculty}
-        onCreateProgramDegree={handleCreateProgramDegree}
-        onUpdateProgramDegree={handleUpdateProgramDegree}
-        onDeleteProgramDegree={handleDeleteProgramDegree}
+        onCreateProgramDegree={permissions.canEdit ? handleCreateProgramDegree : undefined}
+        onUpdateProgramDegree={permissions.canEdit ? handleUpdateProgramDegree : undefined}
+        onDeleteProgramDegree={permissions.canDelete ? handleDeleteProgramDegree : undefined}
         onCreateProgramGroup={handleCreateProgramGroup}
         onUpdateProgramGroup={handleUpdateProgramGroup}
         onDeleteProgramGroup={handleDeleteProgramGroup}

@@ -2,7 +2,7 @@ import "dotenv/config"
 
 import { randomUUID } from "node:crypto"
 
-import { createWorker } from "../lib/server/queue"
+import { createWorker, JobDeferredError } from "../lib/server/queue"
 import { redis } from "../lib/server/redis"
 import { APP_EVENTS_QUEUE, type AppEvent, recordTimelineEvent } from "../lib/server/events"
 import {
@@ -31,21 +31,45 @@ import { OUTBOUND_MESSAGE_QUEUE, processOutboundMessage, type OutboundMessageJob
 import { INBOUND_MESSAGE_QUEUE, processInboundMessage, type InboundMessageJob } from "../lib/server/inbound"
 import { logger } from "../lib/server/logger"
 import { startOutboxEventWorker, stopOutboxEventWorker } from "../lib/server/outbox-events"
-import { PDF_PROCESSING_QUEUE, processPdfProcessingJob, type PdfProcessingJob } from "../lib/server/pdf-processing"
+import { SMS_BROADCAST_QUEUE, processSmsBroadcastJob, type SmsBroadcastJob } from "../lib/server/sms-broadcast"
+import { SIP_RECORDING_QUEUE, processSipRecordingJob, type SipRecordingJob } from "../lib/server/telephony/sip-recording"
+import {
+  UTEL_WEBHOOK_RETRY_QUEUE,
+  processUtelWebhookRetryJob,
+  type UtelWebhookRetryJob,
+} from "../lib/server/utel/webhook-retry"
 import { startTelegramHealthCheck, stopTelegramHealthCheck } from "../lib/server/telegram-health-check"
 import { startTelegramMediaWorker, stopTelegramMediaWorker } from "./telegram-media.worker"
 import { startTelegramMonitoringBot, stopTelegramMonitoringBot } from "./telegram-monitoring-bot.worker"
-import { startTelegramBridge, stopTelegramBridge } from "../lib/server/telegram-client"
+import {
+  handleIncomingTelegramMessage,
+  startTelegramBridge,
+  stopTelegramBridge,
+  type IncomingTelegramMessage,
+} from "../lib/server/telegram-client"
+import { TELEGRAM_INCOMING_RETRY_QUEUE } from "../lib/server/telegram/bridge/subscriber"
+import {
+  WHATSAPP_INCOMING_RETRY_QUEUE,
+  saveWhatsAppWebMessage,
+  type WhatsAppWebMessageInput,
+} from "../lib/server/whatsapp-client"
 // import { initializeAllClients, startHealthCheck, stopHealthCheck } from "../lib/server/telegram-client"
 import { processTaskReminders } from "../lib/server/tasks"
 import { purgeOldTrash } from "../lib/server/trash"
-import { isDatabasePoolPressureError, recoverPrismaAfterPoolPressure } from "../lib/server/db"
+import {
+  STORED_FILE_CLEANUP_QUEUE,
+  processStoredFileCleanupJob,
+  type StoredFileCleanupJob,
+} from "../lib/server/stored-file-cleanup"
+import { isDatabasePoolPressureError, prisma, recoverPrismaAfterPoolPressure } from "../lib/server/db"
 import { syncConnectedZernioInboxes } from "../lib/server/zernio-inbox-sync"
 import {
   processSalaryLatePenalties,
   processDailySalaryAccrual,
 } from "../lib/server/services/salary-tasks"
+import { processApproachingDeadlines } from "../lib/server/services/deadline-monitor.service"
 import { processLeadSlaMonitor } from "../lib/server/services/lead-sla-monitor.service"
+import { presenceService } from "../lib/server/services/presence"
 import { drainAllCentralizedUnassignedLeads } from "../lib/server/services/lead-distribution.service"
 
 // ============================================
@@ -64,7 +88,27 @@ if (!process.env.CRMFY_PROCESS_ROLE?.trim()) {
 const RELEASE_SCHEDULER_LOCK_SCRIPT =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end"
 
+let isShuttingDown = false
+/** Periodic tasks that are running now; shutdown waits for them so that they release their locks. */
+const schedulerRuns = new Set<Promise<boolean>>()
+
 async function runWithSchedulerLock(
+  name: string,
+  ttlMs: number,
+  task: () => Promise<void>
+): Promise<boolean> {
+  if (isShuttingDown) return false
+
+  const run = executeWithSchedulerLock(name, ttlMs, task)
+  schedulerRuns.add(run)
+  try {
+    return await run
+  } finally {
+    schedulerRuns.delete(run)
+  }
+}
+
+async function executeWithSchedulerLock(
   name: string,
   ttlMs: number,
   task: () => Promise<void>
@@ -101,7 +145,7 @@ const worker = createWorker<AppEvent & { [key: string]: unknown }>(APP_EVENTS_QU
     if (ctx.isStepCompleted(step)) return
     try {
       await fn()
-      ctx.markStepCompleted(step)
+      await ctx.markStepCompleted(step)
     } catch (err) {
       failedSteps.push(step)
       logger.error(
@@ -144,7 +188,21 @@ const inboundWorker = createWorker<InboundMessageJob & { [key: string]: unknown 
   }
 })
 
-const webhookWorker = createWorker<WebhookDeliveryPayload & { [key: string]: unknown }>(WEBHOOK_DELIVERY_QUEUE, async (data) => {
+const telegramIncomingRetryWorker = createWorker<IncomingTelegramMessage & { [key: string]: unknown }>(
+  TELEGRAM_INCOMING_RETRY_QUEUE,
+  async (data) => {
+    await handleIncomingTelegramMessage(data)
+  }
+)
+
+const whatsAppIncomingRetryWorker = createWorker<WhatsAppWebMessageInput>(
+  WHATSAPP_INCOMING_RETRY_QUEUE,
+  async (data) => {
+    await saveWhatsAppWebMessage(data)
+  }
+)
+
+async function processWebhookDelivery(data: WebhookDeliveryPayload) {
   const delivery = data as WebhookDeliveryPayload
   logger.info({ url: delivery.url, attempt: delivery.attempt, maxAttempts: delivery.maxAttempts }, "[webhooks] delivering")
 
@@ -157,7 +215,15 @@ const webhookWorker = createWorker<WebhookDeliveryPayload & { [key: string]: unk
 
   logger.warn({ url: delivery.url, error: result.error }, "[webhooks] delivery failed")
   await scheduleRetry(delivery)
-})
+}
+
+// Bitta kompaniyaning javob bermayotgan serveri qolganlarning webhook'larini to'xtatib qo'ymasligi uchun.
+// shortcut: bir vaqtda shuncha server javob bermasa navbat baribir kutadi, unda har kompaniyaga alohida chegara kerak.
+const WEBHOOK_WORKER_COUNT = 4
+
+const webhookWorkers = Array.from({ length: WEBHOOK_WORKER_COUNT }, () =>
+  createWorker<WebhookDeliveryPayload>(WEBHOOK_DELIVERY_QUEUE, processWebhookDelivery)
+)
 
 const timeBasedWorker = createWorker<TimeBasedAutomationJob>(TIME_BASED_AUTOMATION_QUEUE, async (data) => {
   await processTimeBasedAutomation(data)
@@ -171,32 +237,48 @@ const workflowExecutionWorker = createWorker<WorkflowResumeJob>(WORKFLOW_EXECUTI
   await processWorkflowResumeJob(data)
 })
 
-const pdfWorker = createWorker<PdfProcessingJob>(PDF_PROCESSING_QUEUE, async (data) => {
-  await processPdfProcessingJob(data)
-})
+const smsBroadcastWorker = createWorker<SmsBroadcastJob>(SMS_BROADCAST_QUEUE, processSmsBroadcastJob)
+
+const sipRecordingWorker = createWorker<SipRecordingJob>(SIP_RECORDING_QUEUE, processSipRecordingJob)
+
+const storedFileCleanupWorker = createWorker<StoredFileCleanupJob>(STORED_FILE_CLEANUP_QUEUE, processStoredFileCleanupJob)
+
+const utelWebhookRetryWorker = createWorker<UtelWebhookRetryJob>(UTEL_WEBHOOK_RETRY_QUEUE, processUtelWebhookRetryJob)
+
+// Bitta sekin yoki javob bermayotgan kanal qolgan suhbatlarning xabarlarini to'xtatib qo'ymasligi uchun
+// bir nechta worker ishlaydi; bitta suhbat ichidagi tartibni processOutboundMessage saqlaydi.
+const OUTBOUND_WORKER_COUNT = 4
 
 // Real-time chiquvchi xabarlar uchun tezroq poll (300ms) – useBlocking: false va pollInterval: 300
-const outboundWorker = createWorker<OutboundMessageJob & { [key: string]: unknown }>(
-  OUTBOUND_MESSAGE_QUEUE,
-  async (data, ctx) => {
-    try {
-      await processOutboundMessage(data as OutboundMessageJob, ctx)
-    } catch (err) {
-      logger.error({ err }, "[outbound] job failed")
-      throw err
-    }
-  },
-  { pollInterval: 300, useBlocking: false }
+const outboundWorkers = Array.from({ length: OUTBOUND_WORKER_COUNT }, () =>
+  createWorker<OutboundMessageJob & { [key: string]: unknown }>(
+    OUTBOUND_MESSAGE_QUEUE,
+    async (data, ctx) => {
+      try {
+        await processOutboundMessage(data as OutboundMessageJob, ctx)
+      } catch (err) {
+        if (!(err instanceof JobDeferredError)) {
+          logger.error({ err }, "[outbound] job failed")
+        }
+        throw err
+      }
+    },
+    { pollInterval: 300, useBlocking: false }
+  )
 )
 
 worker.start()
 inboundWorker.start()
-webhookWorker.start()
+telegramIncomingRetryWorker.start()
+whatsAppIncomingRetryWorker.start()
+webhookWorkers.forEach((webhookWorker) => webhookWorker.start())
 timeBasedWorker.start()
 delayedAutomationWorker.start()
 workflowExecutionWorker.start()
-pdfWorker.start()
-outboundWorker.start()
+smsBroadcastWorker.start()
+sipRecordingWorker.start()
+utelWebhookRetryWorker.start()
+outboundWorkers.forEach((outboundWorker) => outboundWorker.start())
 startOutboxEventWorker()
 startTelegramHealthCheck()
 startTelegramMediaWorker()
@@ -207,12 +289,17 @@ startTelegramBridge().catch((err: unknown) => {
 
 logger.info({ queue: APP_EVENTS_QUEUE }, "[worker] listening on queue")
 logger.info({ queue: INBOUND_MESSAGE_QUEUE }, "[inbound] listening on queue")
+logger.info({ queue: TELEGRAM_INCOMING_RETRY_QUEUE }, "[telegram-incoming-retry] listening on queue")
+logger.info({ queue: WHATSAPP_INCOMING_RETRY_QUEUE }, "[whatsapp-incoming-retry] listening on queue")
 logger.info({ queue: WEBHOOK_DELIVERY_QUEUE }, "[webhooks] listening on queue")
 logger.info({ queue: OUTBOUND_MESSAGE_QUEUE }, "[outbound] listening on queue")
 logger.info({ queue: TIME_BASED_AUTOMATION_QUEUE }, "[automation-time-based] listening on queue")
 logger.info({ queue: DELAYED_AUTOMATION_QUEUE }, "[automation-delayed] listening on queue")
 logger.info({ queue: WORKFLOW_EXECUTION_QUEUE }, "[workflow-executions] listening on queue")
-logger.info({ queue: PDF_PROCESSING_QUEUE }, "[pdf-processing] listening on queue")
+logger.info({ queue: SMS_BROADCAST_QUEUE }, "[sms-broadcast] listening on queue")
+logger.info({ queue: SIP_RECORDING_QUEUE }, "[sip-recording] listening on queue")
+logger.info({ queue: STORED_FILE_CLEANUP_QUEUE }, "[stored-files] listening on queue")
+logger.info({ queue: UTEL_WEBHOOK_RETRY_QUEUE }, "[utel-webhook-retry] listening on queue")
 logger.info("[outbox] Event worker attached to worker runtime")
 logger.info("[telegram] Health check started via worker")
 logger.info("[telegram-media] Worker started via worker runtime")
@@ -293,6 +380,10 @@ setInterval(async () => {
       taskReminderBackoffMs = 0
       if (count > 0) {
         logger.info({ count }, "[tasks] Processed task reminders")
+      }
+      const deadlineCount = await processApproachingDeadlines()
+      if (deadlineCount > 0) {
+        logger.info({ count: deadlineCount }, "[deadlines] Emitted approaching deadlines")
       }
     })
   } catch (err) {
@@ -389,6 +480,26 @@ setInterval(async () => {
   }
 }, 60 * 1000)
 
+// Brauzerini yopib, ishdan chiqishni bosmagan xodimlarning sessiyasi oxirgi ko'rilgan vaqtda yopiladi
+let presenceCloseRunning = false
+setInterval(async () => {
+  if (presenceCloseRunning) return
+  presenceCloseRunning = true
+  try {
+    await runWithSchedulerLock("presence-close-stale", SCHEDULER_LOCK_TTL_MS, async () => {
+      await presenceService.closeStaleSessions()
+    })
+  } catch (err) {
+    if (err instanceof Error && isDatabasePoolPressureError(err)) {
+      await recoverPrismaAfterPoolPressure("presence-close-stale")
+      return
+    }
+    logger.error({ err }, "[presence] Failed to close stale sessions")
+  } finally {
+    presenceCloseRunning = false
+  }
+}, 5 * 60 * 1000) // har 5 daqiqada
+
 // ============================================
 // Salary tasks: kechikish tekshiruvi + kunlik accrual
 // ============================================
@@ -437,13 +548,10 @@ setInterval(async () => {
 
 setInterval(async () => {
   if (salaryAccrualRunning) return
-  // Faqat 22:00–23:59 UTC oralig'ida ishlatamiz — kun yakunida bir marta
-  const now = new Date()
-  if (now.getUTCHours() < 22) return
   salaryAccrualRunning = true
   try {
     await runWithSchedulerLock("salary-daily-accrual", SCHEDULER_LOCK_TTL_MS, async () => {
-      await processDailySalaryAccrual(now)
+      await processDailySalaryAccrual()
     })
   } catch (err) {
     if (err instanceof Error && isDatabasePoolPressureError(err)) {
@@ -454,24 +562,43 @@ setInterval(async () => {
   } finally {
     salaryAccrualRunning = false
   }
-}, 30 * 60 * 1000) // har 30 daqiqada (22:00 dan boshlab)
+}, 30 * 60 * 1000) // har 30 daqiqada: workspace vaqti bo'yicha tugagan, hali yopilmagan ish kunlari
+
+// docker-compose'dagi stop_grace_period (60s) dan kichik: SIGKILL'gacha ulanishlar yopilib ulgurishi kerak.
+const SHUTDOWN_JOB_WAIT_MS = 50_000
 
 async function shutdown() {
-  await stopTelegramBridge().catch(() => {})
-  await stopTelegramHealthCheck().catch(() => {})
-  stopOutboxEventWorker()
-  stopTelegramMediaWorker()
-  stopTelegramMonitoringBot()
-  await Promise.allSettled([
+  if (isShuttingDown) return
+  isShuttingDown = true
+
+  // Avval bajarilayotgan ishlar tugaydi: ular Telegram ko'prigi va bazadan foydalanadi.
+  const jobsFinished = Promise.allSettled([
     worker.close(),
     inboundWorker.close(),
-    webhookWorker.close(),
+    telegramIncomingRetryWorker.close(),
+    whatsAppIncomingRetryWorker.close(),
+    ...webhookWorkers.map((webhookWorker) => webhookWorker.close()),
     timeBasedWorker.close(),
     delayedAutomationWorker.close(),
     workflowExecutionWorker.close(),
-    pdfWorker.close(),
-    outboundWorker.close(),
-  ])
+    smsBroadcastWorker.close(),
+    sipRecordingWorker.close(),
+    storedFileCleanupWorker.close(),
+    utelWebhookRetryWorker.close(),
+    ...outboundWorkers.map((outboundWorker) => outboundWorker.close()),
+    stopTelegramMediaWorker(),
+    stopOutboxEventWorker(),
+    ...schedulerRuns,
+  ]).then(() => true)
+  const waitLimit = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), SHUTDOWN_JOB_WAIT_MS))
+  if (!(await Promise.race([jobsFinished, waitLimit]))) {
+    logger.warn({ waitMs: SHUTDOWN_JOB_WAIT_MS }, "[worker] running jobs did not finish before shutdown")
+  }
+
+  await stopTelegramBridge().catch(() => {})
+  await stopTelegramHealthCheck().catch(() => {})
+  stopTelegramMonitoringBot()
+  await prisma.$disconnect().catch(() => {})
   process.exit(0)
 }
 

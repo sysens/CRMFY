@@ -83,7 +83,7 @@ migration checksum'larini qo'lda o'zgartirish o'rniga yangi tuzatuvchi migration
 
 - `migrations` job: barcha migratsiyalar **bo'sh** Postgres'ga `bun run migrate:deploy` bilan
   qo'llanadi — bu blocking gate (yangi install va DR restore toza ishlashi shart).
-- Drift report (`prisma migrate diff --from-url ... --to-schema-datamodel prisma/schema`) faqat
+- Drift report (`prisma migrate diff --from-config-datasource --to-schema prisma/schema`) faqat
   informational: hand-written partial/expression unique indexlar va maxsus FK'lar Prisma schema'da
   ifodalanmaydi, shuning uchun diff hech qachon bo'sh bo'lmaydi.
 

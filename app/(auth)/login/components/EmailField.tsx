@@ -22,7 +22,6 @@ interface EmailFieldProps {
   emailTouched: boolean
   emailValidation: EmailValidation
   onBlur: () => void
-  onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => void
   onSetEmailTouched: (touched: boolean) => void
   autoFocus?: boolean
 }
@@ -35,7 +34,6 @@ export function EmailField({
   emailTouched,
   emailValidation,
   onBlur,
-  onPaste,
   onSetEmailTouched,
   autoFocus = false,
 }: EmailFieldProps) {
@@ -69,18 +67,20 @@ export function EmailField({
   }, [onSetEmailTouched])
 
   const hasError = !!fieldError || (emailTouched && !emailValidation.valid)
-  const errorMessage = fieldError || emailValidation.message
+  const errorMessage = fieldError || (emailTouched ? emailValidation.message : undefined)
 
   const handleEmailChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setFormData((prev) => ({ ...prev, email: e.target.value }))
-  }, [setFormData])
+    // Tuzatayotganda eski xato turmasin, maydondan chiqqanda qayta tekshiriladi
+    onSetEmailTouched(false)
+  }, [setFormData, onSetEmailTouched])
 
   return (
     <div className="space-y-2">
       <Label htmlFor="email" className="font-semibold ml-1">Email</Label>
       <div className="relative group">
         <Mail
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 group-focus-within:text-orange-500 transition-colors"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400 group-focus-within:text-primary transition-colors"
           size={18}
           aria-hidden="true"
         />
@@ -94,7 +94,6 @@ export function EmailField({
           value={formData.email}
           onChange={handleEmailChange}
           onBlur={onBlur}
-          onPaste={onPaste}
           placeholder="misol@mail.com"
           className={cn(
             "pl-11 transition-all",

@@ -2,11 +2,15 @@ import { NextRequest } from "next/server"
 import { z } from "zod"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { buildContactSearchWhere } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import { badRequest, forbidden, handleApiError, jsonSuccess } from "@/lib/server/responses"
-import { ApplicationStatus, VisaStatus } from "@/lib/shared/prisma-enums"
+import { resolveCountry } from "@/lib/shared/countries"
+import { ApplicationStatus, VisaAppStatus, type VisaStatus } from "@/lib/shared/prisma-enums"
 
 export const dynamic = "force-dynamic"
+
+const TOP_COUNTRIES_LIMIT = 6
 
 const searchSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -55,20 +59,14 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     const workspaceId = auth.workspace.id
     const skip = (page - 1) * limit
 
+    // Axlat qutisidagi kontaktlarning arizalari ro'yxatga ham, statistikaga ham kirmaydi
+    const activeWhere = { workspaceId, contact: { deletedAt: null } }
+
     const where = {
       workspaceId,
+      contact: { deletedAt: null, ...(ownerId ? { ownerId } : {}), ...(q ? buildContactSearchWhere(q) : {}) },
       ...(status ? { status } : {}),
       ...(universityId ? { universityId } : {}),
-      ...(ownerId ? { contact: { ownerId } } : {}),
-      ...(q
-        ? {
-            OR: [
-              { contact: { name: { contains: q, mode: "insensitive" as const } } },
-              { contact: { email: { contains: q, mode: "insensitive" as const } } },
-              { contact: { phone: { contains: q } } },
-            ],
-          }
-        : {}),
     }
 
     const [stats, total, rows, statusBreakdown, countryBreakdown, universities] = await Promise.all([
@@ -95,19 +93,18 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       }),
       prisma.application.groupBy({
         by: ["status"],
-        where: { workspaceId },
+        where: activeWhere,
         _count: { _all: true },
       }),
       prisma.application.groupBy({
         by: ["universityId"],
-        where: { workspaceId },
+        where: activeWhere,
         _count: { _all: true },
-        orderBy: { _count: { id: "desc" } },
-        take: 6,
       }),
       prisma.university.findMany({
         where: { workspaceId },
         select: { id: true, name: true, country: true },
+        orderBy: { name: "asc" },
       }),
     ])
 
@@ -123,7 +120,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         name: row.contact.name?.trim() || row.contact.email || row.contact.phone || "Noma'lum",
         email: row.contact.email,
         phone: row.contact.phone,
-        country: uni?.country ?? null,
+        country: resolveCountry(uni.country).name,
         universityId: uni.id,
         universityName: uni.name,
         programName: row.program.name,
@@ -141,7 +138,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
       .map((row) => {
         const uni = universityMap.get(row.universityId)
         return {
-          country: uni?.country ?? "Boshqa",
+          country: uni ? resolveCountry(uni.country).name : "Boshqa",
           count: row._count._all,
         }
       })
@@ -163,10 +160,9 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         status: row.status,
         count: row._count._all,
       })),
-      countryBreakdown: Array.from(countryRows.entries()).map(([country, count]) => ({
-        country,
-        count,
-      })),
+      countryBreakdown: Array.from(countryRows, ([country, count]) => ({ country, count }))
+        .sort((left, right) => right.count - left.count)
+        .slice(0, TOP_COUNTRIES_LIMIT),
       universities: universities.map((u) => ({ id: u.id, name: u.name, country: u.country })),
     })
   } catch (err) {
@@ -175,12 +171,16 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 }, { requiredModule: "education" })
 
 async function computeOverviewStats(workspaceId: string) {
-  const [total, accepted, processing, rejected, visaIssued] = await Promise.all([
-    prisma.application.count({ where: { workspaceId } }),
-    prisma.application.count({ where: { workspaceId, status: ApplicationStatus.ACCEPTED } }),
+  const activeWhere = { workspaceId, contact: { deletedAt: null } }
+  const [students, total, accepted, processing, rejected, visaIssued] = await Promise.all([
+    prisma.contact.count({ where: { workspaceId, deletedAt: null, applications: { some: {} } } }),
+    prisma.application.count({ where: activeWhere }),
+    prisma.application.count({
+      where: { ...activeWhere, status: { in: [ApplicationStatus.ACCEPTED, ApplicationStatus.ENROLLED] } },
+    }),
     prisma.application.count({
       where: {
-        workspaceId,
+        ...activeWhere,
         status: {
           in: [
             ApplicationStatus.PREPARING,
@@ -192,14 +192,14 @@ async function computeOverviewStats(workspaceId: string) {
         },
       },
     }),
-    prisma.application.count({ where: { workspaceId, status: ApplicationStatus.REJECTED } }),
     prisma.application.count({
-      where: {
-        workspaceId,
-        visaStatus: VisaStatus.APPROVED,
-      },
+      where: { ...activeWhere, status: { in: [ApplicationStatus.REJECTED, ApplicationStatus.CANCELLED] } },
+    }),
+    // Viza bosqichini xodimlar VisaApplication'da yuritadi, Application.visaStatus'ni hech qaysi ekran yozmaydi
+    prisma.application.count({
+      where: { ...activeWhere, visaApplication: { status: VisaAppStatus.APPROVED } },
     }),
   ])
 
-  return { total, accepted, processing, rejected, visaIssued }
+  return { students, total, accepted, processing, rejected, visaIssued }
 }

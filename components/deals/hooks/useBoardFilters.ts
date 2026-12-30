@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import type { Deal, DealColumn } from '../types'
 import { mergeCurrencyTotals, sumDealValuesByCurrency } from '../utils/formatters'
 
@@ -10,13 +10,12 @@ interface UseBoardFiltersOptions {
 }
 
 interface UseBoardFiltersReturn {
-  searchQuery: string
-  setSearchQuery: (q: string) => void
   filteredColumns: DealColumn[]
   dealsById: Map<string, Deal>
+  /** Jarayondagi bitimlar soni: yutilgan/yo'qotilgan bosqichlar hisobga olinmaydi */
   totalDealsCount: number
   overdueCount: number
-  /** Valyuta bo'yicha jami qiymat (cents) */
+  /** Jarayondagi bitimlarning valyuta bo'yicha jami qiymati (cents) */
   totalsByCurrency: Record<string, number>
 }
 
@@ -31,21 +30,20 @@ function getColumnDealCount(column: DealColumn): number {
 
 export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFiltersReturn {
   const { columns, showClosedDeals } = options
-  const [searchQuery, setSearchQuery] = useState('')
 
-  const visibleColumns = useMemo(() => {
+  const filteredColumns = useMemo(() => {
     if (showClosedDeals) return columns
 
-    // Yopiq (won/lost) ustunlar ko'rinib turadi, lekin bo'sh holatda.
+    // Yopiq (won/lost) ustunlarda faqat sanoq qoladi, kartalari ko'rsatilmaydi.
     return columns.map((column) =>
       isClosedStage(column)
         ? {
             ...column,
             deals: [],
-            totalDeals: 0,
-            totalsByCurrency: {},
+            overdueDeals: 0,
             hasMore: false,
             nextCursor: null,
+            closedHidden: true,
           }
         : column
     )
@@ -53,45 +51,27 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
 
   const dealsById = useMemo(() => {
     const map = new Map<string, Deal>()
-    for (const col of visibleColumns) {
+    for (const col of filteredColumns) {
       for (const d of col.deals) {
         map.set(d.id, d)
       }
     }
     return map
-  }, [visibleColumns])
+  }, [filteredColumns])
 
-  const normalizedQuery = searchQuery.trim().toLowerCase()
-  const isSearchActive = normalizedQuery.length > 0
-
-  const filteredColumns = useMemo(() => {
-    if (!isSearchActive) return visibleColumns
-
-    return visibleColumns.map((col) => {
-      const deals = col.deals.filter(
-        (d: Deal) =>
-          d.title.toLowerCase().includes(normalizedQuery) ||
-          d.dealId?.toLowerCase().includes(normalizedQuery)
-      )
-      // Lokal qidiruv faqat yuklangan kartalar bo'yicha ishlaydi — sonni ham shunga moslaymiz.
-      return {
-        ...col,
-        deals,
-        totalDeals: deals.length,
-        totalsByCurrency: sumDealValuesByCurrency(deals),
-      }
-    })
-  }, [visibleColumns, isSearchActive, normalizedQuery])
+  // Yopiq ustunlar ko'rsatilganda ham sarlavhadagi "Jarayonda" va "Qiymat" o'zgarmaydi
+  const openColumns = useMemo(() => columns.filter((column) => !isClosedStage(column)), [columns])
 
   const totalDealsCount = useMemo(
-    () => filteredColumns.reduce((sum, col) => sum + getColumnDealCount(col), 0),
-    [filteredColumns]
+    () => openColumns.reduce((sum, col) => sum + getColumnDealCount(col), 0),
+    [openColumns]
   )
 
   const overdueCount = useMemo(
     () =>
       filteredColumns.reduce(
-        (sum, col) => sum + col.deals.filter((d: Deal) => (d.overdueTaskCount || 0) > 0).length,
+        (sum, col) =>
+          sum + (col.overdueDeals ?? col.deals.filter((d: Deal) => (d.overdueTaskCount || 0) > 0).length),
         0
       ),
     [filteredColumns]
@@ -99,7 +79,7 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
 
   const totalsByCurrency = useMemo(() => {
     const totals: Record<string, number> = {}
-    for (const col of filteredColumns) {
+    for (const col of openColumns) {
       if (col.totalsByCurrency) {
         mergeCurrencyTotals(totals, col.totalsByCurrency)
       } else {
@@ -107,11 +87,9 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
       }
     }
     return totals
-  }, [filteredColumns])
+  }, [openColumns])
 
   return {
-    searchQuery,
-    setSearchQuery,
     filteredColumns,
     dealsById,
     totalDealsCount,

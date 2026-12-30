@@ -19,7 +19,7 @@ export async function GET(
   { params }: { params: Promise<{ token: string }> }
 ) {
   const { token } = await params
-  const result = verifyEmailTrackingToken(decodeURIComponent(token))
+  const result = verifyEmailTrackingToken(token)
 
   if (!result.valid || result.payload.kind !== "click" || !isAllowedRedirectUrl(result.payload.targetUrl)) {
     return NextResponse.json({ error: "Invalid tracking link" }, { status: 400 })

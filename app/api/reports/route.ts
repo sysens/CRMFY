@@ -72,12 +72,23 @@ const reportConfigSchema = z.object({
   }).optional(),
 }).refine(
   (data) => validateJsonSize(data, MAX_CONFIG_SIZE_BYTES),
-  { message: `Config exceeds maximum size of ${MAX_CONFIG_SIZE_BYTES / 1024}KB` }
+  { message: `Hisobot sozlamalari ${MAX_CONFIG_SIZE_BYTES / 1024} KB dan oshmasligi kerak` }
 )
 
+const reportNameSchema = z
+  .string()
+  .trim()
+  .min(1, "Hisobot nomi kiritilishi kerak")
+  .max(100, "Hisobot nomi 100 ta belgidan oshmasligi kerak")
+const reportDescriptionSchema = z
+  .string()
+  .max(500, "Tavsif 500 ta belgidan oshmasligi kerak")
+  .optional()
+  .nullable()
+
 const reportCreateSchema = z.object({
-  name: z.string().min(1).max(100),
-  description: z.string().max(500).optional().nullable(),
+  name: reportNameSchema,
+  description: reportDescriptionSchema,
   type: z.nativeEnum(ReportType),
   config: reportConfigSchema,
   schedule: z.string().max(50).optional().nullable(),
@@ -85,12 +96,28 @@ const reportCreateSchema = z.object({
 })
 
 const reportUpdateSchema = z.object({
-  name: z.string().min(1).max(100).optional(),
-  description: z.string().max(500).optional().nullable(),
+  name: reportNameSchema.optional(),
+  description: reportDescriptionSchema,
+  type: z.nativeEnum(ReportType).optional(),
   config: reportConfigSchema.optional(),
   schedule: z.string().max(50).optional().nullable(),
   isPublic: z.boolean().optional(),
 })
+
+const REPORT_NOT_FOUND = "Hisobot topilmadi"
+const REPORT_ID_REQUIRED = "Hisobot ID ko'rsatilmagan"
+const REPORT_NOT_MANAGEABLE = "Hisobot topilmadi yoki uni o'zgartirishga ruxsatingiz yo'q"
+
+function invalidReportBody(fieldErrors: { name?: string[]; description?: string[] }) {
+  return badRequest(
+    fieldErrors.name?.[0] ?? fieldErrors.description?.[0] ?? "Hisobot ma'lumotlari noto'g'ri",
+    fieldErrors
+  )
+}
+
+function isWorkspaceAdmin(auth: AuthenticatedContext): boolean {
+  return auth.user.isAdmin || auth.member.role === "admin"
+}
 
 async function getReportEntityAccess(auth: AuthenticatedContext): Promise<ReportEntityAccess> {
   const [applications, contacts, deals] = await Promise.all([
@@ -136,6 +163,8 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
         where: {
           workspaceId: auth.workspace.id,
           deletedAt: null,
+          // Bosqich filtri faqat bitimlarga qo'llanadi
+          entityType: "deals",
           NOT: { name: { startsWith: "__crmfy_" } },
         },
         select: {
@@ -156,7 +185,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
 
   if (id) {
     const report = await reportService.findById(id, auth.workspace.id, auth.user.id, allowedEntities)
-    if (!report) return notFound("Report not found")
+    if (!report) return notFound(REPORT_NOT_FOUND)
     return jsonSuccess({ report })
   }
 
@@ -174,7 +203,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
 
     const id = url.searchParams.get("id")
-    if (!id) return badRequest("Report ID required")
+    if (!id) return badRequest(REPORT_ID_REQUIRED)
 
     const [entityAccess, canViewAllContacts, canViewAllDeals] = await Promise.all([
       getReportEntityAccess(auth),
@@ -190,7 +219,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     }
 
     const result = await reportService.run(id, auth.workspace.id, auth.user.id, scope)
-    if (!result) return notFound("Report not found")
+    if (!result) return notFound(REPORT_NOT_FOUND)
 
     return jsonSuccess(result)
   }
@@ -201,7 +230,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = reportCreateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+    return invalidReportBody(parsed.error.flatten().fieldErrors)
   }
 
   const report = await reportService.create({
@@ -226,22 +255,23 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
 
-  if (!id) return badRequest("Report ID required")
+  if (!id) return badRequest(REPORT_ID_REQUIRED)
 
   const parsed = reportUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+    return invalidReportBody(parsed.error.flatten().fieldErrors)
   }
 
   const report = await reportService.update(id, auth.workspace.id, auth.user.id, {
     name: parsed.data.name,
     description: parsed.data.description,
+    type: parsed.data.type,
     config: parsed.data.config as Parameters<typeof reportService.update>[3]["config"],
     schedule: parsed.data.schedule,
     isPublic: parsed.data.isPublic,
-  })
+  }, isWorkspaceAdmin(auth))
 
-  if (!report) return notFound("Report not found or you don't have permission")
+  if (!report) return notFound(REPORT_NOT_MANAGEABLE)
 
   return jsonSuccess({ report })
 })
@@ -254,10 +284,10 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
 
-  if (!id) return badRequest("Report ID required")
+  if (!id) return badRequest(REPORT_ID_REQUIRED)
 
-  const deleted = await reportService.delete(id, auth.workspace.id, auth.user.id)
-  if (!deleted) return notFound("Report not found or you don't have permission")
+  const deleted = await reportService.delete(id, auth.workspace.id, auth.user.id, isWorkspaceAdmin(auth))
+  if (!deleted) return notFound(REPORT_NOT_MANAGEABLE)
 
   return jsonSuccess({ success: true })
 })

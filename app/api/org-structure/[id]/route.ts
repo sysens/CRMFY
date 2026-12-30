@@ -10,12 +10,17 @@ import { withOrgStructureErrors } from "../_errors"
 
 const updateSchema = z.object({
   parentId: z.string().trim().optional().nullable(),
-  name: z.string().trim().min(1).max(120).optional(),
+  name: z.string().trim().min(1, "Nomini kiriting").max(120, "Nomi 120 ta belgidan oshmasin").optional(),
   managerUserId: z.string().trim().optional().nullable(),
-  sortOrder: z.number().int().optional(),
+  sortOrder: z
+    .number()
+    .int("Tartib raqami butun son bo'lsin")
+    .min(-100000, "Tartib raqami -100000 dan kichik bo'lmasin")
+    .max(100000, "Tartib raqami 100000 dan oshmasin")
+    .optional(),
   isActive: z.boolean().optional(),
   branchId: z.string().trim().optional().nullable(),
-  address: z.string().trim().max(255).optional().nullable(),
+  address: z.string().trim().max(255, "Manzil 255 ta belgidan oshmasin").optional().nullable(),
 })
 
 export const PATCH = withAuth<{ id: string }>(
@@ -26,7 +31,7 @@ export const PATCH = withAuth<{ id: string }>(
 
     const parsed = updateSchema.safeParse(await req.json().catch(() => null))
     if (!parsed.success) {
-      return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+      return badRequest(parsed.error.issues[0].message, parsed.error.flatten().fieldErrors)
     }
 
     const data = parsed.data

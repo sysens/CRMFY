@@ -6,15 +6,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   queueAdd: vi.fn().mockResolvedValue(undefined),
+  queueOptions: {} as { onAbandoned?: (delivery: unknown) => Promise<void> },
   webhookSubscriptionFindFirst: vi.fn(),
   webhookSubscriptionFindMany: vi.fn(),
   automationActionFindFirst: vi.fn(),
   automationActionFindMany: vi.fn(),
   workflowNodeFindFirst: vi.fn(),
+  setCache: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock("@/lib/server/cache", () => ({ setCache: mocks.setCache }))
+
 vi.mock("@/lib/server/queue", () => ({
-  createQueue: vi.fn(() => ({ add: mocks.queueAdd })),
+  createQueue: (_name: string, options?: typeof mocks.queueOptions) => {
+    Object.assign(mocks.queueOptions, options)
+    return { add: mocks.queueAdd }
+  },
 }))
 
 vi.mock("@/lib/server/db", () => ({
@@ -350,11 +357,59 @@ describe("deliverWebhook / dispatch", () => {
     expect(queued.secret).toBeUndefined()
   })
 
-  it("does not deliver to a disabled subscription", async () => {
+  it("plans the next attempt of a delivery whose worker was killed", async () => {
+    await mocks.queueOptions.onAbandoned?.(buildDelivery())
+
+    expect(mocks.queueAdd).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ attempt: 2 }),
+      expect.objectContaining({ delay: 60_000 })
+    )
+  })
+
+  it("waits longer before every retry and remembers the failure after the last one", async () => {
+    mocks.webhookSubscriptionFindFirst.mockResolvedValue({ secret: "db-secret", enabled: true })
+    transport.mockResolvedValue({ status: 503 })
+
+    for (const attempt of [1, 2, 3, 4, 5]) {
+      const delivery = buildDelivery({ attempt })
+      await deliverWebhook(delivery)
+      await scheduleRetry(delivery)
+      expect(mocks.setCache).toHaveBeenCalledTimes(attempt === 5 ? 1 : 0)
+    }
+
+    expect(mocks.queueAdd.mock.calls.map(([, , options]) => options.delay / 60_000)).toEqual([1, 5, 30, 120])
+    expect(mocks.setCache).toHaveBeenCalledWith(
+      "webhook:last-failure:sub-1",
+      { at: expect.any(String), error: "HTTP 503" },
+      expect.any(Number)
+    )
+  })
+
+  it("names a network failure by its code because the message can be empty", async () => {
+    mocks.webhookSubscriptionFindFirst.mockResolvedValue({ secret: "db-secret", enabled: true })
+    transport.mockRejectedValueOnce(Object.assign(new Error(""), { code: "ECONNREFUSED" }))
+
+    const result = await deliverWebhook(buildDelivery({ attempt: 5 }))
+
+    expect(result.error).toBe("Serverga ulanib bo'lmadi (ECONNREFUSED)")
+    expect(mocks.setCache).toHaveBeenCalledWith(
+      "webhook:last-failure:sub-1",
+      expect.objectContaining({ error: result.error }),
+      expect.any(Number)
+    )
+  })
+
+  it("does not deliver to a disabled subscription and keeps its last real failure", async () => {
     mocks.webhookSubscriptionFindFirst.mockResolvedValueOnce({ secret: "db-secret", enabled: false })
-    const result = await deliverWebhook(buildDelivery())
+    const delivery = buildDelivery()
+    const result = await deliverWebhook(delivery)
     expect(result.success).toBe(false)
     expect(transport).not.toHaveBeenCalled()
+    expect(mocks.setCache).not.toHaveBeenCalled()
+
+    await scheduleRetry(delivery)
+    expect(mocks.queueAdd).not.toHaveBeenCalled()
   })
 
   it("never puts the subscription secret into the queued job", async () => {

@@ -14,6 +14,7 @@ import {
   SidebarInset,
   SidebarProvider,
 } from '@/components/animate-ui/components/radix/sidebar'
+import { subscribeToWorkspaceSwitch } from '@/lib/client/storage-sync'
 import { cn } from '@/lib/utils'
 
 interface AuthUser {
@@ -31,6 +32,7 @@ interface DashboardShellProps {
   children: React.ReactNode
   user: AuthUser
   workspace: AuthWorkspace
+  defaultSidebarOpen: boolean
 }
 
 interface DashboardAppearanceResponse {
@@ -50,7 +52,7 @@ async function dashboardAppearanceFetcher(url: string): Promise<DashboardAppeara
   return (await res.json()) as DashboardAppearanceResponse
 }
 
-export function DashboardShell({ children, user, workspace }: DashboardShellProps) {
+export function DashboardShell({ children, user, workspace, defaultSidebarOpen }: DashboardShellProps) {
   const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
@@ -63,13 +65,17 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
   const hasDashboardBackground =
     Boolean(appearanceData?.user?.dashboardConfig?.backgroundImageUrl?.trim())
 
-  useEffect(() => {
+  const [prevUser, setPrevUser] = useState(user)
+  if (user !== prevUser) {
+    setPrevUser(user)
     setDisplayUser(user)
-  }, [user])
+  }
+
+  useEffect(() => subscribeToWorkspaceSwitch(() => window.location.assign('/dashboard')), [])
 
   useEffect(() => {
     const onProfileUpdated = async () => {
-      void mutateAppearance(undefined, { revalidate: true })
+      void mutateAppearance()
 
       try {
         const res = await fetch('/api/me', { cache: 'no-store', credentials: 'include' })
@@ -124,9 +130,9 @@ export function DashboardShell({ children, user, workspace }: DashboardShellProp
       case 'presence': return 'Ish vaqti tarixi'
       case 'universities': return 'Universitetlar'
       case 'settings': return 'Sozlamalar'
-      case 'admin': return 'Workspace boshqaruvi'
+      case 'admin': return 'Admin panel'
       case 'administrator': return 'Tizim admini'
-      case 'webhooks': return 'Admin panel'
+      case 'webhooks': return 'Webhook loglari'
       case 'trash': return 'Savatcha'
       case 'audit': return 'Audit logi'
       case 'analytics': return 'Analitika'
@@ -163,7 +169,7 @@ return (
       <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
           <IntegrationStatusAlerts />
-          <SidebarProvider defaultOpen={false}>
+          <SidebarProvider defaultOpen={defaultSidebarOpen}>
             <div className="relative isolate flex h-screen w-full overflow-hidden bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 font-sans">
               <AuthenticatedShapeGridBackground />
               <Sidebar

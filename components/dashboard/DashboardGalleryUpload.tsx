@@ -71,7 +71,7 @@ export function DashboardGalleryUpload({
         className={cn(
           "flex min-h-20 items-center gap-3 rounded-lg border border-dashed p-4 transition-colors",
           isDragging
-            ? "border-orange-500 bg-orange-500/5"
+            ? "border-primary bg-primary/5"
             : "border-muted-foreground/25 bg-neutral-50/70 dark:bg-neutral-950/70 hover:border-neutral-500/50",
           disabled && "pointer-events-none opacity-70"
         )}
@@ -124,7 +124,7 @@ export function DashboardGalleryUpload({
                   variant="outline"
                   size="icon"
                   disabled={disabled}
-                  className="absolute -right-2 -top-2 size-5 rounded-full opacity-0 shadow-md transition-opacity group-hover/item:opacity-100"
+                  className="absolute -right-2 -top-2 size-5 rounded-full opacity-0 shadow-md transition-opacity group-hover/item:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                   aria-label={`${fileItem.file.name} faylini olib tashlash`}
                 >
                   <XIcon className="size-3" />

@@ -231,11 +231,16 @@ function releaseSharedSubscriber() {
           cleanupTimer = null
           logger.debug("Closed shared media subscriber")
         } catch (error) {
-          logger.warn({ error }, "Failed to close shared subscriber")
+          logger.warn({ err: error }, "Failed to close shared subscriber")
         }
       }
     }, 5000) // 5 second grace period
   }
+}
+
+/** redis.get() parses JSON itself, so the stored answer usually arrives as an object. */
+function parseMediaResponse(stored: unknown): MediaResponse | null {
+  return (typeof stored === "string" && stored ? JSON.parse(stored) : stored) || null
 }
 
 /**
@@ -256,12 +261,14 @@ export async function waitForMediaResponse(
 
   const responseKey = withTelegramPrefix(`telegram:media-response:${requestId}`)
   const cached = await redis.get(responseKey)
-  if (typeof cached === 'string' && cached.length > 0) {
-    try {
-      return JSON.parse(cached) as MediaResponse
-    } catch {
-      // ignore parse error, continue to wait
+  try {
+    const answer = parseMediaResponse(cached)
+    if (answer) {
+      releaseSharedSubscriber()
+      return answer
     }
+  } catch {
+    // ignore parse error, continue to wait
   }
 
   return new Promise((resolve, reject) => {
@@ -292,7 +299,7 @@ export async function waitForMediaResponse(
           releaseSharedSubscriber()
           subscriber = null
         } catch (error) {
-          logger.error({ error, requestId }, "Failed to cleanup media subscriber")
+          logger.error({ err: error, requestId }, "Failed to cleanup media subscriber")
         }
       }
     }
@@ -308,9 +315,8 @@ export async function waitForMediaResponse(
     pollInterval = setInterval(async () => {
       if (isResolved) return
       try {
-        const payload = await redis.get(responseKey)
-        if (typeof payload !== 'string' || payload.length === 0) return
-        const result = JSON.parse(payload) as MediaResponse
+        const result = parseMediaResponse(await redis.get(responseKey))
+        if (!result) return
         isResolved = true
         await cleanup()
         resolve(result)

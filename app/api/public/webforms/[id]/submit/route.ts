@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 
-import { normalizeEmail, normalizePhone } from "@/lib/server/contacts"
+import { getWorkspacePhoneCountry } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
@@ -14,19 +14,29 @@ import {
 
 import { enqueueWebformSideEffectsOutbox } from "@/lib/server/outbox-events"
 import { calculateLeadPriority } from "@/lib/server/scoring"
+import { getWorkspaceDefaultCurrency } from "@/lib/server/services/analytics/workspace-time-zone"
 import {
   applyWebformCustomFieldValues,
+  parseWebformEmail,
   parseWebformFields,
+  parseWebformPhone,
   resolveWebformContact,
   resolveWebformCustomFieldValues,
+  resolveWebformDealStageId,
+  resolveWebformLeadTarget,
   runWithUniqueConstraintRetry,
+  stripNulCharacters,
 } from "@/lib/server/webforms/lead-intake"
-import { deriveLeadStatusFromStage } from "@/lib/server/webforms/lead-status"
 import {
   getWebformSubmissionCookieName,
   validateWebformSubmissionToken,
 } from "@/lib/server/webforms/submission-token"
 import { getTurnstileConfigError, verifyTurnstileToken } from "@/lib/server/webforms/turnstile"
+import {
+  WEBFORM_WEBHOOK_MAX_BODY_BYTES,
+  normalizeSuccessRedirectUrl,
+  readRawBodyWithLimit,
+} from "@/lib/server/webforms/webhook-auth"
 
 /** Lead/contact maydonlariga map qilingan yoki xizmat kalitlari — custom field sifatida yozilmaydi. */
 const RESERVED_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
@@ -36,7 +46,6 @@ const RESERVED_PAYLOAD_KEYS: ReadonlySet<string> = new Set([
   "email",
   "phone",
   "tel",
-  "message",
   "turnstileToken",
   "_hp_",
 ])
@@ -113,7 +122,11 @@ export async function POST(
       )
     }
 
-    const body = await req.json().catch(() => null)
+    const rawBody = await readRawBodyWithLimit(req, WEBFORM_WEBHOOK_MAX_BODY_BYTES)
+    if (!rawBody.ok) {
+      return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: corsHeaders })
+    }
+    const body = await new Response(new Uint8Array(rawBody.body)).json().catch(() => null)
     if (!body || typeof body !== "object") {
       return NextResponse.json(
         { error: "Invalid payload" },
@@ -121,9 +134,10 @@ export async function POST(
       )
     }
 
-    const payload = body as Record<string, string | number | boolean | null | undefined>
+    const payload = stripNulCharacters(body as Record<string, string | number | boolean | null | undefined>)
+    // Captcha tokeni bir martalik xizmat qiymati — ariza bilan birga saqlanmaydi
     const sanitizedPayload = Object.fromEntries(
-      Object.entries(payload).filter(([, value]) => value !== undefined)
+      Object.entries(payload).filter(([key, value]) => value !== undefined && key !== "turnstileToken")
     ) as Record<string, string | number | boolean | null>
     const turnstileToken =
       typeof payload.turnstileToken === "string" ? payload.turnstileToken.trim() : ""
@@ -178,7 +192,8 @@ export async function POST(
     const errors: string[] = []
 
     for (const field of fields) {
-      if (!payload[field.key] && field.required) {
+      // 0 va false — to'ldirilgan qiymat; faqat probeldan iborat matn esa bo'sh hisoblanadi
+      if (field.required && String(payload[field.key] ?? "").trim() === "") {
         errors.push(`${field.label} is required`)
       }
     }
@@ -191,18 +206,18 @@ export async function POST(
     }
 
     const name =
-      (typeof payload.name === "string" && payload.name) ||
-      (typeof payload.full_name === "string" && payload.full_name) ||
-      (typeof payload.firstName === "string" && payload.firstName) ||
-      "Unknown"
-    const email = normalizeEmail(typeof payload.email === "string" ? payload.email : null)
-    const phone = normalizePhone(
-      typeof payload.phone === "string"
-        ? payload.phone
-        : typeof payload.tel === "string"
-          ? payload.tel
-          : null
-    )
+      (typeof payload.name === "string" && payload.name.trim()) ||
+      (typeof payload.full_name === "string" && payload.full_name.trim()) ||
+      (typeof payload.firstName === "string" && payload.firstName.trim()) ||
+      "Webform lid"
+    const email = parseWebformEmail(payload.email)
+    const phoneCountry = await getWorkspacePhoneCountry(webform.workspaceId)
+    const rawPhone =
+      typeof payload.phone === "string" ? payload.phone : typeof payload.tel === "string" ? payload.tel : ""
+    const phone = parseWebformPhone(rawPhone, phoneCountry)
+    if (rawPhone.trim() && !phone) {
+      return NextResponse.json({ error: "Invalid phone number" }, { status: 400, headers: corsHeaders })
+    }
 
     // Anonim kirish faqat formada sozlangan maydonlarni custom field sifatida yozishi mumkin.
     // Faqat o'qish — transaction'dan oldin; yozish commit'dan keyin (tx abort bo'lmasligi uchun).
@@ -213,6 +228,10 @@ export async function POST(
       reservedKeys: RESERVED_PAYLOAD_KEYS,
     })
 
+    const leadTarget = await resolveWebformLeadTarget(webform)
+    const dealCurrency = leadTarget.createsDeal ? await getWorkspaceDefaultCurrency(webform.workspaceId) : null
+    const stageId = leadTarget.createsDeal ? await resolveWebformDealStageId(webform) : webform.stageId
+
     const result = await runWithUniqueConstraintRetry(
       () => prisma.$transaction(async (tx: TransactionClient) => {
         const leadSource = await ensureLeadSource(webform.workspaceId, "webform", "Webform", tx)
@@ -222,17 +241,20 @@ export async function POST(
           name,
           email,
           phone,
+          phoneCountry,
           leadSourceId: leadSource.id,
         })
 
         const priority = calculateLeadPriority({ hasEmail: !!email, hasPhone: !!phone })
 
-        // Webhook lead uchun ownerId: workspace'ning birinchi admin a'zosi
-        const defaultOwner = await tx.workspaceMember.findFirst({
-          where: { workspaceId: webform.workspaceId, role: "admin" },
-          orderBy: { createdAt: "asc" },
-          select: { userId: true },
-        })
+        // Markaziy taqsimotda egani navbat tanlaydi, aks holda — workspace'ning birinchi admin a'zosi
+        const defaultOwner = leadTarget.distribute
+          ? null
+          : await tx.workspaceMember.findFirst({
+              where: { workspaceId: webform.workspaceId, role: "admin" },
+              orderBy: { createdAt: "asc" },
+              select: { userId: true },
+            })
 
         const lead = await tx.lead.create({
           data: {
@@ -243,22 +265,27 @@ export async function POST(
             email,
             phone,
             leadSourceId: leadSource.id,
-            status: deriveLeadStatusFromStage(webform.stage),
+            status: leadTarget.status,
             ...(defaultOwner ? { ownerId: defaultOwner.userId } : {}),
           },
         })
 
-        const deal = await tx.deal.create({
-          data: {
-            workspaceId: webform.workspaceId,
-            pipelineId: webform.pipelineId,
-            stageId: webform.stageId,
-            contactId,
-            leadId: lead.id,
-            title: `Web-form: ${name}`,
-            leadSourceId: leadSource.id,
-          },
-        })
+        const deal = dealCurrency
+          ? await tx.deal.create({
+              data: {
+                workspaceId: webform.workspaceId,
+                pipelineId: webform.pipelineId,
+                stageId,
+                contactId,
+                leadId: lead.id,
+                title: `Web-form: ${name}`,
+                currency: dealCurrency,
+                leadSourceId: leadSource.id,
+              },
+              select: { id: true },
+            })
+          : null
+        const dealId = deal?.id ?? null
 
         await tx.webformSubmission.create({
           data: {
@@ -278,8 +305,10 @@ export async function POST(
               webformId: webform.id,
               webformName: webform.name,
               contactId,
-              dealId: deal.id,
+              dealId,
               payload: sanitizedPayload,
+              // Lid oynasi "field_3" kabi kalit o'rniga formadagi nomni ko'rsatadi
+              fieldLabels: Object.fromEntries(fields.map((field) => [field.key, field.label])),
               priority,
             },
           },
@@ -290,10 +319,11 @@ export async function POST(
           webformId: webform.id,
           webformName: webform.name,
           pipelineId: webform.pipelineId,
-          stageId: webform.stageId,
+          stageId,
           contactId,
           leadId: lead.id,
-          dealId: deal.id,
+          leadStatus: leadTarget.status,
+          dealId,
           leadName: name,
           priority,
           source: "submit",
@@ -301,7 +331,7 @@ export async function POST(
           emitFeedbackFormSubmitted: true,
         })
 
-        return { contactId, leadId: lead.id, dealId: deal.id, priority }
+        return { contactId, leadId: lead.id, dealId, priority }
       }),
       { webformId: id }
     )
@@ -319,6 +349,7 @@ export async function POST(
           contactId: result.contactId,
           leadId: result.leadId,
           dealId: result.dealId,
+          successRedirectUrl: normalizeSuccessRedirectUrl(webform.successRedirectUrl) ?? null,
         },
         { headers: corsHeaders }
       )

@@ -9,6 +9,7 @@ import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 import * as repository from "@/lib/server/services/conversation.repository"
+import { isZernioInboxAccount } from "@/lib/server/zernio-inbox-actions"
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
 const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
@@ -20,6 +21,9 @@ const OUTBOUND_SUPPORTED_PROVIDERS = new Set<Provider>([
   Provider.httpsms,
 ])
 
+/** Telegram (without Premium) and WhatsApp. */
+const CAPTION_MAX_LENGTH = 1024
+
 type SelectedMessage = {
   id: string
   direction: string
@@ -28,6 +32,7 @@ type SelectedMessage = {
   mediaType: string | null
   mediaGroupId: string | null
   status: string
+  failureReason: string | null
   createdAt: Date
   externalMessageId: string | null
   callType: string | null
@@ -100,7 +105,7 @@ export class ConversationMessageService {
       throw new Error("Message content is empty")
     }
     if (!OUTBOUND_SUPPORTED_PROVIDERS.has(conversation.channelAccount.provider)) {
-      throw new Error(`Outbound messaging is not supported for provider: ${conversation.channelAccount.provider}`)
+      throw new Error("Bu suhbatga xabar yuborib bo'lmaydi: unda faqat qo'ng'iroqlar tarixi saqlanadi")
     }
     if (attachments.length > 0 && conversation.channelAccount.provider === Provider.tiktok) {
       throw new Error("TikTok uchun media yuborish hozircha qo'llab-quvvatlanmaydi")
@@ -110,21 +115,43 @@ export class ConversationMessageService {
     }
 
     const mediaGroupId = attachments.length > 1 ? `group-${randomUUID()}` : null
-    const createdMessages: SelectedMessage[] = await repository.runConversationTransaction((tx) =>
-      repository.createOutboundMessages(
-        {
-          workspaceId: auth.workspace.id,
-          conversationId: id,
-          text: trimmedText,
-          attachments: attachments.map((attachment) => ({
-            url: attachment.url,
-            mediaType: attachment.mediaType,
-          })),
-          mediaGroupId,
-        },
-        tx
-      )
-    )
+    // Zernio va Instagram fayl va izohni ikkita alohida xabar qilib yetkazadi: har birining o'z ID'si
+    // va holati bo'lmasa, izoh sync'da takrorlanadi yoki yetib bormagani ko'rinmaydi.
+    // Telegram va WhatsApp esa limitdan uzun izohli faylni umuman qabul qilmaydi.
+    const isCaptionSentSeparately =
+      isZernioInboxAccount(conversation.channelAccount) ||
+      conversation.channelAccount.provider === Provider.instagram ||
+      ((conversation.channelAccount.provider === Provider.telegram ||
+        conversation.channelAccount.provider === Provider.whatsapp) &&
+        trimmedText.length > CAPTION_MAX_LENGTH)
+    const parts =
+      trimmedText && attachments.length > 0 && isCaptionSentSeparately
+        ? [
+            { text: "", attachments },
+            { text: trimmedText, attachments: [] },
+          ]
+        : [{ text: trimmedText, attachments }]
+    const createdMessages: SelectedMessage[] = await repository.runConversationTransaction(async (tx) => {
+      const created: SelectedMessage[] = []
+      for (const part of parts) {
+        created.push(
+          ...(await repository.createOutboundMessages(
+            {
+              workspaceId: auth.workspace.id,
+              conversationId: id,
+              text: part.text,
+              attachments: part.attachments.map((attachment) => ({
+                url: attachment.url,
+                mediaType: attachment.mediaType,
+              })),
+              mediaGroupId,
+            },
+            tx
+          ))
+        )
+      }
+      return created
+    })
     const latestCreatedMessage = createdMessages[createdMessages.length - 1]
     if (!latestCreatedMessage) {
       throw new Error("Message creation failed")
@@ -186,11 +213,16 @@ export class ConversationMessageService {
     }
 
     for (const createdMessage of createdMessages) {
-      await enqueueOutboundMessage({
-        workspaceId: auth.workspace.id,
-        conversationId: conversation.id,
-        messageId: createdMessage.id,
-      })
+      try {
+        await enqueueOutboundMessage({
+          workspaceId: auth.workspace.id,
+          conversationId: conversation.id,
+          messageId: createdMessage.id,
+        })
+      } catch (error) {
+        // Xabar "failed" deb belgilandi: javobda shu holat qaytadi va uni qayta yuborish mumkin.
+        logger.error({ err: error, messageId: createdMessage.id }, "[inbox/messages] failed to enqueue message")
+      }
     }
 
     const shouldSelfTriggerQueue = process.env.ENABLE_OUTBOUND_QUEUE_SELF_TRIGGER === "true"
@@ -237,6 +269,28 @@ export class ConversationMessageService {
           ? latestMessages[latestMessages.length - 1]
           : latestCreatedMessage,
     }
+  }
+
+  /** Yuborilmagan xabarni qayta navbatga qo'yadi; xabar "failed" holatida bo'lmasa false qaytaradi. */
+  async resendMessage(auth: AuthenticatedContext, id: string, messageId: string): Promise<boolean> {
+    const conversation = await repository.findConversationPermissionRecord(auth.workspace.id, id)
+    if (!conversation) {
+      throw new Error("Conversation not found")
+    }
+    await ensureConversationAccess(auth, conversation, "inbox:create_all")
+
+    if (!(await repository.markFailedMessagePending(auth.workspace.id, id, messageId))) {
+      return false
+    }
+
+    void broadcastRealtime(auth.workspace.id, {
+      type: "message.sent",
+      payload: { conversationId: id, messageId, status: "pending" },
+    }).catch((error: unknown) => {
+      logger.warn({ err: error, messageId }, "[inbox/messages] resend broadcast failed")
+    })
+    await enqueueOutboundMessage({ workspaceId: auth.workspace.id, conversationId: id, messageId })
+    return true
   }
 
   async updateMessageText(messageId: string, text: string) {

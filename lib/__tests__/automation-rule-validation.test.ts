@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   memberFindMany: vi.fn(),
   stageFindMany: vi.fn(),
   pipelineFindMany: vi.fn(),
+  pipelineFindFirst: vi.fn(),
   orgUnitFindMany: vi.fn(),
   ruleCount: vi.fn(),
   isWorkspaceModuleEnabled: vi.fn(),
@@ -13,7 +14,7 @@ vi.mock("../server/db", () => ({
   prisma: {
     workspaceMember: { findMany: mocks.memberFindMany },
     stage: { findMany: mocks.stageFindMany },
-    pipeline: { findMany: mocks.pipelineFindMany },
+    pipeline: { findMany: mocks.pipelineFindMany, findFirst: mocks.pipelineFindFirst },
     orgUnit: { findMany: mocks.orgUnitFindMany },
     automationRule: { count: mocks.ruleCount },
   },
@@ -31,6 +32,7 @@ import {
   MAX_AUTOMATION_RULES_PER_WORKSPACE,
 } from "../server/services/automation-rule/automation-rule.validation"
 import { getAutomationCatalogForModules } from "../server/automations/catalog"
+import { changeFieldActionSchema, sendWebhookActionSchema } from "../server/automations/schemas"
 
 describe("automation rule validation", () => {
   beforeEach(() => {
@@ -38,6 +40,7 @@ describe("automation rule validation", () => {
     mocks.memberFindMany.mockResolvedValue([])
     mocks.stageFindMany.mockResolvedValue([])
     mocks.pipelineFindMany.mockResolvedValue([])
+    mocks.pipelineFindFirst.mockResolvedValue(null)
     mocks.orgUnitFindMany.mockResolvedValue([])
     mocks.isWorkspaceModuleEnabled.mockResolvedValue(true)
   })
@@ -59,9 +62,23 @@ describe("automation rule validation", () => {
     ).rejects.toThrow(/50/)
   })
 
-  it("rejects triggers without a runtime handler (S10)", async () => {
+  it("requires an action for a robot but not for a stage trigger", async () => {
+    const input = { workspaceId: "ws-1", triggerType: "stage_entry" as const, triggerConfigJson: { stageId: "stage-1" }, actions: [] }
+
+    await expect(assertAutomationRuleShape({ ...input, kind: "rule" })).rejects.toThrow(/kamida bitta amal/)
+    await expect(assertAutomationRuleShape({ ...input, kind: "trigger" })).resolves.toBeUndefined()
+  })
+
+  it.each([
+    "deal_value_changed",
+    "document_sender_signed",
+    "order_delivery_delivered",
+    "crm_form_submitted",
+    "customer_meeting_recorded",
+    "returning_customer",
+  ])("rejects %s, a trigger without a runtime handler (S10)", async (triggerType) => {
     await expect(
-      assertAutomationRuleShape({ workspaceId: "ws-1", triggerType: "deal_value_changed", actions: [] })
+      assertAutomationRuleShape({ workspaceId: "ws-1", kind: "trigger", triggerType, actions: [] })
     ).rejects.toThrow(/qo'llab-quvvatlanmaydi/)
   })
 
@@ -95,6 +112,23 @@ describe("automation rule validation", () => {
     ).resolves.toBeUndefined()
   })
 
+  it("applies the lead limits to every stage of a leads pipeline, not only to the default ones", async () => {
+    mocks.pipelineFindFirst.mockResolvedValue({ id: "lead-pipe" })
+    const rule = { workspaceId: "ws-1", kind: "rule", triggerType: "stage_entry", triggerConfigJson: { stageId: "cm123lead" } }
+
+    await expect(assertAutomationRuleShape({ ...rule, actions: [{ type: "add_tag" }] })).rejects.toThrow(/add_tag/)
+    await expect(assertAutomationRuleShape({ ...rule, actions: [{ type: "create_task" }] })).resolves.toBeUndefined()
+    expect(mocks.pipelineFindFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ workspaceId: "ws-1", entityType: "leads" }) })
+    )
+
+    for (const wrong of [{ kind: "trigger" }, { triggerType: "time_based" }]) {
+      await expect(assertAutomationRuleShape({ ...rule, ...wrong, actions: [{ type: "create_task" }] })).rejects.toThrow(
+        /Lid voronkasida bu trigger ishlamaydi/
+      )
+    }
+  })
+
   it("refuses education-only actions when the education module is disabled (U3)", async () => {
     mocks.isWorkspaceModuleEnabled.mockResolvedValue(false)
     await expect(
@@ -105,6 +139,12 @@ describe("automation rule validation", () => {
         actions: [{ type: "validate_application_documents" }],
       })
     ).rejects.toThrow(/Ta'lim/)
+  })
+
+  it("accepts only known deal statuses and non-empty values in change_field", () => {
+    const valid = (field: string, value: string | number) => changeFieldActionSchema.safeParse({ field, value }).success
+    expect([valid("status", "won"), valid("valueCents", 0), valid("leadSource", "Instagram")]).toEqual([true, true, true])
+    expect([valid("status", "qwerty"), valid("status", "toString"), valid("ownerId", " ")]).toEqual([false, false, false])
   })
 
   it("rejects ids that do not belong to the workspace (S25)", async () => {
@@ -123,6 +163,12 @@ describe("automation rule validation", () => {
         actions: [{ configJson: { targetStageId: "foreign-stage" } }],
       })
     ).rejects.toThrow(/foreign-stage/)
+    await expect(
+      assertAutomationReferencesBelongToWorkspace({
+        workspaceId: "ws-1",
+        actions: [{ configJson: { field: "stageId", value: "field-stage" } }],
+      })
+    ).rejects.toThrow(/field-stage/)
 
     // Standart lid ustunlari va shablon tokenlari tekshirilmaydi
     await expect(
@@ -132,7 +178,7 @@ describe("automation rule validation", () => {
         actions: [{ configJson: { ownerId: "{{deal.ownerId}}" } }],
       })
     ).resolves.toBeUndefined()
-    expect(mocks.stageFindMany).toHaveBeenCalledTimes(1)
+    expect(mocks.stageFindMany).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -148,4 +194,11 @@ describe("automation catalog module gating (U3)", () => {
     expect(on.items.some((item) => item.id === "contract_validate_and_move_to_documents")).toBe(true)
     expect(on.items.find((item) => item.id === "copy_deal")?.defaultActionConfig?.copyEducationFields).toBe(true)
   })
+})
+
+it("refuses at save time every webhook address that delivery would refuse", () => {
+  for (const url of ["http://hooks.example.com/crm", "https://user:pass@hooks.example.com/", "https://crm.internal/", "https://[::1]/"]) {
+    expect(sendWebhookActionSchema.safeParse({ url }).success, url).toBe(false)
+  }
+  expect(sendWebhookActionSchema.safeParse({ url: "https://hooks.example.com/crm" }).success).toBe(true)
 })

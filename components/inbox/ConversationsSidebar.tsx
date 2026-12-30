@@ -7,6 +7,7 @@ import type { Conversation } from '@/lib/types/inbox'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 export interface ContactStatusMap {
   isOnline: boolean
@@ -24,6 +25,7 @@ export interface ConversationsSidebarProps {
   searchQuery: string
   unreadOnly: boolean
   showArchived: boolean
+  showBlocked: boolean
   sourceFilter: string
   sourceOptions: string[]
   onSelectConversation: (id: string) => void
@@ -32,9 +34,12 @@ export interface ConversationsSidebarProps {
   onShowAll: () => void
   onShowUnread: () => void
   onShowArchived: () => void
+  onShowBlocked: () => void
   onRefresh: () => void
   onLoadMoreConversations: () => void
-  onAction: (id: string, action: 'archive' | 'unarchive' | 'delete' | 'block') => void
+  onAction: (id: string, action: 'archive' | 'unarchive' | 'delete' | 'block' | 'unblock') => void
+  canEdit: boolean
+  canDelete: boolean
   onOpenSms?: () => void
   showSms?: boolean
   /** Real-time status by externalChatId (Telegram user id) */
@@ -52,6 +57,7 @@ export function ConversationsSidebar({
   searchQuery,
   unreadOnly,
   showArchived,
+  showBlocked,
   sourceFilter,
   sourceOptions,
   onSelectConversation,
@@ -60,21 +66,32 @@ export function ConversationsSidebar({
   onShowAll,
   onShowUnread,
   onShowArchived,
+  onShowBlocked,
   onRefresh,
   onLoadMoreConversations,
   onAction,
+  canEdit,
+  canDelete,
   onOpenSms,
   showSms,
   contactStatusByExternalId,
 }: ConversationsSidebarProps) {
   return (
-    <aside className="flex h-full w-[18rem] max-w-[18rem] shrink-0 flex-col border-r border-border/70 bg-neutral-50 dark:bg-transparent backdrop-blur-2xl xl:w-76 xl:max-w-76">
+    <aside
+      className={cn(
+        "flex h-full w-full shrink-0 flex-col border-r border-border/70 bg-neutral-50 dark:bg-transparent backdrop-blur-2xl md:w-80 md:max-w-80 xl:w-84 xl:max-w-84",
+        // Tor ekranda ro'yxat va ochiq chat yonma-yon sig'maydi
+        selectedId && "hidden md:flex"
+      )}
+    >
       <div className="shrink-0 border-b border-border/70 bg-neutral-50/58 dark:bg-transparent backdrop-blur-2xl">
         <ConversationListHeader
           onRefresh={onRefresh}
           loading={loading}
           showArchived={showArchived}
           onShowArchived={onShowArchived}
+          showBlocked={showBlocked}
+          onShowBlocked={onShowBlocked}
           searchValue={searchQuery}
           onSearchChange={onSearchChange}
           onOpenSms={onOpenSms}
@@ -83,6 +100,7 @@ export function ConversationsSidebar({
         <div className="border-b border-border/70">
           <ConversationFilterTabs
             unreadOnly={unreadOnly}
+            otherViewOpen={showArchived || showBlocked}
             totalCount={totalCount}
             unreadCount={unreadCount}
             selectedProvider={sourceFilter}
@@ -109,6 +127,8 @@ export function ConversationsSidebar({
                   isActive={conv.id === selectedId}
                   onClick={() => onSelectConversation(conv.id)}
                   onAction={onAction}
+                  canEdit={canEdit}
+                  canDelete={canDelete}
                   contactStatusOverride={contactStatusByExternalId?.[conv.externalChatId]}
                 />
               ))

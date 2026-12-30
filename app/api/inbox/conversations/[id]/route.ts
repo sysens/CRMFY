@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { conversationErrorResponse } from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationService } from "@/lib/server/services/conversation.service"
 
@@ -17,8 +18,7 @@ export const GET = withAuth<RouteParams>(async (req, auth, params) => {
     const conversation = await conversationService.getConversation(auth, params!.id)
     return NextResponse.json({ conversation })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Not found"
-    return NextResponse.json({ error: message === "Conversation not found" ? "Not found" : message }, { status: message === "Forbidden" ? 403 : 404 })
+    return conversationErrorResponse(error, 500)
   }
 })
 
@@ -44,8 +44,7 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
     await conversationService.updateConversationState(auth, params!.id, action as "archive" | "unarchive" | "block" | "unblock")
     return NextResponse.json({ success: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Not found"
-    return NextResponse.json({ error: message === "Conversation not found" ? "Not found" : message }, { status: message === "Forbidden" ? 403 : 404 })
+    return conversationErrorResponse(error, 500)
   }
 })
 
@@ -58,7 +57,6 @@ export const DELETE = withAuth<RouteParams>(async (req, auth, params) => {
     await conversationService.deleteConversation(auth, params!.id)
     return NextResponse.json({ success: true })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Not found"
-    return NextResponse.json({ error: message === "Conversation not found" ? "Not found" : message }, { status: message === "Forbidden" ? 403 : 404 })
+    return conversationErrorResponse(error, 500)
   }
 })

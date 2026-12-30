@@ -1,8 +1,10 @@
 import { redis } from "./redis"
 import { logger } from "./logger"
+import { invalidateConversationsCache } from "./cache/workspace-cache"
 import { broadcastToWorkspace as pusherBroadcast, broadcastToUsers as pusherBroadcastToUsers } from "./pusher"
 import {
   extractRealtimeConversationIds,
+  isBlockedConversationMessage,
   resolveConversationAudienceUserIds,
   shouldFanOutInboxEventToUsers,
 } from "./inbox/realtime-recipients"
@@ -144,6 +146,11 @@ export async function broadcastToWorkspace(
   const payloadWithTrace = withTracePayload(workspaceId, eventWithTs)
 
   try {
+    if (await isBlockedConversationMessage(workspaceId, event.type, event.payload)) payloadWithTrace.muted = true
+
+    // Eventni olgan mijoz ro'yxatni darhol qayta so'raydi: eski kesh undan oldin o'chirilgan bo'lishi shart.
+    if (shouldFanOutInboxEventToUsers(event.type)) await invalidateConversationsCache(workspaceId)
+
     const channel = `${CHANNEL_PREFIX}${workspaceId}`
     const recentKey = `recent:${channel}`
     const serialized = JSON.stringify({ ...eventWithTs, payload: payloadWithTrace })
@@ -238,21 +245,6 @@ export async function broadcastConversationUpdated(
   await broadcastToWorkspace(workspaceId, {
     type: 'conversation_updated',
     payload: { conversationId, ...changes },
-  })
-}
-
-export async function broadcastNotification(
-  workspaceId: string,
-  notification: {
-    title: string
-    message: string
-    type: 'info' | 'success' | 'warning' | 'error'
-    entityId?: string
-  }
-): Promise<void> {
-  await broadcastToWorkspace(workspaceId, {
-    type: 'notification',
-    payload: notification,
   })
 }
 

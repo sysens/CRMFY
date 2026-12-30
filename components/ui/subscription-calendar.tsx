@@ -32,6 +32,10 @@ export interface SubscriptionCalendarProps {
   newCount: number;
   onPrevMonth?: () => void;
   onNextMonth?: () => void;
+  onToday?: () => void;
+  /** Joriy oyning tanlangan kuni */
+  selectedDay?: number | null;
+  onSelectDay?: (day: number) => void;
   showActions?: boolean;
 }
 
@@ -53,9 +57,11 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
   newCount,
   onPrevMonth,
   onNextMonth,
+  onToday,
+  selectedDay = null,
+  onSelectDay,
   showActions = true,
 }) => {
-  const [selectedId, setSelectedId] = useState<string | null>('day-28');
   const [isAdding, setIsAdding] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
   const [isSummaryOpen, setIsSummaryOpen] = useState(false);
@@ -78,9 +84,13 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
           <h2 className="truncate text-[12px] font-medium text-zinc-800 sm:text-[13px] dark:text-neutral-200">
             {month}, {year}
           </h2>
-          <span className="xs:inline-block hidden cursor-default rounded-full border border-zinc-200 bg-transparent px-3 py-0.5 text-[10px] whitespace-nowrap text-zinc-500 dark:border-white/20 dark:text-neutral-400">
+          <button
+            type="button"
+            onClick={onToday}
+            className="rounded-full border border-zinc-200 bg-transparent px-3 py-0.5 text-[10px] whitespace-nowrap text-zinc-500 transition-colors hover:border-zinc-300 hover:text-zinc-900 dark:border-white/20 dark:text-neutral-400 dark:hover:text-white"
+          >
             Bugun
-          </span>
+          </button>
           <div className="ml-1 flex items-center gap-1 sm:gap-2">
             <button
               title="Oldingi oy"
@@ -102,7 +112,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
           <button
             title="Vazifa qo'shish"
             onClick={() => setIsAdding(true)}
-            className="flex h-7 w-10 shrink-0 items-center justify-center rounded-full bg-[#fa6a2e] text-white shadow-[0_0_15px_rgba(250,106,46,0.2)] transition-transform hover:scale-105 active:scale-95 sm:h-7 sm:w-11 dark:text-black"
+            className="flex h-7 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-white shadow-[0_0_15px] shadow-primary/20 transition-transform hover:scale-105 active:scale-95 sm:h-7 sm:w-11 dark:text-black"
           >
             <Plus size={16} />
           </button>
@@ -124,7 +134,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
               >
                 <X size={20} />
               </button>
-              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-orange-100 text-[#fa6a2e] dark:bg-orange-900/30">
+              <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/15 text-primary">
                 <Plus size={24} />
               </div>
               <h3 className="mb-1 text-sm font-bold text-zinc-900 dark:text-white">
@@ -137,23 +147,23 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                 <input
                   type="text"
                   placeholder="Vazifa nomi"
-                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
+                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-primary dark:border-neutral-800 dark:focus:border-primary"
                 />
                 <div className="xs:flex-row flex flex-col gap-2">
                   <input
                     type="text"
                     placeholder="Mas'ul"
-                    className="flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
+                    className="flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-primary dark:border-neutral-800 dark:focus:border-primary"
                   />
                   <input
                     type="text"
                     placeholder="Sana"
-                    className="xs:w-20 w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
+                    className="xs:w-20 w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-primary dark:border-neutral-800 dark:focus:border-primary"
                   />
                 </div>
                 <button
                   onClick={() => setIsAdding(false)}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-[#fa6a2e] py-2 text-[11px] font-bold text-white transition-opacity hover:opacity-90"
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-2 text-[11px] font-bold text-white transition-opacity hover:opacity-90"
                 >
                   <Check size={14} /> Vazifa qo'shish
                 </button>
@@ -187,7 +197,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   autoFocus
                   type="text"
                   placeholder="Qidirish..."
-                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-orange-500 dark:border-neutral-800 dark:focus:border-orange-500"
+                  className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 text-[11px] outline-none focus:border-primary dark:border-neutral-800 dark:focus:border-primary"
                 />
               </div>
               <div className="mt-4 flex max-h-32 w-full flex-col gap-2 overflow-y-auto">
@@ -230,9 +240,9 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                     {newCount}
                   </div>
                 </div>
-                <div className="col-span-2 rounded-lg bg-orange-50 p-3 dark:bg-orange-950/20">
-                  <div className="text-[9px] text-orange-600">Oy bo'yicha</div>
-                  <div className="text-sm font-bold text-orange-600">
+                <div className="col-span-2 rounded-lg bg-primary/8 p-3">
+                  <div className="text-[9px] text-primary-strong">Oy bo'yicha</div>
+                  <div className="text-sm font-bold text-primary-strong">
                     {monthlyTotal.toLocaleString()} ta
                   </div>
                 </div>
@@ -255,14 +265,17 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
           <div className="grid grid-cols-7 gap-2">
             {days.map((day, idx) => {
               const uniqueId = `day-${day.date}-${idx}`;
-              const isActive = selectedId === uniqueId;
+              const isActive = !day.isMuted && day.date === selectedDay;
 
               return (
                 <motion.button
                   key={uniqueId}
                   layout
                   whileTap={{ scale: 0.95 }}
-                  onClick={() => setSelectedId(uniqueId)}
+                  type="button"
+                  disabled={day.isMuted}
+                  aria-pressed={isActive}
+                  onClick={() => onSelectDay?.(day.date)}
                   transition={spring}
                   title={day.tooltip}
                   className={`relative flex aspect-square flex-col items-center justify-center rounded-xl border text-[10px] font-medium shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] backdrop-blur-md transition-colors sm:h-12 sm:text-[11px] ${
@@ -274,7 +287,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   {isActive && (
                     <motion.div
                       layoutId="activeGlow"
-                      className="absolute inset-0 z-0 rounded-xl border-[1.5px] border-[#b3522f] bg-orange-50 dark:bg-orange-500/15"
+                      className="absolute inset-0 z-0 rounded-xl border-[1.5px] border-primary-strong bg-primary/8 dark:border-primary dark:bg-primary/15"
                       transition={spring}
                     />
                   )}
@@ -285,7 +298,8 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
                   </div>
 
                   {day.indicators && (
-                    <div className="absolute top-1 right-1 flex gap-0.5 sm:top-1.5 sm:right-1.5">
+                    // Nuqtalar katak chetida: ichkarida bo'lsa, tor katakda kun raqamini yopib qo'yadi
+                    <div className="absolute -top-0.5 right-1.5 z-10 flex gap-0.5">
                       {day.indicators}
                     </div>
                   )}
@@ -334,7 +348,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
               className="relative flex items-center justify-center transition-colors hover:text-zinc-900 dark:hover:text-white"
             >
               {isDownloading ? (
-                <Loader2 size={16} className="animate-spin text-[#fa6a2e]" />
+                <Loader2 size={16} className="animate-spin text-primary" />
               ) : (
                 <Download size={16} className="shrink-0 cursor-pointer" />
               )}
@@ -352,7 +366,7 @@ export const SubscriptionCalendar: React.FC<SubscriptionCalendarProps> = ({
         )}
 
         <div className="truncate text-[9px] font-medium text-zinc-500 sm:text-[10px] dark:text-neutral-500">
-          OYLIK JAMI :{' '}
+          OYLIK JAMI:{' '}
           <span className="ml-1 text-[11px] font-bold text-zinc-900 sm:text-[12px] dark:text-white">
             {monthlyTotal.toLocaleString()} ta
           </span>

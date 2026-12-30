@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 
 import { withAuth } from "@/lib/server/api-handler"
+import { conversationErrorResponse } from "@/lib/server/inbox/conversation-error"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { sendZernioTyping } from "@/lib/server/zernio-inbox-actions"
 import { findConversationForZernioAction } from "@/lib/server/zernio-inbox-route-access"
@@ -26,10 +27,6 @@ export const POST = withAuth<RouteParams>(async (_req, auth, params) => {
     })
     return NextResponse.json({ success: sent })
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Typing indicator failed"
-    return NextResponse.json(
-      { error: message },
-      { status: message === "Forbidden" ? 403 : message === "Conversation not found" ? 404 : 400 }
-    )
+    return conversationErrorResponse(error)
   }
 })

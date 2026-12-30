@@ -12,7 +12,7 @@ export interface TaskFilters {
    */
   visibleToUserId?: string
   isDone?: boolean
-  preset?: "overdue" | "today" | "tomorrow" | "next_week" | "all_buckets"
+  preset?: "overdue" | "today" | "tomorrow" | "next_week" | "later" | "all_buckets"
   from?: Date
   to?: Date
   /** @deprecated Kun chegaralari endi workspace timezone'ida hisoblanadi */
@@ -67,9 +67,12 @@ export interface TaskIdInFilter {
 export interface TaskWhereClause {
   workspaceId?: string
   deletedAt?: null | { not: null }
-  contactId?: string
-  dealId?: string
-  leadId?: string
+  contactId?: string | null
+  dealId?: string | null
+  leadId?: string | null
+  contact?: { deletedAt: null }
+  deal?: { deletedAt: null }
+  lead?: { deletedAt: null }
   ownerId?: string
   isDone?: boolean
   reminderSent?: boolean
