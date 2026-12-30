@@ -16,8 +16,8 @@ function sanitizeNextEnv(contents) {
 
 function sanitizeTsconfig(contents) {
   return contents
-    .replace(/\s*"\.next-e2e(?:-local)?-[^"]+\/(?:dev\/)?types\/\*\*\/\*\.ts",?\r?\n/g, "\n")
     .replace(/\r\n/g, "\n")
+    .replace(/^[ \t]*"\.next-e2e(?:-local)?-[^"]+\/(?:dev\/)?types\/\*\*\/\*\.ts",?\n/gm, "")
 }
 
 function rewriteIfNeeded(filePath, nextContents) {
