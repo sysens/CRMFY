@@ -20,7 +20,6 @@ export interface ProfilePhotoResult {
 
 export interface DownloadProfilePhotoOptions {
   timeoutMs?: number
-  logTimeoutAsWarn?: boolean
 }
 
 const PROFILE_PHOTO_POLL_INTERVAL_MS = 500
@@ -104,12 +103,7 @@ export async function downloadProfilePhoto(
     throw new TelegramTimeoutError('profile-photo', timeoutMs)
   } catch (error) {
     const isTimeout = error instanceof TelegramTimeoutError
-    const logPayload = { err: error, userId, timeoutMs }
-    if (isTimeout && options.logTimeoutAsWarn === false) {
-      logger.debug(logPayload, 'Telegram profile photo skipped after hot-path timeout')
-    } else {
-      logger.warn(logPayload, 'Failed to download profile photo')
-    }
+    logger.warn({ err: error, userId, timeoutMs }, 'Failed to download profile photo')
     
     // Cleanup response key
     await redis.del(responseKey).catch(() => {})

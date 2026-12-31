@@ -9,6 +9,7 @@ import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 import * as repository from "@/lib/server/services/conversation.repository"
+import { fillTelegramContactAvatar } from "@/lib/server/telegram/contact-avatar"
 import { requestTelegramUserStatus } from "@/lib/server/telegram/contact-status"
 import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { isZernioInboxAccount } from "@/lib/server/zernio-inbox-actions"
@@ -82,7 +83,9 @@ export class ConversationMessageService {
     await ensureConversationAccess(auth, conversation, "inbox:view_all")
 
     if (!cursor && conversation.channelAccount.provider === Provider.telegram) {
-      void requestTelegramUserStatus(auth.workspace.id, conversation.channelAccount.id, conversation.externalChatId)
+      const chat = [auth.workspace.id, conversation.channelAccount.id, conversation.externalChatId] as const
+      void requestTelegramUserStatus(...chat)
+      if (conversation.contactId) void fillTelegramContactAvatar(...chat, conversation.contactId)
     }
 
     const messages = await repository.listConversationMessages(auth.workspace.id, id, limit, cursor)

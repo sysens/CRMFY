@@ -21,7 +21,7 @@ import { ensureLeadForConversation } from '../../services/inbox-lead-bridge'
 import { getReadyPublisher } from '../redis/publisher'
 import { withTelegramPrefix } from '../config/channels'
 import { LOCK, SLA, TELEGRAM_SERVICE_USER_ID } from '../config/constants'
-import { downloadProfilePhoto } from '../client/profile-photo'
+import { fillTelegramContactAvatar, sanitizeAvatarUrl } from '../contact-avatar'
 import { resolveTelegramPeerInfo } from '../client/peer-info'
 import { resolveTelegramAccountDefaultOwnerUserId } from '../../telegram-accounts'
 import { parseTelegramCredentials } from '../types'
@@ -36,7 +36,6 @@ type ContactPayload = {
   avatarUrl?: string
 }
 
-const TELEGRAM_PROFILE_PHOTO_HOT_PATH_TIMEOUT_MS = 3000
 const CENTRALIZED_INBOX_ROUTING_MODE = 'centralized'
 
 async function isCentralizedInboxRouting(workspaceId: string): Promise<boolean> {
@@ -883,25 +882,6 @@ function buildTelegramContactName(
   return `Telegram ${chatId}`
 }
 
-function sanitizeAvatarUrl(value?: string | null): string | undefined {
-  if (!value || typeof value !== 'string') return undefined
-  const normalized = value.trim()
-  if (!normalized) return undefined
-  if (normalized.startsWith('[Avatar xato]')) return undefined
-  if (normalized.startsWith('tg://')) return normalized
-
-  try {
-    const parsed = new URL(normalized)
-    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return normalized
-    }
-  } catch {
-    return undefined
-  }
-
-  return undefined
-}
-
 function sanitizeTelegramContactInfoForPeer(
   chatId: string,
   info: TelegramContactInfo,
@@ -1205,35 +1185,22 @@ async function tryBackfillPeerProfile(input: {
   return true
 }
 
-async function resolveTelegramAvatarUrl(
-  channelAccountId: string,
-  workspaceId: string,
-  chatId: string,
-  info: TelegramContactInfo,
-  isHistory?: boolean
-): Promise<string | undefined> {
-  const payloadAvatarUrl = sanitizeAvatarUrl(info.avatarUrl)
-  if (payloadAvatarUrl) return payloadAvatarUrl
-  if (isHistory) return undefined
-
-  try {
-    const profilePhoto = await downloadProfilePhoto(channelAccountId, workspaceId, chatId, {
-      timeoutMs: TELEGRAM_PROFILE_PHOTO_HOT_PATH_TIMEOUT_MS,
-      logTimeoutAsWarn: false,
-    })
-    return sanitizeAvatarUrl(profilePhoto.url)
-  } catch (error) {
-    logger.debug(
-      { err: error, channelAccountId, chatId },
-      'Failed to resolve Telegram avatar URL'
-    )
-    return undefined
-  }
-}
-
 async function getOrCreateContact(
   workspaceId: string,
   channelAccountId: string,
+  chatId: string,
+  info: TelegramContactInfo,
+  isHistory?: boolean,
+  ownerId?: string,
+  credentials?: TelegramCredentials | null
+): Promise<string> {
+  const contactId = await findOrCreateContact(workspaceId, chatId, info, isHistory, ownerId, credentials)
+  if (!isHistory) void fillTelegramContactAvatar(workspaceId, channelAccountId, chatId, contactId)
+  return contactId
+}
+
+async function findOrCreateContact(
+  workspaceId: string,
   chatId: string,
   info: TelegramContactInfo,
   isHistory?: boolean,
@@ -1328,18 +1295,9 @@ async function getOrCreateContact(
     }
 
     const payloadAvatarUrl = sanitizeAvatarUrl(safeInfo.avatarUrl)
-    if (contact && (payloadAvatarUrl || !contact.avatarUrl)) {
-      const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
-        channelAccountId,
-        workspaceId,
-        chatId,
-        safeInfo,
-        isHistory
-      )
-      if (resolvedAvatarUrl && resolvedAvatarUrl !== contact.avatarUrl) {
-        updateData.avatarUrl = resolvedAvatarUrl
-        logger.debug({ resolvedAvatarUrl }, 'Telegram avatar yangilanadi')
-      }
+    if (contact && payloadAvatarUrl && payloadAvatarUrl !== contact.avatarUrl) {
+      updateData.avatarUrl = payloadAvatarUrl
+      logger.debug({ payloadAvatarUrl }, 'Telegram avatar yangilanadi')
     }
 
     if (safeInfo.phone && contact && !contact.phone) {
@@ -1423,14 +1381,8 @@ async function getOrCreateContact(
   const leadSource = await ensureLeadSource(workspaceId, 'telegram', 'Telegram')
 
   const contactName = buildTelegramContactName(chatId, safeInfo)
-  const resolvedAvatarUrl = await resolveTelegramAvatarUrl(
-    channelAccountId,
-    workspaceId,
-    chatId,
-    safeInfo,
-    isHistory
-  )
-  
+  const avatarUrl = sanitizeAvatarUrl(safeInfo.avatarUrl)
+
   logger.debug(
     {
       chatId,
@@ -1439,7 +1391,7 @@ async function getOrCreateContact(
       lastName: safeInfo.lastName,
       username: safeInfo.username,
       phone: safeInfo.phone,
-      avatarUrl: resolvedAvatarUrl ? 'mavjud' : 'yo\'q',
+      avatarUrl: avatarUrl ? 'mavjud' : 'yo\'q',
     },
     'Yangi Telegram contact yaratilmoqda'
   )
@@ -1471,7 +1423,7 @@ async function getOrCreateContact(
           workspaceId,
           ownerId: isCentralizedRouting ? undefined : ownerId,
           name: contactName,
-          avatarUrl: resolvedAvatarUrl,
+          avatarUrl,
           phone: safePhone,
           leadSourceId: leadSource.id,
           utmSource: 'telegram',
