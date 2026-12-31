@@ -183,7 +183,12 @@ export function attachTelegramUpdatesCatchUp(params: {
       ...difference.newMessages
         .filter((message) => message instanceof Api.Message && message.editDate)
         .map((message) => new Api.UpdateEditMessage({ message, pts: 0, ptsCount: 0 })),
-      ...difference.otherUpdates.filter((update) => update instanceof Api.UpdateEditMessage),
+      ...difference.otherUpdates.filter(
+        (update) =>
+          update instanceof Api.UpdateEditMessage ||
+          update instanceof Api.UpdateReadHistoryInbox ||
+          update instanceof Api.UpdateReadHistoryOutbox
+      ),
     ]
     for (const update of missedUpdates) {
       if (!isCurrent()) return { status: 'stale', replayed }
@@ -193,7 +198,7 @@ export function attachTelegramUpdatesCatchUp(params: {
       try {
         await _dispatchUpdate(client, { update })
       } catch (error) {
-        logger.warn(`Telegram catch-up dispatch failed for ${channelAccountId} message ${update.message.id}:`, errorMessage(error))
+        logger.warn(`Telegram catch-up dispatch of ${update.className} failed for ${channelAccountId}:`, errorMessage(error))
       }
       replayed++
 

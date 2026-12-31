@@ -146,7 +146,7 @@ export async function initializeTelegramClients(publisher: Redis | null, onlyCha
             }
 
             const account = { channelAccountId: channel.id, workspaceId: channel.workspaceId }
-            if (await publishReadUpdate(publisher, account, update)) return
+            if (await publishReadUpdate(publisher, account, update, catchUp)) return
             await publishMessageEdit(publisher, account, update, catchUp)
           } catch (error) {
             logger.error(`Error handling raw update for ${channel.id}:`, error)

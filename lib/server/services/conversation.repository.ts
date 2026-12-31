@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { getZernioInboxPlatform } from "@/lib/server/zernio-inbox-config"
+import { NOT_PHOTO_OR_VIDEO } from "@/lib/shared/chat-media"
 import { Provider } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 
@@ -371,10 +372,20 @@ export async function listConversationMessages(
   workspaceId: string,
   conversationId: string,
   limit: number,
-  cursor?: string
+  cursor?: string,
+  mediaOnly = false
 ) {
   return prisma.message.findMany({
-    where: { conversationId, workspaceId, deletedAt: null },
+    where: {
+      conversationId,
+      workspaceId,
+      deletedAt: null,
+      ...(mediaOnly && {
+        mediaUrl: { not: null },
+        mediaType: { notIn: NOT_PHOTO_OR_VIDEO },
+        OR: [{ mediaType: { startsWith: "image" } }, { mediaType: { startsWith: "video" } }],
+      }),
+    },
     take: limit + 1,
     cursor: cursor ? { id: cursor } : undefined,
     skip: cursor ? 1 : 0,

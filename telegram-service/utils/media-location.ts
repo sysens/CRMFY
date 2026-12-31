@@ -13,8 +13,8 @@ export interface MediaLocation {
   size?: number
 }
 
-/** Reads an id made by extractMediaInfo(): photo_<id>_<hash>_<ref>_<size letter> or <id>_<hash>_<ref>_<bytes>. */
-export function parseMediaLocation(fileId: string): MediaLocation {
+/** Reads an id made by extractMediaInfo(): photo_<id>_<hash>_<ref>_<size letter> or <id>_<hash>_<ref>_<bytes>. `thumb` is a document's still preview. */
+export function parseMediaLocation(fileId: string, thumb = ''): MediaLocation {
   const isPhoto = fileId.startsWith('photo_')
   const [id, accessHash, reference, size] = fileId.replace(/^photo_/, '').split('_')
   const fileReference = Buffer.from(reference ?? '', 'base64')
@@ -29,7 +29,7 @@ export function parseMediaLocation(fileId: string): MediaLocation {
     : {
         id,
         isPhoto,
-        location: new Api.InputDocumentFileLocation({ ...file, thumbSize: '' }),
-        size: toByteCount(size),
+        location: new Api.InputDocumentFileLocation({ ...file, thumbSize: thumb }),
+        size: thumb ? undefined : toByteCount(size),
       }
 }

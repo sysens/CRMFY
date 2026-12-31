@@ -26,6 +26,7 @@ import { resolveTelegramPeerInfo } from '../client/peer-info'
 import { resolveTelegramAccountDefaultOwnerUserId } from '../../telegram-accounts'
 import { parseTelegramCredentials } from '../types'
 import type { IncomingTelegramMessage } from '../types'
+import { applyEarlierInboxRead } from './inbox-read'
 import type { TelegramCredentials } from '../types'
 
 type ContactPayload = {
@@ -812,6 +813,7 @@ export async function handleIncomingTelegramMessage(
           sourceTs: realtimeSourceTs,
         },
       })
+      await applyEarlierInboxRead({ workspaceId, channelAccountId, chatId }, messageId)
       void invalidateConversationsCache(workspaceId)
     }
 

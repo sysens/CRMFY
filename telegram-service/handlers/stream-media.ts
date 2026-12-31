@@ -3,10 +3,8 @@ import { Readable } from 'stream'
 import { pipeline } from 'stream/promises'
 import bigInt from 'big-integer'
 import type { TelegramClient } from 'telegram'
-import { activeClients } from '../state'
 import { describeIncomingDocument } from '../utils/attachment'
-import { connectClient } from '../utils/client-connection'
-import { updateActivity } from '../utils/connection-manager'
+import { getConnectedClient } from '../utils/client-connection'
 import { toSafeError } from '../utils/error-handler'
 import { MEDIA_CHUNK_SIZE, parseMediaLocation, type MediaLocation } from '../utils/media-location'
 
@@ -37,14 +35,10 @@ async function* readBytes(client: TelegramClient, { location }: MediaLocation, s
 /** Passes a file from Telegram to the CRM while it is being downloaded, so nobody waits for the whole file. */
 export async function handleStreamMedia(req: IncomingMessage, res: ServerResponse, query: URLSearchParams) {
   try {
-    const channelAccountId = query.get('channelAccountId') ?? ''
-    const file = parseMediaLocation(query.get('fileId') ?? '')
-    const client = activeClients.get(channelAccountId)
-    if (!client) throw new Error(`Client not found: ${channelAccountId}`)
-    updateActivity(channelAccountId)
-    if (!client.connected) await connectClient(client)
+    const file = parseMediaLocation(query.get('fileId') ?? '', query.get('thumb') ?? '')
+    const client = await getConnectedClient(query.get('channelAccountId') ?? '')
 
-    const mimeType = file.isPhoto
+    const mimeType = file.isPhoto || query.get('thumb')
       ? 'image/jpeg'
       : describeIncomingDocument(file.id, undefined, query.get('mediaType') ?? undefined).mimeType
     const range = file.size ? parseRange(req.headers.range, file.size) : null

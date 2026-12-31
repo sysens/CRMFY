@@ -365,6 +365,14 @@ export const mediaRateLimiter = createRateLimiter({
   allowProductionMemoryFallback: true,
 })
 
+export const mediaPickerRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000, // 1 minute
+  maxRequests: 1500, // Previews of a sticker set are a few KB each, and a set has up to 120 of them
+  keyPrefix: "ratelimit:media-picker",
+  onError: "memory-fallback",
+  allowProductionMemoryFallback: true,
+})
+
 export const apiRateLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
   maxRequests: 100, // 100 requests per minute

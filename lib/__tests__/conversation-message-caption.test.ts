@@ -112,3 +112,30 @@ it.each([
 
   expect(mocks.fillAvatar.mock.calls).toEqual(calls)
 })
+
+describe("sending a sticker or GIF that Telegram already has", () => {
+  const file = "123_-456_cmVm/+=_789"
+
+  it.each([
+    ["its own account", "telegram", `tg://acc-1/${file}`, "animation", true],
+    ["another account", "telegram", `tg://acc-2/${file}`, "animation", false],
+    ["another channel", "whatsapp", `tg://acc-1/${file}`, "animation", false],
+    ["a photo of a chat", "telegram", "tg://acc-1/photo_5_-6_cmVm_x", "animation", false],
+    ["a file that is not a sticker", "telegram", `tg://acc-1/${file}`, "application/pdf", false],
+  ])("with %s", async (_case, provider, url, mediaType, isSent) => {
+    vi.clearAllMocks()
+    mocks.isZernio.mockReturnValue(false)
+    mocks.createOutboundMessages.mockResolvedValue([{ id: "m-1", createdAt: new Date() }])
+    vi.mocked(findConversationPermissionRecord).mockResolvedValueOnce({
+      id: "conv-1",
+      firstResponseAt: new Date(),
+      channelAccount: { id: "acc-1", provider, userId: null, members: [] },
+    } as never)
+
+    const sending = conversationMessageService.sendMessage(auth, "conv-1", { text: "", attachments: [{ url, mediaType }] }, "")
+
+    if (isSent) await expect(sending).resolves.toMatchObject({ messages: [{ id: "m-1" }] })
+    else await expect(sending).rejects.toThrow("yuborib bo'lmaydi")
+    expect(mocks.enqueue).toHaveBeenCalledTimes(isSent ? 1 : 0)
+  })
+})

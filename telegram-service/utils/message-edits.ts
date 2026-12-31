@@ -14,8 +14,9 @@ export async function publishMessageEdit(
 ): Promise<void> {
   if (!(update instanceof Api.UpdateEditMessage)) return
   const { message } = update
-  // editHide: only a reaction or similar was added, the text is the same.
-  if (!(message instanceof Api.Message) || message.editHide || !(message.peerId instanceof Api.PeerUser)) return
+  if (!(message instanceof Api.Message) || !(message.peerId instanceof Api.PeerUser)) return
+  // editHide: only a reaction or similar was added, the text is the same. A live location moves this way too.
+  if (message.editHide && !(message.media instanceof Api.MessageMediaGeoLive)) return
 
   const chatId = message.peerId.userId.toString()
   if (chatId === TELEGRAM_SERVICE_USER_ID) return

@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => {
     chat,
     queueAdd: vi.fn(),
     resetUnread: vi.fn(),
+    applyEarlierRead: vi.fn(),
     emitEvent: vi.fn(),
     broadcast: vi.fn(async () => {}),
     downloadPhoto: vi.fn(),
@@ -30,6 +31,7 @@ vi.mock("@/lib/server/events", () => ({ emitEvent: mocks.emitEvent, recordTimeli
 vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime: mocks.broadcast }))
 vi.mock("@/lib/server/cache/workspace-cache", () => ({ invalidateConversationsCache: vi.fn(async () => {}) }))
 vi.mock("@/lib/server/inbox/read-state", () => ({ resetConversationUnreadCountByConversationId: mocks.resetUnread }))
+vi.mock("@/lib/server/telegram/messaging/inbox-read", () => ({ applyEarlierInboxRead: mocks.applyEarlierRead }))
 vi.mock("@/lib/server/lead-sources", () => ({ ensureLeadSource: vi.fn(async () => ({ id: "source-1" })) }))
 vi.mock("@/lib/server/services/inbox-lead-bridge", () => ({ ensureLeadForConversation: vi.fn() }))
 vi.mock("@/lib/server/telegram/client/profile-photo", () => ({ downloadProfilePhoto: mocks.downloadPhoto }))
@@ -105,6 +107,13 @@ describe("telegram message and the state of its chat", () => {
       where: { id: "contact-1", workspaceId: "ws-1", avatarUrl: null },
       data: { avatarUrl: "https://cdn.test/ali.jpg" },
     })
+  }, 30_000)
+
+  it("checks after saving whether the message was already read in Telegram", async () => {
+    await receive({})
+    await receive({ messageId: 8, isOutgoing: true })
+
+    expect(mocks.applyEarlierRead.mock.calls).toEqual([[{ workspaceId: "ws-1", channelAccountId: "acc-1", chatId: "42" }, 7]])
   }, 30_000)
 
   it("does not ask Telegram for a picture that the contact already has", async () => {

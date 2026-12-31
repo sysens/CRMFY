@@ -121,6 +121,8 @@ describe("telegram-service updates catch-up", () => {
     const sentAndEdited = new Api.Message({ ...message, id: 6, editDate: 1_001 })
     difference.newMessages.push(sentAndEdited)
     difference.otherUpdates = [
+      new Api.UpdateReadHistoryInbox({ peer: message.peerId, maxId: 7, stillUnreadCount: 0, pts: 101, ptsCount: 0 }),
+      new Api.UpdateContactsReset(),
       new Api.UpdateReadHistoryOutbox({ peer: message.peerId, maxId: 5, pts: 101, ptsCount: 0 }),
       new Api.UpdateEditMessage({ message, pts: 102, ptsCount: 1 }),
     ]
@@ -129,11 +131,15 @@ describe("telegram-service updates catch-up", () => {
 
     await catchUp.run("startup")
 
-    const updates = dispatchUpdate.mock.calls.map((call) => (call[1] as { update: Api.UpdateEditMessage }).update)
-    expect(updates.map((update) => [update.className, update.message.id])).toEqual([
+    const updates = dispatchUpdate.mock.calls.map(
+      (call) => (call[1] as { update: Api.UpdateEditMessage | Api.UpdateReadHistoryInbox }).update
+    )
+    expect(updates.map((update) => [update.className, "maxId" in update ? update.maxId : update.message.id])).toEqual([
       ["UpdateNewMessage", 7],
       ["UpdateNewMessage", 6],
       ["UpdateEditMessage", 6],
+      ["UpdateReadHistoryInbox", 7],
+      ["UpdateReadHistoryOutbox", 5],
       ["UpdateEditMessage", 5],
     ])
     expect(storedPts(publisher)).toBe(102)

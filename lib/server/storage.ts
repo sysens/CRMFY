@@ -130,6 +130,7 @@ export function canReadStorageKey(key: string, workspaceId: string): boolean {
     normalizedKey.startsWith(`email/${workspaceId}/`) ||
     normalizedKey.startsWith(`sip-recordings/${workspaceId}/`) ||
     normalizedKey.startsWith(`utel-recordings/${workspaceId}/`) ||
+    normalizedKey.startsWith(`telegram-recordings/${workspaceId}/`) ||
     normalizedKey.startsWith("uploads/public/")
   )
 }

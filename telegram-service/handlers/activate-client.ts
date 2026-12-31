@@ -392,7 +392,7 @@ export async function handleActivateClient(publisher: Redis | null, data: Activa
     client.addEventHandler(
       async (update: Api.TypeUpdate) => {
         const account = { channelAccountId, workspaceId: activeChannel.workspaceId }
-        if (await publishReadUpdate(publisher, account, update)) return
+        if (await publishReadUpdate(publisher, account, update, catchUp)) return
 
         if (!(update instanceof Api.UpdateUserStatus)) {
           await publishMessageEdit(publisher, account, update, catchUp)

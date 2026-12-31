@@ -272,7 +272,7 @@ describe("telegram-service new messages", () => {
     return { publisher, handlers: addEventHandler.mock.calls }
   }
 
-  it.each(["startup", "activation"])("%s: telefonda o'qilgan chatning qolgan soni CRM'ga boradi", async (mode) => {
+  it.each(["startup", "activation"])("%s: telefonda o'qilgan chat CRM'ga boradi", async (mode) => {
     const { publisher, handlers } = await listen(mode)
     const peer = new Api.PeerUser({ userId: bigInt(42) })
     const updates = [
@@ -290,7 +290,7 @@ describe("telegram-service new messages", () => {
 
     const account = { channelAccountId: "acc-1", workspaceId: "ws-1", chatId: "42" }
     expect(publishedTo(publisher, "telegram:message")).toEqual([
-      { type: "inbox_read", ...account, maxId: 7, stillUnreadCount: 9, timestamp: expect.any(Number) },
+      { type: "inbox_read", ...account, maxId: 7, timestamp: expect.any(Number) },
       { type: "read_receipt", ...account, maxId: 8, timestamp: expect.any(Number) },
     ])
   })
