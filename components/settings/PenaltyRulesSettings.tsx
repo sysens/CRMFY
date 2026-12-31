@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import { Loader2, Save } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -31,24 +31,25 @@ const PenaltyRulesSettings = () => {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
-
-  const loadRules = useCallback(async () => {
-    try {
-      const res = await fetch("/api/salary/penalty-rules", { credentials: "include" })
-      const body = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(body.error || "Shtraf qoidalarini yuklab bo'lmadi")
-      setRules(body.rules || [])
-      setLoadError(null)
-    } catch (err) {
-      setLoadError(resolveErrorToastMessage(err, "Shtraf qoidalarini yuklab bo'lmadi. Internet aloqasini tekshiring."))
-    } finally {
-      setLoading(false)
-    }
-  }, [])
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
+    const loadRules = async () => {
+      try {
+        const res = await fetch("/api/salary/penalty-rules", { credentials: "include" })
+        const body = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(body.error || "Shtraf qoidalarini yuklab bo'lmadi")
+        setRules(body.rules || [])
+        setLoadError(null)
+      } catch (err) {
+        setLoadError(resolveErrorToastMessage(err, "Shtraf qoidalarini yuklab bo'lmadi. Internet aloqasini tekshiring."))
+      } finally {
+        setLoading(false)
+      }
+    }
+
     void loadRules()
-  }, [loadRules])
+  }, [attempt])
 
   const handleSave = async (rule: PenaltyRule) => {
     const amountText = getAmountText(rule)
@@ -117,7 +118,7 @@ const PenaltyRulesSettings = () => {
               size="sm"
               onClick={() => {
                 setLoading(true)
-                void loadRules()
+                setAttempt((count) => count + 1)
               }}
             >
               Qayta urinish
