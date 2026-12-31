@@ -197,9 +197,9 @@ export function DashboardBackgroundGalleryModal() {
       setSavingImageId(image.id)
       try {
         await saveDashboardConfig({ backgroundImageUrl: image.url })
-        toast.success("Dashboard foni yangilandi")
+        toast.success("Ish stoli foni yangilandi")
       } catch (selectError) {
-        const message = selectError instanceof Error ? selectError.message : "Dashboard fonini yangilab bo'lmadi"
+        const message = selectError instanceof Error ? selectError.message : "Ish stoli fonini yangilab bo'lmadi"
         toast.error(message)
       } finally {
         setSavingImageId(null)
@@ -236,9 +236,9 @@ export function DashboardBackgroundGalleryModal() {
     setSavingImageId("clear-background")
     try {
       await saveDashboardConfig({ backgroundImageUrl: null })
-      toast.success("Dashboard foni tozalandi")
+      toast.success("Ish stoli foni tozalandi")
     } catch (clearError) {
-      const message = clearError instanceof Error ? clearError.message : "Dashboard fonini tozalab bo'lmadi"
+      const message = clearError instanceof Error ? clearError.message : "Ish stoli fonini tozalab bo'lmadi"
       toast.error(message)
     } finally {
       setSavingImageId(null)
@@ -261,7 +261,7 @@ export function DashboardBackgroundGalleryModal() {
       <DialogContent className="flex max-h-[90vh] min-h-[min(580px,90vh)] max-w-[980px] flex-col gap-5 overflow-hidden p-5 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
           <div className="min-w-0">
-            <DialogTitle className="truncate font-black leading-tight tracking-tight">Dashboard galereyasi</DialogTitle>
+            <DialogTitle className="truncate font-black leading-tight tracking-tight">Ish stoli galereyasi</DialogTitle>
             <DialogDescription>{galleryImages.length}/{MAX_GALLERY_IMAGES} rasm</DialogDescription>
           </div>
 

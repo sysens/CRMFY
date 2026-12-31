@@ -2,12 +2,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { SWRConfig } from 'swr'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ search: '', permissions: {} as Record<string, boolean> }))
+const state = vi.hoisted(() => ({
+  search: '',
+  permissions: {} as Record<string, boolean>,
+  notifications: [] as { key: string; type: string }[],
+}))
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(state.search),
   useRouter: () => ({ push: vi.fn(), replace: (url: string) => { state.search = url.split('?')[1] ?? '' } }),
 }))
+vi.mock('@/components/realtime-provider', () => ({ useRealtime: () => ({ notifications: state.notifications }) }))
 vi.mock('@/lib/utils/logger', () => ({ logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }))
 
 import { TasksPage } from '../TasksPage'
@@ -15,7 +20,7 @@ import { TasksPage } from '../TasksPage'
 const makeTask = (id: string) => ({ id, type: 'call', title: `Vazifa ${id}`, dueAt: new Date().toISOString(), isDone: false })
 
 const page = () => (
-  <SWRConfig value={{ provider: () => new Map() }}>
+  <SWRConfig value={{ provider: () => new Map(), focusThrottleInterval: 0 }}>
     <TasksPage />
   </SWRConfig>
 )
@@ -31,7 +36,8 @@ function answer(match: (url: string, init?: RequestInit) => boolean, respond: ()
 
 beforeEach(() => {
   state.search = ''
-  state.permissions = {}
+  state.permissions = { create: true }
+  state.notifications = []
   Element.prototype.scrollIntoView = vi.fn()
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn() })
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
@@ -78,8 +84,20 @@ it("o'chirish huquqi bo'lmasa kartada ham, umumiy amallarda ham tugma ko'rsatilm
   fireEvent.click(screen.getByRole('button', { name: 'Vazifani tanlash' }))
 
   expect(screen.getByText('1 ta vazifa tanlandi')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Vazifani tanlash', pressed: true })).toBeTruthy()
   // "Ustunni ko'chirish" bu qidiruvga tushmasin
   expect(screen.queryByRole('button', { name: /(^|\s)o'chirish/i })).toBeNull()
+})
+
+it("yaratish huquqi bo'lmasa vazifa formasi na tugma, na klaviatura bilan ochiladi", async () => {
+  state.permissions = { view: true }
+  renderPage()
+  await screen.findByText('Vazifa t1')
+  await act(async () => {})
+
+  expect(screen.queryByRole('button', { name: "Vazifa qo'shish" })).toBeNull()
+  fireEvent.keyDown(window, { key: 'n', ctrlKey: true })
+  expect(screen.queryByPlaceholderText('Nima qilinishi kerak?')).toBeNull()
 })
 
 it("bajarildi va tahrirlash faqat o'zining yoki ijrochisi bo'lgan vazifada ko'rsatiladi", async () => {
@@ -182,12 +200,93 @@ it("liddan yaratilgan kechikkan vazifada lid nomi va muddat sanasi ko'rinadi, qi
 it("ro'yxat ichidagi Escape faqat ro'yxatni yopadi, keyingisi formani", async () => {
   renderPage()
   await screen.findByText('Vazifa t1')
-  fireEvent.click(screen.getByRole('button', { name: "Vazifa qo'shish" }))
-  const contact = screen.getByLabelText('Kontakt tanlash')
+  fireEvent.click(await screen.findByRole('button', { name: "Vazifa qo'shish" }))
+  const contact = screen.getByLabelText('Kontakt')
   fireEvent.focus(contact)
 
   fireEvent.keyDown(contact, { key: 'Escape' })
   expect(screen.getByPlaceholderText('Nima qilinishi kerak?')).toBeTruthy()
   fireEvent.keyDown(contact, { key: 'Escape' })
   expect(screen.queryByPlaceholderText('Nima qilinishi kerak?')).toBeNull()
+
+  // To'ldirilgan forma Escape bilan yopilmaydi: yozilganlar yo'qolmasin
+  fireEvent.click(screen.getByRole('button', { name: "Vazifa qo'shish" }))
+  const title = screen.getByPlaceholderText<HTMLInputElement>('Nima qilinishi kerak?')
+  fireEvent.change(title, { target: { value: 'Muhim ish' } })
+  fireEvent.keyDown(title, { key: 'Escape' })
+  expect(screen.getByPlaceholderText<HTMLInputElement>('Nima qilinishi kerak?').value).toBe('Muhim ish')
+})
+
+it("oylik ko'rinish bugungi ustundan ochiladi", async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 31, 12) })
+  try {
+    renderPage()
+    await screen.findByText('Vazifa t1')
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByText('Oylik'))
+    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalledOnce())
+    expect((vi.mocked(Element.prototype.scrollIntoView).mock.contexts[0] as Element).textContent).toMatch(/31-DEK/)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it("qidiruv kartadagi tur nomi va ijrochi bo'yicha ham topadi", async () => {
+  const board = [
+    { ...makeTask('t1'), type: 'meet' },
+    { ...makeTask('t2'), assignees: [{ id: 'u1', name: 'Dilnoza' }] },
+  ]
+  answer((url) => url.includes('preset=all_buckets'), () => Response.json({ buckets: { today: board }, totals: { today: 2 } }))
+  renderPage()
+  await screen.findByText('Vazifa t1')
+
+  fireEvent.change(screen.getByLabelText('Vazifalarni qidirish'), { target: { value: 'uchrashuv' } })
+  await waitFor(() => expect(screen.queryByText('Vazifa t2')).toBeNull())
+  expect(screen.getByText('Vazifa t1')).toBeTruthy()
+
+  fireEvent.change(screen.getByLabelText('Vazifalarni qidirish'), { target: { value: 'dilnoza' } })
+  await waitFor(() => expect(screen.queryByText('Vazifa t1')).toBeNull())
+  expect(screen.getByText('Vazifa t2')).toBeTruthy()
+})
+
+it("boshqa xodim o'zgartirgan vazifalar taxtada o'zi yangilanadi, ochiq tahrirga tegilmaydi", async () => {
+  state.permissions = { edit: true, edit_all: true }
+  let board = [makeTask('t1')]
+  answer((url) => url.includes('preset=all_buckets'), () => Response.json({ buckets: { today: board }, totals: { today: board.length } }))
+  answer((url) => url === '/api/tasks/t2', () => Response.json({ task: makeTask('t2') }))
+  const { rerender } = renderPage()
+  await screen.findByText('Vazifa t1')
+
+  board = [makeTask('t2')]
+  act(() => void window.dispatchEvent(new Event('focus')))
+  expect(await screen.findByText('Vazifa t2')).toBeTruthy()
+  expect(screen.queryByText('Vazifa t1')).toBeNull()
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Vazifani tahrirlash' }))
+  board = []
+  state.notifications = [{ key: 'n1', type: 'task_created' }]
+  rerender(page())
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
+  expect(screen.getByPlaceholderText('Vazifa nomi')).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Vazifani tahrirlash' }))
+  state.notifications = [{ key: 'n2', type: 'task_created' }, ...state.notifications]
+  rerender(page())
+  await waitFor(() => expect(screen.queryByText('Vazifa t2')).toBeNull())
+})
+
+it("taxta yuklanmasa bo'sh ustunlar emas, xato va qayta urinish ko'rsatiladi", async () => {
+  let failed = true
+  answer((url) => failed && url.includes('preset=all_buckets'), () => Response.json({ error: 'Server xatosi' }, { status: 500 }))
+  renderPage()
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Server xatosi')
+  expect(screen.queryByText("Bu ustunda hali vazifa yo'q.")).toBeNull()
+  expect(screen.queryByText('0 vazifa')).toBeNull()
+
+  failed = false
+  fireEvent.click(within(alert).getByRole('button', { name: 'Qayta urinish' }))
+  expect(await screen.findByText('Vazifa t1')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
 })

@@ -51,7 +51,7 @@ describe('lead-safe automation catalog', () => {
   it('offers only lead-safe robots with lead-supported triggers in lead context', () => {
     expect(isCatalogItemAvailable(catalogItem({ actionType: 'send_sms' }), 'lead')).toBe(true)
     expect(
-      isCatalogItemAvailable(catalogItem({ triggerType: 'lead_created', actionType: 'assign_round_robin_online' }), 'lead')
+      isCatalogItemAvailable(catalogItem({ triggerType: 'stage_entry', actionType: 'assign_round_robin_online' }), 'lead')
     ).toBe(true)
     expect(isCatalogItemAvailable(catalogItem({ actionType: 'send_email' }), 'lead')).toBe(false)
     expect(isCatalogItemAvailable(catalogItem({ triggerType: 'time_based' }), 'lead')).toBe(false)

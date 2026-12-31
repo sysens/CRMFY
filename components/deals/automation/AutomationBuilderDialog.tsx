@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Bot, Loader2, Search, TestTube2 } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
+import { useAttemptClose } from "@/components/shared/use-attempt-close"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -21,6 +22,7 @@ import { AutomationRuleForm } from "./AutomationRuleForm"
 import { AutomationStageBoard, getRuleKindTitle } from "./AutomationStageBoard"
 import { AutomationTestLogs } from "./AutomationTestLogs"
 import {
+  DEAL_STORED_TOKENS,
   getAutomationTemplateTokens,
   isCatalogItemAvailable,
   toEntityCatalogItem,
@@ -75,7 +77,7 @@ export function AutomationBuilderDialog({
 }: AutomationBuilderDialogProps) {
   const [groups, setGroups] = useState<AutomationCatalogGroup[]>([])
   const [items, setItems] = useState<AutomationCatalogItem[]>([])
-  const templateTokens = getAutomationTemplateTokens(entityType)
+  const templateTokens = [...getAutomationTemplateTokens(entityType), ...(entityType === "deal" ? DEAL_STORED_TOKENS : [])]
 
   // Lid boardida server faqat xavfsiz amallarni qabul qiladi — katalogni shunga moslaymiz.
   const availableItems = useMemo(
@@ -96,11 +98,17 @@ export function AutomationBuilderDialog({
   const [catalogOpen, setCatalogOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState("")
   const [draft, setDraft] = useState<AutomationDraft | null>(null)
+  const [openedDraft, setOpenedDraft] = useState<AutomationDraft | null>(null)
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testingRuleId, setTestingRuleId] = useState<string | null>(null)
   const [togglingRuleId, setTogglingRuleId] = useState<string | null>(null)
   const { confirmAsync } = useConfirmDialog()
+  const openDraft = (next: AutomationDraft) => {
+    setDraft(next)
+    setOpenedDraft(next)
+  }
+  const attemptCloseDraft = useAttemptClose(JSON.stringify(draft) !== JSON.stringify(openedDraft), () => setDraft(null))
   const effectiveActiveGroup = availableGroups.some((group) => group.key === activeGroup)
     ? activeGroup
     : availableGroups[0]?.key ?? activeGroup
@@ -116,11 +124,14 @@ export function AutomationBuilderDialog({
         .then(([catalog, ruleList, testRuns]) => {
           setGroups(catalog.groups)
           setItems(catalog.items)
-          setRules(ruleList)
+          // Server yangi robotni birinchi beradi, ishga tushish tartibi esa teskari (triggers.ts): avval qo‘shilgani avval
+          setRules(
+            [...ruleList].sort((a, b) => a.sortOrder - b.sortOrder || Date.parse(a.createdAt) - Date.parse(b.createdAt))
+          )
           setRuns(testRuns)
         })
         .catch((error: unknown) => {
-          toast.error(error instanceof Error ? error.message : "Automation ma’lumotlari yuklanmadi")
+          toast.error(error instanceof Error ? error.message : "Robotlar yuklanmadi")
         })
         .finally(() => setLoading(false)),
     [pipelineId]
@@ -149,7 +160,7 @@ export function AutomationBuilderDialog({
 
   const handleSelectItem = (item: AutomationCatalogItem) => {
     if (!activeStage) return
-    setDraft({
+    openDraft({
       stage: activeStage,
       name: item.title,
       kind: item.kind,
@@ -218,7 +229,7 @@ export function AutomationBuilderDialog({
       actionConfigJson.recipientUserIds = [actionConfigJson.recipientId]
       delete actionConfigJson.recipientId
     }
-    setDraft({
+    openDraft({
       ruleId: rule.id,
       stage,
       name: rule.name || getRuleKindTitle(rule, items),
@@ -269,8 +280,11 @@ export function AutomationBuilderDialog({
       const run = await runAutomationDryTest(ruleId)
       if (run.status === "failed") {
         toast.error("Test muvaffaqiyatsiz: robot sozlamalarida xato bor. Tafsilotlar «Test loglar» bo‘limida.")
+      } else if (run.status === "skipped") {
+        const reasons = new Set(run.steps.filter((step) => step.status === "skipped").map((step) => step.error))
+        toast.warning(`Robot hozir ishga tushsa, bajarilmaydi: ${[...reasons].join("; ")}`)
       } else {
-        toast.success("Test muvaffaqiyatli o‘tdi")
+        toast.success("Sozlamalar to‘g‘ri (hech narsa yuborilmadi)")
       }
       setRuns((current) => [run, ...current])
     } catch (error) {
@@ -294,7 +308,7 @@ export function AutomationBuilderDialog({
               </DialogDescription>
             </div>
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400">
                 <TestTube2 className="size-3.5" /> Test rejimi xavfsiz
               </span>
               {canCreate ? (
@@ -366,7 +380,7 @@ export function AutomationBuilderDialog({
               </ul>
             </TabsContent>
             <TabsContent value="logs" className="flex min-h-0 flex-col">
-              <AutomationTestLogs catalogItems={items} runs={runs} />
+              <AutomationTestLogs catalogItems={items} rules={rules} runs={runs} stages={stages} />
             </TabsContent>
           </Tabs>
         )}
@@ -374,9 +388,7 @@ export function AutomationBuilderDialog({
         <Dialog
           open={Boolean(draft)}
           onOpenChange={(nextOpen) => {
-            if (!nextOpen && !saving) {
-              setDraft(null)
-            }
+            if (!nextOpen && !saving) void attemptCloseDraft()
           }}
         >
           <DialogContent className="max-h-[calc(100vh-96px)] w-[min(840px,calc(100vw-2rem))] max-w-[min(840px,calc(100vw-2rem))] overflow-y-auto p-0">
@@ -393,7 +405,7 @@ export function AutomationBuilderDialog({
                 }
                 saving={saving}
                 stage={draft.stage}
-                onCancel={() => setDraft(null)}
+                onCancel={() => void attemptCloseDraft()}
                 onDraftChange={(update) => setDraft((current) => current && update(current))}
                 onSave={handleSave}
               />

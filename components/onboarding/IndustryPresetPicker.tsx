@@ -1,6 +1,7 @@
 'use client'
 
 import { Check } from 'lucide-react'
+import { RadioGroup } from 'radix-ui'
 
 import { cn } from '@/lib/utils'
 import {
@@ -27,20 +28,22 @@ export function IndustryPresetPicker({
   className,
 }: IndustryPresetPickerProps) {
   return (
-    <div role="radiogroup" aria-label="Soha" className={cn('grid gap-2 sm:grid-cols-2', className)}>
+    <RadioGroup.Root
+      value={value}
+      onValueChange={onChange}
+      disabled={disabled}
+      aria-label="Soha"
+      className={cn('grid gap-2 sm:grid-cols-2', className)}
+    >
       {INDUSTRY_PRESETS.map((preset) => {
         const isSelected = preset.key === value
         const presetModules: readonly WorkspaceModuleKey[] = preset.modules
         const moduleLabels = presetModules.map((moduleKey) => WORKSPACE_MODULES[moduleKey].label)
 
         return (
-          <button
+          <RadioGroup.Item
             key={preset.key}
-            type="button"
-            role="radio"
-            aria-checked={isSelected}
-            disabled={disabled}
-            onClick={() => onChange(preset.key)}
+            value={preset.key}
             className={cn(
               'relative flex flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40',
@@ -62,9 +65,9 @@ export function IndustryPresetPicker({
                 Modullar: {moduleLabels.join(', ')}
               </span>
             ) : null}
-          </button>
+          </RadioGroup.Item>
         )
       })}
-    </div>
+    </RadioGroup.Root>
   )
 }

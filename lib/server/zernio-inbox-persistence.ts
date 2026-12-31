@@ -1,6 +1,7 @@
 import type { ChannelAccount } from "@prisma/client"
 
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { findLinkedContactId } from "@/lib/server/services/contact/contact.repository"
 import {
   type ZernioInboxAttachment,
   type ZernioInboxConversation,
@@ -377,13 +378,18 @@ export async function ensureZernioContact(
     },
     select: { contactId: true, username: true },
   })
+  const linkedContactId = await findLinkedContactId(
+    { workspaceId: account.workspaceId, channelAccountId: account.id, externalChatId: conversation.id },
+    tx
+  )
+  const knownContactId = linkedContactId ?? existingIdentity?.contactId
 
-  if (existingIdentity?.contactId) {
+  if (knownContactId) {
     // Backfill: Zernio yangi participantName/avatar qaytarsa,
     // eski "Instagram User" placeholder bilan yaratilgan contact'larni yangilaymiz.
     if (contactName || avatarUrlResolved) {
       const existingContact = await tx.contact.findUnique({
-        where: { id: existingIdentity.contactId },
+        where: { id: knownContactId },
         select: { name: true, avatarUrl: true },
       })
 
@@ -394,7 +400,7 @@ export async function ensureZernioContact(
 
       if (shouldUpdateName || shouldUpdateAvatar) {
         await tx.contact.update({
-          where: { id: existingIdentity.contactId },
+          where: { id: knownContactId },
           data: {
             ...(shouldUpdateName ? { name: contactName } : {}),
             ...(shouldUpdateAvatar ? { avatarUrl: avatarUrlResolved } : {}),
@@ -404,8 +410,9 @@ export async function ensureZernioContact(
     }
 
     if (
-      (realUsername && existingIdentity.username !== realUsername) ||
-      (!realUsername && existingIdentity.username && looksLikePlaceholderName(existingIdentity.username))
+      existingIdentity &&
+      ((realUsername && existingIdentity.username !== realUsername) ||
+        (!realUsername && existingIdentity.username && looksLikePlaceholderName(existingIdentity.username)))
     ) {
       await tx.contactIdentity.update({
         where: {
@@ -418,7 +425,7 @@ export async function ensureZernioContact(
         data: { username: realUsername },
       })
     }
-    return existingIdentity.contactId
+    return knownContactId
   }
 
   const contact = await tx.contact.create({

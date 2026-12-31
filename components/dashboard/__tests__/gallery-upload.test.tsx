@@ -33,7 +33,7 @@ beforeEach(() => {
 afterEach(cleanup)
 
 it("moves the keyboard focus into the gallery and closes it with Escape", async () => {
-  const dialog = screen.getByRole("dialog", { name: "Dashboard galereyasi" })
+  const dialog = screen.getByRole("dialog", { name: "Ish stoli galereyasi" })
   expect(dialog).toContainElement(document.activeElement as HTMLElement)
 
   fireEvent.keyDown(document.activeElement!, { key: "Escape" })

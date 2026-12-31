@@ -148,6 +148,8 @@ export const TranscribeVoiceMessage: React.FC<VoiceMessageProps> = ({
                 {/* Main Player Pill */}
                 <div className="flex items-center gap-2 rounded-full bg-neutral-100 p-1 shadow-sm transition-colors dark:bg-neutral-900/70 sm:gap-3 sm:px-4">
                     <button
+                        type="button"
+                        aria-label={isPlaying ? "Pauza" : "Tinglash"}
                         onClick={handlePlayToggle}
                         className="w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center transition-all active:scale-90 text-neutral-900 dark:text-white"
                     >

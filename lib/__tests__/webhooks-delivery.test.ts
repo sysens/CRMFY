@@ -12,10 +12,14 @@ const mocks = vi.hoisted(() => ({
   automationActionFindFirst: vi.fn(),
   automationActionFindMany: vi.fn(),
   workflowNodeFindFirst: vi.fn(),
+  invalidateCache: vi.fn().mockResolvedValue(undefined),
   setCache: vi.fn().mockResolvedValue(undefined),
 }))
 
-vi.mock("@/lib/server/cache", () => ({ setCache: mocks.setCache }))
+vi.mock("@/lib/server/cache", () => ({
+  invalidateCache: mocks.invalidateCache,
+  setCache: mocks.setCache,
+}))
 
 vi.mock("@/lib/server/queue", () => ({
   createQueue: (_name: string, options?: typeof mocks.queueOptions) => {
@@ -367,7 +371,7 @@ describe("deliverWebhook / dispatch", () => {
     )
   })
 
-  it("waits longer before every retry and remembers the failure after the last one", async () => {
+  it("waits longer before every retry and remembers the failure from the first one", async () => {
     mocks.webhookSubscriptionFindFirst.mockResolvedValue({ secret: "db-secret", enabled: true })
     transport.mockResolvedValue({ status: 503 })
 
@@ -375,15 +379,26 @@ describe("deliverWebhook / dispatch", () => {
       const delivery = buildDelivery({ attempt })
       await deliverWebhook(delivery)
       await scheduleRetry(delivery)
-      expect(mocks.setCache).toHaveBeenCalledTimes(attempt === 5 ? 1 : 0)
+      expect(mocks.setCache).toHaveBeenLastCalledWith(
+        attempt < 5 ? "webhook:retrying-failure:sub-1" : "webhook:last-failure:sub-1",
+        { at: expect.any(String), error: "HTTP 503", ...(attempt < 5 ? { willRetry: true } : {}) },
+        expect.any(Number)
+      )
+      // Urinishlar tugagach "qayta uriniladi" yozuvi qolmaydi
+      expect(mocks.invalidateCache).toHaveBeenCalledTimes(attempt < 5 ? 0 : 1)
     }
 
     expect(mocks.queueAdd.mock.calls.map(([, , options]) => options.delay / 60_000)).toEqual([1, 5, 30, 120])
-    expect(mocks.setCache).toHaveBeenCalledWith(
-      "webhook:last-failure:sub-1",
-      { at: expect.any(String), error: "HTTP 503" },
-      expect.any(Number)
-    )
+  })
+
+  it("forgets only the failure that was being retried once a delivery succeeds", async () => {
+    mocks.webhookSubscriptionFindFirst.mockResolvedValueOnce({ secret: "db-secret", enabled: true })
+    transport.mockResolvedValueOnce({ status: 200 })
+
+    await deliverWebhook(buildDelivery({ attempt: 2 }))
+
+    // Butunlay yetkazilmagan xabar yozuvi (last-failure) o'chirilmaydi
+    expect(mocks.invalidateCache.mock.calls).toEqual([["webhook:retrying-failure:sub-1"]])
   })
 
   it("names a network failure by its code because the message can be empty", async () => {

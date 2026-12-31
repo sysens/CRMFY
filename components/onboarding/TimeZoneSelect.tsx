@@ -25,11 +25,9 @@ export function TimeZoneSelect({ id, value, onChange, disabled = false }: TimeZo
   const [query, setQuery] = useState('')
   const allTimeZones = useMemo(() => getSupportedTimeZones(), [])
 
-  const options = useMemo(() => {
-    const filtered = filterTimeZones(allTimeZones, query)
-    // Joriy qiymat filtrdan qat'i nazar ro'yxatda bo'lishi kerak — aks holda Select uni ko'rsatmaydi
-    return value && !filtered.includes(value) ? [value, ...filtered] : filtered
-  }, [allTimeZones, query, value])
+  const filtered = useMemo(() => filterTimeZones(allTimeZones, query), [allTimeZones, query])
+  // Joriy qiymat filtrdan qat'i nazar ro'yxatda bo'lishi kerak — aks holda Select uni ko'rsatmaydi
+  const options = value && !filtered.includes(value) ? [value, ...filtered] : filtered
 
   return (
     <div className="space-y-2">
@@ -42,26 +40,25 @@ export function TimeZoneSelect({ id, value, onChange, disabled = false }: TimeZo
             // Forma ichida Enter qidiruv maydonidan formani yubormasin
             if (event.key === 'Enter') event.preventDefault()
           }}
-          placeholder="Timezone qidirish (masalan: Tashkent)"
+          placeholder="Vaqt mintaqasini qidirish (masalan: Toshkent)"
           className="pl-8"
           disabled={disabled}
-          aria-label="Timezone qidirish"
+          aria-label="Vaqt mintaqasini qidirish"
         />
       </div>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder="Timezone tanlang" />
+          <SelectValue placeholder="Vaqt mintaqasini tanlang" />
         </SelectTrigger>
         <SelectContent>
-          {options.length === 0 ? (
+          {filtered.length === 0 ? (
             <div className="px-2 py-2 text-sm text-white/70">Hech narsa topilmadi</div>
-          ) : (
-            options.map((timeZone) => (
-              <SelectItem key={timeZone} value={timeZone}>
-                {timeZone.replace(/_/g, ' ')}
-              </SelectItem>
-            ))
-          )}
+          ) : null}
+          {options.map((timeZone) => (
+            <SelectItem key={timeZone} value={timeZone}>
+              {timeZone.replace(/_/g, ' ')}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
     </div>

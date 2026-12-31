@@ -6,6 +6,7 @@ const repo = vi.hoisted(() => ({
   reorderStages: vi.fn(),
   updateStage: vi.fn(),
   updateDealStageType: vi.fn(),
+  isStageNameTaken: vi.fn(),
 }))
 
 vi.mock("@/lib/server/services/stage/stage.repository", () => repo)
@@ -18,7 +19,7 @@ vi.mock("@/lib/server/cache", () => ({
 vi.mock("@/lib/server/db/cache", () => ({ invalidateEntityCache: vi.fn() }))
 vi.mock("@/lib/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 
-import { LastOpenStageError, StageService } from "@/lib/server/services/stage/stage.service"
+import { LastOpenStageError, StageNameTakenError, StageService } from "@/lib/server/services/stage/stage.service"
 
 describe("StageService.update tartibi", () => {
   const service = new StageService()
@@ -34,6 +35,7 @@ describe("StageService.update tartibi", () => {
     ])
     repo.findStageById.mockImplementation(async (id: string) => ({ id, pipelineId: "p-1" }))
     repo.updateStage.mockImplementation(async (id: string) => ({ id }))
+    repo.isStageNameTaken.mockResolvedValue(false)
   })
 
   const savedOrder = () => repo.reorderStages.mock.calls[0][2].map((item: { id: string; order: number }) => [item.id, item.order])
@@ -103,6 +105,19 @@ describe("StageService.update tartibi", () => {
     // Yopiq bosqich boshqa yopuvchi turga o'taveradi
     setPipeline("leads", [row("yutildi", "won"), row("b", "normal")])
     await expect(service.update("yutildi", "ws-1", { stageType: "lost" })).resolves.toMatchObject({ id: "yutildi" })
+  })
+
+  it("band nomga o'zgartirmaydi, avvaldan takror nomli bosqichni esa tahrirlatadi", async () => {
+    repo.findStageById.mockResolvedValue({ id: "b", name: "Taklif", pipelineId: "p-1", pipeline: { entityType: "deals" } })
+    repo.isStageNameTaken.mockResolvedValue(true)
+
+    await expect(service.update("b", "ws-1", { name: "Aloqa", order: 1 })).rejects.toBeInstanceOf(StageNameTakenError)
+    expect(repo.isStageNameTaken).toHaveBeenCalledWith("ws-1", "p-1", "Aloqa", "b")
+    expect(repo.reorderStages).not.toHaveBeenCalled()
+    expect(repo.updateStage).not.toHaveBeenCalled()
+
+    await service.update("b", "ws-1", { name: "Taklif", color: "#fff" })
+    expect(repo.updateStage).toHaveBeenCalledWith("b", "ws-1", { name: "Taklif", color: "#fff" })
   })
 
   it("faqat nom yoki rang o'zgarsa tartibga tegmaydi", async () => {

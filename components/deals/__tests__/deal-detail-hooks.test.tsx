@@ -11,8 +11,8 @@ import { useCustomFields } from "../hooks/useCustomFields"
 import { useDealData } from "../hooks/useDealData"
 import { useDealEdit } from "../hooks/useDealEdit"
 import { useFileUpload } from "../hooks/useFileUpload"
-import { api } from "@/lib/client/api"
-import { ERROR_TIMEOUT, FETCH_TIMEOUT_MS } from "../constants"
+import { api, ApiError } from "@/lib/client/api"
+import { ERROR_TIMEOUT, ERROR_UPLOAD_FILE, FETCH_TIMEOUT_MS } from "../constants"
 import type { CustomFieldDefinition, CustomFieldValue, Deal } from "../types"
 
 const fields: CustomFieldDefinition[] = [
@@ -116,20 +116,17 @@ describe("deal custom fields", () => {
 
   it("raqam bo'lmagan matn yopilganda saqlangan raqamni o'chirmaydi, tozalangan maydon esa o'chiradi", () => {
     const deal = makeDeal({ customFields: [{ ...textValue("budget", ""), valueString: null, valueNumber: 5000 }] })
-    const clearBudget = (badInput: boolean) => {
+    const typeBudget = (value: string) => {
       const { unmount } = render(<CustomFieldsHarness deal={deal} />)
-      const input = screen.getByLabelText("Byudjet")
-      // Brauzer "5000-6000" uchun ham, bo'sh maydon uchun ham "" beradi; farqi faqat badInput'da
-      Object.defineProperty(input, "validity", { value: { badInput } })
-      fireEvent.change(input, { target: { value: "" } })
+      fireEvent.change(screen.getByLabelText("Byudjet"), { target: { value } })
       unmount()
     }
 
-    clearBudget(true)
-    expect(mocks.fetchWithCsrf).not.toHaveBeenCalled()
-
-    clearBudget(false)
-    expect(sentBodies()).toEqual([expect.objectContaining({ fieldId: "budget", valueNumber: null })])
+    // Matn boricha ketadi: vergul yo'qolmaydi, raqam bo'lmaganini esa server rad etadi
+    typeBudget("12,5")
+    typeBudget("5000-6000")
+    typeBudget("")
+    expect(sentBodies().map((body) => body.valueString)).toEqual(["12,5", "5000-6000", null])
   })
 
   it("bitim qayta yuklanganda boshqa maydondagi saqlanmagan matn o'chmaydi", async () => {
@@ -282,6 +279,22 @@ it("vaqt tugab bekor qilingan fayl yuklash haqida xabar beradi", async () => {
   } finally {
     request.mockRestore()
     vi.useRealTimers()
+  }
+})
+
+it("server faylni rad etsa sababini ko'rsatadi, ichki xatoni esa ko'rsatmaydi", async () => {
+  const request = vi.spyOn(api, "request")
+  try {
+    const { result } = renderHook(() => useFileUpload())
+    const upload = () => act(async () => void (await result.current.uploadFile(new File(["x"], "a.pdf", { type: "application/pdf" }))))
+    mocks.toastError.mockClear()
+    request.mockRejectedValueOnce(new ApiError("Fayl formati noto'g'ri", 400))
+    await upload()
+    request.mockRejectedValueOnce(new ApiError("Internal server error", 500))
+    await upload()
+    expect(mocks.toastError.mock.calls).toEqual([["Fayl formati noto'g'ri"], [ERROR_UPLOAD_FILE]])
+  } finally {
+    request.mockRestore()
   }
 })
 

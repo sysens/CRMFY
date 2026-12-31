@@ -5,6 +5,7 @@ const taskUpdateManyMock = vi.fn()
 const taskUpdateMock = vi.fn()
 const taskFindFirstMock = vi.fn()
 const notificationCreateManyAndReturnMock = vi.fn()
+const notificationUpdateManyMock = vi.fn()
 const sendRealtimeNotificationMock = vi.fn()
 const bumpDashboardCacheVersionMock = vi.fn()
 
@@ -20,6 +21,7 @@ const transactionClientMock = {
 const prismaMock = {
   notification: {
     createManyAndReturn: notificationCreateManyAndReturnMock,
+    updateMany: notificationUpdateManyMock,
   },
   task: {
     findMany: taskFindManyMock,
@@ -212,6 +214,35 @@ describe("TaskService.complete", () => {
     })
     // Avval eslatma o'chiriladi, keyin vazifa ochiladi: orada worker eski eslatmani yubora olmaydi
     expect(taskUpdateManyMock.mock.invocationCallOrder[0]).toBeLessThan(taskUpdateMock.mock.invocationCallOrder[1])
+  })
+})
+
+describe("the reminder in the bell", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("is read once its task is completed or deleted, not when it is reopened", async () => {
+    const { taskService } = await import("@/lib/server/services/task/task.service")
+    const markedRead = {
+      where: { workspaceId: "ws-1", type: "task_reminder", isRead: false, link: { in: ["/tasks?id=task-1"] } },
+      data: { isRead: true },
+    }
+
+    await taskService.complete("task-1", "ws-1", false)
+    expect(notificationUpdateManyMock).not.toHaveBeenCalled()
+
+    await taskService.complete("task-1", "ws-1", true)
+    await taskService.delete("task-1", "ws-1")
+    expect(notificationUpdateManyMock.mock.calls).toEqual([[markedRead], [markedRead]])
+  })
+
+  it("does not undo the completion when it cannot be marked as read", async () => {
+    const { taskService } = await import("@/lib/server/services/task/task.service")
+    notificationUpdateManyMock.mockRejectedValueOnce(new Error("timeout"))
+
+    await expect(taskService.complete("task-1", "ws-1", true)).resolves.not.toThrow()
+    expect(taskUpdateMock).toHaveBeenCalled()
   })
 })
 

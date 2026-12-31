@@ -181,6 +181,10 @@ function validateUpdateInput(
     if (isDescendant(units, existing.id, input.parentId)) {
       throw new OrgStructureValidationError("Tuzilma o'z ichiga ko'chirilishi mumkin emas")
     }
+    if (existing.type === "DEPARTMENT" && input.branchId === undefined) {
+      const parent = units.find((unit) => unit.id === input.parentId)
+      return { ...input, branchId: parent?.compatibility.branchId ?? null }
+    }
   }
 
   if (existing.type === "DEPARTMENT" && input.branchId !== undefined) {

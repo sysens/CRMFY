@@ -25,7 +25,7 @@ import { Direction, MessageStatus, Provider, TimelineEntityType } from "@/lib/sh
 import { emitEvent, recordTimelineEvent } from "./events"
 import { ensureLeadSource } from "./lead-sources"
 import { createQueue } from "./queue"
-import { findContactByPhoneCandidates, restoreContactOnInbound } from "./services/contact/contact.repository"
+import { findContactByPhoneCandidates, findLinkedContactId, restoreContactOnInbound } from "./services/contact/contact.repository"
 import { ensureLeadForConversation } from "./services/inbox-lead-bridge"
 import { broadcastToWorkspace } from "./realtime"
 import {
@@ -1916,11 +1916,19 @@ export async function saveWhatsAppWebMessage(
     contactName: (!isOutgoing && input.pushName) || phone || WHATSAPP_UNKNOWN_CONTACT_NAME,
     logSource: "whatsapp",
   })
-  const contactId = await restoreContactOnInbound({
+  // Chatning ikkinchi manzili (LID yoki telefon) avvalgi kontaktda qolgan bo'lishi mumkin.
+  const linkedContactId = await findLinkedContactId({
     workspaceId,
-    contactId: resolved.contactId,
-    provider: Provider.whatsapp,
+    channelAccountId,
+    externalChatId: conversationChatId,
   })
+  const contactId =
+    linkedContactId ??
+    (await restoreContactOnInbound({
+      workspaceId,
+      contactId: resolved.contactId,
+      provider: Provider.whatsapp,
+    }))
 
   const conversation = await prisma.conversation.upsert({
     where: {

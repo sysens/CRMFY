@@ -31,16 +31,6 @@ type EmailAccount = {
   secure: boolean
 }
 
-type CurrentUserResponse = {
-  user?: {
-    name?: string | null
-    email?: string | null
-  }
-  membership?: {
-    role?: string | null
-  }
-}
-
 const readJsonSafe = async (res: Response) => {
   const text = await res.text()
   if (!text) return {}
@@ -51,7 +41,7 @@ const readJsonSafe = async (res: Response) => {
   }
 }
 
-export function EmailSmtpSettings() {
+export function EmailSmtpSettings({ adminName = "" }: { adminName?: string }) {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<EmailAccount[]>([])
   const [loading, setLoading] = useState(true)
@@ -61,8 +51,6 @@ export function EmailSmtpSettings() {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
-  const [adminName, setAdminName] = useState("")
 
   const [fromEmail, setFromEmail] = useState("")
   const [fromName, setFromName] = useState("")
@@ -73,48 +61,29 @@ export function EmailSmtpSettings() {
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
 
-  const loadStatus = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/integrations/email/status", { credentials: "include" })
+  const fetchStatus = useCallback(() =>
+    fetchWithNetworkError("/api/integrations/email/status", { credentials: "include" }).then(async (res) => {
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Email statusini yuklashda xatolik")
       }
       setAccounts(body.accounts || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Email statusini yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
+
+  const loadStatus = useCallback(() => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }, [fetchStatus])
 
   useEffect(() => {
-    let active = true
-    const loadMe = async () => {
-      try {
-        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
-        const body = (await readJsonSafe(res)) as CurrentUserResponse
-        if (!active) return
-        if (res.ok) {
-          const admin = body.membership?.role === "admin"
-          setAdminName((body.user?.name || body.user?.email || "").trim())
-          setIsAdmin(admin)
-          if (admin) void loadStatus()
-          return
-        }
-      } catch {
-      }
-      setIsAdmin(false)
-    }
-
-    void loadMe()
-    return () => {
-      active = false
-    }
-  }, [loadStatus])
+    void fetchStatus()
+  }, [fetchStatus])
 
   const resetForm = () => {
     setFromEmail("")
@@ -193,10 +162,6 @@ export function EmailSmtpSettings() {
     } finally {
       setDeleting(null)
     }
-  }
-
-  if (isAdmin === false) {
-    return null
   }
 
   return (

@@ -38,6 +38,25 @@ describe("SalesTargetSettings", () => {
     expect(fitToPeriod("quarterly", "0020-11-05", "2026-12-31")).toEqual({ startDate: "0020-11-05", endDate: "2026-12-31" })
   })
 
+  it("keeps the comma of the amount and refuses text that is not a number", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ targets: [], members: [] }))))
+    fetchWithCsrf.mockImplementation(async () => new Response("{}"))
+    render(
+      <SWRConfig value={{ provider: () => new Map() }}>
+        <SalesTargetSettings />
+      </SWRConfig>
+    )
+
+    for (const value of ["1500,505", "0", "10000000001", "1500,50"]) {
+      fireEvent.change(screen.getByLabelText("Reja summasi (UZS)"), { target: { value } })
+      fireEvent.click(screen.getByRole("button", { name: "Saqlash" }))
+    }
+
+    await waitFor(() => expect(fetchWithCsrf).toHaveBeenCalledTimes(1))
+    expect(JSON.parse(fetchWithCsrf.mock.calls[0][1].body).targetAmount).toBe(1500.5)
+    fetchWithCsrf.mockClear()
+  })
+
   it("edits an existing target and deletes it", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ targets: [target], members: [] }))))
     fetchWithCsrf.mockImplementation(async () => new Response("{}"))
@@ -53,6 +72,7 @@ describe("SalesTargetSettings", () => {
 
     await waitFor(() => expect(fetchWithCsrf).toHaveBeenCalledTimes(1))
     expect(JSON.parse(fetchWithCsrf.mock.calls[0][1].body)).toEqual({
+      id: "t-1",
       userId: null,
       period: "monthly",
       startDate: "2026-06-01",

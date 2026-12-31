@@ -126,7 +126,7 @@ export default function WorkspaceForm() {
 
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="onboarding-timezone">Vaqt mintaqasi (timezone)</Label>
+                <Label htmlFor="onboarding-timezone">Vaqt mintaqasi</Label>
                 <TimeZoneSelect
                   id="onboarding-timezone"
                   value={timezone}
@@ -162,7 +162,7 @@ export default function WorkspaceForm() {
             </div>
 
             {error && (
-              <div className="bg-destructive/10 text-destructive p-3 rounded-lg text-sm font-medium border border-destructive/20">
+              <div role="alert" className="bg-destructive/10 text-destructive p-3 rounded-lg text-sm font-medium border border-destructive/20">
                 {error}
               </div>
             )}

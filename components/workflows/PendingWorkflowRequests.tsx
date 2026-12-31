@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { api } from '@/lib/client/api'
+import { normalizeNumberInput } from '@/lib/currency'
 import type { JsonValue } from '@/lib/shared/json'
 import { formatUzDate } from '@/lib/shared/uz-date'
 import { WORKFLOW_ENTITY_LABELS } from '@/lib/shared/workflow-fields'
@@ -38,7 +39,7 @@ interface FormField {
   options: string[]
 }
 
-const INPUT_TYPES: ReadonlySet<string> = new Set(['number', 'date', 'email', 'tel', 'url'])
+const INPUT_TYPES: ReadonlySet<string> = new Set(['date', 'email', 'tel', 'url'])
 
 /** Forma sxemasi qo'lda yozilgan JSON — tushunarsiz bo'lsa ham javob berish mumkin bo'lishi kerak. */
 function getFormFields(schema: JsonValue | null): FormField[] {
@@ -63,9 +64,12 @@ function getFormFields(schema: JsonValue | null): FormField[] {
 function PendingRequestItem({ item, onResolved }: { item: PendingRequest; onResolved: () => Promise<unknown> }) {
   const fieldId = useId()
   const [busy, setBusy] = useState(false)
+  const fields = item.kind === 'form' ? getFormFields(item.formSchema) : []
+  const numberFields = fields.filter((field) => field.type === 'number' && field.options.length === 0)
 
   const send = async (action: 'approve' | 'reject' | 'submit-form', form: HTMLFormElement) => {
     const values = Object.fromEntries(new FormData(form)) as Record<string, string>
+    for (const { key } of numberFields) values[key] = normalizeNumberInput(values[key] ?? '')
     setBusy(true)
     try {
       await api.request(`/api/workflows/${item.workflowId}/${action}`, {
@@ -90,6 +94,12 @@ function PendingRequestItem({ item, onResolved }: { item: PendingRequest; onReso
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    const invalid = numberFields.find((field) => !Number.isFinite(Number(normalizeNumberInput(String(values.get(field.key) ?? '')))))
+    if (invalid) {
+      toast.error(`"${invalid.label}" maydoniga son yozing, masalan: 12,5`)
+      return
+    }
     void send(item.kind === 'approval' ? 'approve' : 'submit-form', event.currentTarget)
   }
 
@@ -114,7 +124,7 @@ function PendingRequestItem({ item, onResolved }: { item: PendingRequest; onReso
           <Input id={`${fieldId}-note`} name="note" maxLength={1000} className="h-8 text-sm" />
         </div>
       ) : (
-        getFormFields(item.formSchema).map((field) => {
+        fields.map((field) => {
           const id = `${fieldId}-${field.key}`
           return (
             <div key={field.key} className="space-y-1">
@@ -136,8 +146,9 @@ function PendingRequestItem({ item, onResolved }: { item: PendingRequest; onReso
                 <Input
                   id={id}
                   name={field.key}
+                  // type="number" emas: brauzer vergulni indamay tashlab, 12,5 ni 125 qiladi
                   type={INPUT_TYPES.has(field.type) ? field.type : 'text'}
-                  step={field.type === 'number' ? 'any' : undefined}
+                  inputMode={field.type === 'number' ? 'decimal' : undefined}
                   required={field.required}
                   className="h-8 text-sm"
                 />
@@ -195,7 +206,7 @@ export function PendingWorkflowRequests({ emptyText, className }: { emptyText?: 
           <ShieldCheck className="h-4 w-4 text-emerald-600" />
           Javobingizni kutayotgan so&apos;rovlar
         </CardTitle>
-        <CardDescription>Workflow&apos;lar siz tasdiqlaguningizcha yoki formani to&apos;ldirguningizcha to&apos;xtab turadi.</CardDescription>
+        <CardDescription>Jarayonlar siz tasdiqlaguningizcha yoki formani to&apos;ldirguningizcha to&apos;xtab turadi.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {error ? <p className="text-sm text-destructive">{error.message}</p> : null}

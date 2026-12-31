@@ -66,7 +66,16 @@ describe("application trackers", () => {
     expect(formatDeadlineDate(at(10, 9), now)).toBe("Bugun")
     expect(formatDeadlineDate(at(11, 1), now)).toBe("Ertaga")
     expect(formatDeadlineDate(at(12, 20), now)).toBe("2 kun qoldi")
+    expect(formatDeadlineDate(at(30, 9), now)).toBe("20 kun qoldi")
     expect(formatDeadlineDate(at(9, 23), now)).toBe("1 kun o'tgan")
+  })
+
+  it("shows the date and time of a deadline next to the days left", async () => {
+    const dueDate = new Date(2099, 0, 5, 14, 30).toISOString()
+    open(<DeadlineTracker applicationId="app-1" canDelete canEdit />, { deadlines: [{ ...deadline, dueDate }] })
+
+    expect(await screen.findByText("5-yan, 2099, 14:30")).toBeInTheDocument()
+    expect(screen.getByText(/^\d+ kun qoldi$/)).toBeInTheDocument()
   })
 
   it("reports a failed deadline change instead of claiming success", async () => {

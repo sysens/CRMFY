@@ -77,6 +77,26 @@ export async function findStagesByPipeline(
   })
 }
 
+/** Shu voronkada shu nomli (katta-kichik harf farqisiz) boshqa bosqich bormi */
+export async function isStageNameTaken(
+  workspaceId: string,
+  pipelineId: string,
+  name: string,
+  exceptStageId?: string
+): Promise<boolean> {
+  const stage = await prisma.stage.findFirst({
+    where: {
+      workspaceId,
+      pipelineId,
+      deletedAt: null,
+      name: { equals: name, mode: "insensitive" },
+      ...(exceptStageId ? { id: { not: exceptStageId } } : {}),
+    },
+    select: { id: true },
+  })
+  return Boolean(stage)
+}
+
 export async function findDeletedStagesWithActiveDeals(
   workspaceId: string,
   pipelineId?: string

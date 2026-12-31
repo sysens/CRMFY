@@ -31,6 +31,7 @@ import {
   MAX_ACTIONS_PER_AUTOMATION_RULE,
   MAX_AUTOMATION_RULES_PER_WORKSPACE,
 } from "../server/services/automation-rule/automation-rule.validation"
+import { createAutomationRulePayloadSchema } from "../server/services/automation-rule/automation-rule.schemas"
 import { getAutomationCatalogForModules } from "../server/automations/catalog"
 import { changeFieldActionSchema, sendWebhookActionSchema } from "../server/automations/schemas"
 
@@ -76,10 +77,52 @@ describe("automation rule validation", () => {
     "crm_form_submitted",
     "customer_meeting_recorded",
     "returning_customer",
+    "invoice_payment_paid",
+    "order_payment_paid",
+    "payment_link_paid",
   ])("rejects %s, a trigger without a runtime handler (S10)", async (triggerType) => {
+    const input = { workspaceId: "ws-1", kind: "trigger", triggerType, actions: [] }
+
+    await expect(assertAutomationRuleShape(input)).rejects.toThrow(/qo'llab-quvvatlanmaydi/)
     await expect(
-      assertAutomationRuleShape({ workspaceId: "ws-1", kind: "trigger", triggerType, actions: [] })
+      assertAutomationRuleShape({ ...input, existing: { triggerType: "stage_entry", triggerConfigJson: {} } })
     ).rejects.toThrow(/qo'llab-quvvatlanmaydi/)
+    // Saqlangan eski qoida nomini yoki sozlamasini o'zgartirish mumkin
+    await expect(
+      assertAutomationRuleShape({ ...input, existing: { triggerType, triggerConfigJson: {} } })
+    ).resolves.toBeUndefined()
+  })
+
+  it("accepts only known message channels, except the one an old rule already has", async () => {
+    const check = (channel: string, existingChannel?: string) =>
+      assertAutomationRuleShape({
+        workspaceId: "ws-1",
+        triggerType: "message_received",
+        triggerConfigJson: { channel },
+        actions: [{ type: "add_tag" }],
+        ...(existingChannel
+          ? { existing: { triggerType: "message_received", triggerConfigJson: { channel: existingChannel } } }
+          : {}),
+      })
+
+    await expect(check("Telegram")).resolves.toBeUndefined()
+    await expect(check("telegramm")).rejects.toThrow(/Bunday kanal yo'q: telegramm/)
+    await expect(check("telegramm", "telegramm")).resolves.toBeUndefined()
+    await expect(check("telegramm", "telegram")).rejects.toThrow(/Bunday kanal/)
+  })
+
+  it("saves an SMS robot only with a phone number, a token or the customer's own phone", () => {
+    const save = (phone?: string) =>
+      createAutomationRulePayloadSchema.safeParse({
+        triggerType: "stage_entry",
+        triggerConfigJson: { stageId: "stage-1" },
+        actions: [{ type: "send_sms", configJson: { body: "Salom", ...(phone === undefined ? {} : { phone }) } }],
+      })
+
+    for (const phone of [undefined, "", "+998 90 123-45-67", "901234567", "{{contact.phone}}"]) {
+      expect(save(phone).success, String(phone)).toBe(true)
+    }
+    expect(save("abc").error?.issues.map((issue) => issue.path.join("."))).toEqual(["actions.0.configJson.phone"])
   })
 
   it("only allows lead-safe actions on lead robots (S10)", async () => {

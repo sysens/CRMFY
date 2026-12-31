@@ -119,6 +119,7 @@ export function UniversityLogoUploadField({
               size="icon"
               className="h-8 w-8 text-neutral-500 dark:text-neutral-400"
               disabled={disabled || uploading}
+              aria-label="Logoni olib tashlash"
               onClick={() => onChange('')}
             >
               <Trash2 className="h-4 w-4" />

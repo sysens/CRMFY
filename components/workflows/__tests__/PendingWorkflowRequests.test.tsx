@@ -69,11 +69,15 @@ describe('PendingWorkflowRequests', () => {
     expect((await screen.findByLabelText<HTMLInputElement>('Nega?')).required).toBe(true)
     expect(screen.getByLabelText<HTMLInputElement>('Necha kun').required).toBe(false)
     fireEvent.change(screen.getByLabelText('Nega?'), { target: { value: 'Bayram' } })
-    fireEvent.change(screen.getByLabelText('Necha kun'), { target: { value: '3' } })
+    fireEvent.change(screen.getByLabelText('Necha kun'), { target: { value: 'uch' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Yuborish' }))
+    expect(posts()).toEqual([])
+
+    fireEvent.change(screen.getByLabelText('Necha kun'), { target: { value: '1 200,5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Yuborish' }))
 
     await waitFor(() => expect(posts()).toEqual([
-      ['/api/workflows/wf-1/submit-form', { formRequestId: 'form-1', submission: { reason: 'Bayram', days: '3' } }],
+      ['/api/workflows/wf-1/submit-form', { formRequestId: 'form-1', submission: { reason: 'Bayram', days: '1200.5' } }],
     ]))
   })
 })

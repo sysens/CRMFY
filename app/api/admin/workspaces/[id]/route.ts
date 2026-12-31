@@ -139,7 +139,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
           return NextResponse.json(
             {
               error:
-                "Foydalanuvchi a'zolari bor workspace'ning yagona administratori. Avval boshqa administrator tayinlang yoki workspace'ni o'chiring.",
+                "Foydalanuvchi a'zolari bor workspace'ning yagona administratori. Avval boshqa administrator tayinlang.",
               workspaceIds: blockedWorkspaceIds,
             },
             { status: 409 }

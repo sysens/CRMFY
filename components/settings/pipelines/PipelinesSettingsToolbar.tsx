@@ -62,13 +62,20 @@ export function PipelinesSettingsToolbar({
           />
         </div>
         {canCreatePipeline ? (
-          <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-1.5">
+          <form
+            className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-1.5"
+            onSubmit={(e) => {
+              e.preventDefault()
+              onCreatePipeline()
+            }}
+          >
             <Label htmlFor="new-pipeline-name" className="text-xs text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
               Yangi voronka
             </Label>
             <Input
               id="new-pipeline-name"
               placeholder="Voronka nomi"
+              maxLength={100}
               value={newPipelineName}
               onChange={(e) => onNewPipelineNameChange(e.target.value)}
               className="h-8 w-36"
@@ -97,11 +104,11 @@ export function PipelinesSettingsToolbar({
                 ))}
               </SelectContent>
             </Select>
-            <Button size="sm" className="h-8" onClick={onCreatePipeline} disabled={creatingPipeline || !newPipelineName.trim()}>
+            <Button type="submit" size="sm" className="h-8" disabled={creatingPipeline || !newPipelineName.trim()}>
               {creatingPipeline ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               <span className="ml-1">Qo'shish</span>
             </Button>
-          </div>
+          </form>
         ) : null}
         <Select value={stageTypeFilter} onValueChange={(v) => onStageTypeFilterChange(v as StageType | 'all')}>
           <SelectTrigger className="h-9 w-44" aria-label="Bosqich turi">

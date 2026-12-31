@@ -160,6 +160,42 @@ describe("MessageBubble izohsiz media", () => {
   })
 })
 
+describe("MessageBubble rasm va video", () => {
+  const show = (message: Partial<Message> & { items?: Message[] }) =>
+    render(
+      <MessageBubble
+        message={{ id: "m-1", direction: "in", text: "", status: "sent", createdAt: "2026-01-01T00:00:00.000Z", ...message } as Message}
+      />
+    )
+  const photo = (id: string) =>
+    ({ id, direction: "in", text: "", status: "sent", createdAt: "2026-01-01T00:00:00.000Z", mediaUrl: `https://cdn.test/${id}.jpg`, mediaType: "image/jpeg" }) as Message
+
+  // jsdom o'lcham hisoblamaydi: joy ajratadigan klasslarning o'zi tekshiriladi
+  it("rasm yuklanishidan oldin ham joy egallaydi", () => {
+    show(photo("a"))
+    expect(screen.getByAltText("Media").closest("button")).toHaveClass("aspect-square", "w-60")
+    cleanup()
+
+    show({ ...photo("s"), mediaUrl: "https://cdn.test/s.webp", mediaType: "sticker" })
+    expect(screen.getByAltText("Media").closest("button")).toHaveClass("size-40")
+    cleanup()
+
+    show({ ...photo("a"), items: [photo("a"), photo("b")] })
+    expect(screen.getAllByAltText("Media")[0].closest(".grid")).toHaveClass("w-[360px]", "max-w-full")
+  })
+
+  it("dumaloq video tugmasi videoning haqiqiy holatini ko'rsatadi", () => {
+    const { container } = show({ mediaUrl: "https://cdn.test/v.mp4", mediaType: "video_note" })
+    const video = container.querySelector("video")!
+    expect(screen.getByRole("button", { name: "Ko'rish" })).toBeInTheDocument()
+
+    fireEvent.play(video)
+    expect(screen.getByRole("button", { name: "Pauza" })).toBeInTheDocument()
+    fireEvent.pause(video)
+    expect(screen.getByRole("button", { name: "Ko'rish" })).toBeInTheDocument()
+  })
+})
+
 describe("MessageBubble fayl nomi", () => {
   it.each([
     [`https://cdn.test/ws-1/telegram/${encodeURIComponent("document_123_Паспорт.pdf")}`, "Паспорт.pdf"],

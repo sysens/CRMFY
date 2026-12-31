@@ -223,10 +223,10 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
   })
 
   const menuItems = useMemo<MenuItem[]>(() => {
-    const items: MenuItem[] = [{ icon: LayoutDashboard, label: 'Dashboard', id: 'desktop' }]
+    const items: MenuItem[] = [{ icon: LayoutDashboard, label: 'Ish stoli', id: 'desktop' }]
 
     if (can('leads')) items.push({ icon: Zap, label: 'Lidlar', id: 'leads' })
-    if (can('deals')) items.push({ icon: DollarSign, label: 'Bitim', id: 'deals' })
+    if (can('deals')) items.push({ icon: DollarSign, label: 'Bitimlar', id: 'deals' })
     if (educationEnabled && can('applications')) items.push({ icon: Briefcase, label: 'Hujjatlar', id: 'applications' })
     // Talabalar — Hujjatlar tagida, faqat workspace admin uchun
     if (educationEnabled && isWorkspaceAdmin) items.push({ icon: GraduationCap, label: 'Talabalar', id: 'students' })
@@ -242,11 +242,11 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
     if (isMembershipAdmin) {
       items.push({ icon: ShieldCheck, label: 'Admin panel', id: 'admin' })
       items.push({ icon: Trash2, label: 'Savatcha', id: 'trash' })
-      items.push({ icon: History, label: 'Audit logi', id: 'audit' })
+      items.push({ icon: History, label: 'Audit jurnali', id: 'audit' })
     }
-    // Webhook loglari API'si workspace:manage (settings:edit) huquqini tekshiradi
+    // Webhook jurnali API'si workspace:manage (settings:edit) huquqini tekshiradi
     if (isMembershipAdmin || permissions.settings?.edit) {
-      items.push({ icon: Webhook, label: 'Webhook loglari', id: 'webhooks' })
+      items.push({ icon: Webhook, label: 'Webhook jurnali', id: 'webhooks' })
     }
 
     if (isAdmin) items.push({ icon: ShieldCheck, label: 'Tizim admini', id: 'administrator' })
@@ -270,7 +270,7 @@ export function Sidebar({ currentView, onNavigate }: SidebarProps) {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip="Dashboard" onClick={() => navigate('desktop')}>
+            <SidebarMenuButton size="lg" tooltip="Ish stoli" onClick={() => navigate('desktop')}>
               <div className="flex aspect-square size-8 items-center justify-center rounded-lg text-sidebar-primary-foreground ring-1 ring-sidebar-border/80">
                 <Image src="/logo.png" alt="CRMFY" width={22} height={22} className="rounded-full" />
               </div>

@@ -61,15 +61,15 @@ describe('currency totals', () => {
     const formatted = normalizeSpaces(
       formatCurrencyTotals({ UZS: 300000000, USD: 1250000 }, 'USD')
     )
-    expect(formatted).toBe('12 500 USD · 3 000 000 UZS')
+    expect(formatted).toBe("12 500 USD · 3 000 000 so'm")
   })
 
   it('formats a single total when only one currency is present', () => {
-    expect(normalizeSpaces(formatCurrencyTotals({ UZS: 150000 }, 'USD'))).toBe('1 500 UZS')
+    expect(normalizeSpaces(formatCurrencyTotals({ UZS: 150000 }, 'USD'))).toBe("1 500 so'm")
   })
 
   it('falls back to zero in the workspace default currency', () => {
-    expect(formatCurrencyTotals({}, 'UZS')).toBe('0 UZS')
+    expect(formatCurrencyTotals({}, 'UZS')).toBe("0 so'm")
     expect(formatCurrencyTotals({ USD: 0 }, null)).toBe('0 USD')
   })
 })

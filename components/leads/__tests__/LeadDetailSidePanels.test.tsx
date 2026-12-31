@@ -58,7 +58,7 @@ describe('LeadDetailSidePanels', () => {
 
     expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
       'Bajarildi deb belgilash',
-      'Bekor qilish',
+      'Bajarilmagan deb belgilash',
     ])
     await act(async () => void fireEvent.click(screen.getByLabelText('Bajarildi deb belgilash')))
     expect(onToggleTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'ochiq' }))

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { after, NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
@@ -9,6 +9,8 @@ import {
   TELEGRAM_MEDIA_WAIT_TIMEOUT_MS,
   waitForMediaResponse,
 } from "@/lib/server/telegram-media-handler"
+import { processTelegramMediaJob } from "@/lib/server/telegram-media-job"
+import { getTelegramServiceUrl } from "@/lib/server/telegram/auth/client-creator"
 import { logger } from "@/lib/server/logger"
 import { mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
 import { Redis } from "ioredis"
@@ -134,7 +136,7 @@ export async function GET(req: NextRequest) {
   const range = req.headers.get('range')
 
   if (url.startsWith("tg://")) {
-    return handleMTProtoMedia(url, workspaceId, rateLimitHeaders, range)
+    return handleMTProtoMedia(req, url, workspaceId, rateLimitHeaders, range)
   }
 
   let parsedUrl: URL
@@ -280,7 +282,57 @@ export async function GET(req: NextRequest) {
   }
 }
 
+/**
+ * Passes a file from Telegram to the browser while it is still being downloaded. Returns null when
+ * the service gives nothing: the file is then fetched into the storage first, as a whole.
+ */
+async function streamFromTelegram(
+  req: NextRequest,
+  media: { channelAccountId: string; fileId: string; mediaType: string },
+  rateLimitHeaders: Record<string, string>
+): Promise<NextResponse | null> {
+  const range = req.headers.get("range")
+  // Only the start is limited: a long video may take as long as it is watched.
+  const controller = new AbortController()
+  const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT)
+
+  try {
+    const response = await fetch(`${getTelegramServiceUrl()}/media?${new URLSearchParams(media)}`, {
+      signal: AbortSignal.any([req.signal, controller.signal]),
+      cache: "no-store",
+      headers: {
+        "X-Telegram-Service-Key": process.env.TELEGRAM_SERVICE_API_KEY ?? "",
+        ...(range ? { Range: range } : {}),
+      },
+    })
+    if (response.status === 410) {
+      return NextResponse.json(await response.json(), { status: 410, headers: rateLimitHeaders })
+    }
+    if (!response.ok || !response.body) {
+      logger.warn({ status: response.status, channelAccountId: media.channelAccountId }, "Telegram media stream refused")
+      return null
+    }
+
+    const headers = new Headers({
+      ...rateLimitHeaders,
+      "Cache-Control": "private, max-age=31536000, immutable",
+      "X-Content-Type-Options": "nosniff",
+    })
+    for (const name of ["content-type", "content-length", "content-range", "accept-ranges"]) {
+      const value = response.headers.get(name)
+      if (value) headers.set(name, value)
+    }
+    return new NextResponse(response.body, { status: response.status, headers })
+  } catch (error) {
+    logger.warn({ err: error, channelAccountId: media.channelAccountId }, "Telegram media stream failed")
+    return null
+  } finally {
+    clearTimeout(timeoutId)
+  }
+}
+
 async function handleMTProtoMedia(
+  req: NextRequest,
   url: string,
   workspaceId: string,
   rateLimitHeaders: Record<string, string>,
@@ -335,6 +387,32 @@ async function handleMTProtoMedia(
     return NextResponse.redirect(cachedUrl, { headers: rateLimitHeaders })
   }
 
+  // The original file name is not stored, but the type is enough for the browser to play or open the file.
+  const message = await prisma.message.findFirst({
+    where: { workspaceId, mediaUrl: url },
+    select: { id: true, conversationId: true, mediaType: true },
+  })
+  const mediaType = message?.mediaType ?? ""
+
+  const stream = await streamFromTelegram(req, { channelAccountId, fileId, mediaType }, rateLimitHeaders)
+  if (stream) {
+    // Telegram's own link to the file expires, so the first view also makes sure that a copy is kept.
+    if (stream.ok && message && (!range || range.startsWith("bytes=0-"))) {
+      after(() =>
+        processTelegramMediaJob({
+          channelAccountId,
+          workspaceId,
+          conversationId: message.conversationId,
+          messageId: message.id,
+          fileId,
+          fileName: "",
+          mediaType,
+        }).catch((err) => logger.warn({ err, messageId: message.id }, "Failed to store streamed Telegram media"))
+      )
+    }
+    return stream
+  }
+
   const requestId = `media-${Date.now()}-${Math.random().toString(36).slice(2)}`
 
   const pub = getPublisher()
@@ -345,18 +423,12 @@ async function handleMTProtoMedia(
     )
   }
 
-  // The original file name is not stored, but the type is enough for the browser to play or open the file.
-  const message = await prisma.message.findFirst({
-    where: { workspaceId, mediaUrl: url },
-    select: { mediaType: true },
-  })
-
   const receivers = await pub.publish(telegramChannels.downloadMedia, JSON.stringify({
     channelAccountId,
     fileId,
     requestId,
     workspaceId,
-    mediaType: message?.mediaType ?? undefined,
+    mediaType: mediaType || undefined,
   }))
   if (receivers === 0) {
     logger.error({ requestId, channelAccountId }, "Media download request reached no telegram-service")

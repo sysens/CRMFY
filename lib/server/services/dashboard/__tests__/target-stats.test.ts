@@ -134,6 +134,31 @@ describe("fetchTargetStats", () => {
     ])
   })
 
+  it("compares a personal target with the sales of its own period", async () => {
+    const member = (userId: string) => ({ userId, branchId: null, role: "member", customRole: null, user: { name: userId, email: "" } })
+    mocks.prisma.workspaceMember.findMany.mockResolvedValue([member("u-1"), member("u-2")])
+    mocks.prisma.salesTarget.findMany.mockImplementation(async ({ where }) =>
+      where.AND ? [octoberTarget] : [{ ...monthTarget("2026-01-01", "2026-12-31", "u-1"), period: "yearly", targetCents: 600_000 }]
+    )
+    const closedAt = new Date("2026-10-05T07:00:00.000Z")
+    const october = [{ ownerId: "u-1", valueCents: 30_000, closedAt }, { ownerId: "u-2", valueCents: 25_000, closedAt }]
+    mocks.prisma.deal.findMany.mockImplementation(async ({ where }) =>
+      where.closedAt ? october : [...october.slice(0, 1), { ownerId: "u-1", valueCents: 270_000 }]
+    )
+
+    const stats = await fetchTargetStats(input())
+
+    // Summa va ulush — asosiy (oktabr) reja davri, foiz — yillik rejaning o'z davri bo'yicha
+    expect(stats?.performers).toMatchObject([
+      { userId: "u-1", actualCents: 30_000, targetCents: 600_000, fulfillment: 50, targetPeriod: "yearly" },
+      { userId: "u-2", actualCents: 25_000, targetCents: 50_000, fulfillment: 50, targetPeriod: undefined },
+    ])
+    const ownPeriod = mocks.prisma.deal.findMany.mock.calls.map(([args]) => args.where).find((where) => !where.closedAt)
+    expect(ownPeriod.AND.at(-1).OR).toEqual([
+      { ownerId: "u-1", closedAt: { gte: new Date("2025-12-31T19:00:00.000Z"), lte: new Date("2026-12-31T18:59:59.999Z") } },
+    ])
+  })
+
   it("ends the actual line today and leaves future days empty", async () => {
     mocks.prisma.deal.findMany.mockResolvedValue([
       { ownerId: "u-1", valueCents: 40_000, closedAt: new Date("2026-10-10T06:00:00.000Z") },

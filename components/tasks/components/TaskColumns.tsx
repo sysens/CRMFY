@@ -30,7 +30,8 @@ import {
   useSortable,
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { format } from 'date-fns'
 import { Pencil } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Task, TaskBucket, TaskColumn, TaskUpdatePayload } from '../types'
@@ -51,6 +52,7 @@ import {
   workflowCardCollisionDetection,
   workflowColumnSortableId,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
+import { buildDragAccessibility } from '@/components/kanban/workflow-drag-accessibility'
 
 interface SortableTaskItemProps {
   task: Task
@@ -235,6 +237,19 @@ function resolveTaskColumnTone(columnId: string): WorkflowKanbanTone {
   return 'neutral'
 }
 
+/** Rangi hali tanlanmagan ustun taxtada ko'rinib turgan rangi (WORKFLOW_BOARD_COLORS dan) */
+const TONE_COLORS: Record<WorkflowKanbanTone, string> = {
+  neutral: '#737373',
+  active: '#F97316',
+  success: '#10B981',
+  warning: '#F59E0B',
+  danger: '#EF4444',
+}
+
+function resolveColumnColor(column: TaskColumn): string {
+  return column.accentColor.startsWith('#') ? column.accentColor : TONE_COLORS[resolveTaskColumnTone(column.id)]
+}
+
 interface TaskColumnsProps {
   /** Ko'rsatiladigan (filtrlangan) ustunlar */
   columns: TaskColumn[]
@@ -334,6 +349,17 @@ export function TaskColumns({
   const [activeTask, setActiveTask] = useState<Task | null>(null)
   const [editingColumn, setEditingColumn] = useState<TaskColumn | null>(null)
   const [collapsedColumnIds, setCollapsedColumnIds] = useState<Set<string>>(new Set())
+  const boardRef = useRef<HTMLDivElement | null>(null)
+
+  // Oylik ko'rinish 1-kundan boshlanadi: ochilganda bugungi ustun ko'rinsin (har ko'rinish uchun taxta qayta yaratiladi)
+  useEffect(() => {
+    // Havoladagi vazifaga karta o'zi aylantiradi
+    if (layoutEditable || (highlightId && tasksById.has(highlightId))) return
+    const todayIndex = columns.findIndex((column) => column.id === `date-${format(new Date(), 'yyyy-MM-dd')}`)
+    if (todayIndex > 0) boardRef.current?.children[todayIndex]?.scrollIntoView({ block: 'nearest', inline: 'start' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- faqat ochilganda, keyingi yangilanishlarda joyidan siljimaydi
+  }, [])
+
   const toggleCollapsedColumn = (columnId: string) => {
     setCollapsedColumnIds((current) => {
       const next = new Set(current)
@@ -351,6 +377,17 @@ export function TaskColumns({
     // Telefonda barmoq surilsa ustun aylanadi, karta bosib turilgandan keyingina ko'tariladi
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  )
+  const dragAccessibility = useMemo(
+    () =>
+      buildDragAccessibility(
+        columns.map((column) => ({
+          id: column.id,
+          title: column.title,
+          cards: column.tasks.map((task) => ({ id: task.id, title: task.title || 'Vazifa' })),
+        }))
+      ),
+    [columns]
   )
 
   const applyLayout = (nextColumns: TaskColumn[]) => {
@@ -467,8 +504,8 @@ export function TaskColumns({
         column.id === editingColumn.id
           ? {
               ...column,
-              accentColor: value.color,
-              headerTextColor: value.color,
+              // Rang tanlanmagan bo'lsa ustun o'z rangida qoladi
+              ...(value.color === resolveColumnColor(column) ? {} : { accentColor: value.color, headerTextColor: value.color }),
               title: value.title,
             }
           : column
@@ -494,11 +531,12 @@ export function TaskColumns({
       sensors={sensors}
       collisionDetection={workflowCardCollisionDetection}
       autoScroll={workflowAutoScroll}
+      accessibility={dragAccessibility}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
       <div className="min-h-60 flex-1 overflow-x-auto rounded-2xl border border-border/70 bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-xl">
-        <div className="flex h-full min-w-max p-4 gap-4">
+        <div ref={boardRef} className="flex h-full min-w-max p-4 gap-4">
           <SortableContext
             items={columns.map((column) => workflowColumnSortableId(column.id))}
             strategy={horizontalListSortingStrategy}
@@ -539,7 +577,7 @@ export function TaskColumns({
       <WorkflowBoardEditDialog
         open={Boolean(editingColumn)}
         initialTitle={editingColumn?.title ?? ''}
-        initialColor={editingColumn?.accentColor.startsWith('#') ? editingColumn.accentColor : '#FF7A3F'}
+        initialColor={editingColumn ? resolveColumnColor(editingColumn) : ''}
         initialOrder={editingColumn ? columns.findIndex((column) => column.id === editingColumn.id) : 0}
         onOpenChange={(open) => {
           if (!open) setEditingColumn(null)

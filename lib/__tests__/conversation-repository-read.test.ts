@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { conversationFindFirst, conversationFindUnique, conversationUpdateMany, messageCount } = vi.hoisted(() => ({
+const { conversationFindFirst, conversationFindUnique, conversationUpdateMany, messageCount, messageUpdateMany } = vi.hoisted(() => ({
   conversationFindFirst: vi.fn(),
   conversationFindUnique: vi.fn(),
   conversationUpdateMany: vi.fn(),
   messageCount: vi.fn(),
+  messageUpdateMany: vi.fn(),
 }))
 
 vi.mock("@/lib/server/db", () => ({
@@ -16,9 +17,20 @@ vi.mock("@/lib/server/db", () => ({
     },
     message: {
       count: messageCount,
+      updateMany: messageUpdateMany,
     },
+    $transaction: vi.fn(async (operations: unknown[]) => Promise.all(operations)),
   },
 }))
+
+it("a deleted chat starts from zero unread when the customer writes again", async () => {
+  const { deleteConversationCascade } = await import("@/lib/server/services/conversation.repository")
+  await deleteConversationCascade("ws-1", "conv-1")
+
+  expect(conversationUpdateMany).toHaveBeenCalledWith(
+    expect.objectContaining({ data: { deletedAt: expect.any(Date), unreadCount: 0 } })
+  )
+})
 
 describe("updateConversationUnreadState", () => {
   beforeEach(() => {

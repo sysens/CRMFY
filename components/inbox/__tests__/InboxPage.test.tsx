@@ -37,6 +37,7 @@ vi.mock('@/components/inbox', () => ({
     <div>
       <input aria-label="qidiruv" value={props.searchQuery} onChange={(event) => props.onSearchChange(event.target.value)} />
       <button onClick={props.onShowBlocked}>bloklanganlar</button>
+      {props.failed && <button onClick={props.onRefresh}>{"ro'yxatni qayta yuklash"}</button>}
       <button aria-pressed={props.unreadOnly} onClick={props.onShowUnread}>{"o'qilmaganlar"}</button>
       <button onClick={() => props.onSourceFilterChange('telegram')}>{`manba ${props.sourceFilter}`}</button>
       {props.conversations.map((item) => (
@@ -54,7 +55,7 @@ vi.mock('@/components/inbox', () => ({
   ChatArea: (props: ComponentProps<typeof ChatAreaType>) => (
     <div>
       <textarea aria-label="javob" value={props.replyText} onChange={(event) => props.onReplyChange(event.target.value)} />
-      <button onClick={props.onSend}>yuborish</button>
+      {props.canSend && <button onClick={props.onSend}>yuborish</button>}
       <button onClick={props.onBack}>{"ro'yxatga"}</button>
       {props.onMarkAsRead && <button onClick={props.onMarkAsRead}>{"o'qildi"}</button>}
       {props.conversation &&<h2>{props.conversation.contact?.name}</h2>}
@@ -92,6 +93,7 @@ let conversations: ReturnType<typeof conversation>[]
 let messages: Record<string, ReturnType<typeof message>[]>
 let requests: URL[]
 let failingChat: string | null
+let failingList: boolean
 let permissions: Record<string, Record<string, boolean>>
 let unlisted: ReturnType<typeof conversation> | null
 
@@ -127,6 +129,7 @@ describe('InboxPage', () => {
     messages = { a: [message('m-a', 'salom a')], b: [message('m-b', 'salom b')] }
     requests = []
     failingChat = null
+    failingList = false
     permissions = {}
     unlisted = null
     mocks.search.value = new URLSearchParams()
@@ -139,6 +142,7 @@ describe('InboxPage', () => {
       if (chatId === failingChat) return json({ error: 'xato' }, 500)
       if (chatId) return json({ messages: messages[chatId], nextCursor: null })
       if (url.pathname === '/api/inbox/conversations') {
+        if (failingList) return json({ error: 'xato' }, 500)
         return json({
           conversations, nextCursor: null, availableProviders: ['telegram'],
           totalCount: conversations.length, unreadConversationCount: 0,
@@ -179,6 +183,18 @@ describe('InboxPage', () => {
       '/api/inbox/conversations/a/messages/m-a',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ text: 'qancha' }) })
     )
+  })
+
+  it('says that the list failed to load and loads it on retry', async () => {
+    failingList = true
+    renderInbox()
+    const retry = await screen.findByText("ro'yxatni qayta yuklash")
+
+    failingList = false
+    fireEvent.click(retry)
+
+    expect(await screen.findByText('ochish a')).toBeTruthy()
+    expect(screen.queryByText("ro'yxatni qayta yuklash")).toBeNull()
   })
 
   it('keeps a separate draft for every chat', async () => {
@@ -478,13 +494,14 @@ describe('InboxPage', () => {
   })
 
   it('hides what the role may not do with a chat', async () => {
-    permissions = { inbox: { edit: false, delete: false } }
+    permissions = { inbox: { create: false, edit: false, delete: false } }
     renderInbox()
     await open('a')
     await screen.findByText('salom a')
 
     await waitFor(() => expect(screen.queryByText("o'chirish a")).toBeNull())
     expect(screen.queryByText("bog'lash")).toBeNull()
+    expect(screen.queryByText('yuborish')).toBeNull()
   })
 
   it('shows why a chat could not be deleted', async () => {

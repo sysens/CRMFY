@@ -28,7 +28,7 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
   if (workflowId) {
     const workflow = await workflowService.getById(auth.workspace.id, workflowId)
     if (!workflow) {
-      return notFound("Workflow topilmadi")
+      return notFound("Jarayon topilmadi")
     }
     const executions = await workflowService.listExecutions(auth.workspace.id, workflowId)
     return jsonSuccess({ workflow, executions })
@@ -88,7 +88,7 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   try {
     const workflow = await workflowService.update(auth.workspace.id, workflowId, parsed.data)
     if (!workflow) {
-      return notFound("Workflow topilmadi")
+      return notFound("Jarayon topilmadi")
     }
 
     return jsonSuccess({ workflow })
@@ -114,7 +114,7 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
 
   const deleted = await workflowService.delete(auth.workspace.id, workflowId)
   if (!deleted) {
-    return notFound("Workflow topilmadi")
+    return notFound("Jarayon topilmadi")
   }
 
   return jsonSuccess({ ok: true })

@@ -2,7 +2,6 @@ export type AutomationRuleKind = "rule" | "trigger"
 
 export type AutomationCatalogGroupKey =
   | "new"
-  | "recent"
   | "customer_communication"
   | "employee_alerts"
   | "employee_monitoring"

@@ -89,6 +89,7 @@ function describeRule(issue: ZodIssue): string {
     if (issue.origin === "array") return `${issue.maximum} tadan oshmasin`
     return `${issue.maximum} dan oshmasin`
   }
+  if (issue.code === "invalid_type" && issue.expected === "int") return "butun son kiriting"
   if (issue.code === "invalid_format" && issue.format === "url") {
     return "to'liq havola kiriting (masalan, https://example.com)"
   }

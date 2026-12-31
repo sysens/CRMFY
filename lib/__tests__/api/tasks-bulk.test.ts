@@ -36,6 +36,7 @@ const createMockAuth = () => ({
 
 const taskFindMany = vi.fn()
 const taskUpdateMany = vi.fn()
+const notificationUpdateMany = vi.fn()
 const createAuditLog = vi.fn()
 const emitEvent = vi.fn()
 const recordTimelineEvent = vi.fn()
@@ -47,6 +48,7 @@ vi.mock('@/lib/server/db', () => ({
       findMany: taskFindMany,
       updateMany: taskUpdateMany,
     },
+    notification: { updateMany: notificationUpdateMany },
     $transaction: (operations: Promise<unknown>[]) => Promise.all(operations),
   },
 }))
@@ -121,6 +123,7 @@ describe('Tasks bulk API', () => {
         }),
       })
     )
+    expect(notificationUpdateMany.mock.calls[0]?.[0].where).toMatchObject({ workspaceId: 'ws-1', link: { in: ['/tasks?id=task-1'] } })
     expect(createAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
         payload: expect.objectContaining({

@@ -49,6 +49,10 @@ it("shows leads and nameless contacts, and Esc closes the panel from the search 
   expect(await screen.findByText("+998901234567")).toBeInTheDocument()
   expect(screen.getByText("Vali lid")).toBeInTheDocument()
 
+  act(() => input.focus())
+  fireEvent.keyDown(input, { key: "ArrowDown" })
+  expect(screen.getByRole("button", { name: "Vali lid" })).toHaveFocus()
+
   fireEvent.keyDown(input, { key: "Escape", code: "Escape" })
   await waitFor(() => expect(screen.queryByText("Vali lid")).not.toBeInTheDocument())
 

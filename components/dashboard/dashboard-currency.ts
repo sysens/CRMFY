@@ -1,7 +1,7 @@
 'use client'
 
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
-import { DEFAULT_CURRENCY_CODE, toIntlCurrencyCode } from '@/lib/currency'
+import { DEFAULT_CURRENCY_CODE, formatUzs, toIntlCurrencyCode } from '@/lib/currency'
 
 /**
  * Dashboard pul summalari valyutasi: server javobidagi `currency` (summalar shu
@@ -22,11 +22,7 @@ export function formatMoneyFromCents(
   const code = toIntlCurrencyCode(currency)
 
   if (code === 'UZS') {
-    const formatted = new Intl.NumberFormat('uz-UZ', {
-      maximumFractionDigits: options.compact ? 1 : 0,
-      ...(options.compact ? { notation: 'compact' as const } : {}),
-    }).format(value)
-    return `${formatted} so'm`
+    return formatUzs(value, options.compact ? { maximumFractionDigits: 1, notation: 'compact' } : { maximumFractionDigits: 0 })
   }
 
   return new Intl.NumberFormat('en-US', {

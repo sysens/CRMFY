@@ -60,6 +60,9 @@ export async function uploadToR2(
         Body: buffer,
         ContentType: contentType,
         ContentDisposition: contentDisposition,
+        // A stored file never changes: the browser shows it again without asking. Not kept by the CDN,
+        // so a deleted file is gone there at once.
+        CacheControl: 'private, max-age=31536000, immutable',
       })
 
       await getR2Client().send(command)

@@ -107,6 +107,7 @@ const reportUpdateSchema = z.object({
 const REPORT_NOT_FOUND = "Hisobot topilmadi"
 const REPORT_ID_REQUIRED = "Hisobot ID ko'rsatilmagan"
 const REPORT_NOT_MANAGEABLE = "Hisobot topilmadi yoki uni o'zgartirishga ruxsatingiz yo'q"
+const REPORT_ENTITY_FORBIDDEN = "Tanlangan ma'lumot manbasini ko'rish huquqingiz yo'q, shuning uchun undan hisobot tuzib bo'lmaydi"
 
 function invalidReportBody(fieldErrors: { name?: string[]; description?: string[] }) {
   return badRequest(
@@ -233,6 +234,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return invalidReportBody(parsed.error.flatten().fieldErrors)
   }
 
+  if (!(await getReportEntityAccess(auth))[parsed.data.config.entity]) {
+    return forbidden(REPORT_ENTITY_FORBIDDEN)
+  }
+
   const report = await reportService.create({
     workspaceId: auth.workspace.id,
     creatorId: auth.user.id,
@@ -260,6 +265,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
   const parsed = reportUpdateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return invalidReportBody(parsed.error.flatten().fieldErrors)
+  }
+
+  if (parsed.data.config && !(await getReportEntityAccess(auth))[parsed.data.config.entity]) {
+    return forbidden(REPORT_ENTITY_FORBIDDEN)
   }
 
   const report = await reportService.update(id, auth.workspace.id, auth.user.id, {

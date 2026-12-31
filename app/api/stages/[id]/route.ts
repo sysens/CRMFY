@@ -11,6 +11,7 @@ import {
   APPLICATION_STAGES_LOCKED_MESSAGE,
   LastOpenStageError,
   StageDeletionBlockedError,
+  StageNameTakenError,
 } from "@/lib/server/services/stage/stage.service"
 import { ensureStageScope } from "@/lib/server/pipeline-scope"
 
@@ -71,7 +72,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       stageType: parsed.data.stageType as StageType | undefined,
     })
   } catch (error) {
-    if (error instanceof LastOpenStageError) {
+    if (error instanceof LastOpenStageError || error instanceof StageNameTakenError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
     }
     throw error

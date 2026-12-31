@@ -75,8 +75,7 @@ export function formatDeadlineDate(dueDate: string, now: Date): string {
   if (days < 0) return `${-days} kun o'tgan`
   if (days === 0) return 'Bugun'
   if (days === 1) return 'Ertaga'
-  if (days <= 7) return `${days} kun qoldi`
-  return formatUzDate(date, { year: true })
+  return `${days} kun qoldi`
 }
 
 export default function DeadlineTracker({ applicationId, canDelete, canEdit }: Props) {
@@ -208,14 +207,17 @@ export default function DeadlineTracker({ applicationId, canDelete, canEdit }: P
           onCheckedChange={() => void handleToggle(deadline.id, deadline.isCompleted)}
         />
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <p className={`font-medium text-sm ${deadline.isCompleted ? 'line-through text-neutral-500 dark:text-neutral-400' : ''}`}>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className={`min-w-0 break-words font-medium text-sm ${deadline.isCompleted ? 'line-through text-neutral-500 dark:text-neutral-400' : ''}`}>
               {deadline.title}
             </p>
             <Badge variant="outline" className="text-xs">
               {config.label}
             </Badge>
           </div>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400">
+            {formatUzDate(deadline.dueDate, { year: true, time: true })}
+          </p>
           {deadline.description && (
             <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{deadline.description}</p>
           )}

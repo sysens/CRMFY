@@ -3,6 +3,7 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { inboxTemplateLimitError } from "@/lib/shared/inbox-template"
 
 interface CreateTemplateBody {
   name: string
@@ -53,6 +54,9 @@ export async function POST(req: NextRequest) {
   }
 
   const shortcut = body.shortcut?.trim() || null
+
+  const limitError = inboxTemplateLimitError({ name: body.name.trim(), body: body.body.trim(), shortcut })
+  if (limitError) return NextResponse.json({ error: limitError }, { status: 400 })
 
   if (shortcut) {
     const existing = await prisma.inboxTemplate.findUnique({

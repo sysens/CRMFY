@@ -127,7 +127,7 @@ export function useDashboardConfig() {
           nextAllowedFetchAtRef.current = Date.now() + retryAfterSeconds * 1000
           return
         }
-        setConfigError("Dashboard tartibini yuklab bo'lmadi")
+        setConfigError("Ish stoli tartibini yuklab bo'lmadi")
       }
     })().finally(() => {
       inFlightRef.current = null
@@ -152,16 +152,16 @@ export function useDashboardConfig() {
           // Jim saqlashda tartib ekranda allaqachon qo'llangan: kechikkan javob yangiroq tartibni bosib ketmasin
           setConfig(newConfig)
           sileo.success({
-            title: 'Dashboard ko\'rinishi saqlandi',
+            title: 'Ish stoli ko\'rinishi saqlandi',
             position: 'top-center',
           })
         }
         return true
       } catch {
-        setConfigError("Dashboard tartibini saqlab bo'lmadi")
+        setConfigError("Ish stoli tartibini saqlab bo'lmadi")
         if (!options?.silent) {
           sileo.error({
-            title: 'Dashboard ko\'rinishini saqlashda xatolik',
+            title: 'Ish stoli ko\'rinishini saqlashda xatolik',
             position: 'top-center',
           })
         }

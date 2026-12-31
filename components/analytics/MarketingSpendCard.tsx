@@ -5,13 +5,16 @@ import useSWR from 'swr'
 import { Loader2, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { fetchAnalyticsJson, formatAnalyticsMoney } from '@/components/analytics/analytics-client'
+import { fetchAnalyticsJson } from '@/components/analytics/analytics-client'
+import { LoadError } from '@/components/analytics/LoadError'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/client/api'
+import { formatCurrencyValue, parseMoneyInputToCents } from '@/lib/currency'
+import { formatUzDate } from '@/lib/shared/uz-date'
 
 interface MarketingSpend {
   id: string
@@ -22,9 +25,10 @@ interface MarketingSpend {
   periodEnd: string
 }
 
-const SPEND_URL = '/api/marketing-spend'
+export const SPEND_URL = '/api/marketing-spend'
 /** GET /api/marketing-spend qaytaradigan yozuvlar chegarasi */
 const SPEND_LIST_LIMIT = 50
+const MAX_AMOUNT_CENTS = 1_000_000_000_000
 
 const fetchSpends = (url: string) => fetchAnalyticsJson<{ spends: MarketingSpend[] }>(url)
 const fetchSources = (url: string) => fetchAnalyticsJson<{ sources: { id: string; name: string }[] }>(url)
@@ -36,6 +40,19 @@ function toDateKey(date: Date): string {
     String(date.getDate()).padStart(2, '0'),
   ].join('-')
 }
+
+/** Tiyin/sent bo'lsa yaxlitlanmaydi: ro'yxatda aynan kiritilgan summa turadi */
+function formatSpendAmount({ amountCents, currency }: MarketingSpend): string {
+  const fractionDigits = amountCents % 100 === 0 ? 0 : 2
+  return formatCurrencyValue(amountCents / 100, currency, {
+    locale: 'en-US',
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  })
+}
+
+/** Davr chegaralari UTC'da saqlanadi: mahalliy vaqtda tugash sanasi bir kunga surilib ketardi */
+const formatSpendDate = (value: string) => formatUzDate(value, { year: true, timeZone: 'UTC' })
 
 function emptyForm() {
   const now = new Date()
@@ -56,7 +73,7 @@ interface MarketingSpendCardProps {
 
 export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardProps) {
   const { confirmAsync } = useConfirmDialog()
-  const { data, error, isLoading, mutate } = useSWR(SPEND_URL, fetchSpends, { revalidateOnFocus: false })
+  const { data, error, isLoading, isValidating, mutate } = useSWR(SPEND_URL, fetchSpends, { revalidateOnFocus: false })
   const { data: sourceData } = useSWR('/api/lead-sources?active=true', fetchSources, { revalidateOnFocus: false })
   const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
@@ -65,13 +82,18 @@ export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardPr
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    const amountCents = parseMoneyInputToCents(form.amount)
+    if (!amountCents || amountCents > MAX_AMOUNT_CENTS) {
+      toast.error("Summa 0 dan katta va 10 milliarddan oshmasligi kerak, masalan: 1500000 yoki 1500,50")
+      return
+    }
     setSaving(true)
     try {
       await api.request(SPEND_URL, {
         method: 'POST',
         body: JSON.stringify({
           utmSource: form.source,
-          amountCents: Math.round(Number(form.amount) * 100),
+          amountCents,
           periodStart: `${form.start}T00:00:00.000Z`,
           periodEnd: `${form.end}T23:59:59.999Z`,
         }),
@@ -89,7 +111,7 @@ export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardPr
   const handleDelete = async (spend: MarketingSpend) => {
     const confirmed = await confirmAsync({
       title: "Xarajatni o'chirish",
-      message: `${spend.utmSource}: ${formatAnalyticsMoney(spend.amountCents / 100, spend.currency)} xarajatini o'chirmoqchimisiz?`,
+      message: `${spend.utmSource}: ${formatSpendAmount(spend)} xarajatini o'chirmoqchimisiz?`,
       confirmLabel: "O'chirish",
       cancelLabel: 'Bekor qilish',
       variant: 'destructive',
@@ -108,7 +130,7 @@ export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardPr
   return (
     <Card className="rounded-2xl border-border/70 shadow-sm">
       <CardHeader>
-        <CardTitle>Marketing xarajatlari</CardTitle>
+        <CardTitle><h2>Marketing xarajatlari</h2></CardTitle>
         <CardDescription>
           ROI, ROAS va CAC davri so&apos;nggi 12 oyga to&apos;g&apos;ri keladigan xarajatlar bo&apos;yicha hisoblanadi. Manba lid
           manbasi nomi yoki utm_source qiymati bilan bir xil yozilsa, xarajat o&apos;sha manba daromadi bilan
@@ -138,11 +160,9 @@ export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardPr
             <Label htmlFor="marketing-spend-amount">Summa ({currency})</Label>
             <Input
               id="marketing-spend-amount"
-              type="number"
+              // type="number" emas: brauzer vergulni indamay tashlab, 1000,50 ni 100050 qilib yuboradi
+              type="text"
               inputMode="decimal"
-              min={0.01}
-              max={10_000_000_000}
-              step="any"
               required
               value={form.amount}
               onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))}
@@ -183,9 +203,12 @@ export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardPr
         {isLoading ? (
           <Loader2 className="mx-auto h-5 w-5 animate-spin text-neutral-500" />
         ) : error && !data ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error instanceof Error ? error.message : "Xarajatlarni yuklab bo'lmadi"}
-          </p>
+          <LoadError
+            message={error instanceof Error ? error.message : "Xarajatlarni yuklab bo'lmadi"}
+            onRetry={() => void mutate()}
+            isRetrying={isValidating}
+            className="text-destructive dark:text-destructive"
+          />
         ) : spends.length === 0 ? (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">Hali marketing xarajati kiritilmagan.</p>
         ) : (
@@ -198,12 +221,12 @@ export function MarketingSpendCard({ currency, onChanged }: MarketingSpendCardPr
                 <div className="min-w-0">
                   <p className="truncate font-medium">{spend.utmSource}</p>
                   <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                    {spend.periodStart.slice(0, 10)} — {spend.periodEnd.slice(0, 10)}
+                    {formatSpendDate(spend.periodStart)} — {formatSpendDate(spend.periodEnd)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="font-semibold tabular-nums">
-                    {formatAnalyticsMoney(spend.amountCents / 100, spend.currency)}
+                    {formatSpendAmount(spend)}
                   </span>
                   <Button
                     type="button"

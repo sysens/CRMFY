@@ -99,6 +99,8 @@ export interface TargetStats {
     targetCents: number
     fulfillment: number
     sharePercent: number
+    /** Shaxsiy reja davri asosiy rejanikidan farq qilsa: `fulfillment` shu davr bo'yicha */
+    targetPeriod?: string
   }[]
 }
 

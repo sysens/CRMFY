@@ -5,6 +5,7 @@ import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess, notFound } from "@/lib/server/responses"
 import { salesScriptService } from "@/lib/server/services/sales-script/sales-script.service"
+import { findScriptStart, SCRIPT_START_MISSING_MESSAGE } from "@/lib/shared/sales-script"
 
 export const dynamic = "force-dynamic"
 
@@ -24,6 +25,9 @@ const nodeSchema = z.object({
 type ScriptValidationPayload = {
   isActive?: boolean
   nodes?: Array<{
+    id?: string
+    parentId?: string | null
+    order: number
     title: string
     content: string
   }>
@@ -41,6 +45,10 @@ function validatePublishedScript(value: ScriptValidationPayload, ctx: z.Refineme
       message: "Published skript uchun kamida bitta tugun kerak",
     })
     return
+  }
+
+  if (!findScriptStart(value.nodes)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["nodes"], message: SCRIPT_START_MISSING_MESSAGE })
   }
 
   value.nodes.forEach((node, index) => {

@@ -179,6 +179,7 @@ export function InboxPage() {
   const canSubscribeWorkspaceInbox = isAdmin || Boolean(permissionsData?.permissions?.inbox?.view_all)
   const canCreateLead = permissionsData?.permissions?.leads?.create !== false
   const canCreateDeal = permissionsData?.permissions?.deals?.create !== false
+  const canSendMessage = permissionsData?.permissions?.inbox?.create !== false
   const canEditChat = permissionsData?.permissions?.inbox?.edit !== false
   const canDeleteChat = permissionsData?.permissions?.inbox?.delete !== false
   const serverProviderFilter = sourceFilter === 'all' ? undefined : sourceFilter
@@ -193,6 +194,7 @@ export function InboxPage() {
     hasMoreConversations,
     loadingMoreConversations,
     loading: conversationsLoading,
+    failed: conversationsFailed,
     loaded: conversationsLoaded,
     fetchConversations,
     loadMoreConversations,
@@ -1037,6 +1039,7 @@ export function InboxPage() {
                 loadingMoreConversations={loadingMoreConversations}
                 selectedId={selectedId}
                 loading={manualRefreshing || conversationsLoading}
+                failed={conversationsFailed}
                 searchQuery={searchQuery}
                 unreadOnly={unreadOnly}
                 showArchived={showArchived}
@@ -1077,6 +1080,7 @@ export function InboxPage() {
                   templates={templates}
                   filteredTemplates={filteredTemplates}
                   attachments={attachments}
+                  canSend={canSendMessage}
                   onReplyChange={handleReplyChange}
                   onTemplateSelect={handleTemplateSelect}
                   onSend={handleSendMessage}

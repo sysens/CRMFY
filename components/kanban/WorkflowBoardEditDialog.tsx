@@ -22,6 +22,7 @@ export interface WorkflowBoardEditValue {
 }
 
 interface WorkflowBoardEditDialogProps {
+  dialogTitle?: string
   initialColor: string
   /** Berilmasa "Tartib raqami" maydoni ko'rsatilmaydi (ustunlar tartibi o'zgarmaydigan doska) */
   initialOrder?: number
@@ -33,6 +34,7 @@ interface WorkflowBoardEditDialogProps {
 }
 
 export function WorkflowBoardEditDialog({
+  dialogTitle,
   initialColor,
   initialOrder,
   initialTitle,
@@ -48,6 +50,7 @@ export function WorkflowBoardEditDialog({
       {open ? (
         <WorkflowBoardEditForm
           key={formKey}
+          dialogTitle={dialogTitle}
           initialColor={initialColor}
           initialOrder={initialOrder}
           initialTitle={initialTitle}
@@ -61,6 +64,7 @@ export function WorkflowBoardEditDialog({
 }
 
 function WorkflowBoardEditForm({
+  dialogTitle = "Bosqichni tahrirlash",
   initialColor,
   initialOrder,
   initialTitle,
@@ -90,7 +94,7 @@ function WorkflowBoardEditForm({
   return (
     <DialogContent className="max-w-xl rounded-2xl border-border/70 dark:bg-neutral-900/60 backdrop-blur-xl">
         <DialogHeader>
-          <DialogTitle>Boardni tahrirlash</DialogTitle>
+          <DialogTitle>{dialogTitle}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4">

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import CustomerPortalAccessSettings from "@/components/settings/CustomerPortalAccessSettings"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 
+const { toast } = vi.hoisted(() => ({ toast: { error: vi.fn() } }))
+vi.mock("sonner", () => ({ toast }))
 vi.mock("@/lib/client/fetch-with-csrf", () => ({ fetchWithCsrf: vi.fn() }))
 
 const portalRequest = (id: string) => ({
@@ -32,8 +34,9 @@ describe("CustomerPortalAccessSettings", () => {
       return Response.json({ requests: pages[page], total: 3, pendingCount: 3 })
     })
     vi.mocked(fetchWithCsrf).mockReset()
+    toast.error.mockReset()
     vi.stubGlobal("fetch", fetchMock)
-    render(<CustomerPortalAccessSettings />)
+    render(<CustomerPortalAccessSettings canEdit />)
   })
 
   afterEach(() => {
@@ -60,7 +63,7 @@ describe("CustomerPortalAccessSettings", () => {
   it("does not call the list empty when it failed to load", async () => {
     cleanup()
     fetchMock.mockResolvedValue(Response.json({ error: "Yuklab bo'lmadi" }, { status: 500 }))
-    render(<CustomerPortalAccessSettings />)
+    render(<CustomerPortalAccessSettings canEdit />)
 
     expect(await screen.findByText("Yuklab bo'lmadi")).toBeTruthy()
     expect(screen.queryByText("Ruxsat so'rovlari yo'q")).toBeNull()
@@ -68,7 +71,7 @@ describe("CustomerPortalAccessSettings", () => {
 
     cleanup()
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"))
-    render(<CustomerPortalAccessSettings />)
+    render(<CustomerPortalAccessSettings canEdit />)
 
     expect(await screen.findByText(/Internet aloqasi yo'q/)).toBeTruthy()
   })
@@ -80,8 +83,18 @@ describe("CustomerPortalAccessSettings", () => {
 
     fireEvent.click(approve)
 
-    expect(await screen.findByText(/Internet aloqasini tekshirib/)).toBeTruthy()
+    // Ro'yxat uzun: xato qaysi kartada bosilganidan qat'i nazar ko'rinishi kerak
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Internet aloqasini tekshirib/)))
     await waitFor(() => expect(approve.disabled).toBe(false))
     expect(screen.getByText("Mijoz A")).toBeTruthy()
+  })
+
+  it("only shows the requests to a role that may not decide, under a name the admin knows", async () => {
+    cleanup()
+    render(<CustomerPortalAccessSettings canEdit={false} />)
+
+    expect(await screen.findByText(/^Ozpermit · user-A/)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Ruxsat berish" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Rad etish" })).toBeNull()
   })
 })

@@ -450,7 +450,7 @@ export class ConversationService {
       }
     }
 
-    const updated = await repository.updateConversationLinks(id, { contactId, dealId })
+    const updated = await repository.updateConversationLinks(auth.workspace.id, conversation, { contactId, dealId })
     await invalidateConversationsCache(auth.workspace.id)
     await broadcastConversationUpdated(auth.workspace.id, id, {
       contactId: updated.contact?.id ?? null,

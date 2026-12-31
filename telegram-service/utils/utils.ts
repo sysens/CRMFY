@@ -123,12 +123,15 @@ export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
         attr instanceof Api.DocumentAttributeVideo
       )
       const isVideoNote = Boolean(videoAttr?.roundMessage)
+      const fileSize = toByteCount(doc.size)
+      const fileId = `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`
       return {
-        fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
+        // A video can only be played before it is complete (and rewound) when its size is known.
+        fileId: fileSize ? `${fileId}_${fileSize}` : fileId,
         mimeType: doc.mimeType,
         fileName: fileName || `document_${doc.id.toString()}`,
         isVideoNote,
-        fileSize: toByteCount(doc.size),
+        fileSize,
       }
     }
   } else if (message.media instanceof Api.MessageMediaPhoto) {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { Loader2, Plus, RefreshCw, Save, Trash2 } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,6 +21,7 @@ import {
   type SalesScriptsResponse,
 } from './sales-scripts/types'
 import { fetchWithNetworkError } from '@/lib/client/error-handling'
+import { findScriptStart, SCRIPT_START_MISSING_MESSAGE } from '@/lib/shared/sales-script'
 
 function cloneScript(script: SalesScriptRecord): SalesScriptRecord {
   return {
@@ -27,7 +29,8 @@ function cloneScript(script: SalesScriptRecord): SalesScriptRecord {
     nodes: script.nodes.map((node) => ({
       ...node,
       tags: [...node.tags],
-      options: node.options.map((option) => ({ ...option })),
+      // API orqali variantsiz yaratilgan eski qadamlarda options null
+      options: (node.options ?? []).map((option) => ({ ...option })),
     })),
   }
 }
@@ -161,6 +164,9 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
       if (payload.isActive && payload.nodes.some((node) => !node.title || !node.content)) {
         throw new Error('Har bir tugunda sarlavha va kontent bo\'lishi kerak')
       }
+      if (payload.isActive && !findScriptStart(payload.nodes)) {
+        throw new Error(SCRIPT_START_MISSING_MESSAGE)
+      }
 
       const response = await fetchWithCsrf(`/api/sales-scripts/${draft.id}`, {
         method: 'PATCH',
@@ -174,6 +180,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
 
       setScripts((prev) => prev.map((script) => (script.id === body.script!.id ? body.script! : script)))
       setSelectedId(body.script.id)
+      toast.success('Skript saqlandi')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Skript saqlanmadi')
     } finally {
@@ -230,12 +237,12 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
         {error ? <div className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</div> : null}
         {!canEdit ? (
           <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
-            Skriptlarni ko'rish mumkin, lekin o'zgartirish uchun sozlamalarni tahrirlash huquqi kerak.
+            Skriptlarni ko'rish mumkin, lekin o'zgartirish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
           </div>
         ) : null}
 
         <div className="grid gap-4 xl:grid-cols-[280px_minmax(0,1fr)]">
-          <ScrollArea className="h-[680px] rounded-lg border border-border">
+          <ScrollArea className="max-h-72 rounded-lg border border-border xl:h-[680px] xl:max-h-none">
             <div className="space-y-2 p-3">
               {loading ? (
                 <div className="flex items-center justify-center py-10 text-sm text-neutral-500 dark:text-neutral-400">Yuklanmoqda...</div>
@@ -271,12 +278,12 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                 <div className="grid gap-4 rounded-lg border border-border p-4 md:grid-cols-[1fr_220px]">
                   <div className="space-y-4">
                     <div className="space-y-1">
-                      <Label>Nomi</Label>
-                      <Input disabled={!canEdit} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Skript nomi" />
+                      <Label htmlFor="sales-script-name">Nomi</Label>
+                      <Input id="sales-script-name" maxLength={255} disabled={!canEdit} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Skript nomi" />
                     </div>
                     <div className="space-y-1">
-                      <Label>Tavsif</Label>
-                      <Textarea disabled={!canEdit} value={draft.description ?? ''} onChange={(event) => setDraft({ ...draft, description: event.target.value })} placeholder="Qayerda ishlatiladi, kim uchun" />
+                      <Label htmlFor="sales-script-description">Tavsif</Label>
+                      <Textarea id="sales-script-description" maxLength={500} disabled={!canEdit} value={draft.description ?? ''} onChange={(event) => setDraft({ ...draft, description: event.target.value })} placeholder="Qayerda ishlatiladi, kim uchun" />
                     </div>
                   </div>
                   <div className="space-y-4 rounded-md border border-border/70 p-4">
@@ -285,7 +292,7 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
                         <p className="text-sm font-medium text-neutral-950 dark:text-neutral-50">E'lon qilish</p>
                         <p className="text-xs text-neutral-500 dark:text-neutral-400">Inbox faqat e'lon qilingan skriptlarni ko'rsatadi.</p>
                       </div>
-                      <Switch checked={draft.isActive} disabled={!canEdit} onCheckedChange={(checked) => setDraft({ ...draft, isActive: checked })} />
+                      <Switch aria-label="E'lon qilish" checked={draft.isActive} disabled={!canEdit} onCheckedChange={(checked) => setDraft({ ...draft, isActive: checked })} />
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <Button type="button" onClick={handleSave} disabled={!canEdit || saving}>

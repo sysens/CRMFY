@@ -31,6 +31,7 @@ interface ZernioStatusResponse {
     zernioAccountId?: string
   } | null
   hasApiKey: boolean
+  canManage?: boolean
 }
 
 function cleanZernioOAuthParams() {
@@ -209,6 +210,7 @@ export function InstagramSettings() {
   const isConnected = statusData?.account?.status === "connected"
   const isBroken = statusData?.account?.status === "error"
   const hasApiKey = statusData?.hasApiKey ?? false
+  const canManage = statusData?.canManage !== false
 
   const description = useMemo(() => {
     if (!isConnected) {
@@ -230,20 +232,20 @@ export function InstagramSettings() {
         description={description}
         status={isConnected ? "online" : "offline"}
         loading={loading}
-        onDisconnect={isConnected || isBroken ? handleDisconnect : undefined}
-        onAction={!isConnected ? handleConnect : undefined}
+        onDisconnect={canManage && (isConnected || isBroken) ? handleDisconnect : undefined}
+        onAction={canManage && !isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
-        onManage={!isConnected && hasApiKey ? handleReplaceApiKey : undefined}
+        onManage={canManage && !isConnected && hasApiKey ? handleReplaceApiKey : undefined}
         manageLabel="Kalitni almashtirish"
-        actionDisabled={connecting}
+        actionDisabled={connecting || loading}
         disconnectDisabled={disconnecting}
-        footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "Zernio: ilk 2 akkaunt bepul" : undefined}
+        footerNote={!canManage || isConnected ? undefined : hasApiKey ? "API kalit saqlangan" : "Zernio: ilk 2 akkaunt bepul"}
       >
         {!isConnected ? (
           <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
             <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
             <span>
-              Zernio orqali Instagram xabarlarini ulash mumkin.
+              {canManage ? "Zernio orqali Instagram xabarlarini ulash mumkin." : "Instagram'ni administrator ulaydi."}
             </span>
           </div>
         ) : null}

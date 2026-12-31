@@ -2,8 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import "@testing-library/jest-dom"
 
+import { toast } from "sonner"
+
 import WebhookSubscriptionsSettings from "@/components/settings/WebhookSubscriptionsSettings"
 
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 const mocks = vi.hoisted(() => ({ request: vi.fn(), confirmAsync: vi.fn() }))
 vi.mock("@/lib/client/api", () => ({ api: { request: mocks.request } }))
 vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: mocks.confirmAsync }) }))
@@ -49,6 +52,35 @@ describe("WebhookSubscriptionsSettings", () => {
     expect(await screen.findByText(/Oxirgi yetkazilmagan xabar: .*\(HTTP 503\)/)).toBeInTheDocument()
   })
 
+  it("birinchi muvaffaqiyatsiz urinishdanoq \"Yoqilgan\" yonida muammoni aytadi", async () => {
+    const lastFailure = { at: "2026-05-01T10:00:00.000Z", error: "HTTP 404", willRetry: true }
+    vi.mocked(fetch).mockResolvedValue(
+      Response.json({ webhookSubscriptions: [{ ...subscription, lastFailure }], availableEvents: ["*"] })
+    )
+    render(<WebhookSubscriptionsSettings />)
+
+    expect(await screen.findByText(/Yetkazilmadi, qayta uriniladi: .*\(HTTP 404\)/)).toBeInTheDocument()
+    expect(screen.getByText(/Yoqilgan, lekin xabar yetmayapti/)).toBeInTheDocument()
+  })
+
+  it("imzo kalitini nusxalaydi", async () => {
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      Response.json(
+        String(url).endsWith("/sub-1")
+          ? { webhookSubscription: { ...subscription, secret: "whsec-1" } }
+          : { webhookSubscriptions: [subscription], availableEvents: ["*"] }
+      )
+    )
+    render(<WebhookSubscriptionsSettings />)
+    fireEvent.click(await screen.findByRole("button", { name: "Ko'rish" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Nusxa olish" }))
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Nusxalandi"))
+    expect(writeText).toHaveBeenCalledWith("whsec-1")
+  })
+
   it("obunani faqat tasdiqdan keyin o'chiradi", async () => {
     render(<WebhookSubscriptionsSettings />)
     const button = await screen.findByRole("button", { name: "O'chirish" })
@@ -63,6 +95,7 @@ describe("WebhookSubscriptionsSettings", () => {
     await waitFor(() =>
       expect(mocks.request).toHaveBeenCalledWith("/api/webhook-subscriptions/sub-1", { method: "DELETE" })
     )
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Obuna o'chirildi"))
   })
 
   it("imzo kalitini faqat tasdiqdan keyin yangilaydi", async () => {

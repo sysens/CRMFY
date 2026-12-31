@@ -7,7 +7,7 @@ type ContactPageProps = {
 
 export default async function ContactProfileRoute({ params }: ContactPageProps) {
   if (!(await canOpenDashboardResource("contacts"))) {
-    return <PermissionDeniedCard title="Kontaktlar" />
+    return <PermissionDeniedCard title="Mijozlar" />
   }
 
   const { id } = await params

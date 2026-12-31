@@ -265,27 +265,42 @@ export function RealtimeProvider({
   // Request browser notification permission on the first click
   React.useEffect(() => requestNotificationPermission(), [])
 
-  const syncUnreadFromResponse = React.useCallback(async (res: Response) => {
-    if (!res.ok) return
-    const data = (await res.json().catch(() => null)) as { unreadCount?: number } | null
-    if (typeof data?.unreadCount === "number") {
-      setUnreadCount(Math.max(0, data.unreadCount))
-    }
-  }, [])
+  /** Ekranda darhol o'qilgan bo'ladi; serverga yozilmasa `unread` kalitlar va hisob eski holiga qaytadi */
+  const saveRead = React.useCallback(
+    async (target: { all: true } | { ids: string[] }, unread: Set<string>, unreadTotal: number) => {
+      try {
+        const res = await fetchWithCsrf("/api/notifications", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(target),
+        })
+        if (!res.ok) throw new Error(`notifications ${res.status}`)
+        const data = (await res.json().catch(() => null)) as { unreadCount?: number } | null
+        if (typeof data?.unreadCount === "number") {
+          setUnreadCount(Math.max(0, data.unreadCount))
+        }
+      } catch {
+        setNotifications((prev) =>
+          prev.map((item) => (unread.has(item.key ?? getNotificationKey(item)) ? { ...item, isRead: false } : item))
+        )
+        setUnreadCount((prev) => prev + unreadTotal)
+        toast.error("Bildirishnoma o'qilgan deb saqlanmadi, qayta urinib ko'ring")
+        void refreshNotifications()
+      }
+    },
+    [refreshNotifications]
+  )
 
   const markAllAsRead = React.useCallback(() => {
+    const unread = new Set(
+      notificationsRef.current.filter((item) => !item.isRead).map((item) => item.key ?? getNotificationKey(item))
+    )
     setUnreadCount(0)
     setNotifications((prev) => prev.map((item) => (item.isRead ? item : { ...item, isRead: true })))
     if (!workspaceId) return
 
-    fetchWithCsrf("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ all: true }),
-    })
-      .then(syncUnreadFromResponse)
-      .catch(() => {})
-  }, [syncUnreadFromResponse, workspaceId])
+    void saveRead({ all: true }, unread, unreadCount)
+  }, [saveRead, unreadCount, workspaceId])
 
   const markAsRead = React.useCallback((notification: Notification) => {
     const key = notification.key ?? getNotificationKey(notification)
@@ -298,14 +313,8 @@ export function RealtimeProvider({
     setUnreadCount((prev) => Math.max(0, prev - 1))
 
     if (!current.id || !workspaceId) return
-    fetchWithCsrf("/api/notifications", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ids: [current.id] }),
-    })
-      .then(syncUnreadFromResponse)
-      .catch(() => {})
-  }, [syncUnreadFromResponse, workspaceId])
+    void saveRead({ ids: [current.id] }, new Set([key]), 1)
+  }, [saveRead, workspaceId])
 
   const sendTypingIndicator = React.useCallback((conversationId: string, isTyping: boolean) => {
     if (!workspaceId) return

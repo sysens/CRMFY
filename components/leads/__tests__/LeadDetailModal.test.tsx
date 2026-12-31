@@ -9,12 +9,13 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 const mocks = vi.hoisted(() => ({
   modules: { education: false },
   toast: { error: vi.fn(), info: vi.fn(), success: vi.fn() },
+  confirmAsync: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: mocks.toast }))
 vi.mock('@/lib/client/hooks/use-workspace-settings', () => ({
   useWorkspaceSettings: () => ({ isEnabled: () => mocks.modules.education }),
 }))
-vi.mock('@/components/ui/confirm-dialog', () => ({ useConfirmDialog: () => ({ confirmAsync: vi.fn() }) }))
+vi.mock('@/components/ui/confirm-dialog', () => ({ useConfirmDialog: () => ({ confirmAsync: mocks.confirmAsync }) }))
 vi.mock('../LeadDetailSidePanels', () => ({
   LeadDetailSidePanels: ({ notes, newNote, onNewNoteChange, onMentionMemberChange, onAddNote, tasks, canCompleteTask, onToggleTask, onNewTaskChange, onTaskDueAtChange, onAddTask }: {
     notes: Array<{ id: string; body: string; author?: { name: string | null } }>
@@ -101,6 +102,7 @@ describe('LeadDetailModal', () => {
       return lead
     }) as never)
     mocks.modules.education = false
+    mocks.confirmAsync.mockReset()
     Object.values(mocks.toast).forEach((fn) => fn.mockClear())
     vi.stubGlobal('fetch', vi.fn(async (url: string) => respond(url)))
     render(<LeadDetailModal leadId="lead-1" onClose={vi.fn()} onUpdated={vi.fn()} />)
@@ -125,6 +127,7 @@ describe('LeadDetailModal', () => {
         events: [
           event('event-1', 'automation.comment_added', { comment: 'Qayta bog‘laning' }),
           event('event-2', 'lead.created', {}),
+          event('event-3', 'automation.sms_failed', { ruleId: 'rule-1', reason: 'sms_provider_not_configured' }),
         ],
       })
     }))
@@ -134,6 +137,7 @@ describe('LeadDetailModal', () => {
     expect(Array.from(robotComment.parentElement?.children ?? []).map((item) => item.textContent)).toEqual([
       'Dilnoza: yangi',
       'Robot: Qayta bog‘laning',
+      'Tizim: Robot SMS yubora olmadi. Sabab: SMS provayder ulanmagan',
       'Dilnoza: eski',
     ])
   })
@@ -204,10 +208,11 @@ describe('LeadDetailModal', () => {
     expect([...document.querySelectorAll('label')].filter((item) => !item.htmlFor)).toEqual([])
   })
 
-  it('saves only the fields of the selected service type', async () => {
+  it('saves only the changed fields of the selected service type', async () => {
+    fireEvent.change(screen.getByLabelText('Viza turi'), { target: { value: 'Ish' } })
     fireEvent.click(await screen.findByText('Saqlash'))
 
-    await waitFor(() => expect(savedFields()).toEqual([[{ fieldId: 'field-visa', value: 'Turizm' }]]))
+    await waitFor(() => expect(savedFields()).toEqual([[{ fieldId: 'field-visa', value: 'Ish' }]]))
   })
 
   it('keeps stored values when the service type is switched away and back', async () => {
@@ -215,10 +220,10 @@ describe('LeadDetailModal', () => {
     await screen.findByText('Umumiy maydon')
     expect(screen.queryByText('Viza turi')).toBeNull()
     fireEvent.change(screen.getByDisplayValue('Umumiy'), { target: { value: 'type-visa' } })
-    await screen.findByText('Viza turi')
+    expect((await screen.findByLabelText<HTMLInputElement>('Viza turi')).value).toBe('Turizm')
     fireEvent.click(await screen.findByText('Saqlash'))
 
-    await waitFor(() => expect(savedFields()).toEqual([[{ fieldId: 'field-visa', value: 'Turizm' }]]))
+    await waitFor(() => expect(savedFields()).toEqual([undefined]))
   })
 
   it('shows the general fields of a lead without a service type that loads after the service types', async () => {
@@ -328,7 +333,20 @@ describe('LeadDetailModal', () => {
     fireEvent.click(await screen.findByText('Saqlash'))
 
     await waitFor(() => expect(savedBody()).not.toBeNull())
-    expect(savedBody()).toMatchObject({ serviceTypeId: 'type-uni', universityId: 'uni-1' })
+    expect(savedBody()).toEqual({ pipelineId: 'p-1' })
+  })
+
+  it('shows and keeps the saved service type of a lead after its module was switched off', async () => {
+    answer('/api/service-types', () => ({ serviceTypes: [{ id: 'type-general', key: 'general', name: 'Umumiy' }] }))
+    await reopen({
+      '/api/leads/lead-1': { ...lead, serviceTypeId: 'type-visa', serviceType: { id: 'type-visa', key: 'visa', name: 'Viza' } },
+    })
+    const save = await screen.findByText('Saqlash')
+    await waitFor(() => expect(document.querySelector('option[value="type-general"]')).not.toBeNull())
+    expect(screen.getByDisplayValue('Viza')).toBeTruthy()
+    fireEvent.click(save)
+    await waitFor(() => expect(savedBody()).not.toBeNull())
+    expect(savedBody()).not.toHaveProperty('serviceTypeId')
   })
 
   it('keeps the saved faculty and program of a lead and shows the loader again for another lead', async () => {
@@ -358,7 +376,7 @@ describe('LeadDetailModal', () => {
 
     expect(await screen.findByDisplayValue('Magistr')).toBeTruthy()
     fireEvent.click(await screen.findByText('Saqlash'))
-    await waitFor(() => expect(savedBody()).toMatchObject({ universityId: 'uni-1', facultyId: 'f-1', programId: 'pr-1' }))
+    await waitFor(() => expect(savedBody()).toEqual({ pipelineId: null }))
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === '/api/leads/lead-1')).toHaveLength(1)
 
     await waitFor(() => expect((screen.getByText('Saqlash') as HTMLButtonElement).disabled).toBe(false))
@@ -395,6 +413,9 @@ describe('LeadDetailModal', () => {
     await screen.findByText('Viza turi')
     expect(screen.queryByText('Saqlash')).toBeNull()
     expect(screen.queryByText("Bitimga o'tkazish")).toBeNull()
+    // Saqlab bo'lmaydigan maydonga yozdirilmaydi
+    expect(['Ism', 'Familiya', 'Telefon'].map((label) => screen.getByLabelText<HTMLInputElement>(label).readOnly)).toEqual([true, true, true])
+    expect(screen.getByLabelText<HTMLInputElement>(/^Viza turi/).disabled).toBe(true)
   })
 
   it('reassigns the lead only for a manager, and only when another employee is chosen', async () => {
@@ -437,7 +458,59 @@ describe('LeadDetailModal', () => {
     expect(screen.getByPlaceholderText('Mijozda: +998901112233')).toBeTruthy()
     fireEvent.click(screen.getByText('Saqlash'))
     await waitFor(() => expect(savedBody()).not.toBeNull())
-    expect(savedBody()).toMatchObject({ name: '', phone: '' })
+    expect(savedBody()).toEqual({ pipelineId: 'p-1' })
+  })
+
+  it('sends only the changed fields, and both parts of a name that is stored as one text', async () => {
+    await reopen({ '/api/leads/lead-1': { ...lead, phone: '+998901112233' } })
+    fireEvent.change(await screen.findByLabelText('Familiya'), { target: { value: '' } })
+    fireEvent.click(screen.getByText('Saqlash'))
+    await waitFor(() => expect(savedBody()).toEqual({ lastName: null, pipelineId: 'p-1' }))
+
+    request.mock.calls.length = 0
+    await reopen({ '/api/leads/lead-1': { ...lead, firstName: null, lastName: null, name: 'Olim Karimov' } })
+    fireEvent.change(await screen.findByLabelText('Familiya'), { target: { value: 'Valiyev' } })
+    fireEvent.click(screen.getByText('Saqlash'))
+    await waitFor(() => expect(savedBody()).toEqual({ firstName: 'Olim', lastName: 'Valiyev', pipelineId: 'p-1' }))
+  })
+
+  it('asks before closing only when something was changed', async () => {
+    const onClose = await reopen()
+    fireEvent.click(screen.getByLabelText('Yopish'))
+    expect(mocks.confirmAsync).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(screen.getByLabelText('Ism'), { target: { value: 'Vali' } })
+    mocks.confirmAsync.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    fireEvent.click(screen.getByLabelText('Yopish'))
+    await waitFor(() => expect(mocks.confirmAsync).toHaveBeenCalledTimes(1))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByLabelText('Yopish'))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2))
+  })
+
+  it('shows the changes of a colleague at once but keeps unsaved edits', async () => {
+    cleanup()
+    let current: Record<string, unknown> = { ...lead, phone: '+998901112233' }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => respond(url, { '/api/leads/lead-1': current })))
+    const props = { leadId: 'lead-1', onClose: vi.fn(), onUpdated: vi.fn(), pipelineId: 'p-1' }
+    const { rerender } = render(<LeadDetailModal {...props} changeCount={3} />)
+    const phone = await screen.findByLabelText<HTMLInputElement>('Telefon')
+    await screen.findByText('Saqlash')
+
+    current = { ...current, phone: '+998900000001' }
+    rerender(<LeadDetailModal {...props} changeCount={4} />)
+    await waitFor(() => expect(phone.value).toBe('+998900000001'))
+
+    fireEvent.change(screen.getByLabelText('Ism'), { target: { value: 'Vali' } })
+    const note = { id: 'n-1', body: 'Hamkasb yozdi', createdAt: '2026-05-01T10:00:00.000Z', author: { name: 'Dilnoza' } }
+    current = { ...current, phone: '+998900000002', notes: [note] }
+    rerender(<LeadDetailModal {...props} changeCount={5} />)
+    expect(await screen.findByText('Dilnoza: Hamkasb yozdi')).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('Ism').value).toBe('Vali')
+
+    fireEvent.click(screen.getByText('Saqlash'))
+    await waitFor(() => expect(savedBody()).toEqual({ firstName: 'Vali', pipelineId: 'p-1' }))
   })
 
   it('shows its own message instead of the browser one when the network is down', async () => {

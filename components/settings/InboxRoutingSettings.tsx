@@ -32,7 +32,7 @@ const OPTIONS: Option[] = [
       "Standart rejim. Har bir Operator o'zining messenger akkauntini sozlamalarda ulaydi va faqat o'zining chatlarini ko'radi.",
     icon: Users,
     highlights: [
-      "Xodimning o'zi qo'lda yangi lid yaratadi",
+      "Telegram'dan yozgan yangi mijoz hisob egasiga lid bo'lib tushadi, boshqa kanallarda lid qo'lda yaratiladi",
       "Inbox: faqat o'z akkauntidagi suhbatlar",
       "Mavjud ish tartibini o'zgartirmaydi (standart)",
     ],
@@ -272,9 +272,10 @@ const InboxRoutingSettings = () => {
                     </p>
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs">Faqat online operatorlarga</Label>
+                    <Label htmlFor="distribution-online" className="text-xs">Faqat online operatorlarga</Label>
                     <div className="flex items-center gap-2 pt-1">
                       <Switch
+                        id="distribution-online"
                         checked={pendingDistribution.requireOnline}
                         onCheckedChange={(checked) =>
                           setPendingDistribution({ ...pendingDistribution, requireOnline: checked })
@@ -294,7 +295,7 @@ const InboxRoutingSettings = () => {
             {pendingMode === "centralized" && mode !== "centralized" ? (
               <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 px-4 py-3">
                 <div className="flex items-start gap-2">
-                  <AlertTriangle className="mt-0.5 size-4 text-amber-500" />
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-500" />
                   <div className="space-y-2">
                     <p className="text-sm font-medium text-amber-700 dark:text-amber-400">
                       E&apos;tibor: bu o&apos;zgarish butun workspace uchun amal qiladi
@@ -302,8 +303,7 @@ const InboxRoutingSettings = () => {
                     <p className="text-xs text-amber-700/80 dark:text-amber-400/80">
                       Operatorlar endi faqat o&apos;zlariga biriktirilgan chatlarni ko&apos;radi.
                       Yangi xabarlar avtomatik &quot;Saralanmaganlar&quot; bosqichiga tushadi va
-                      &quot;Robotlar&quot; sozlamasidagi tarqatish qoidasi bo&apos;yicha
-                      operatorlarga yetib boradi.
+                      yuqoridagi tarqatish qoidasi bo&apos;yicha operatorlarga yetib boradi.
                     </p>
                     <Label className="mt-2 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
                       <Checkbox

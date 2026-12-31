@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Switch } from "@/components/ui/switch"
 import { cn } from "@/lib/utils"
-import { getActionTitle } from "./automationLabels"
+import { getActionTitle, RETIRED_TRIGGER_LABELS } from "./automationLabels"
 import type { AutomationCatalogItem, AutomationRuleApi, AutomationStage } from "./types"
 
 interface AutomationStageBoardProps {
@@ -31,7 +31,10 @@ export function getRuleKindTitle(rule: AutomationRuleApi, catalogItems: Automati
   const actionType = rule.actions[0]?.type
   const matches = catalogItems.filter((item) => item.triggerType === rule.triggerType && item.actionType === actionType)
   const match = matches.find((item) => item.groupKey === rule.groupKey) ?? matches[0]
-  return match?.title ?? (actionType ? getActionTitle(actionType, catalogItems) : rule.triggerType)
+  return (
+    match?.title ??
+    (actionType ? getActionTitle(actionType, catalogItems) : RETIRED_TRIGGER_LABELS[rule.triggerType] ?? rule.triggerType)
+  )
 }
 
 export function AutomationStageBoard({

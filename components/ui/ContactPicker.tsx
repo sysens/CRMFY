@@ -14,20 +14,26 @@ interface Contact {
 }
 
 interface ContactPickerProps {
+  /** Maydon nomi uchun: `<label htmlFor>` bilan bog'lanadi */
+  id?: string
   value: Contact | null
   onChange: (contact: Contact | null) => void
   placeholder?: string
   className?: string
   /** `?q=` qabul qilib `{ contacts }` qaytaradigan qidiruv manzili */
   searchUrl?: string
+  /** Bazada yo'q ismni ham yozish mumkin: u `{ id: '', name }` bo'lib qaytadi */
+  allowNew?: boolean
 }
 
 export function ContactPicker({
+  id,
   value,
   onChange,
   placeholder = 'Kontakt tanlash',
   className,
   searchUrl = '/api/contacts/search',
+  allowNew = false,
 }: ContactPickerProps) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
@@ -93,23 +99,34 @@ export function ContactPicker({
   }
 
   const displayName = (c: Contact) => c.name || c.phone || c.email || 'Nomsiz'
+  const newName = allowNew && value && !value.id ? value.name ?? '' : null
+
+  const open = () => {
+    setIsOpen(true)
+    // Yozilgan yangi ism maydonda turibdi: takliflar yana shu ism bo'yicha chiqsin
+    if (newName) setSearchText(newName)
+  }
 
   return (
     <div className={`relative ${className}`} ref={containerRef}>
       <div className="relative">
         <Input
+          id={id}
           type="text"
-          aria-label={placeholder}
+          aria-label={id ? undefined : placeholder}
           placeholder={value ? displayName(value) : placeholder}
           // Ochiqligida yozilgan matn, yopilganda faqat tanlov ko'rinadi: tanlanmagan matn tanlovga o'xshab qolmasin
-          value={isOpen ? searchText : value ? displayName(value) : ''}
+          value={newName ?? (isOpen ? searchText : value ? displayName(value) : '')}
           onChange={(e) => {
             // Escape'dan keyin fokus qoladi va maydonda tanlangan nom turadi: u qidiruvga qo'shilmasin
-            setSearchText(value && !isOpen ? e.target.value.replace(displayName(value), '') : e.target.value)
+            const text =
+              value && !isOpen && newName === null ? e.target.value.replace(displayName(value), '') : e.target.value
+            setSearchText(text)
+            if (allowNew) onChange(text.trim() ? { id: '', name: text } : null)
             if (!isOpen) setIsOpen(true)
           }}
-          onFocus={() => setIsOpen(true)}
-          onClick={() => setIsOpen(true)}
+          onFocus={open}
+          onClick={open}
           className="pr-20"
         />
         <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
@@ -122,9 +139,11 @@ export function ContactPicker({
         </div>
       </div>
 
-      {isOpen && searchText.trim() ? (
+      {isOpen ? (
         <div className="absolute z-50 mt-1 w-full bg-popover border border-border rounded-md shadow-lg max-h-60 overflow-y-auto">
-          {loading ? (
+          {!searchText.trim() ? (
+            <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Qidirish uchun ism yoki telefon yozing</div>
+          ) : loading ? (
             <div className="px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400">Qidirilmoqda...</div>
           ) : contacts.length > 0 ? (
             <div>

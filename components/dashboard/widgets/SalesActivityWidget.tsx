@@ -13,6 +13,7 @@ import {
   type ChartConfig,
 } from '@/components/ui/chart'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { UZ_NUMBER_LOCALE } from '@/lib/currency'
 import type { ForecastPoint } from '../types'
 import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currency'
 import { LeadSourcesWidget } from './LeadSourcesWidget'
@@ -75,7 +76,7 @@ export function SalesActivityWidget({
             </CardDescription>
           </div>
           <Select value={timeRange} onValueChange={(value) => isTimeRange(value) && setTimeRange(value)}>
-            <SelectTrigger className="h-7 w-26 rounded-full border-border/70 bg-neutral-50/80 px-2 text-[10px] font-bold uppercase dark:bg-neutral-950/70">
+            <SelectTrigger aria-label="Diagramma davri" className="h-7 w-26 rounded-full border-border/70 bg-neutral-50/80 px-2 text-[10px] font-bold uppercase dark:bg-neutral-950/70">
               <SelectValue placeholder="90 kun" />
             </SelectTrigger>
             <SelectContent className="rounded-xl">
@@ -113,7 +114,7 @@ export function SalesActivityWidget({
                   <ChartTooltipContent
                     indicator="dot"
                     labelFormatter={(value) => formatChartTick(String(value))}
-                    valueFormatter={(value) => `${Number(value).toLocaleString('uz-UZ')} ta`}
+                    valueFormatter={(value) => `${Number(value).toLocaleString(UZ_NUMBER_LOCALE)} ta`}
                   />
                 }
               />

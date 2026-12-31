@@ -349,10 +349,10 @@ export async function handleIncomingTelegramMessage(
             deletedAt: null,
           },
           orderBy: { lastMessageAt: 'desc' },
-          select: { id: true, contactId: true },
+          select: { id: true, contactId: true, externalChatId: true },
         })
 
-        if (existingByContact) {
+        if (existingByContact && !isTelegramUserId(existingByContact.externalChatId)) {
           try {
             existing = await prisma.conversation.update({
               where: { id: existingByContact.id },
@@ -602,10 +602,10 @@ export async function handleIncomingTelegramMessage(
           deletedAt: null,
         },
         orderBy: { lastMessageAt: 'desc' },
-        select: { id: true },
+        select: { id: true, externalChatId: true },
       })
 
-      if (existingByContact) {
+      if (existingByContact && !isTelegramUserId(existingByContact.externalChatId)) {
         try {
           conversation = await prisma.conversation.update({
             where: { id: existingByContact.id },
@@ -922,6 +922,14 @@ function sanitizeTelegramContactInfoForPeer(
     phone: undefined,
     avatarUrl: undefined,
   }
+}
+
+/**
+ * Eski yozuvdagi chat (masalan username bo'yicha) Telegram ID'siga o'tkaziladi. ID'li chat esa kontaktning boshqa
+ * Telegram akkaunti: uni ko'chirish javoblarni boshqa odamga yuborardi.
+ */
+function isTelegramUserId(externalChatId: string): boolean {
+  return /^-?\d+$/.test(externalChatId)
 }
 
 async function findReusableTelegramContactId(

@@ -16,6 +16,7 @@ import {
 import { toast } from 'sonner'
 
 import { api, ApiError } from '@/lib/client/api'
+import { isRoleActionEnforced, toggleRoleAction } from '@/lib/shared/role-permissions'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -46,7 +47,7 @@ import { Textarea } from '@/components/ui/textarea'
 const ROLES_KEY = '/api/roles?includePermissions=true'
 const NEW_ROLE_VALUE = '__new_role__'
 const LEGACY_RESERVED_ROLE_NAMES = new Set(['agent', 'manager', 'member', 'custom'])
-const VIEW_ONLY_NOTICE = "Rollarni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak."
+const VIEW_ONLY_NOTICE = "Rollarni ko'rish mumkin, lekin o'zgartirish uchun \"Sozlamalarni tahrirlash\" huquqi kerak."
 
 interface RolesResponse {
   roles: CustomRole[]
@@ -95,6 +96,13 @@ function getLockReason(role: CustomRole): string {
 
 type PermissionMatrix = Record<string, Record<string, boolean>>
 
+/** Jadvalda belgilangan kataklar soni: hech narsa qilmaydigan ruxsatlar sanalmaydi */
+function countGrantedPermissions(role: CustomRole): number {
+  return role.permissions.filter(
+    (permission) => permission.allowed && isRoleActionEnforced(permission.resource, permission.action)
+  ).length
+}
+
 const RESOURCE_LABELS: Record<string, string> = {
   deals: 'Bitimlar',
   deal_stages: 'Bitim bosqichlari',
@@ -112,7 +120,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   automations: 'Avtomatizatsiya',
   universities: 'Universitetlar',
   reports: 'Hisobotlar',
-  workflows: 'Workflow',
+  workflows: 'Jarayonlar',
 }
 
 const ACTION_LABELS: Record<string, string> = {
@@ -360,10 +368,10 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
     }
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (role: CustomRole) => {
     const confirmed = await confirmAsync({
       title: "Rolni o'chirish",
-      message: "Rolni o'chirishni xohlaysizmi?",
+      message: `"${role.name}" rolini o'chirishni xohlaysizmi? Uni qaytarib bo'lmaydi.`,
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
@@ -371,7 +379,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
     if (!confirmed) return
 
     try {
-      await deleteRoleTrigger({ id })
+      await deleteRoleTrigger({ id: role.id })
       await mutateRoles()
       toast.success("Rol o'chirildi")
     } catch (error) {
@@ -383,10 +391,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
     if (editingRoleLocked) return
     setPermissions((current) => ({
       ...current,
-      [resource]: {
-        ...current[resource],
-        [action]: !current[resource]?.[action],
-      },
+      [resource]: toggleRoleAction(resource, current[resource] ?? {}, action),
     }))
   }
 
@@ -398,11 +403,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
   const actions: string[] = data?.actions || []
 
   const totalGrantedPermissions = useMemo(
-    () =>
-      roles.reduce(
-        (count, role) => count + role.permissions.filter((permission) => permission.allowed).length,
-        0
-      ),
+    () => roles.reduce((count, role) => count + countGrantedPermissions(role), 0),
     [roles]
   )
   const defaultRolesCount = useMemo(
@@ -518,7 +519,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
         ) : (
           <div className="grid gap-4 xl:grid-cols-2">
             {roles.map((role) => {
-              const grantedPermissions = role.permissions.filter((permission) => permission.allowed).length
+              const grantedPermissions = countGrantedPermissions(role)
               const viewOnly = !canEdit || isRoleLocked(role)
 
               return (
@@ -570,7 +571,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
                             variant="ghost"
                             size="icon"
                             className="rounded-2xl text-destructive hover:text-destructive"
-                            onClick={() => handleDelete(role.id)}
+                            onClick={() => handleDelete(role)}
                             disabled={isRoleLocked(role)}
                             title={isRoleLocked(role) ? getLockReason(role) : "O'chirish"}
                           >
@@ -641,16 +642,16 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
                   </CardHeader>
                   <CardContent className="space-y-5">
                     <div className="space-y-2">
-                      <Label>Rol nomi</Label>
+                      <Label htmlFor="role-name">Rol nomi</Label>
                       {editingRole ? (
-                        <Input value={form.name} disabled />
+                        <Input id="role-name" value={form.name} disabled />
                       ) : (
                         <div className="space-y-3">
                           <Select
                             value={selectedRoleIdForCreate}
                             onValueChange={handleRolePickerChange}
                           >
-                            <SelectTrigger className="rounded-2xl">
+                            <SelectTrigger className="rounded-2xl" aria-label="Nusxa olinadigan rol">
                               <SelectValue placeholder="Rolni tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -669,6 +670,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
                             </div>
                           ) : null}
                           <Input
+                            id="role-name"
                             value={form.name}
                             onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
                             placeholder="Yangi rol nomi"
@@ -680,8 +682,9 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
                     </div>
 
                     <div className="space-y-2">
-                      <Label>Tavsif</Label>
+                      <Label htmlFor="role-description">Tavsif</Label>
                       <Textarea
+                        id="role-description"
                         value={form.description}
                         onChange={(e) => setForm({ ...form, description: e.target.value })}
                         placeholder="Rol haqida qisqacha"
@@ -702,7 +705,8 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
                       {editingRoleLocked
                         ? null
                         : 'Har bir resurs bo‘yicha amallarni belgilang. O‘zgarishlar «Ruxsatlar bilan saqlash» bosilgandan keyin kuchga kiradi. '}
-                      Arizalarda “Ko‘rish” va “Tahrirlash” barcha arizalarga tegishli, shuning uchun “Barchasini…” amallari yo‘q.
+                      “Ko‘rish” o‘chirilsa, resursning qolgan amallari ham o‘chadi. “—” belgisi bu resursda bunday amal yo‘qligini
+                      bildiradi. Arizalarda “Ko‘rish” va “Tahrirlash” barcha arizalarga tegishli.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -727,15 +731,15 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
                               {actions.map((action) => (
                                 <TableCell key={action} className="text-center">
                                   <div className="flex justify-center">
-                                    {resource === 'applications' && action.endsWith('_all') ? (
-                                      <span aria-hidden="true" className="text-neutral-500 dark:text-neutral-400">—</span>
-                                    ) : (
+                                    {isRoleActionEnforced(resource, action) ? (
                                       <Checkbox
                                         aria-label={`${RESOURCE_LABELS[resource] || resource}: ${ACTION_LABELS[action] || action}`}
                                         checked={permissions[resource]?.[action] || false}
                                         onCheckedChange={() => togglePermission(resource, action)}
                                         disabled={editingRoleLocked}
                                       />
+                                    ) : (
+                                      <span aria-hidden="true" className="text-neutral-500 dark:text-neutral-400">—</span>
                                     )}
                                   </div>
                                 </TableCell>

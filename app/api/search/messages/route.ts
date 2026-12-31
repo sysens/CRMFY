@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import type { Prisma } from "@prisma/client"
 
 import { getAuth } from "@/lib/server/auth"
+import { escapeLikePattern } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import {
@@ -95,7 +96,7 @@ export async function GET(req: NextRequest) {
         workspaceId: auth.workspace.id,
         deletedAt: null,
         conversation: conversationWhere,
-        text: { contains: q, mode: "insensitive" },
+        text: { contains: escapeLikePattern(q), mode: "insensitive" },
       },
       select: messageSearchSelect,
       orderBy: {

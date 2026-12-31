@@ -78,6 +78,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null)
   const [isOnline, setIsOnline] = useState(false)
   const [connectionError, setConnectionError] = useState<string | null>(null)
+  const [connectBlockReason, setConnectBlockReason] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
@@ -109,6 +110,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
+      setConnectBlockReason(body.connectBlockReason ?? null)
       if (!body.account) {
         setAccount(null)
         setTelegramSession(null)
@@ -580,7 +582,11 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
             </div>
           )}
 
-          {!loading && !isConnected && step === "idle" && (
+          {!loading && !isConnected && step === "idle" && connectBlockReason && (
+            <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">{connectBlockReason}</p>
+          )}
+
+          {!loading && !isConnected && step === "idle" && !connectBlockReason && (
             <div className="flex gap-2 items-center">
               <Input
                 value={phone}

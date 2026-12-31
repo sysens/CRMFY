@@ -20,11 +20,14 @@ import { MemberPicker } from '@/components/ui/MemberPicker'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { TimedUndoAction } from '@/components/ui/shimmer-button'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { getAutomationEventDetails, getAutomationEventText, isAutomationEvent } from '@/components/deals/automation/automationTimeline'
 import { LeadDetailSidePanels } from '@/components/leads/LeadDetailSidePanels'
 import { RecordProfileModalShell } from '@/components/shared/record-profile-modal-shell'
+import { useAttemptClose } from '@/components/shared/use-attempt-close'
 import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { api } from '@/lib/client/api'
+import { pickChanged } from '@/lib/client/changed-fields'
 import { resolveErrorToastMessage } from '@/lib/client/error-handling'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
@@ -55,6 +58,8 @@ interface LeadDetailModalProps {
   onUpdated: () => void
   pipelineId?: string | null
   leadPipelines?: Pipeline[]
+  /** Serverdan "lid o'zgardi" xabari kelganda oshadi */
+  changeCount?: number
 }
 
 interface LeadNote {
@@ -195,7 +200,7 @@ const WEBFORM_SERVICE_KEYS = new Set(['turnstileToken', '_hp_', '_redirect'])
 /** Lidning ismi, emaili yoki telefoniga yozilishi mumkin bo'lgan forma kalitlari */
 const WEBFORM_LEAD_KEYS = new Set([
   'name', 'fullName', 'full_name', 'fio', 'ism', 'customerName', 'clientName', 'firstName', 'first_name',
-  'lastName', 'last_name', 'familya', 'email', 'e_mail', 'mail', 'phone', 'tel', 'telefon', 'mobile', 'whatsapp',
+  'lastName', 'last_name', 'familiya', 'familya', 'email', 'e_mail', 'mail', 'phone', 'tel', 'telefon', 'mobile', 'whatsapp',
 ])
 
 /** Forma javoblari; lidning o'zida ko'rinib turgan ism, email va telefon takrorlanmaydi. */
@@ -218,6 +223,28 @@ function buildWebformEntries(
   })
 }
 
+/** Ismi faqat `name`da turgan lidda ism va familiya maydonlari shundan to'ldiriladi */
+function withSplitName(lead: Lead): Lead {
+  if (lead.firstName?.trim() || lead.lastName?.trim() || !lead.name?.trim()) return lead
+  const [firstName, ...rest] = lead.name.trim().split(/\s+/)
+  return { ...lead, firstName, lastName: rest.join(' ') }
+}
+
+/** Robot izohi o'z matni bilan, qolgan robot hodisalari (SMS ketmadi, mas'ul o'zgardi...) bitim tarixidagi matn bilan */
+function buildRobotNote(event: { id: string; type: string; createdAt: string; payloadJson: Record<string, unknown> | null }): LeadNote {
+  const payload = event.payloadJson ?? {}
+  if (event.type === 'automation.comment_added' && typeof payload.comment === 'string') {
+    return { id: event.id, body: payload.comment, createdAt: event.createdAt, author: { name: 'Robot' } }
+  }
+  const details = getAutomationEventDetails(payload).map(({ label, value }) => `${label}: ${value}`)
+  return {
+    id: event.id,
+    body: [getAutomationEventText(event.type), ...details].join('. '),
+    createdAt: event.createdAt,
+    author: { name: 'Tizim' },
+  }
+}
+
 function createPendingId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 }
@@ -232,10 +259,12 @@ function buildTaskTitle(value: string): string {
   return trimmed.length > 80 ? `${trimmed.slice(0, 77)}...` : trimmed
 }
 
-export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPipelines }: LeadDetailModalProps) => {
+export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPipelines, changeCount = 0 }: LeadDetailModalProps) => {
   const { isEnabled } = useWorkspaceSettings()
   const isEducationEnabled = isEnabled('education')
   const [lead, setLead] = useState<Lead | null>(null)
+  /** Forma to'ldirilgan paytdagi lid: saqlashda faqat undan farq qiladigan maydonlar yuboriladi */
+  const [savedLead, setSavedLead] = useState<Lead | null>(null)
   /** Serverdagi joriy status — faqat o'zgargan bo'lsa PATCH'da yuboriladi */
   const [persistedStatus, setPersistedStatus] = useState<string | null>(null)
   const [selectedOwner, setSelectedOwner] = useState<{ id: string; name: string | null } | null>(null)
@@ -258,7 +287,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
   const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null)
   const mentionedRef = React.useRef<MentionedMember[]>([])
   const [pendingNotes, setPendingNotes] = useState<LeadNote[]>([])
-  const [robotComments, setRobotComments] = useState<LeadNote[]>([])
+  const [robotNotes, setRobotNotes] = useState<LeadNote[]>([])
   const [newTask, setNewTask] = useState('')
   const [taskDueAt, setTaskDueAt] = useState(getDefaultTaskDueAt)
   const [taskOwner, setTaskOwner] = useState<{ id: string; name: string | null } | null>(null)
@@ -267,6 +296,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, CustomFieldFormValue>>({})
   const [serviceTypes, setServiceTypes] = useState<ServiceTypeOption[]>([])
   const [serviceTypeId, setServiceTypeId] = useState('')
+  /** Yo'nalishsiz lidga "general" o'zi qo'yiladi, bu foydalanuvchining tahriri emas */
+  const [isServiceTypePicked, setIsServiceTypePicked] = useState(false)
   const [universities, setUniversities] = useState<UniversityOption[]>([])
   const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityDetails | null>(null)
   const [universityId, setUniversityId] = useState('')
@@ -313,9 +344,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
   const sidePanelNotes = React.useMemo(
     () => [
       ...pendingNotes,
-      ...[...(lead?.notes ?? []), ...robotComments].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
+      ...[...(lead?.notes ?? []), ...robotNotes].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)),
     ],
-    [lead?.notes, pendingNotes, robotComments]
+    [lead?.notes, pendingNotes, robotNotes]
   )
   const sidePanelTasks = React.useMemo(
     () => [...pendingTasks, ...(lead?.tasks ?? [])],
@@ -345,23 +376,13 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     : ''
 
   const applyLeadSnapshot = React.useCallback((leadData: Lead) => {
-    const trimmedFirstName = leadData.firstName?.trim() || ''
-    const trimmedLastName = leadData.lastName?.trim() || ''
-
-    if (!trimmedFirstName && !trimmedLastName && leadData.name?.trim()) {
-      const [derivedFirstName, ...rest] = leadData.name.trim().split(/\s+/)
-      leadData = {
-        ...leadData,
-        firstName: derivedFirstName || '',
-        lastName: rest.join(' ') || '',
-      }
-    }
-
-    setLead(leadData)
+    setSavedLead(leadData)
+    setLead(withSplitName(leadData))
     setPersistedStatus(leadData.status)
     setSelectedOwner(leadData.owner ? { id: leadData.owner.id, name: leadData.owner.name || leadData.owner.email } : null)
     setCustomFieldValues(parseCustomFieldFormValues(leadData.customFields))
     setServiceTypeId(leadData.serviceTypeId || '')
+    setIsServiceTypePicked(false)
     setUniversityId(leadData.universityId || '')
     setFacultyId(leadData.facultyId || '')
     setProgramId(leadData.programId || '')
@@ -384,23 +405,14 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
           const leadData = (data?.lead ?? data) as Lead
           applyLeadSnapshot(leadData)
 
-          // Webform submission payload'ni va robot izohlarini timeline event'lardan yuklaymiz
+          // Webform submission payload'ni va robot yozuvlarini timeline event'lardan yuklaymiz
           try {
             const tlRes = await fetch(`/api/leads/${leadId}/timeline?limit=200`)
             if (tlRes.ok) {
               const tlData = await tlRes.json()
               const events: Array<{ id: string; type: string; createdAt: string; payloadJson: Record<string, unknown> }> =
                 tlData.events ?? tlData ?? []
-              setRobotComments(
-                events
-                  .filter((e) => e.type === 'automation.comment_added' && typeof e.payloadJson?.comment === 'string')
-                  .map((e) => ({
-                    id: e.id,
-                    body: String(e.payloadJson.comment),
-                    createdAt: e.createdAt,
-                    author: { name: 'Robot' },
-                  }))
-              )
+              setRobotNotes(events.filter((e) => isAutomationEvent(e.type)).map(buildRobotNote))
               const webformEvent = events.find(
                 (e) => e.type === 'webform_webhook_submission' || e.type === 'webform_submission'
               )
@@ -498,10 +510,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
           return
         }
         const general = types.find((serviceType) => serviceType.key === 'general')
-        setServiceTypeId((current) => {
-          if (current && types.some((serviceType) => serviceType.id === current)) return current
-          return general?.id || types[0].id
-        })
+        // Lidda saqlangan yo'nalish ro'yxatda bo'lmasa ham (moduli o'chirilgan) almashmaydi
+        setServiceTypeId((current) => current || general?.id || types[0].id)
       })
       .catch(() => setServiceTypes([]))
   }, [fetchLead, fetchPermissions, fetchPipelines, leadId])
@@ -568,6 +578,77 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     : undefined
   if (selectedProgram?.degree && !programDegree) setProgramDegree(selectedProgram.degree)
 
+  const getChangedFields = (): Record<string, unknown> => {
+    if (!lead || !savedLead) return {}
+
+    const names = { firstName: lead.firstName || null, lastName: lead.lastName || null }
+    const changedNames = pickChanged({ ...withSplitName(savedLead) }, names)
+    const isServiceTypeChanged = isServiceTypePicked && serviceTypeId !== savedLead.serviceTypeId
+    const education = {
+      universityId: isUniversityServiceType ? universityId || null : null,
+      facultyId: isUniversityServiceType ? facultyId || null : null,
+      programId: isUniversityServiceType ? programId || null : null,
+    }
+    // "education" moduli o'chiq yoki yo'nalish hali aniqlanmagan (ro'yxat yuklanmagan) bo'lsa
+    // ta'lim maydonlarini yubormaymiz (mavjud qiymatlar o'chmaydi).
+    const isEducationChanged =
+      isEducationEnabled &&
+      Boolean(selectedServiceType) &&
+      (isUniversityServiceType || isServiceTypeChanged) &&
+      Object.keys(pickChanged({ ...savedLead }, education)).length > 0
+    // Boshqa yo'nalish maydonlari yuborilsa server butun so'rovni rad etadi
+    const customFields = buildCustomFieldPayload(
+      pickChanged(parseCustomFieldFormValues(savedLead.customFields), customFieldValues) as typeof customFieldValues,
+      []
+    ).filter(({ fieldId }) => customFieldDefinitions.some((definition) => definition.id === fieldId))
+
+    // Email bu oynada tahrirlanmaydi — yuborilsa, formadan kelgan yaroqsiz email butun saqlashni to'xtatardi.
+    return {
+      // Ism faqat `name`da turgan bo'lsa, bittasi yuborilganda server ikkinchisini bilmaydi
+      ...(Object.keys(changedNames).length > 0 && !savedLead.firstName && !savedLead.lastName ? names : changedNames),
+      ...pickChanged({ phone: savedLead.phone }, { phone: lead.phone || '' }),
+      // Status faqat o'zgargan bo'lsa yuboriladi (server CONVERTED'ga PATCH'ni rad etadi).
+      ...(currentStageId !== persistedStageId ? { status: lead.status } : {}),
+      ...(selectedOwner && selectedOwner.id !== lead.owner?.id ? { ownerId: selectedOwner.id } : {}),
+      ...(isServiceTypeChanged ? { serviceTypeId } : {}),
+      ...(isEducationChanged ? education : {}),
+      ...(customFields.length > 0 ? { customFields } : {}),
+    }
+  }
+  const hasChangedFields = Object.keys(getChangedFields()).length > 0
+
+  const keepEditsRef = React.useRef(false)
+  useEffect(() => {
+    keepEditsRef.current = hasChangedFields || isSaving
+  })
+
+  const seenChangeCountRef = React.useRef(changeCount)
+  useEffect(() => {
+    if (changeCount === seenChangeCountRef.current) return
+    seenChangeCountRef.current = changeCount
+
+    let cancelled = false
+    void fetch(`/api/leads/${leadId}`)
+      .then(async (res) => {
+        if (!res.ok) return
+        const data = await res.json()
+        if (cancelled) return
+        const fresh = (data?.lead ?? data) as Lead
+        // Saqlanmagan tahrir bor: maydonlarga tegmaymiz, faqat eslatma va vazifalar yangilanadi
+        if (keepEditsRef.current) {
+          setLead((current) => (current ? { ...current, notes: fresh.notes, tasks: fresh.tasks } : current))
+        } else {
+          applyLeadSnapshot(fresh)
+        }
+      })
+      .catch(() => {
+        // Jim yangilash: tarmoq uzilsa ochiq oyna avvalgi holatida ishlayveradi
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [applyLeadSnapshot, changeCount, leadId])
+
   const handleSaveLead = async (options?: { silent?: boolean }) => {
     if (!lead) return null
 
@@ -581,32 +662,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     try {
       const updated = await api.request<Lead>(`/api/leads/${leadId}`, {
         method: 'PATCH',
-        body: JSON.stringify({
-          title: lead.title || '',
-          firstName: lead.firstName || null,
-          lastName: lead.lastName || null,
-          name: [lead.firstName?.trim(), lead.lastName?.trim()].filter(Boolean).join(' ') || lead.name || '',
-          phone: lead.phone || '',
-          // Email bu oynada tahrirlanmaydi — yuborilsa, formadan kelgan yaroqsiz email butun saqlashni to'xtatardi.
-          // Status faqat o'zgargan bo'lsa yuboriladi (server CONVERTED'ga PATCH'ni rad etadi).
-          ...(currentStageId !== persistedStageId ? { status: lead.status } : {}),
-          ...(selectedOwner && selectedOwner.id !== lead.owner?.id ? { ownerId: selectedOwner.id } : {}),
-          pipelineId: leadPipelineId || null,
-          serviceTypeId: serviceTypeId || null,
-          // "education" moduli o'chiq yoki yo'nalish hali aniqlanmagan (ro'yxat yuklanmagan) bo'lsa
-          // ta'lim maydonlarini yubormaymiz (mavjud qiymatlar o'chmaydi).
-          ...(isEducationEnabled && selectedServiceType
-            ? {
-                universityId: isUniversityServiceType ? universityId || null : null,
-                facultyId: isUniversityServiceType ? facultyId || null : null,
-                programId: isUniversityServiceType ? programId || null : null,
-              }
-            : {}),
-          // Boshqa yo'nalish maydonlari yuborilsa server butun so'rovni rad etadi
-          customFields: buildCustomFieldPayload(customFieldValues, customFieldDefinitions).filter(({ fieldId }) =>
-            customFieldDefinitions.some((definition) => definition.id === fieldId)
-          ),
-        }),
+        body: JSON.stringify({ ...getChangedFields(), pipelineId: leadPipelineId || null }),
       })
       applyLeadSnapshot(updated)
       onUpdated()
@@ -682,10 +738,12 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
         current
           ? {
               ...current,
-              notes: [response.note, ...(current.notes ?? [])],
+              // Jonli yangilanish shu eslatmani javobdan oldin olib kelgan bo'lishi mumkin
+              notes: [response.note, ...(current.notes ?? []).filter((note) => note.id !== response.note.id)],
             }
           : current
       )
+      onUpdated()
       toast.success('Eslatma qoʻshildi')
     } catch (error) {
       setPendingNotes((current) =>
@@ -810,13 +868,14 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     }
   }
 
-  const handleClose = () => {
+  const hasUnsentText = Boolean(newNote.trim() || newTask.trim())
+  const attemptClose = useAttemptClose(hasChangedFields || hasUnsentText, () => {
     // Oyna yopilsa ortga sanash ham to'xtaydi — foydalanuvchi lid o'chdi deb o'ylamasin
     if (isDeletePendingRef.current) {
       toast.info("Lid o'chirilmadi: oyna ortga sanash tugamasdan yopildi")
     }
     onClose()
-  }
+  })
 
   if (isLoading) {
     return (
@@ -845,7 +904,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
   const ContactIcon = leadEmail ? Mail : leadPhone && !usernameValue ? Phone : UserRound
 
   return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && handleClose()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
         className="left-4 top-4 flex h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-transparent p-0 shadow-none backdrop-blur-none sm:max-w-none dark:border-0 dark:bg-transparent dark:shadow-none"
@@ -856,15 +915,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
         </DialogDescription>
         <RecordProfileModalShell<LeadDetailTab>
           activeTab={activeTab}
-          actions={canConvertLead ? [
-            {
-              disabled: isSaving || isConverting || !selectedPipelineId || !selectedStageId || persistedStatus === 'CONVERTED',
-              icon: <Zap aria-hidden="true" />,
-              label: "Bitimga o'tkazish",
-              onClick: () => void handleConvert(),
-              tone: 'primary',
-            },
-          ] : []}
           avatarFallback={avatarFallback}
           chips={profileChips}
           metaItems={[
@@ -881,7 +931,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
               label: ownerLabel || "Mas'ul belgilanmagan",
             },
           ]}
-          onClose={handleClose}
+          onClose={() => void attemptClose()}
           onTabChange={() => undefined}
           showTabs={false}
           sidePanels={
@@ -912,7 +962,6 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
             { value: 'info', label: 'Profil', icon: <UserRound aria-hidden="true" /> },
           ]}
           title={leadTitle}
-          verified={lead?.status === 'CONVERTED'}
           footer={
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -934,7 +983,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={handleClose}
+                  onClick={() => void attemptClose()}
                   disabled={isSaving || isConverting}
                   className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
                 >
@@ -980,6 +1029,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     <label htmlFor="lead-first-name" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Ism</label>
                     <Input
                       id="lead-first-name"
+                      readOnly={!canEditLead}
                       value={lead?.firstName || ''}
                       onChange={(e) => lead && setLead({...lead, firstName: e.target.value})}
                       placeholder={lead?.contact?.name ? `Mijozda: ${lead.contact.name}` : undefined}
@@ -987,9 +1037,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     />
                   </div>
                   <div className="space-y-1">
-                    <label htmlFor="lead-last-name" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familya</label>
+                    <label htmlFor="lead-last-name" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familiya</label>
                     <Input
                       id="lead-last-name"
+                      readOnly={!canEditLead}
                       value={lead?.lastName || ''} 
                       onChange={(e) => lead && setLead({...lead, lastName: e.target.value})}
                       className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
@@ -1001,6 +1052,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     <label htmlFor="lead-phone" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Telefon</label>
                     <Input
                       id="lead-phone"
+                      readOnly={!canEditLead}
                       value={lead?.phone || ''}
                       onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
                       placeholder={lead?.contact?.phone ? `Mijozda: ${lead.contact.phone}` : undefined}
@@ -1031,6 +1083,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     <Select
                       value={currentStageId}
                       onValueChange={(val) => lead && setLead({ ...lead, status: val })}
+                      disabled={!canEditLead}
                     >
                       <SelectTrigger id="lead-status" className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
                         <SelectValue />
@@ -1051,8 +1104,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     <label htmlFor="lead-service-type" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
                     <Select
                       value={serviceTypeId || undefined}
+                      disabled={!canEditLead}
                       onValueChange={(value) => {
                         setServiceTypeId(value)
+                        setIsServiceTypePicked(true)
                         setUniversityId('')
                         setFacultyId('')
                         setProgramDegree('')
@@ -1063,7 +1118,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         <SelectValue placeholder="Yo'nalishni tanlang" />
                       </SelectTrigger>
                       <SelectContent>
-                        {serviceTypes.map((serviceType) => (
+                        {withSavedOption<ServiceTypeOption>(serviceTypes, lead?.serviceType).map((serviceType) => (
                           <SelectItem key={serviceType.id} value={serviceType.id}>
                             {serviceType.name}
                           </SelectItem>
@@ -1083,7 +1138,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                   </div>
                 </div>
 
-                {permissions.leads?.edit_all ? (
+                {canEditLead && permissions.leads?.edit_all ? (
                   <div className="space-y-1">
                     <label htmlFor="lead-owner" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas&apos;ul xodim</label>
                     {/* Mas'ulni olib tashlab bo'lmaydi: tozalansa avvalgi mas'ul qaytadi */}
@@ -1103,6 +1158,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                       <label htmlFor="lead-university" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
                       <Select
                         value={universityId || undefined}
+                        disabled={!canEditLead}
                         onValueChange={(value) => {
                           setUniversityId(value)
                           setFacultyId('')
@@ -1130,7 +1186,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                           setFacultyId(value)
                           setProgramId('')
                         }}
-                        disabled={!universityId}
+                        disabled={!canEditLead || !universityId}
                       >
                         <SelectTrigger id="lead-faculty" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Fakultet" />
@@ -1152,7 +1208,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                           setProgramDegree(value)
                           setProgramId('')
                         }}
-                        disabled={!universityId}
+                        disabled={!canEditLead || !universityId}
                       >
                         <SelectTrigger id="lead-degree" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Daraja" />
@@ -1173,7 +1229,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         onValueChange={(value) => {
                           setProgramId(value)
                         }}
-                        disabled={!universityId || programsByDegree.length === 0}
+                        disabled={!canEditLead || !universityId || programsByDegree.length === 0}
                       >
                         <SelectTrigger id="lead-program" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
                           <SelectValue placeholder="Dastur" />
@@ -1209,7 +1265,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                       id={`lead-field-${field.id}`}
                       field={field}
                       value={customFieldValues[field.id]}
-                      disabled={isSaving}
+                      disabled={isSaving || !canEditLead}
                       onChange={(value) =>
                         setCustomFieldValues((prev) => ({
                           ...prev,

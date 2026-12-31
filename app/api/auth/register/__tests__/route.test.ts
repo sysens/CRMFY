@@ -240,7 +240,7 @@ describe('Register API', () => {
 
       expect(result.status).toBe(400)
       const data = await result.json()
-      expect(data.error).toBe("Kiritilgan ma'lumotlar noto'g'ri")
+      expect(data.error).toBe("Ism 120 ta belgidan oshmasin")
       expect(data.issues).toBeDefined()
     })
   })
@@ -698,7 +698,17 @@ describe('Register API', () => {
       mockCreateAuditLog.mockResolvedValue(undefined)
     })
 
-    it('names the workspace when only spaces were typed and explains a failed auto login', async () => {
+    it.each([
+      [{ name: '   ' }, 'Ismingizni kiriting'],
+      [{ workspaceName: '   ' }, 'Kompaniya nomini kiriting'],
+    ])('asks for the field that holds only spaces: %o', async (fields, message) => {
+      const result = await POST(createMockRequest({ email: 'blank@example.com', password: 'password123', ...fields }))
+
+      expect(result.status).toBe(400)
+      expect((await result.json()).error).toBe(message)
+    })
+
+    it('names the workspace when no name was sent and explains a failed auto login', async () => {
       const createWorkspace = vi.fn().mockResolvedValue({ id: 'workspace-123', name: 'My Workspace' })
       mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
@@ -710,7 +720,7 @@ describe('Register API', () => {
       mockCreateSession.mockRejectedValue(new Error('Redis down'))
 
       const result = await POST(
-        createMockRequest({ email: 'blank@example.com', password: 'password123', workspaceName: '   ' })
+        createMockRequest({ email: 'blank@example.com', password: 'password123' })
       )
 
       expect(createWorkspace.mock.calls[0][0].data.name).toBe('My Workspace')

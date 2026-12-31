@@ -4,9 +4,19 @@ import React, { useRef, useLayoutEffect } from 'react';
 import { Loader2, MessageCircle } from 'lucide-react';
 import type { Message } from '@/lib/types/inbox';
 import { Button } from '@/components/ui/button';
-import { MessageBubble } from './MessageBubble';
+import { formatUzDate } from '@/lib/shared/uz-date';
+import { MessageBubble, parseMessageDate } from './MessageBubble';
 
 const NEAR_BOTTOM_PX = 120;
+
+/** "Bugun", "Kecha", "22-dekabr", boshqa yilda "22-dekabr, 2025" — xabar vaqti kabi lokal vaqtda */
+function getDayLabel(date: Date): string {
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return 'Bugun';
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return 'Kecha';
+  return formatUzDate(date, { month: 'long', year: date.getFullYear() !== now.getFullYear() });
+}
 
 interface MessageListProps {
   messages: Message[];
@@ -32,7 +42,8 @@ export function MessageList({
   onEdit,
 }: MessageListProps) {
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const previousStateRef = useRef<{ lastId: string | null; scrollHeight: number }>({
+  const previousStateRef = useRef<{ firstId: string | null; lastId: string | null; scrollHeight: number }>({
+    firstId: null,
     lastId: null,
     scrollHeight: 0,
   });
@@ -40,6 +51,7 @@ export function MessageList({
   useLayoutEffect(() => {
     const scroller = messagesEndRef.current?.closest('[data-message-scroll]');
     const previous = previousStateRef.current;
+    const firstMessage = loading ? undefined : messages[0];
     const lastMessage = loading ? undefined : messages[messages.length - 1];
 
     if (lastMessage && lastMessage.id !== previous.lastId) {
@@ -51,13 +63,18 @@ export function MessageList({
       if (!isSameChat || lastMessage.direction === 'out' || wasNearBottom) {
         messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
       }
+    } else if (scroller && firstMessage && firstMessage.id !== previous.firstId) {
+      // Eski xabarlar tepaga qo'shildi: xodim o'qib turgan xabar joyida qolsin
+      scroller.scrollTop += scroller.scrollHeight - previous.scrollHeight;
     }
 
     previousStateRef.current = {
+      firstId: firstMessage?.id ?? null,
       lastId: lastMessage?.id ?? null,
       scrollHeight: scroller?.scrollHeight ?? 0,
     };
-  }, [loading, messages]);
+    // loadingOlderMessages: balandlik tugma bosilgan paytda qayta o'lchanadi
+  }, [loading, loadingOlderMessages, messages]);
 
   const groupedMessages = React.useMemo(() => {
     const result: (Message & { items?: Message[] })[] = [];
@@ -127,9 +144,24 @@ export function MessageList({
           </Button>
         </div>
       ) : null}
-      {groupedMessages.map((msg) => (
-        <MessageBubble key={msg.id} message={msg} onResend={onResend} onEdit={onEdit} />
-      ))}
+      {groupedMessages.map((msg, index) => {
+        const date = parseMessageDate(msg.createdAt);
+        const previous = groupedMessages[index - 1];
+        const startsDay =
+          !previous || parseMessageDate(previous.createdAt).toDateString() !== date.toDateString();
+        return (
+          <React.Fragment key={msg.id}>
+            {startsDay ? (
+              <div className="my-2 flex justify-center">
+                <span className="rounded-full bg-neutral-50/90 px-3 py-1 text-xs font-medium text-neutral-600 shadow-sm dark:bg-neutral-950/90 dark:text-neutral-300">
+                  {getDayLabel(date)}
+                </span>
+              </div>
+            ) : null}
+            <MessageBubble message={msg} onResend={onResend} onEdit={onEdit} />
+          </React.Fragment>
+        );
+      })}
       <div ref={messagesEndRef} className="h-4" />
     </div>
   );

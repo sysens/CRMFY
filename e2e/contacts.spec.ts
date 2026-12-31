@@ -44,9 +44,9 @@ test.describe('Contacts Authenticated Flow', () => {
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
-    await expect(dialog.getByText('Yangi kontakt')).toBeVisible()
+    await expect(dialog.getByText('Yangi mijoz')).toBeVisible()
     await expect(dialog.getByLabel('Ism', { exact: true })).toBeVisible()
-    await expect(dialog.getByLabel('Familya', { exact: true })).toBeVisible()
+    await expect(dialog.getByLabel('Familiya', { exact: true })).toBeVisible()
     await expect(dialog.getByLabel('Telefon', { exact: true })).toBeVisible()
   })
 
@@ -62,7 +62,7 @@ test.describe('Contacts Authenticated Flow', () => {
     const dialog = page.getByRole('dialog')
 
     await dialog.getByLabel('Ism', { exact: true }).fill(firstName)
-    await dialog.getByLabel('Familya', { exact: true }).fill(lastName)
+    await dialog.getByLabel('Familiya', { exact: true }).fill(lastName)
     await dialog.getByLabel('Elektron pochta', { exact: true }).fill(email)
     await dialog.getByLabel('Telefon', { exact: true }).fill(`+99890${uniqueSuffix.slice(-7)}`)
 
@@ -98,7 +98,7 @@ test.describe('Contacts Authenticated Flow', () => {
     const dialog = page.getByRole('dialog')
 
     await dialog.getByLabel('Ism', { exact: true }).fill(firstName)
-    await dialog.getByLabel('Familya', { exact: true }).fill(lastName)
+    await dialog.getByLabel('Familiya', { exact: true }).fill(lastName)
     const createResponsePromise = page.waitForResponse((response) => {
       return response.url().includes('/api/contacts') && response.request().method() === 'POST'
     })
@@ -114,7 +114,7 @@ test.describe('Contacts Authenticated Flow', () => {
     await row.getByText('Faol', { exact: true }).click()
     const detailDialog = page.getByRole('dialog', { name: fullName })
     await expect(detailDialog).toBeVisible()
-    await expect(detailDialog.getByText('Kontakt ma\'lumotlari')).toBeVisible()
+    await expect(detailDialog.getByText('Mijoz ma\'lumotlari')).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(detailDialog).not.toBeVisible()
 

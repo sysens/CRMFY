@@ -112,6 +112,45 @@ describe("CreateDealModal", () => {
     ])
   })
 
+  it("vergulli kasrni to'g'ri summaga aylantiradi", async () => {
+    mocks.create.mockResolvedValue({ deal: { id: "d-1" } })
+    renderModal()
+    const [title] = screen.getAllByRole("textbox")
+    fireEvent.change(title, { target: { value: "Yangi bitim" } })
+    const value = screen.getByRole<HTMLInputElement>("textbox", { name: /qiymat/i })
+    expect(value.inputMode).toBe("decimal")
+    fireEvent.change(value, { target: { value: "1000,50" } })
+    fireEvent.submit(title.closest("form") as HTMLFormElement)
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce())
+    expect(mocks.create.mock.calls[0][0].valueCents).toBe(100050)
+  })
+
+  it("tanlangan mijozni bog'laydi, bazada yo'q ismdan esa yangi mijoz yaratadi", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ contacts: [{ id: "c-1", name: "Olim Karimov" }] })))
+    mocks.create.mockResolvedValue({ deal: { id: "d-1" } })
+    renderModal()
+    const [title] = screen.getAllByRole("textbox")
+    fireEvent.change(title, { target: { value: "Yangi bitim" } })
+    const contact = screen.getByLabelText<HTMLInputElement>(/mijoz/i)
+    const submit = () => fireEvent.submit(title.closest("form") as HTMLFormElement)
+
+    fireEvent.focus(contact)
+    fireEvent.change(contact, { target: { value: " Olim " } })
+    expect(screen.getByText(/Yangi mijoz yaratiladi/)).toBeTruthy()
+    submit()
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce())
+    expect(mocks.create.mock.calls[0][0]).toMatchObject({ contactName: "Olim" })
+    expect(mocks.create.mock.calls[0][0].contactId).toBeUndefined()
+
+    fireEvent.click(await screen.findByRole("button", { name: "Olim Karimov" }))
+    expect(screen.getByText("Bazadagi mijoz tanlandi.")).toBeTruthy()
+    submit()
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2))
+    expect(mocks.create.mock.calls[1][0]).toMatchObject({ contactId: "c-1" })
+    expect(mocks.create.mock.calls[1][0].contactName).toBeUndefined()
+    vi.unstubAllGlobals()
+  })
+
   it("faqat bo'sh joydan iborat nomni rad etadi", async () => {
     renderModal()
     const [title] = screen.getAllByRole("textbox")

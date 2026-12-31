@@ -17,6 +17,7 @@ export interface ConversationsSidebarProps {
   loadingMoreConversations: boolean
   selectedId: string | null
   loading: boolean
+  failed?: boolean
   searchQuery: string
   unreadOnly: boolean
   showArchived: boolean
@@ -49,6 +50,7 @@ export function ConversationsSidebar({
   loadingMoreConversations,
   selectedId,
   loading,
+  failed,
   searchQuery,
   unreadOnly,
   showArchived,
@@ -112,6 +114,13 @@ export function ConversationsSidebar({
           <div className="space-y-1 px-2 py-2 pb-4">
             {loading && conversations.length === 0 ? (
               <ConversationListSkeleton />
+            ) : failed ? (
+              <div role="alert" className="flex h-48 flex-col items-center justify-center gap-3 text-sm text-neutral-500 dark:text-neutral-400">
+                <span>Chatlarni yuklab bo&apos;lmadi</span>
+                <Button variant="outline" size="sm" onClick={onRefresh}>
+                  Qayta urinish
+                </Button>
+              </div>
             ) : conversations.length === 0 ? (
               <EmptyConversations />
             ) : (

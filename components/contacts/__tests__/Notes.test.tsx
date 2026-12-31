@@ -48,6 +48,18 @@ it("shows a chosen employee by name and saves the mention with the id", async ()
   expect(JSON.parse(fetchWithCsrf.mock.calls[0]![1].body)).toEqual({ body: "@[Vali Karimov](u-1)" })
 })
 
+it("reports a saved note so the caller can refresh its counters", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ notes: [] })))
+  fetchWithCsrf.mockResolvedValue(Response.json({ note: { id: "n-1", body: "Muhim gap", createdAt: "2026-01-01T00:00:00.000Z", author: { name: "Vali", email: null } } }))
+  const onAdded = vi.fn()
+  render(<Notes entityType="deal" entityId="d1" onAdded={onAdded} />)
+  await screen.findByText("Hali eslatmalar yo'q")
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Eslatma matni" }), { target: { value: "Muhim gap" } })
+  fireEvent.click(screen.getByRole("button", { name: "Eslatmani saqlash" }))
+  await waitFor(() => expect(onAdded).toHaveBeenCalledOnce())
+})
+
 it("hides the note form from users who may only view the record", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ notes: [] })))
   render(<Notes entityType="contact" entityId="c1" canAdd={false} />)

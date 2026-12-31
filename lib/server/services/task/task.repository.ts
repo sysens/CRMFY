@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/server/db"
+import { logger } from "@/lib/server/logger"
 import {
   TaskAssignmentNotificationInput,
   TaskCreateMutationData,
@@ -174,6 +175,26 @@ export async function silencePastReminders(ids: string[], workspaceId: string) {
     where: { id: { in: ids }, workspaceId, reminderAt: { lte: new Date() } },
     data: { reminderSent: true },
   })
+}
+
+/**
+ * Bajarilgan yoki o'chirilgan vazifaning eslatmasi qo'ng'iroqchada o'qilmagan bo'lib qolmasin.
+ * Vazifa allaqachon saqlangan: bu yerdagi xato amalni bekor qilmaydi.
+ */
+export async function markRemindersRead(ids: string[], workspaceId: string) {
+  try {
+    await prisma.notification.updateMany({
+      where: {
+        workspaceId,
+        type: "task_reminder",
+        isRead: false,
+        link: { in: ids.map((id) => `/tasks?id=${id}`) },
+      },
+      data: { isRead: true },
+    })
+  } catch (err) {
+    logger.warn({ err, workspaceId }, "[tasks] Failed to mark task reminders as read")
+  }
 }
 
 export async function deleteTask(id: string, workspaceId: string) {

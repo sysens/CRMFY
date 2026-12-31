@@ -22,7 +22,7 @@ export const GET = withAuth<RouteParams>(
     })
 
     if (!contact) {
-      return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
+      return NextResponse.json({ error: "Mijoz topilmadi" }, { status: 404 })
     }
 
     if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
@@ -32,7 +32,7 @@ export const GET = withAuth<RouteParams>(
     const access = await resolveCustomerProfileAccess(auth, auth.workspace.id)
     const profile = await getCustomerProfileForContact(auth.workspace.id, params.id, access)
     if (!profile) {
-      return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
+      return NextResponse.json({ error: "Mijoz topilmadi" }, { status: 404 })
     }
 
     return NextResponse.json({ profile })

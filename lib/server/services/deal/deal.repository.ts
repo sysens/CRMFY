@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client"
 import type { InputJsonValue } from "@prisma/client/runtime/client"
 import type { CustomFieldEntityType as CustomFieldEntityTypeValue } from "@/lib/shared/prisma-enums"
-import { phoneSearchDigits } from "@/lib/server/contact-search"
+import { escapeLikePattern, phoneSearchDigits } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { buildDealBranchWhere } from "@/lib/server/services/analytics/deal-outcome"
@@ -146,13 +146,14 @@ export function buildDealBoardWhere(filters: DealKanbanFilters): Prisma.DealWher
   if (branchId) and.push(buildDealBranchWhere(workspaceId, branchId))
 
   if (search) {
+    const text = { contains: escapeLikePattern(search), mode: INSENSITIVE_MODE }
     and.push({
       OR: [
-        { title: { contains: search, mode: INSENSITIVE_MODE } },
-        { contact: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
-        { contact: { is: { email: { contains: search, mode: INSENSITIVE_MODE } } } },
-        { contact: { is: { phone: { contains: phoneSearchDigits(search) ?? search } } } },
-        { owner: { is: { name: { contains: search, mode: INSENSITIVE_MODE } } } },
+        { title: text },
+        { contact: { is: { name: text } } },
+        { contact: { is: { email: text } } },
+        { contact: { is: { phone: { contains: phoneSearchDigits(search) ?? text.contains } } } },
+        { owner: { is: { name: text } } },
       ],
     })
   }
@@ -193,8 +194,8 @@ export async function findDeals(filters: DealFilters) {
     ...(leadSourceId && { leadSourceId }),
     ...(q && {
       OR: [
-        { title: { contains: q, mode: INSENSITIVE_MODE } },
-        { contact: { is: { name: { contains: q, mode: INSENSITIVE_MODE } } } },
+        { title: { contains: escapeLikePattern(q), mode: INSENSITIVE_MODE } },
+        { contact: { is: { name: { contains: escapeLikePattern(q), mode: INSENSITIVE_MODE } } } },
       ],
     }),
   }
@@ -374,7 +375,7 @@ export async function findKanbanStageDeals(params: {
       _count: {
         select: {
           crmDocuments: true,
-          internalMessages: { where: { mentions: { isEmpty: false } } },
+          notes: { where: { deletedAt: null } },
         },
       },
     },

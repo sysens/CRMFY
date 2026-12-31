@@ -380,7 +380,7 @@ export class DealService {
           totalTaskCount: stats.total,
           completedTaskCount: stats.completed,
           overdueTaskCount: stats.overdue,
-          mentionCount: counts.internalMessages,
+          mentionCount: counts.notes,
           crmDocumentsCount: counts.crmDocuments,
         }
       })

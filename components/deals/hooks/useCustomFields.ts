@@ -37,7 +37,7 @@ interface UseCustomFieldsProps {
 interface UseCustomFieldsReturn {
   customFieldValues: Record<string, EditableCustomFieldValue>
   savingFields: Set<string>
-  changeCustomFieldValue: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue, isInvalid?: boolean) => void
+  changeCustomFieldValue: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => void
   /** Maydonning oxirgi o'zgarishini saqlaydi; o'zgarish bo'lmasa hech narsa yubormaydi */
   saveCustomFieldValue: (fieldId: string) => void
 }
@@ -149,10 +149,8 @@ export function useCustomFields({
   }, [deal])
 
   const changeCustomFieldValue = useCallback(
-    (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue, isInvalid = false) => {
-      // Raqam bo'lmagan matn ("5000-6000") "" bo'lib keladi: oyna yopilganda u saqlangan raqamni o'chirmasin
-      if (isInvalid) editsRef.current.delete(fieldId)
-      else editsRef.current.set(fieldId, { fieldType, value })
+    (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => {
+      editsRef.current.set(fieldId, { fieldType, value })
       setUnsavedValues(prev => ({ ...prev, [fieldId]: value }))
       setCustomFieldValues(prev => ({ ...prev, [fieldId]: value }))
     },

@@ -30,6 +30,8 @@ describe("POST /api/salary/penalty-rules", () => {
     [{ amountCents: -100 }, "Shtraf summasi manfiy bo'lishi mumkin emas"],
     [{ thresholdMinutes: -3 }, "Daqiqa manfiy bo'lishi mumkin emas"],
     [{ thresholdMinutes: 3_000_000_000 }, "Daqiqa 1440 dan oshmasin"],
+    [{ amountCents: null }, "Shtraf summasini kiriting"],
+    [{ thresholdMinutes: null }, "Kechikish chegarasini daqiqada kiriting yoki \"Yoqilgan\" belgisini o'chiring"],
   ])("tells the user what is wrong with %o", async (patch, message) => {
     const res = await post(patch)
 
@@ -38,10 +40,10 @@ describe("POST /api/salary/penalty-rules", () => {
     expect(mocks.upsertPenaltyRule).not.toHaveBeenCalled()
   })
 
-  it("saves a rule without a threshold", async () => {
+  it.each([{ code: "ABSENT" }, { code: "EARLY_LEAVE" }, { enabled: false }])("saves %o without a threshold", async (patch) => {
     mocks.upsertPenaltyRule.mockResolvedValue(rule)
 
-    expect((await post({ thresholdMinutes: null })).status).toBe(200)
+    expect((await post({ ...patch, thresholdMinutes: null })).status).toBe(200)
     expect(mocks.upsertPenaltyRule).toHaveBeenCalledWith(expect.objectContaining({ workspaceId: "ws-1", thresholdMinutes: null }))
   })
 })

@@ -37,6 +37,8 @@ function Slider({
         <SliderPrimitive.Thumb
           key={index}
           data-slot="slider-thumb"
+          // Berilmasa Radix ikki tutqichni inglizcha "Minimum" va "Maximum" deb nomlaydi
+          aria-label={values.length === 2 ? ["Eng kam", "Eng ko'p"][index] : undefined}
           className="border-primary bg-neutral-50 dark:bg-neutral-950 ring-ring/50 block size-4 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:outline-none focus-visible:ring-4 disabled:pointer-events-none disabled:opacity-50"
         />
       ))}

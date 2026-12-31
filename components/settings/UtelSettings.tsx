@@ -69,7 +69,6 @@ export function UtelSettings() {
   const [configuringWebhook, setConfiguringWebhook] = useState(false)
   const [syncingHistory, setSyncingHistory] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
 
   const [subdomain, setSubdomain] = useState("")
   const [email, setEmail] = useState("")
@@ -86,44 +85,29 @@ export function UtelSettings() {
     return s || "Noma'lum"
   }
 
-  const loadStatus = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/utel/account", { credentials: "include" })
+  const fetchStatus = useCallback(() =>
+    fetchWithNetworkError("/api/utel/account", { credentials: "include" }).then(async (res) => {
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
       setStatus(body.data ?? null)
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "Status yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
+
+  const loadStatus = useCallback(() => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }, [fetchStatus])
 
   useEffect(() => {
-    let active = true
-    const loadMe = async () => {
-      try {
-        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
-        const body = await readJsonSafe(res)
-        if (!active) return
-        // Utel route'lari faqat workspace admin roliga ochiq, platforma isAdmin bayrog'iga emas
-        const admin = res.ok && body?.membership?.role === "admin"
-        setIsAdmin(admin)
-        if (admin) void loadStatus()
-      } catch {
-        setIsAdmin(false)
-      }
-    }
-    void loadMe()
-    return () => {
-      active = false
-    }
-  }, [loadStatus])
+    void fetchStatus()
+  }, [fetchStatus])
 
   const handleTest = async () => {
     if (!subdomain.trim() || !email.trim() || !password.trim()) {
@@ -269,10 +253,6 @@ export function UtelSettings() {
     } finally {
       setDisconnecting(false)
     }
-  }
-
-  if (isAdmin === false) {
-    return null
   }
 
   const cardStatus = status ? resolveCardStatus(status.status) : "offline"

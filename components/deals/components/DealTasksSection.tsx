@@ -106,7 +106,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-8 h-8 animate-spin text-neutral-500 dark:text-neutral-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-neutral-400" />
       </div>
     )
   }
@@ -114,7 +114,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
   return (
     <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
       <div className="flex items-center justify-between">
-        <span className="text-sm text-neutral-500">
+        <span className="text-sm text-neutral-400">
           {loadFailed ? null : `${tasks.length} ta vazifa`}
         </span>
         {canCreate && !showCreate ? (
@@ -182,7 +182,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
           </Button>
         </div>
       ) : tasks.length === 0 ? (
-        <div className="rounded-md border border-dashed border-neutral-800 bg-neutral-950 py-8 text-center text-sm text-neutral-500">
+        <div className="rounded-md border border-dashed border-neutral-800 bg-neutral-950 py-8 text-center text-sm text-neutral-400">
           Bu bitim uchun vazifalar yo&apos;q.
           {canCreate ? <> &quot;Vazifa qo&apos;shish&quot; orqali yangi vazifa yarating.</> : null}
         </div>
@@ -201,8 +201,8 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
                   type="button"
                   onClick={() => handleCompleteToggle(task)}
                   disabled={togglingId === task.id}
-                  className="shrink-0 text-neutral-500 hover:text-neutral-100 disabled:opacity-50"
-                  aria-label={task.isDone ? 'Bekor qilish' : 'Bajarildi deb belgilash'}
+                  className="shrink-0 text-neutral-400 hover:text-neutral-100 disabled:opacity-50"
+                  aria-label={task.isDone ? 'Bajarilmagan deb belgilash' : 'Bajarildi deb belgilash'}
                 >
                   {togglingId === task.id ? (
                     <Loader2 size={18} className="animate-spin" />
@@ -213,7 +213,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
                   )}
                 </button>
               ) : (
-                <span role="img" aria-label={task.isDone ? 'Bajarilgan' : 'Bajarilmagan'} className="shrink-0 text-neutral-500">
+                <span role="img" aria-label={task.isDone ? 'Bajarilgan' : 'Bajarilmagan'} className="shrink-0 text-neutral-400">
                   {task.isDone ? <CheckCircle2 size={18} className="text-neutral-200" /> : <Circle size={18} />}
                 </span>
               )}
@@ -221,19 +221,19 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
                 <p
                   className={cn(
                     'text-sm font-medium text-neutral-100 truncate',
-                    task.isDone && 'line-through text-neutral-500'
+                    task.isDone && 'line-through text-neutral-400'
                   )}
                 >
                   {task.title || 'Vazifa'}
                 </p>
-                <div className="text-neutral-500">{formatDue(task)}</div>
+                <div className="text-neutral-400">{formatDue(task)}</div>
               </div>
               {canDelete(task) ? (
                 <button
                   type="button"
                   onClick={() => setTaskToDelete(task)}
                   disabled={deletingId === task.id}
-                  className="shrink-0 p-1.5 text-neutral-500 hover:text-red-400 disabled:opacity-50 rounded"
+                  className="shrink-0 p-1.5 text-neutral-400 hover:text-red-400 disabled:opacity-50 rounded"
                   aria-label="O'chirish"
                 >
                   {deletingId === task.id ? (

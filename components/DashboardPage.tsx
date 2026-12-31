@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useCallback, useState } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import useSWR, { useSWRConfig } from 'swr';
 import { GripHorizontal, RefreshCw } from 'lucide-react';
@@ -34,6 +34,7 @@ import { useDashboardConfig } from './dashboard/hooks/useDashboardConfig';
 import { useDashboardRealtime } from './dashboard/hooks/useDashboardRealtime';
 import { renderWidget, WIDGET_SPANS } from './dashboard/WidgetRegistry';
 import { DashboardSkeleton } from './dashboard/DashboardSkeleton';
+import { buildWidgetDragAccessibility } from './dashboard/widget-drag-accessibility';
 import type { DashboardWidgetConfig, PipelineStats } from './dashboard/types';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
@@ -83,7 +84,12 @@ function SortableWidget({ id, label, className, children }: SortableWidgetProps)
   );
 }
 
-export default function DashboardPage() {
+interface DashboardPageProps {
+  /** false: bitimlar bo'limiga huquq yo'q, unga olib boradigan tugmalar ko'rsatilmaydi */
+  canOpenDeals?: boolean;
+}
+
+export default function DashboardPage({ canOpenDeals = true }: DashboardPageProps) {
   const router = useRouter();
   const pathname = usePathname() ?? '/';
   const searchParams = useSearchParams();
@@ -198,6 +204,7 @@ export default function DashboardPage() {
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  const dragAccessibility = useMemo(() => buildWidgetDragAccessibility(config), [config]);
 
   // Fetch config on mount
   useEffect(() => {
@@ -298,7 +305,7 @@ export default function DashboardPage() {
             // Saqlash davomida tartib yana o'zgargan bo'lsa, yangi tartib bosib ketilmaydi
             setConfig((current) => (current === newConfig ? previousConfig : current));
             sileo.error({
-              title: "Dashboard tartibi saqlanmadi",
+              title: "Ish stoli tartibi saqlanmadi",
               description: "Oldingi holat tiklandi.",
               position: 'top-center',
             });
@@ -358,7 +365,7 @@ export default function DashboardPage() {
     configNotificationRef.current = configError;
     sileo.warning({
       title: configError,
-      description: "Dashboard standart tartib bilan ko'rsatilmoqda.",
+      description: "Ish stoli standart tartib bilan ko'rsatilmoqda.",
       position: 'top-center',
       button: {
         title: 'Qayta urinish',
@@ -419,7 +426,7 @@ export default function DashboardPage() {
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <div className="space-y-1">
               <h2 className="text-base font-semibold text-neutral-950 dark:text-neutral-50">
-                {validationError ? "Erkin davr to'liq tanlanmagan" : "Dashboard ma'lumotlarini yuklab bo'lmadi"}
+                {validationError ? "Erkin davr to'liq tanlanmagan" : "Ish stoli ma'lumotlarini yuklab bo'lmadi"}
               </h2>
               <p className="text-sm text-neutral-500 dark:text-neutral-400">
                 {validationError ?? "Statistikani olishda xatolik yuz berdi. Qayta urinib ko'ring."}
@@ -468,9 +475,16 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      {visibleConfig.length === 0 ? (
+        <p className="py-10 text-center text-sm text-neutral-500 dark:text-neutral-400">
+          Barcha vidjetlar yashirilgan. &quot;Moslashtirish&quot; orqali qaytaring.
+        </p>
+      ) : null}
+
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
+        accessibility={dragAccessibility}
         onDragEnd={handleDragEnd}
       >
         <SortableContext
@@ -480,7 +494,7 @@ export default function DashboardPage() {
           <div className="grid grid-cols-2 md:grid-cols-2 lg:grid-cols-12 gap-2 mb-0">
             {visibleConfig.map(c => (
               <SortableWidget key={c.id} id={c.id} label={c.label} className={WIDGET_SPANS[c.id]}>
-                {renderWidget(c.id, { stats, period, pipelineId, branchId, userDisplayName, navigateToDeals })}
+                {renderWidget(c.id, { stats, period, pipelineId, branchId, userDisplayName, navigateToDeals: canOpenDeals ? navigateToDeals : undefined })}
               </SortableWidget>
             ))}
           </div>
@@ -492,7 +506,7 @@ export default function DashboardPage() {
           <DialogHeader>
             <DialogTitle>Voronkani tanlang</DialogTitle>
             <DialogDescription>
-              Dashboarddagi son barcha voronkalar bo&apos;yicha, bitimlar sahifasi esa bitta voronkani ko&apos;rsatadi.
+              Ish stolidagi son barcha voronkalar bo&apos;yicha, bitimlar sahifasi esa bitta voronkani ko&apos;rsatadi.
             </DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">

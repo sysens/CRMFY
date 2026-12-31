@@ -98,12 +98,13 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, ca
       </div>
 
       {conversation.unreadCount > 0 && (
-        <div className="absolute right-3 top-3 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-white shadow-sm">
+        // Sensorli ekranda o'ng chetda amallar tugmasi doim turadi: son avatar burchagiga o'tadi
+        <div className="absolute right-3 top-3 z-10 pointer-coarse:left-9 pointer-coarse:right-auto pointer-coarse:top-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-white shadow-sm">
           {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
         </div>
       )}
 
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-8">
+      <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-8 pointer-coarse:pr-12">
         <div className="flex items-center justify-between">
           {/* Bosilganda hodisa qatorning onClick'iga ko'tariladi: klaviatura bilan ham ochiladi */}
           <button
@@ -150,7 +151,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, ca
         </div>
       </div>
 
-      <div className="absolute right-2 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
+      <div className="absolute right-2 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100" onClick={(e) => e.stopPropagation()}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button 

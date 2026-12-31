@@ -15,6 +15,13 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/server/auth", () => ({ getAuth: mocks.auth }))
 vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth: mocks.canEdit }))
 vi.mock("@/lib/server/csrf", () => ({ validateCsrfToken: mocks.csrf }))
+vi.mock("@/lib/server/contacts", async () => {
+  const { normalizePhoneNumber } = await import("@/lib/shared/phone")
+  return {
+    getWorkspacePhoneCountry: async () => "UZ",
+    normalizePhone: (phone: string, defaultCountry: string) => normalizePhoneNumber(phone, { defaultCountry }),
+  }
+})
 vi.mock("@/lib/server/crypto", () => ({ encryptSecret: (value: string) => `encrypted:${value}` }))
 vi.mock("@/lib/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/server/monitoring/activity-alerts", () => ({ notifyIntegrationActivity: vi.fn(async () => {}) }))
@@ -86,6 +93,22 @@ describe("access", () => {
   it("refuses a number id without its token", async () => {
     expect((await send({ ...credentials, accessToken: undefined })).status).toBe(400)
     expectNothingSaved()
+  })
+})
+
+describe("phone number", () => {
+  it("is refused when it is not a phone", async () => {
+    const { status, body } = await send({ ...credentials, phoneNumber: "abcdef" })
+
+    expect(status).toBe(400)
+    expect(body.error).toBe("Telefon raqam noto'g'ri. Masalan: +998901234567")
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    expectNothingSaved()
+  })
+
+  it("is saved in the international format", async () => {
+    expect((await send({ ...credentials, phoneNumber: "90 123 45 67" })).status).toBe(200)
+    expect(mocks.create.mock.calls[0][0].data.credentials).toMatchObject({ phoneNumber: "+998901234567" })
   })
 })
 

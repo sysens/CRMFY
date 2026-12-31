@@ -32,8 +32,10 @@ import { Switch } from '@/components/ui/switch'
 import { IndustryPresetPicker } from '@/components/onboarding/IndustryPresetPicker'
 import { TimeZoneSelect } from '@/components/onboarding/TimeZoneSelect'
 import { CURRENCY_OPTIONS, LOCALE_LABELS } from '@/components/onboarding/localization-options'
+import { pickChanged } from '@/lib/client/changed-fields'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
+import { isCountryCode } from '@/lib/shared/countries'
 import {
   SUPPORTED_LOCALES,
   WORKSPACE_MODULES,
@@ -52,7 +54,6 @@ const AUTOMATION_SETTINGS_KEY = '/api/settings/automation'
 const PERMISSIONS_KEY = '/api/me/permissions'
 /** Lead SLA monitor sukut bo'yicha faqat shu sohada yoqilgan */
 const LEAD_SLA_DEFAULT_INDUSTRY = 'education_consulting'
-const COUNTRY_PATTERN = /^[A-Z]{2}$/
 
 class HttpError extends Error {
   constructor(message: string, public status: number) {
@@ -207,7 +208,9 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
   const industryChanged = form.industry !== savedForm.industry
   const modulesBeingDisabled = savedForm.enabledModules.filter((key) => !form.enabledModules.includes(key))
   const normalizedCountry = form.country.trim().toUpperCase()
-  const countryValid = normalizedCountry === '' || COUNTRY_PATTERN.test(normalizedCountry)
+  // Avval saqlangan noto'g'ri kod boshqa sozlamalarni saqlashga xalaqit bermaydi
+  const countryValid =
+    normalizedCountry === '' || normalizedCountry === savedForm.country || isCountryCode(normalizedCountry)
   const isDirty = serializeForm(form) !== serializeForm(savedForm)
   const readOnly = !canEdit || saving
 
@@ -244,19 +247,22 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
   const handleSave = async () => {
     if (!canEdit) return
     if (!countryValid) {
-      toast.error("Mamlakat kodi 2 ta lotin harfidan iborat bo'lishi kerak (masalan: UZ)")
+      toast.error("Bunday mamlakat kodi yo'q (masalan: UZ, TR, KZ)")
       return
     }
 
-    const payload: Record<string, unknown> = {
-      enabledModules: form.enabledModules,
-      timezone: form.timezone,
-      country: normalizedCountry || null,
-    }
-    // Server faqat ma'lum qiymatlarni qabul qiladi — eski (legacy) qiymatlarni qayta yubormaymiz
-    if (isIndustryKey(form.industry)) payload.industry = form.industry
-    if (isSupportedCurrency(form.defaultCurrency)) payload.defaultCurrency = form.defaultCurrency
-    if (isSupportedLocale(form.locale)) payload.locale = form.locale
+    // Faqat o'zgargan qiymat yuboriladi: server rad etadigan eski qiymatlar qayta ketmaydi
+    const payload: Record<string, unknown> = pickChanged(
+      { ...savedForm, country: savedForm.country || null },
+      {
+        industry: form.industry,
+        defaultCurrency: form.defaultCurrency,
+        timezone: form.timezone,
+        locale: form.locale,
+        country: normalizedCountry || null,
+      }
+    )
+    if (!hasSameModules(form.enabledModules, savedForm.enabledModules)) payload.enabledModules = form.enabledModules
 
     setSaving(true)
     try {
@@ -292,7 +298,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
     <div className="space-y-6">
       {!canEdit ? (
         <div className="rounded-lg border border-border bg-neutral-100 px-4 py-3 text-sm text-neutral-600 dark:bg-neutral-900 dark:text-neutral-300">
-          Siz bu sozlamalarni faqat ko&apos;ra olasiz. O&apos;zgartirish uchun <code>settings:edit</code> huquqi kerak.
+          Siz bu sozlamalarni faqat ko&apos;ra olasiz. O&apos;zgartirish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
         </div>
       ) : null}
 
@@ -442,7 +448,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="workspace-timezone">Vaqt mintaqasi (timezone)</Label>
+            <Label htmlFor="workspace-timezone">Vaqt mintaqasi</Label>
             <TimeZoneSelect
               id="workspace-timezone"
               value={form.timezone}
@@ -489,7 +495,9 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
               aria-invalid={!countryValid}
             />
             <p className={countryValid ? 'text-xs text-neutral-500 dark:text-neutral-400' : 'text-xs text-destructive'}>
-              ISO 3166-1 alpha-2 kodi: 2 ta lotin harfi (masalan: UZ, TR, KZ).
+              {countryValid
+                ? 'Mamlakatning 2 harfli xalqaro kodi (masalan: UZ, TR, KZ).'
+                : "Bunday mamlakat kodi yo'q. 2 harfli xalqaro kodni kiriting (masalan: UZ, TR, KZ)."}
             </p>
           </div>
         </CardContent>
@@ -611,7 +619,7 @@ function LeadSlaSettingsCard({ canEdit, industry }: LeadSlaSettingsCardProps) {
           </p>
         ) : errorStatus === 403 ? (
           <p className="text-sm text-neutral-500 dark:text-neutral-400">
-            Bu sozlamani ko&apos;rish uchun <code>settings:view</code> huquqi kerak.
+            Bu sozlamani ko&apos;rish uchun &quot;Sozlamalarni ko&apos;rish&quot; huquqi kerak.
           </p>
         ) : error || !settings ? (
           <div className="flex flex-wrap items-center gap-3 rounded-lg border border-destructive/20 bg-destructive/5 px-3 py-2">

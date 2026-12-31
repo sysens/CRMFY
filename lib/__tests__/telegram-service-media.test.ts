@@ -169,6 +169,36 @@ describe("telegram-service media", () => {
     expect(downloadFile.mock.calls[0]?.[0].fileReference.toString()).toBe("ref")
   })
 
+  it("hujjat hajmini fayl kaliti bilan birga beradi, juda kattasini yuklamaydi", async () => {
+    const { extractMediaInfo } = await import("../../telegram-service/utils/utils")
+    const { handleDownloadMedia } = await import("../../telegram-service/handlers/download-media")
+    const downloadFile = vi.fn()
+    await useClient({ downloadFile })
+    const size = 200 * 1024 * 1024
+    const document = new Api.Document({
+      id: bigInt(7),
+      accessHash: bigInt(8),
+      fileReference: Buffer.from("ref"),
+      date: 1,
+      mimeType: "video/mp4",
+      size: bigInt(size),
+      dcId: 2,
+      attributes: [],
+    })
+    const info = extractMediaInfo({ media: new Api.MessageMediaDocument({ document }) } as Api.Message)
+    expect(info).toMatchObject({ fileId: `7_8_cmVm_${size}`, fileSize: size })
+
+    await handleDownloadMedia(publisher as unknown as Redis, {
+      channelAccountId: "acc-1",
+      workspaceId: "ws-1",
+      requestId: "r-1",
+      fileId: info?.fileId ?? "",
+    })
+
+    expect(downloadFile).not.toHaveBeenCalled()
+    expect(lastPayload()).toMatchObject({ success: false, code: "FILE_TOO_LARGE" })
+  })
+
   it("lokatsiya va so'rovnomani o'qiladigan matnga aylantiradi", async () => {
     const { getMessageText } = await import("../../telegram-service/utils/utils")
     const geo = new Api.GeoPoint({ long: 69.24, lat: 41.31, accessHash: bigInt(1) })
