@@ -41,6 +41,7 @@ import { Notes } from '@/components/Notes';
 import { cn } from '@/lib/utils';
 import { Timeline } from '@/components/Timeline';
 import { downloadFile, printFile } from '@/lib/client/file-actions';
+import { siteFileUrl } from '@/lib/client/file-url';
 import { formatUzDate } from '@/lib/shared/uz-date';
 import { SipCallButton } from '@/components/telephony/SipCallButton';
 import { getContactIdentityDisplayValue } from '@/components/contacts/hooks/useContacts';
@@ -388,7 +389,7 @@ export function ContactDetailModal({
                                   typeof value === 'object' && value !== null && 'url' in value ? (
                                     <div className="space-y-2">
                                       <a
-                                        href={(value as { url: string }).url}
+                                        href={siteFileUrl((value as { url: string }).url)}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex min-w-0 items-center gap-2 text-primary hover:underline"

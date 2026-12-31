@@ -6,6 +6,7 @@ import type { ChangeEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { siteFileUrl } from '@/lib/client/file-url'
 
 interface ProfileBackgroundSettingsProps {
   backgroundImageUrl: string
@@ -26,7 +27,7 @@ export function ProfileBackgroundSettings({
         {backgroundImageUrl ? (
           <div
             className="absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url(${JSON.stringify(backgroundImageUrl)})` }}
+            style={{ backgroundImage: `url(${JSON.stringify(siteFileUrl(backgroundImageUrl))})` }}
           />
         ) : (
           <div className="flex h-full items-center justify-center text-neutral-500 dark:text-neutral-400">

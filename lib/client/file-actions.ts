@@ -2,9 +2,11 @@
 
 import { toast } from "sonner"
 
+import { siteFileUrl } from "@/lib/client/file-url"
+
 /** Yuklangan fayllar CDN domenida turadi, brauzer uni u yerdan yuklab ham, chop ham eta olmaydi: o'z serverimiz orqali o'qiladi */
 function resolveFileUrl(url: string): URL {
-  const target = new URL(url, window.location.origin)
+  const target = new URL(siteFileUrl(url), window.location.origin)
   if (!target.pathname.startsWith("/uploads/")) return target
   const key = encodeURIComponent(target.pathname.slice(1))
   return new URL(`/api/media/storage?key=${key}`, window.location.origin)

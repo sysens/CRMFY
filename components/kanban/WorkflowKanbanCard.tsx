@@ -4,6 +4,7 @@ import { CheckSquare, Clock, CreditCard, MessageSquare, Paperclip } from "lucide
 import Link from "next/link"
 import type { CSSProperties, ReactNode } from "react"
 
+import { siteFileUrl } from "@/lib/client/file-url"
 import { cn } from "@/lib/utils"
 
 export interface WorkflowKanbanBadge {
@@ -54,7 +55,7 @@ function getAvatarStyle(avatarUrl?: string | null): CSSProperties | undefined {
   if (!avatarUrl) return undefined
 
   return {
-    backgroundImage: `url(${JSON.stringify(avatarUrl)})`,
+    backgroundImage: `url(${JSON.stringify(siteFileUrl(avatarUrl))})`,
   }
 }
 

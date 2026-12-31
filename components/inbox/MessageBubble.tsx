@@ -6,6 +6,7 @@ import { Check, CheckCheck, Loader2, Pencil, X, FileText, Play, Pause, Phone, Ar
 import { cn } from '@/lib/utils';
 import type { Message, MessageCallType } from '@/lib/types/inbox';
 import { getMediaUrl } from './shared';
+import { siteFileUrl } from '@/lib/client/file-url';
 import 'yet-another-react-lightbox/styles.css';
 import { FormattedMessageText } from './FormattedMessageText';
 import Image from 'next/image';
@@ -470,7 +471,7 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
 
 /** Telegram uslubidagi ovozli xabar pleer: play tugmasi, waveform progress, vaqt */
 function AudioMessagePlayer({ msg }: { msg: Message; isOutgoing: boolean }) {
-  const src = msg.mediaUrl ? getMediaUrl(msg.mediaUrl) : '';
+  const src = msg.mediaUrl ? siteFileUrl(getMediaUrl(msg.mediaUrl)) : '';
   return (
     <div className="min-w-55 max-w-[320px] rounded-2xl border border-border/40 bg-neutral-200/70 shadow-sm backdrop-blur-xl dark:bg-neutral-800/70">
       <TranscribeVoiceMessage audioSrc={src} duration={0} transcription="" showTranscriptionToggle={false} className="p-2" />
@@ -677,7 +678,7 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
       ? groupedImageItems.length - visibleGroupedImageItems.length
       : 0;
   const imageSlides = imageMessages
-    .map((m) => getMediaUrl(m.mediaUrl!))
+    .map((m) => siteFileUrl(getMediaUrl(m.mediaUrl!)))
     .filter((url): url is string => typeof url === 'string' && url.length > 0)
     .map((src) => ({ src }));
 
@@ -735,7 +736,7 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
     }
 
     if (isVideo && resolvedMediaUrl) {
-      const videoSrc = resolvedMediaUrl;
+      const videoSrc = siteFileUrl(resolvedMediaUrl);
       if (isVideoNote) {
         return (
           <VideoNotePlayer key={msg.id} src={videoSrc} time={time} />
@@ -776,7 +777,7 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
           <div className="flex-1 min-w-0">
             <p className="text-xs font-bold truncate" title={getFileName(msg.mediaUrl)}>{getFileName(msg.mediaUrl)}</p>
             <a 
-              href={resolvedMediaUrl} 
+              href={siteFileUrl(resolvedMediaUrl)}
               target="_blank" 
               rel="noopener noreferrer"
               className={cn("text-[10px] hover:underline font-bold uppercase", isOutgoing ? "text-white" : "text-primary")}

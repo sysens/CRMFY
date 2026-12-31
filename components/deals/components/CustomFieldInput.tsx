@@ -23,6 +23,7 @@ import {
   getArrayValue,
   getFileValue,
 } from '../utils/customFieldHelpers'
+import { siteFileUrl } from '@/lib/client/file-url'
 import { getFilenameFromUrl } from '../utils/formatters'
 import { 
   LABEL_YES, 
@@ -228,7 +229,7 @@ export function CustomFieldInput({
           <div className="rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2">
             <div className="flex items-center justify-between gap-2">
               <a
-                href={fileValue.url}
+                href={siteFileUrl(fileValue.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs text-primary hover:underline truncate max-w-45 font-medium"
