@@ -13,7 +13,7 @@ telefoniya), vazifalar, analitika va avtomatlashtirish — har bir workspace uch
 
 ## Tech Stack
 
-- **Runtime**: Bun 1.4.5 (+ Node.js for Next.js server)
+- **Runtime**: Bun 1.5.0 (+ Node.js for Next.js server)
 - **Framework**: Next.js 16 (App Router), Tailwind CSS, Radix UI
 - **Database**: PostgreSQL 16 (compose ichida `crmfy-postgres`, yoki tashqi baza) + Prisma 7.10 (modular schema: `prisma/schema/*.prisma`)
 - **Cache / queues / sessions**: Redis
@@ -27,7 +27,7 @@ telefoniya), vazifalar, analitika va avtomatlashtirish — har bir workspace uch
 
 ### Prerequisites
 
-- Bun 1.4.5 (`bun.lock` shu versiya formatida, Bun 1.3 uni o'qiy olmaydi), Node.js 24.15+ yoki 26+
+- Bun 1.5.0 (`bun.lock` shu versiya formatida, Bun 1.3 uni o'qiy olmaydi), Node.js 24.15+ yoki 26+
 - PostgreSQL 15+ va Redis 7+
 
 ### Installation
@@ -42,7 +42,7 @@ bun run dev                   # web + whatsapp + telegram + worker + cron
 
 ### Windows'da lokal ishga tushirish
 
-Kerak: Bun 1.4.5, Node.js 24.15+ yoki 26+, PowerShell 7, PostgreSQL va Redis (Windows'da Memurai) — oxirgi ikkisi ishlab turgan bo'lsin.
+Kerak: Bun 1.5.0, Node.js 24.15+ yoki 26+, PowerShell 7, PostgreSQL va Redis (Windows'da Memurai) — oxirgi ikkisi ishlab turgan bo'lsin.
 
 ```powershell
 bun install
