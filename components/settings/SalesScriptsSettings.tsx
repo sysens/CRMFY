@@ -22,6 +22,7 @@ import {
 } from './sales-scripts/types'
 import { fetchWithNetworkError } from '@/lib/client/error-handling'
 import { findScriptStart, SCRIPT_START_MISSING_MESSAGE } from '@/lib/shared/sales-script'
+import { useUnsavedChanges } from './unsaved-changes'
 
 function cloneScript(script: SalesScriptRecord): SalesScriptRecord {
   return {
@@ -71,10 +72,13 @@ export default function SalesScriptsSettings({ canEdit = true }: { canEdit?: boo
     setDraft(selectedScript && cloneScript(selectedScript))
   }
 
+  const savedScript = scripts.find((script) => script.id === draft?.id)
+  const hasUnsavedDraft = savedScript !== undefined && JSON.stringify(cloneScript(savedScript)) !== JSON.stringify(draft)
+  useUnsavedChanges(hasUnsavedDraft)
+
   /** Saqlanmagan o'zgarish bo'lsa so'raydi; davom etish mumkin bo'lsa true qaytaradi */
   const confirmDiscard = async () => {
-    const saved = scripts.find((script) => script.id === draft?.id)
-    if (!draft || !saved || JSON.stringify(cloneScript(saved)) === JSON.stringify(draft)) return true
+    if (!hasUnsavedDraft) return true
     return confirmAsync({
       title: "Saqlanmagan o'zgarishlar",
       message: "Skriptdagi saqlanmagan o'zgarishlar yo'qoladi. Davom etilsinmi?",

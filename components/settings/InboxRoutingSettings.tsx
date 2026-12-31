@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch"
 import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { cn } from "@/lib/utils"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 type Mode = "per_user" | "centralized"
 
@@ -115,6 +116,7 @@ const InboxRoutingSettings = () => {
     pendingDistribution.roleName !== distribution.roleName ||
     pendingDistribution.requireOnline !== distribution.requireOnline
   const dirty = pendingMode !== mode || distributionChanged
+  useUnsavedChanges(dirty)
   // Server rol nomini katta-kichik harfga qaramay solishtiradi
   const selectedRoleName =
     roleNames?.find((name) => name.toLowerCase() === pendingDistribution.roleName.toLowerCase()) ??

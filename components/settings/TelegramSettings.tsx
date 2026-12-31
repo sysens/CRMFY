@@ -9,6 +9,7 @@ import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { clearSessionNotification, showSessionNotification } from "@/lib/client/session-notifications"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 interface TelegramAccount {
   id: string
@@ -94,6 +95,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
+  // Maydon faqat o'z qadamida ko'rinadi: ulangandan keyin raqam holatda qoladi, lekin u saqlangan
+  useUnsavedChanges(
+    Boolean((step === "idle" && phone.trim()) || (step === "enter_code" && code.trim()) || (step === "enter_2fa" && password))
+  )
   // Muddat tugaganda quyidagi taymer qiymatni null qiladi
   const isRealtimeWarningSuppressed = suppressRealtimeWarningUntil !== null
 

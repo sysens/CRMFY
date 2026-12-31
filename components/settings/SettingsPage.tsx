@@ -60,6 +60,8 @@ import {
   isOperatorRoleName,
   isSellerRoleName,
 } from '@/lib/shared/business-rules'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
+import { hasUnsavedChanges } from './unsaved-changes'
 
 type BootstrapWorkspaceResponse = {
   workspace?: {
@@ -188,6 +190,7 @@ const SettingsPage = () => {
   const router = useRouter()
   const pathname = usePathname() ?? '/settings'
   const searchParams = useSearchParams()
+  const { confirmAsync } = useConfirmDialog()
   const [structureMode, setStructureMode] = useState<WorkspaceStructureMode>('FLAT')
   const [userRole, setUserRole] = useState<string | null>(null)
   const [systemRole, setSystemRole] = useState<string | null>(null)
@@ -199,6 +202,22 @@ const SettingsPage = () => {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null)
   const [permissionsError, setPermissionsError] = useState<string | null>(null)
   const { isEnabled: isWorkspaceModuleEnabled, isLoading: workspaceSettingsLoading } = useWorkspaceSettings()
+
+  const openTab = async (tab: string) => {
+    if (hasUnsavedChanges()) {
+      const confirmed = await confirmAsync({
+        title: "Saqlanmagan o'zgarishlar",
+        message: "Kiritilgan ma'lumotlar saqlanmagan. Boshqa bo'limga o'tsangiz, ular yo'qoladi.",
+        confirmLabel: "O'tish",
+        cancelLabel: 'Qolish',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
+    }
+    const params = new URLSearchParams(searchParams?.toString() ?? '')
+    params.set('tab', tab)
+    router.push(`${pathname}?${params.toString()}`, { scroll: false })
+  }
 
   const loadBootstrap = useCallback(async () => {
     setLoading(true)
@@ -497,10 +516,7 @@ const SettingsPage = () => {
                   type="button"
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
-                    if (isActive) return
-                    const params = new URLSearchParams(searchParams?.toString() ?? '')
-                    params.set('tab', tab.id)
-                    router.push(`${pathname}?${params.toString()}`, { scroll: false })
+                    if (!isActive) void openTab(tab.id)
                   }}
                   className={cn(
                     "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",

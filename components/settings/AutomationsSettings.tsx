@@ -30,6 +30,7 @@ import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { AUTOMATION_CHANNEL_LABELS, DEAL_STATUS_LABELS } from "@/lib/constants"
 import { parseMoneyInputToCents, UZ_NUMBER_LOCALE } from "@/lib/currency"
 import { isValidPhoneInput } from "@/lib/shared/phone"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 const TRIGGER_TYPES = [
   { value: 'stage_entry', label: 'Bosqichga kirish' },
@@ -365,6 +366,7 @@ const AutomationsSettings = ({ canCreate = true, canEdit = true, canDelete = tru
   }
 
   const hasUnsavedRule = JSON.stringify(newRule) !== JSON.stringify(editingRule ? toRuleDraft(editingRule) : emptyDraft())
+  useUnsavedChanges(hasUnsavedRule)
   const confirmDiscard = () =>
     confirmAsync({
       title: "Saqlanmagan o'zgarishlar",

@@ -15,6 +15,7 @@ import { ProfileAvatarSettings } from '@/components/settings/ProfileAvatarSettin
 import { ProfileBackgroundSettings } from '@/components/settings/ProfileBackgroundSettings'
 import { AppearanceAccentSettings } from '@/components/settings/AppearanceAccentSettings'
 import { DEFAULT_ACCENT_COLOR, normalizeAccentColor } from '@/lib/theme/accent-colors'
+import { useUnsavedChanges } from './unsaved-changes'
 
 interface GeneralSettingsProps {
   userRole: string | null
@@ -23,11 +24,14 @@ interface GeneralSettingsProps {
 
 const PROFILE_IMAGE_TYPES = new Set(['image/jpeg', 'image/png'])
 
+const serializeProfile = (...values: string[]) => JSON.stringify(values.map((value) => value.trim()))
+
 const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) => {
   const [workspaceName, setWorkspaceName] = useState('')
   const [userName, setUserName] = useState('')
   const [userEmail, setUserEmail] = useState('')
   const [savedEmail, setSavedEmail] = useState('')
+  const [savedProfile, setSavedProfile] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [avatarUrl, setAvatarUrl] = useState('')
@@ -53,6 +57,12 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   const currentPasswordRequired =
     Boolean(password) || userEmail.trim().toLowerCase() !== savedEmail.toLowerCase()
 
+  useUnsavedChanges(
+    savedProfile !== null &&
+      (Boolean(password || currentPassword) ||
+        serializeProfile(workspaceName, userName, userEmail, telegramChatId, phone, accentColor) !== savedProfile)
+  )
+
   const saveProfileImage = async (
     patch: { avatarUrl: string } | { dashboardConfig: { backgroundImageUrl: string | null } }
   ) => {
@@ -71,15 +81,23 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       if (!workspaceRes.ok) throw new Error(workspaceData.error || 'Failed to load workspace')
       if (!meRes.ok) throw new Error(meData.error || 'Failed to load profile')
 
-      setWorkspaceName(workspaceData.workspace.name)
-      setUserName(meData.user.name || '')
-      setUserEmail(meData.user.email || '')
-      setSavedEmail(meData.user.email || '')
+      const workspace: string = workspaceData.workspace.name
+      const name: string = meData.user.name || ''
+      const email: string = meData.user.email || ''
+      const chatId: string = meData.user.telegramChatId || ''
+      const phoneNumber: string = meData.user.phone || ''
+      const accent = normalizeAccentColor(meData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR)
+
+      setWorkspaceName(workspace)
+      setUserName(name)
+      setUserEmail(email)
+      setSavedEmail(email)
       setAvatarUrl(meData.user.avatarUrl || '')
-      setTelegramChatId(meData.user.telegramChatId || '')
-      setPhone(meData.user.phone || '')
+      setTelegramChatId(chatId)
+      setPhone(phoneNumber)
       setBackgroundImageUrl(meData.user.dashboardConfig?.backgroundImageUrl || '')
-      setAccentColor(normalizeAccentColor(meData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
+      setAccentColor(accent)
+      setSavedProfile(serializeProfile(workspace, name, email, chatId, phoneNumber, accent))
       setLoadFailed(false)
     }).catch(() => {
       setLoadFailed(true)
@@ -217,10 +235,14 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       setPassword('')
       setCurrentPassword('')
       if (profileData?.user) {
-        setUserName(profileData.user.name ?? '')
-        setUserEmail(profileData.user.email ?? '')
-        setSavedEmail(profileData.user.email ?? '')
-        setAccentColor(normalizeAccentColor(profileData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR))
+        const name = profileData.user.name ?? ''
+        const email = profileData.user.email ?? ''
+        const accent = normalizeAccentColor(profileData.user.dashboardConfig?.accentColor ?? DEFAULT_ACCENT_COLOR)
+        setUserName(name)
+        setUserEmail(email)
+        setSavedEmail(email)
+        setAccentColor(accent)
+        setSavedProfile(serializeProfile(workspaceName, name, email, telegramChatId, phone, accent))
       }
       window.dispatchEvent(new CustomEvent('crm:profile-updated'))
     } catch (err) {

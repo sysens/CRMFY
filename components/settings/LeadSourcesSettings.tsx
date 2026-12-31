@@ -14,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { api } from "@/lib/client/api"
 import { fetchWithNetworkError } from '@/lib/client/error-handling'
+import { useUnsavedChanges } from './unsaved-changes'
 
 interface LeadSource {
   id: string
@@ -42,6 +43,15 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
   const [edits, setEdits] = useState<Record<string, SourceDraft>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  useUnsavedChanges(
+    Boolean(newSource.name.trim()) ||
+      !newSource.active ||
+      sources.some((source) => {
+        const draft = edits[source.id]
+        return draft && (draft.name.trim() !== source.name || draft.active !== source.active)
+      })
+  )
 
   const activeCount = useMemo(() => sources.filter((s) => s.active).length, [sources])
 

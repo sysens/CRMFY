@@ -36,6 +36,7 @@ import {
   isSellerRoleName,
 } from '@/lib/shared/business-rules'
 import { fetchWithNetworkError } from '@/lib/client/error-handling'
+import { useUnsavedChanges } from './unsaved-changes'
 
 interface CustomRole {
   id: string
@@ -120,6 +121,7 @@ const MembersSettings = () => {
   const [newRoleDialogMember, setNewRoleDialogMember] = useState<Member | null>(null)
   const [newRoleName, setNewRoleName] = useState('')
   const [creatingRoleForMember, setCreatingRoleForMember] = useState(false)
+  useUnsavedChanges(Boolean(inviteEmail.trim() || inviteNewRoleName.trim()))
 
   const selectableCustomRoles = useMemo(
     () =>

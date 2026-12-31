@@ -23,6 +23,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { WebformFieldsEditor, type WebformField } from "@/components/settings/WebformFieldsEditor"
 import { api } from "@/lib/client/api"
 import { fetchWithNetworkError } from "@/lib/client/error-handling"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 const SECRET_MASK = "•".repeat(24)
 
@@ -113,6 +114,19 @@ function getDefaultBuilderState(pipelines: Pipeline[]): BuilderState {
   }
 }
 
+function toBuilderState(detail: WebformDetail): BuilderState {
+  return {
+    id: detail.id,
+    name: detail.name,
+    pipelineId: detail.pipeline?.id || detail.pipelineId || "",
+    stageId: detail.stage?.id || detail.stageId || "",
+    enabled: detail.enabled,
+    webhookEnabled: Boolean(detail.webhookEnabled),
+    successRedirectUrl: detail.successRedirectUrl || "",
+    fields: detail.fieldsJson || DEFAULT_FIELDS,
+  }
+}
+
 function getPublicFormUrl(webhookUrl: string | undefined): string | null {
   if (!webhookUrl) return null
   const publicUrl = webhookUrl.replace(/\/api\/public\/webforms\/([^/]+)\/webhook$/, "/webforms/$1")
@@ -143,6 +157,11 @@ const WebformsSettings = () => {
   // Karta uzun: umumiy xato tepada, saqlash xatosi esa tugma yonida ko'rinadi
   const [saveError, setSaveError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  const editedDetail = builder.id ? details[builder.id] : undefined
+  useUnsavedChanges(
+    JSON.stringify(builder) !== JSON.stringify(editedDetail ? toBuilderState(editedDetail) : getDefaultBuilderState(pipelines))
+  )
 
   const stageOptions = useMemo(() => {
     const pipeline = pipelines.find((p) => p.id === builder.pipelineId)
@@ -235,16 +254,7 @@ const WebformsSettings = () => {
     // Keshdan olinmaydi: eskirgan nusxani saqlash boshqa admin o'zgarishini bekor qilardi
     const detail = await fetchDetail(id)
     if (!detail) return
-    setBuilder({
-      id: detail.id,
-      name: detail.name,
-      pipelineId: detail.pipeline?.id || detail.pipelineId || "",
-      stageId: detail.stage?.id || detail.stageId || "",
-      enabled: detail.enabled,
-      webhookEnabled: Boolean(detail.webhookEnabled),
-      successRedirectUrl: detail.successRedirectUrl || "",
-      fields: detail.fieldsJson || DEFAULT_FIELDS,
-    })
+    setBuilder(toBuilderState(detail))
     setSelectedId(id)
   }
 

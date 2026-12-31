@@ -48,6 +48,7 @@ import {
   type WorkspaceSettingsDto,
 } from '@/lib/shared/workspace-modules'
 import { fetchWithNetworkError } from '@/lib/client/error-handling'
+import { useUnsavedChanges } from './unsaved-changes'
 
 const WORKSPACE_SETTINGS_KEY = '/api/settings/workspace'
 const AUTOMATION_SETTINGS_KEY = '/api/settings/automation'
@@ -212,6 +213,7 @@ function WorkspaceModulesForm({ settings, canEdit, onSaved }: WorkspaceModulesFo
   const countryValid =
     normalizedCountry === '' || normalizedCountry === savedForm.country || isCountryCode(normalizedCountry)
   const isDirty = serializeForm(form) !== serializeForm(savedForm)
+  useUnsavedChanges(isDirty)
   const readOnly = !canEdit || saving
 
   const currencyOptions = useMemo<SelectOption[]>(() => {
@@ -553,6 +555,7 @@ function LeadSlaSettingsCard({ canEdit, industry }: LeadSlaSettingsCardProps) {
   const savedMode = settings ? toLeadSlaMode(settings.leadSlaEnabled) : 'default'
   const mode = draftMode ?? savedMode
   const isDirty = settings !== null && mode !== savedMode
+  useUnsavedChanges(isDirty)
   const defaultEnabledForIndustry = industry === LEAD_SLA_DEFAULT_INDUSTRY
   const errorStatus = error instanceof HttpError ? error.status : null
 

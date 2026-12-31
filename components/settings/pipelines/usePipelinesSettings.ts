@@ -7,6 +7,7 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api } from '@/lib/client/api'
 import type { OrgUnitScopeOption, Pipeline, PipelineEntityType, Stage, StageRow, StageType } from './types'
 import { DEFAULT_STAGE_COLOR, PIPELINES_KEY } from './types'
+import { useUnsavedChanges } from '../unsaved-changes'
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
 const INVALID_COLOR_MESSAGE = "Rang noto'g'ri: #3b82f6 ko'rinishida yozing"
@@ -316,6 +317,13 @@ export function usePipelinesSettings() {
     setEditStageType(row.stageType || 'normal')
     setEditStageOrder(row.order)
   }
+
+  const editedPipeline = pipelines.find((pipeline) => pipeline.id === editPipelineId)
+  useUnsavedChanges(
+    Boolean(newPipelineName.trim()) ||
+      (editedPipeline !== undefined &&
+        (editPipelineName.trim() !== editedPipeline.name || editPipelineOrgUnitId !== getPipelineOrgUnitId(editedPipeline)))
+  )
 
   const openEditPipeline = (p: Pipeline) => {
     setEditPipelineId(p.id)

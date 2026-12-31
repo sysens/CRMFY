@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { fetchWithNetworkError } from "@/lib/client/error-handling"
 import { parseMoneyInputToCents } from "@/lib/currency"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 const SALARY_CONFIGS_URL = "/api/salary/configs"
 const MIN_SALARY_CENTS = 100
@@ -45,14 +46,23 @@ async function send(url: string, init: RequestInit) {
   if (!res.ok) throw new Error(body.error || "Saqlashda xatolik")
 }
 
+const DEFAULT_CONFIG = { baseMonthlyCents: 0, workStartTime: "09:00", workEndTime: "18:00", workDays: [1, 2, 3, 4, 5] }
+
 function SalaryMemberForm({ member, onChanged }: { member: SalaryMember; onChanged: () => Promise<unknown> }) {
   const { confirmAsync } = useConfirmDialog()
+  const saved = member.config ?? DEFAULT_CONFIG
   const [amount, setAmount] = useState(member.config ? String(member.config.baseMonthlyCents / 100) : "")
-  const [workStartTime, setWorkStartTime] = useState(member.config?.workStartTime ?? "09:00")
-  const [workEndTime, setWorkEndTime] = useState(member.config?.workEndTime ?? "18:00")
-  const [workDays, setWorkDays] = useState(member.config?.workDays ?? [1, 2, 3, 4, 5])
+  const [workStartTime, setWorkStartTime] = useState(saved.workStartTime)
+  const [workEndTime, setWorkEndTime] = useState(saved.workEndTime)
+  const [workDays, setWorkDays] = useState(saved.workDays)
   const [busy, setBusy] = useState(false)
   const fieldId = `salary-${member.userId}`
+  useUnsavedChanges(
+    parseMoneyInputToCents(amount) !== saved.baseMonthlyCents ||
+      workStartTime !== saved.workStartTime ||
+      workEndTime !== saved.workEndTime ||
+      String(workDays) !== String(saved.workDays)
+  )
 
   const run = async (action: () => Promise<void>, successMessage: string) => {
     setBusy(true)

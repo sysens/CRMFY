@@ -15,6 +15,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { INBOX_TEMPLATE_LIMITS } from "@/lib/shared/inbox-template"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 interface InboxTemplate {
   id: string
@@ -30,6 +31,11 @@ type Draft = {
 }
 
 const defaultDraft: Draft = { name: "", body: "", shortcut: "" }
+const toDraft = (template: InboxTemplate): Draft => ({
+  name: template.name,
+  body: template.body,
+  shortcut: template.shortcut || "",
+})
 
 interface SavedRepliesSettingsProps {
   canCreate?: boolean
@@ -53,6 +59,12 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
+  const editedTemplate = templates.find((template) => template.id === editingId)
+  useUnsavedChanges(
+    JSON.stringify(draft) !== JSON.stringify(defaultDraft) ||
+      (editedTemplate !== undefined && JSON.stringify(edits[editedTemplate.id]) !== JSON.stringify(toDraft(editedTemplate)))
+  )
+
   const fetchTemplates = () =>
     fetch("/api/inbox-templates").then(async (res) => {
       const body = await res.json().catch(() => ({}))
@@ -60,7 +72,7 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
       setTemplates(body.templates || [])
       const next: Record<string, Draft> = {};
       (body.templates || []).forEach((t: InboxTemplate) => {
-        next[t.id] = { name: t.name, body: t.body, shortcut: t.shortcut || "" }
+        next[t.id] = toDraft(t)
       })
       setEdits(next)
     }).catch((err: unknown) => {
@@ -343,7 +355,7 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                                     // Oldin bekor qilingan qoralama emas, saqlangan matn ochiladi
                                     setEdits((prev) => ({
                                       ...prev,
-                                      [tpl.id]: { name: tpl.name, body: tpl.body, shortcut: tpl.shortcut || "" },
+                                      [tpl.id]: toDraft(tpl),
                                     }))
                                     setEditingId(tpl.id)
                                   }}
