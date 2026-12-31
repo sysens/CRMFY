@@ -82,6 +82,8 @@ export interface ConversationUpdatedEvent {
   /** Mijoz o'z ilovasida tahrirlagan yoki o'chirgan xabarlar */
   editedMessages?: { id: string; text: string }[]
   deletedMessageIds?: string[]
+  /** Qo'ng'iroq xabariga uning yozuvi biriktirildi */
+  recordingReady?: boolean
   lastMessage?: {
     text: string
     createdAt: string

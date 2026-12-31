@@ -122,6 +122,7 @@
     "jimp": "1.7.0",
     "jspdf": "^4.2.1",
     "lenis": "^1.3.32",
+    "lottie-web": "^5.13.0",
     "lucide-react": "^1.96.0",
     "mailparser": "^3.15.17",
     "mathjs": "^15.3.0",
@@ -146,7 +147,6 @@
     "react-day-picker": "^10.0.3",
     "react-dom": "^19.3.1",
     "react-hotkeys-hook": "^5.4.0",
-    "react-player": "^3.4.0",
     "react-svg-credit-card-payment-icons": "^6.2.0",
     "recharts": "^3.11.3",
     "reflect-metadata": "^0.2.2",
@@ -163,6 +163,7 @@
     "three": "~0.187.0",
     "tsyringe": "^4.10.0",
     "undici": "^8.14.1",
+    "unicode-emoji-json": "^0.9.0",
     "yet-another-react-lightbox": "^3.33.3",
     "zod": "^4.6.7"
   },

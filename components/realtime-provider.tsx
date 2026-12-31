@@ -160,7 +160,8 @@ export function RealtimeProvider({
   const notificationKeysRef = React.useRef<Set<string>>(new Set())
   const notificationsRef = React.useRef<Notification[]>([])
 
-  React.useEffect(() => {
+  // useEffect kechikadi: ro'yxat chiqqan zahoti bosilgan tugma eski ro'yxatni ko'rardi
+  React.useLayoutEffect(() => {
     notificationsRef.current = notifications
   }, [notifications])
 

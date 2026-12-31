@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
+import { siteFileUrl } from "@/lib/client/file-url"
 import { getAuth } from "@/lib/server/auth"
 import dns from "dns"
 import { promisify } from "util"
@@ -231,7 +232,7 @@ export async function GET(req: NextRequest) {
 
   const directR2Url = r2RedirectUrl(url)
   if (directR2Url) {
-    const response = NextResponse.redirect(directR2Url, 307)
+    const response = new NextResponse(null, { status: 307, headers: { Location: siteFileUrl(directR2Url) } })
     response.headers.set("Cache-Control", "public, max-age=31536000, immutable")
     response.headers.set("X-Content-Type-Options", "nosniff")
     return response

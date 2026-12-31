@@ -4,6 +4,8 @@ import type { Redis } from 'ioredis'
 import { logger } from './utils/logger'
 import { activeClients, tempClients } from './state'
 import { performAuthAction } from './handlers/auth'
+import { handleCall, handleCallSignal } from './handlers/call'
+import { getGifs, getStickers } from './handlers/media-catalog'
 import { handleStreamMedia } from './handlers/stream-media'
 import { toSafeError } from './utils/error-handler'
 import { getMetrics } from './utils/metrics'
@@ -12,6 +14,12 @@ interface HttpServerContext {
   subscriber: Redis | null
   publisher: Redis | null
 }
+
+/** Lists the CRM asks for and waits for. */
+const jsonRoutes = new Map<string, (query: URLSearchParams) => Promise<unknown>>([
+  ['/stickers', getStickers],
+  ['/gifs', getGifs],
+])
 
 const MAX_BODY_BYTES = 1_000_000
 const AUTH_RATE_LIMIT_WINDOW_MS = 60_000
@@ -78,6 +86,27 @@ function rateLimitAuth(ip: string): boolean {
   return true
 }
 
+/** null for a body that is not JSON; throws for one that is too large. */
+async function readJson(req: http.IncomingMessage) {
+  const body = await new Promise<string>((resolve, reject) => {
+    let data = ''
+    req.on('data', (chunk) => {
+      data += chunk
+      if (data.length > MAX_BODY_BYTES) {
+        req.pause()
+        reject(new Error('Payload too large'))
+      }
+    })
+    req.on('end', () => resolve(data))
+    req.on('error', reject)
+  })
+  try {
+    return JSON.parse(body)
+  } catch {
+    return null
+  }
+}
+
 export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
   const server = http.createServer(async (req: http.IncomingMessage, res: http.ServerResponse) => {
     if (req.method === 'POST' && req.url === '/auth') {
@@ -102,25 +131,7 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
           return
         }
 
-        const body = await new Promise<string>((resolve, reject) => {
-          let data = ''
-          req.on('data', (chunk) => {
-            data += chunk
-            if (data.length > MAX_BODY_BYTES) {
-              req.pause()
-              reject(new Error('Payload too large'))
-            }
-          })
-          req.on('end', () => resolve(data))
-          req.on('error', reject)
-        })
-
-        let payload
-        try {
-          payload = JSON.parse(body)
-        } catch {
-          payload = null
-        }
+        const payload = await readJson(req)
         if (!payload || !payload.action || !payload.sessionId) {
           res.writeHead(400, { 'Content-Type': 'application/json' })
           res.end(JSON.stringify({ success: false, error: 'Invalid auth payload' }))
@@ -170,6 +181,43 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
         return
       }
       await handleStreamMedia(req, res, new URL(req.url, 'http://localhost').searchParams)
+      return
+    }
+
+    const [pathname, search] = (req.url ?? '').split('?')
+    const getJson = req.method === 'GET' ? jsonRoutes.get(pathname) : undefined
+    if (getJson) {
+      if (!isAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Unauthorized' }))
+        return
+      }
+      try {
+        const answer = JSON.stringify(await getJson(new URLSearchParams(search)))
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(answer)
+      } catch (error) {
+        const { code, message } = toSafeError(error)
+        res.writeHead(502, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: message, code }))
+      }
+      return
+    }
+
+    if (req.method === 'POST' && (pathname === '/call' || pathname === '/call/signal')) {
+      if (!isAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Unauthorized' }))
+        return
+      }
+      const query = new URLSearchParams(search)
+      if (pathname === '/call') {
+        await handleCall(res, query)
+        return
+      }
+      const isDelivered = handleCallSignal(query, (await readJson(req).catch(() => null)) ?? {})
+      res.writeHead(isDelivered ? 200 : 404, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(isDelivered ? { success: true } : { error: "Qo'ng'iroq tugagan" }))
       return
     }
 

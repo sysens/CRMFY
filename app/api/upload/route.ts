@@ -9,6 +9,7 @@ import {
   isAllowedUploadExtension,
   isAllowedUploadMimeType,
   isDangerousUploadExtension,
+  isVoiceRecording,
   MAX_UPLOAD_FILE_SIZE_BYTES,
 } from "@/lib/shared/upload-policy"
 
@@ -56,11 +57,10 @@ export const POST = withAuth(async (req, auth) => {
       return NextResponse.json({ error: "Bunday turdagi fayllarni yuklash xavfsizlik nuqtai nazaridan taqiqlangan" }, { status: 400 })
     }
 
-    if (!isAllowedUploadExtension(ext)) {
-      return NextResponse.json({ error: "Faqat JPG, PNG yoki PDF fayllarni yuklash mumkin" }, { status: 400 })
-    }
-
-    if (file.type && !isAllowedUploadMimeType(file.type)) {
+    const isAllowed =
+      isVoiceRecording(ext, file.type) ||
+      (isAllowedUploadExtension(ext) && (!file.type || isAllowedUploadMimeType(file.type)))
+    if (!isAllowed) {
       return NextResponse.json({ error: "Faqat JPG, PNG yoki PDF fayllarni yuklash mumkin" }, { status: 400 })
     }
 

@@ -5,6 +5,7 @@ const getAuth = vi.fn()
 const findFirstChannelAccount = vi.fn()
 const redisGet = vi.fn()
 const mediaRateLimiter = vi.fn()
+const mediaPickerRateLimiter = vi.fn()
 const findFirstMessage = vi.fn()
 const waitForMediaResponse = vi.fn()
 const publish = vi.fn()
@@ -73,6 +74,7 @@ vi.mock("@/lib/server/logger", () => ({
 
 vi.mock("@/lib/server/rate-limit", () => ({
   mediaRateLimiter,
+  mediaPickerRateLimiter,
   getRateLimitHeaders: vi.fn(() => ({})),
   resolveRateLimitOnError: vi.fn((strategy: 'allow' | 'deny' | 'memory-fallback') => strategy),
 }))
@@ -85,6 +87,7 @@ describe("GET /api/media/telegram", () => {
       workspace: { id: "ws-1" },
     })
     mediaRateLimiter.mockResolvedValue({ allowed: true, retryAfter: 0 })
+    mediaPickerRateLimiter.mockResolvedValue({ allowed: true, retryAfter: 0 })
     hasResourceActionForAuth.mockResolvedValue(true)
     publish.mockResolvedValue(1)
     processTelegramMediaJob.mockResolvedValue(undefined)
@@ -121,6 +124,25 @@ describe("GET /api/media/telegram", () => {
     expect(init.headers).toMatchObject({ Range: "bytes=0-" })
     expect(processTelegramMediaJob).toHaveBeenCalledWith(expect.objectContaining({ messageId: "m-1", workspaceId: "ws-1" }))
     expect(publish).not.toHaveBeenCalled()
+  })
+
+  it("shows a sticker or GIF of the picker without storing it", async () => {
+    findFirstChannelAccount.mockResolvedValue({ id: "acc-1" })
+    fetchMock.mockImplementation(async () => new Response("webp", { status: 200, headers: { "content-type": "image/webp" } }))
+    const { GET } = await import("@/app/api/media/telegram/route")
+    const get = (query: string) =>
+      GET(new NextRequest(`http://localhost/api/media/telegram?url=${encodeURIComponent("tg://acc-1/document_1_2_ab")}&${query}`))
+
+    expect(await (await get("thumb=m")).text()).toBe("webp")
+    expect(String(fetchMock.mock.calls[0][0])).toContain("thumb=m")
+    expect((await get("type=animation")).status).toBe(200)
+    expect(mediaRateLimiter).not.toHaveBeenCalled()
+    expect(findFirstMessage).not.toHaveBeenCalled()
+    expect(processTelegramMediaJob).not.toHaveBeenCalled()
+
+    expect((await get("thumb=../x")).status).toBe(400)
+    expect((await get("type=text%2Fhtml")).status).toBe(400)
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 
   it("says so when Telegram no longer gives the file", async () => {
@@ -189,6 +211,26 @@ describe("GET /api/media/telegram", () => {
 
     expect(response.status).toBe(307)
     expect(response.headers.get("location")).toBe("https://cdn.crmfy.test/file.webp")
+  })
+
+  it("sends the browser to the site's own file address, not to the file domain", async () => {
+    vi.stubEnv("NEXT_PUBLIC_FILES_ORIGIN", "https://cdn.crmfy.test")
+    findFirstChannelAccount.mockResolvedValue({ id: "account-1" })
+    const { GET } = await import("@/app/api/media/telegram/route")
+    const open = () => GET(new NextRequest("http://localhost:3000/api/media/telegram?url=tg://account-1/file-1"))
+
+    redisGet.mockResolvedValueOnce("https://cdn.crmfy.test/ws-1/telegram/photo_1.jpg")
+    const stored = await open()
+    redisGet.mockResolvedValueOnce(null)
+    findFirstMessage.mockResolvedValueOnce({ mediaType: "image/jpeg" })
+    waitForMediaResponse.mockResolvedValueOnce({ success: true, url: "https://cdn.crmfy.test/ws-1/telegram/photo_1.jpg" })
+    const downloaded = await open()
+    vi.unstubAllEnvs()
+
+    for (const response of [stored, downloaded]) {
+      expect(response.status).toBe(307)
+      expect(response.headers.get("location")).toBe("/api/media/storage?key=ws-1%2Ftelegram%2Fphoto_1.jpg")
+    }
   })
 
   it("sends the stored media type with the download request", async () => {

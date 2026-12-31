@@ -17,6 +17,13 @@ export const ALLOWED_UPLOAD_FILE_TYPE_EXTENSIONS = [
   "pdf",
 ] as const
 
+/** CRM'da yozilgan ovozli xabar: server qabul qiladi, fayl tanlash oynalarida taklif qilinmaydi */
+const VOICE_RECORDING = { extension: ".ogg", mimeType: "audio/ogg", detectedMimeType: "audio/ogg; codecs=opus" }
+
+export function isVoiceRecording(extension: string, mimeType: string): boolean {
+  return extension === VOICE_RECORDING.extension && mimeType === VOICE_RECORDING.mimeType
+}
+
 export const DANGEROUS_UPLOAD_EXTENSIONS = [
   ".html",
   ".htm",
@@ -68,10 +75,10 @@ export function getUploadFileError(file: { name: string; type: string; size: num
 
 export function isAllowedDetectedUploadFileType(
   value: { ext: string; mime: string } | null | undefined
-): value is { ext: AllowedUploadFileTypeExtension; mime: AllowedUploadMimeType } {
+): boolean {
   return Boolean(
     value &&
-      allowedUploadDetectedExtensionSet.has(value.ext) &&
-      allowedUploadMimeTypeSet.has(value.mime)
+      ((allowedUploadDetectedExtensionSet.has(value.ext) && allowedUploadMimeTypeSet.has(value.mime)) ||
+        value.mime === VOICE_RECORDING.detectedMimeType)
   )
 }

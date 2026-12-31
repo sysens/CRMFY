@@ -54,6 +54,7 @@ describe("collectDeletableKeys", () => {
   it.each([
     ["call recording", `${DOMAIN}/sip-recordings/ws-1/a.mp3`],
     ["call recording of the other provider", `${DOMAIN}/utel-recordings/ws-1/a.mp3`],
+    ["Telegram call recording", `${DOMAIN}/telegram-recordings/ws-1/a.ogg`],
     ["chat file", `${DOMAIN}/ws-1/telegram/inbound/2026/12/30/a.jpg`],
     ["shared public file", `${DOMAIN}/uploads/public/a.pdf`],
     ["file of another workspace", `${DOMAIN}/uploads/ws-2/a.pdf`],

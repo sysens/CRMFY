@@ -6,7 +6,7 @@ import {
   setConversationUnreadCount,
 } from "@/lib/server/inbox/read-state"
 import { broadcastConversationUpdated } from "@/lib/server/realtime"
-import { handleInboxRead } from "@/lib/server/telegram/messaging/inbox-read"
+import { applyEarlierInboxRead, handleInboxRead } from "@/lib/server/telegram/messaging/inbox-read"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 
 vi.mock("@/lib/server/db", () => ({
@@ -14,6 +14,7 @@ vi.mock("@/lib/server/db", () => ({
     conversation: {
       findFirst: vi.fn(),
       update: vi.fn(),
+      updateManyAndReturn: vi.fn(),
     },
     message: {
       findMany: vi.fn(),
@@ -29,6 +30,14 @@ vi.mock("@/lib/server/realtime", () => ({
 
 vi.mock("@/lib/server/cache/workspace-cache", () => ({
   invalidateConversationsCache: vi.fn(),
+}))
+
+const redisStore = vi.hoisted(() => new Map<string, unknown>())
+vi.mock("@/lib/server/redis", () => ({
+  redis: {
+    get: async (key: string) => redisStore.get(key) ?? null,
+    set: async (key: string, value: unknown) => redisStore.set(key, value),
+  },
 }))
 
 vi.mock("@/lib/server/logger", () => ({
@@ -134,25 +143,65 @@ describe("resetConversationUnreadCountByConversationId", () => {
   })
 })
 
+describe("a chat read in the Telegram app", () => {
+  const chat = { workspaceId: "ws-1", channelAccountId: "channel-1", chatId: "42" }
+  const read = (maxId: number) => handleInboxRead({ type: "inbox_read", ...chat, maxId, timestamp: 0 })
+  const mockSubtract = vi.mocked(prisma.conversation.updateManyAndReturn)
+
+  function unreadInCrm(...externalMessageIds: string[]) {
+    mockConversationFindFirst.mockResolvedValue(createConversation({ unreadCount: externalMessageIds.length }))
+    vi.mocked(prisma.message.findMany).mockResolvedValue(externalMessageIds.map((externalMessageId) => ({ externalMessageId })) as never)
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    redisStore.clear()
+    mockSubtract.mockImplementation((async ({ data }: { data: { unreadCount: { decrement: number } } }) => [
+      { unreadCount: 3 - data.unreadCount.decrement },
+    ]) as never)
+  })
+
+  it.each([
+    ["all of it", 12, 3],
+    ["a part of it", 10, 2],
+  ])("becomes read in the CRM: %s", async (_name, maxId, readMessages) => {
+    unreadInCrm("12", "10", "9")
+
+    await read(maxId)
+
+    expect(mockSubtract).toHaveBeenCalledWith({
+      where: { id: "conv-1", unreadCount: { gte: 3 } },
+      data: { unreadCount: { decrement: readMessages } },
+      select: { unreadCount: true },
+    })
+    expect(mockBroadcastConversationUpdated).toHaveBeenCalledWith("ws-1", "conv-1", { unreadCount: 3 - readMessages })
+  })
+
+  it("does not become unread again when the CRM had already read it", async () => {
+    unreadInCrm()
+
+    await read(5)
+
+    expect(mockSubtract).not.toHaveBeenCalled()
+    expect(mockBroadcastConversationUpdated).not.toHaveBeenCalled()
+  })
+
+  it("counts for a message that comes after its read mark, not for a newer one", async () => {
+    unreadInCrm()
+    await read(12)
+    unreadInCrm("12")
+
+    await applyEarlierInboxRead(chat, 13)
+    expect(mockSubtract).not.toHaveBeenCalled()
+
+    await applyEarlierInboxRead(chat, 12)
+    expect(mockSubtract).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe("setConversationUnreadCount", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-  })
-
-  it("keeps the messages that are still unread after a chat was read partly on the phone", async () => {
-    mockConversationFindFirst.mockResolvedValue(createConversation({ unreadCount: 10 }))
-
-    await handleInboxRead({
-      type: "inbox_read",
-      workspaceId: "ws-1",
-      channelAccountId: "channel-1",
-      chatId: "42",
-      maxId: 7,
-      stillUnreadCount: 9,
-      timestamp: 0,
-    })
-
-    expect(mockConversationUpdate).toHaveBeenCalledWith({ where: { id: "conv-1" }, data: { unreadCount: 9 } })
   })
 
   it("sets Telegram unread snapshot and broadcasts when count changes", async () => {

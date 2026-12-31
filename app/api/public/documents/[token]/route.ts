@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from "next/server"
 import type { Prisma } from "@prisma/client"
 
+import { siteFileUrl } from "@/lib/client/file-url"
 import { prisma } from "@/lib/server/db"
 import { emitEvent, recordTimelineEvent } from "@/lib/server/events"
 import { zonedDayKey } from "@/lib/server/services/analytics/time-zone"
 import { getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
+import { canReadStorageKey } from "@/lib/server/storage"
+import { storedFileResponse } from "@/lib/server/stored-file-response"
 
 type RouteParams = {
   params: Promise<{ token: string }>
@@ -82,7 +85,23 @@ async function emitDocumentEvent(input: {
   })
 }
 
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+/**
+ * Mijoz CRM'ga kirmagan, uning tarmog'i esa fayl domenini uzishi mumkin: faylni shu havolaning o'zi beradi.
+ * Boshqa joydagi faylga avvalgidek yo'naltiriladi.
+ */
+async function openDocumentFile(request: NextRequest, fileUrl: string, workspaceId: string) {
+  const target = new URL(siteFileUrl(fileUrl), request.url)
+  const key = target.pathname === "/api/media/storage" ? target.searchParams.get("key") : null
+  if (!key || !canReadStorageKey(key, workspaceId)) return NextResponse.redirect(fileUrl)
+
+  const response = await storedFileResponse(key, request.headers.get("range"))
+  if (response.status === 404) return htmlResponse("<h1>Hujjat fayli topilmadi</h1>", 404)
+  // Shu manzil keyin imzolash sahifasini ko'rsatishi mumkin: brauzer eski faylni saqlab qolmasin
+  response.headers.set("Cache-Control", "no-store")
+  return response
+}
+
+export async function GET(request: NextRequest, { params }: RouteParams) {
   const { token } = await params
   const document = await findPublicDocument(token)
   if (!document) {
@@ -107,16 +126,15 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 
   const awaitingSignature = document.status === "sent_for_signature" && !document.recipientSignedAt
-  if (document.fileUrl && !awaitingSignature && !document.recipientSignedAt) {
-    return NextResponse.redirect(document.fileUrl)
+  const wantsFile = request.nextUrl.searchParams.has("file") || (!awaitingSignature && !document.recipientSignedAt)
+  if (document.fileUrl && wantsFile) {
+    return openDocumentFile(request, document.fileUrl, document.workspaceId)
   }
 
   const title = escapeHtml(document.title)
   const content = readDocumentContent(document.valuesJson)
   const contentHtml = content ? `<div style="white-space: pre-wrap">${escapeHtml(content)}</div>` : ""
-  const fileHtml = document.fileUrl
-    ? `<p><a href="${escapeHtml(document.fileUrl)}">Hujjat faylini ochish</a></p>`
-    : ""
+  const fileHtml = document.fileUrl ? `<p><a href="?file=1">Hujjat faylini ochish</a></p>` : ""
   const signatureHtml = document.recipientSignedAt
     ? `<p><strong>Hujjat imzolangan:</strong> ${zonedDayKey(document.recipientSignedAt, await getWorkspaceTimeZone(document.workspaceId))}</p>`
     : awaitingSignature

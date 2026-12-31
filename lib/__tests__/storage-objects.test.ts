@@ -101,6 +101,8 @@ describe('canReadStorageKey', () => {
     { key: 'email/ws-1/1-a.pdf', allowed: true },
     { key: 'sip-recordings/ws-1/a.mp3', allowed: true },
     { key: 'utel-recordings/ws-1/a.mp3', allowed: true },
+    { key: 'telegram-recordings/ws-1/a.ogg', allowed: true },
+    { key: 'telegram-recordings/ws-2/a.ogg', allowed: false },
     { key: 'ws-10/telegram/photo_1.jpg', allowed: false },
     { key: 'utel-recordings/ws-2/a.mp3', allowed: false },
     { key: 'uploads/ws-2/a.pdf', allowed: false },

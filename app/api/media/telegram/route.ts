@@ -1,4 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server"
+import { siteFileUrl } from "@/lib/client/file-url"
 import { getAuth } from "@/lib/server/auth"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
@@ -12,7 +13,8 @@ import {
 import { processTelegramMediaJob } from "@/lib/server/telegram-media-job"
 import { getTelegramServiceUrl } from "@/lib/server/telegram/auth/client-creator"
 import { logger } from "@/lib/server/logger"
-import { mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
+import { TELEGRAM_FILE_TYPES } from "@/lib/server/inbox/attachment-url"
+import { mediaPickerRateLimiter, mediaRateLimiter, getRateLimitHeaders } from "@/lib/server/rate-limit"
 import { Redis } from "ioredis"
 import { Provider } from "@/lib/shared/prisma-enums"
 
@@ -86,6 +88,11 @@ function toLogSafeUrl(input: string): string {
   }
 }
 
+/** Brauzer fayl domeniga emas, saytning o'z yo'liga yuboriladi: ba'zi tarmoqlar u domenni uzadi. */
+function redirectToStoredFile(fileUrl: string, headers: Record<string, string>) {
+  return new NextResponse(null, { status: 307, headers: { ...headers, Location: siteFileUrl(fileUrl) } })
+}
+
 async function canAccessTelegramMedia(
   workspaceId: string,
   channelAccountId: string
@@ -113,9 +120,12 @@ export async function GET(req: NextRequest) {
   }
 
   const workspaceId = auth.workspace.id
+  // Stiker va GIF tanlash oynasi: xabarda bo'lmagan, bittada o'nlab so'raladigan mayda fayllar
+  const thumb = req.nextUrl.searchParams.get("thumb") ?? ""
+  const pickerType = req.nextUrl.searchParams.get("type") ?? ""
   
   // ✅ Rate limiting
-  const rateLimitResult = await mediaRateLimiter(`workspace:${workspaceId}`)
+  const rateLimitResult = await (thumb || pickerType ? mediaPickerRateLimiter : mediaRateLimiter)(`workspace:${workspaceId}`)
   const rateLimitHeaders = getRateLimitHeaders(rateLimitResult)
   
   if (!rateLimitResult.allowed) {
@@ -124,6 +134,10 @@ export async function GET(req: NextRequest) {
       { error: "Too many requests", retryAfter: rateLimitResult.retryAfter },
       { status: 429, headers: rateLimitHeaders }
     )
+  }
+
+  if ((thumb && !/^[a-z]$/.test(thumb)) || (pickerType && !TELEGRAM_FILE_TYPES.has(pickerType))) {
+    return NextResponse.json({ error: "Invalid preview" }, { status: 400, headers: rateLimitHeaders })
   }
 
   const url = req.nextUrl.searchParams.get("url")
@@ -136,7 +150,7 @@ export async function GET(req: NextRequest) {
   const range = req.headers.get('range')
 
   if (url.startsWith("tg://")) {
-    return handleMTProtoMedia(req, url, workspaceId, rateLimitHeaders, range)
+    return handleMTProtoMedia(req, url, workspaceId, rateLimitHeaders, range, { thumb, pickerType })
   }
 
   let parsedUrl: URL
@@ -288,7 +302,7 @@ export async function GET(req: NextRequest) {
  */
 async function streamFromTelegram(
   req: NextRequest,
-  media: { channelAccountId: string; fileId: string; mediaType: string },
+  media: { channelAccountId: string; fileId: string; mediaType: string; thumb?: string },
   rateLimitHeaders: Record<string, string>
 ): Promise<NextResponse | null> {
   const range = req.headers.get("range")
@@ -297,7 +311,7 @@ async function streamFromTelegram(
   const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT)
 
   try {
-    const response = await fetch(`${getTelegramServiceUrl()}/media?${new URLSearchParams(media)}`, {
+    const response = await fetch(`${getTelegramServiceUrl()}/media?${new URLSearchParams(media as Record<string, string>)}`, {
       signal: AbortSignal.any([req.signal, controller.signal]),
       cache: "no-store",
       headers: {
@@ -336,7 +350,8 @@ async function handleMTProtoMedia(
   url: string,
   workspaceId: string,
   rateLimitHeaders: Record<string, string>,
-  range: string | null
+  range: string | null,
+  { thumb, pickerType }: { thumb: string; pickerType: string }
 ) {
   const match = url.match(/^tg:\/\/([^/]+)\/(.+)$/)
   if (!match) {
@@ -353,6 +368,13 @@ async function handleMTProtoMedia(
     return NextResponse.json(
       { error: "Forbidden" },
       { status: 403, headers: rateLimitHeaders }
+    )
+  }
+
+  if (thumb || pickerType) {
+    return (
+      (await streamFromTelegram(req, { channelAccountId, fileId, mediaType: pickerType, thumb }, rateLimitHeaders)) ??
+      NextResponse.json({ error: "Failed to fetch media from Telegram" }, { status: 502, headers: rateLimitHeaders })
     )
   }
 
@@ -384,7 +406,7 @@ async function handleMTProtoMedia(
       })
     }
     logger.debug({ cacheKey }, "Media cache hit, redirecting to R2")
-    return NextResponse.redirect(cachedUrl, { headers: rateLimitHeaders })
+    return redirectToStoredFile(cachedUrl, rateLimitHeaders)
   }
 
   // The original file name is not stored, but the type is enough for the browser to play or open the file.
@@ -504,7 +526,7 @@ async function handleMTProtoMedia(
       }
 
       logger.debug({ requestId, url: result.url }, "Media download successful, redirecting to R2")
-      return NextResponse.redirect(result.url, { headers: rateLimitHeaders })
+      return redirectToStoredFile(result.url, rateLimitHeaders)
     } else {
       logger.error({ requestId }, "No media URL returned from service")
       return NextResponse.json({ error: "No media URL returned from service" }, { status: 500, headers: rateLimitHeaders })

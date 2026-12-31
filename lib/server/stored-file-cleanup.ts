@@ -19,7 +19,7 @@ const storedFileCleanupQueue = createQueue<StoredFileCleanupJob>(STORED_FILE_CLE
 
 /**
  * Faqat shu workspace yuklagan fayllar va kontakt rasmlari o'chirilishi mumkin. Qo'ng'iroq yozuvlari
- * (`sip-recordings/`, `utel-recordings/`) va suhbat fayllari boshqa papkalarda — ular hech qachon tushmaydi.
+ * (`sip-recordings/`, `utel-recordings/`, `telegram-recordings/`) va suhbat fayllari boshqa papkalarda — ular hech qachon tushmaydi.
  */
 function toDeletableKey(value: string, workspaceId: string): string | null {
   const publicDomain = process.env.R2_PUBLIC_DOMAIN?.trim().replace(/\/+$/, "")

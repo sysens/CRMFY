@@ -4,7 +4,7 @@ import { activeClients } from '../state'
 import { SendMessageData } from '../utils/types'
 import { normalizeChatId } from '../utils/utils'
 import { connectClient, resolveInputPeer } from '../utils/client-connection'
-import { downloadAttachment } from '../utils/attachment'
+import { getOutgoingFile, getOutgoingLocation } from '../utils/outgoing-media'
 import { terminateSessionOnAuthError } from '../utils/session-handler'
 import { updateActivity } from '../utils/connection-manager'
 import { trackMessageSent } from '../utils/metrics'
@@ -78,13 +78,16 @@ export async function handleSendMessage(publisher: Redis | null, data: SendMessa
     const peer = await resolveInputPeer(client, normalizeChatId(chatId))
 
     // parseMode: false – GramJS would otherwise read the operator's `, ** and __ as Markdown and drop them.
+    const location = media ? null : getOutgoingLocation(text)
     let result
     if (media) {
       result = await client.sendFile(peer, {
-        file: await downloadAttachment(media.url),
+        ...(await getOutgoingFile(media.url)),
         caption: text,
         parseMode: false,
       })
+    } else if (location) {
+      result = await client.sendFile(peer, { file: location })
     } else {
       result = await client.sendMessage(peer, { message: text, parseMode: false })
     }
