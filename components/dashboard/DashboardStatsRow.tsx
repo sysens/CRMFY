@@ -11,7 +11,7 @@ interface DashboardStatsRowProps {
   stats: DashboardStatsResponse | null
   period: string
   userDisplayName: string
-  navigateToDeals: (filters: Record<string, string>) => void
+  navigateToDeals?: (filters: Record<string, string>) => void
 }
 
 export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDeals }: DashboardStatsRowProps) {
@@ -33,7 +33,7 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
       detail: withNote(formatTrendDetail(stats?.wonCountTrend, periodLabel), formatOtherCurrencyNote(stats?.otherCurrencyWonCount)),
       colorClassName: 'bg-[#10B981]',
       icon: CheckCircle2,
-      onOpen: () => navigateToDeals({ showClosed: 'true', status: 'won', dateField: 'closedAt' }),
+      onOpen: navigateToDeals && (() => navigateToDeals({ showClosed: 'true', status: 'won', dateField: 'closedAt' })),
     },
     {
       id: 'new_applications',
@@ -43,7 +43,7 @@ export function DashboardStatsRow({ stats, period, userDisplayName, navigateToDe
       detail: withNote(formatTrendDetail(stats?.createdCountTrend, periodLabel), formatOtherCurrencyNote(stats?.otherCurrencyCreatedCount)),
       colorClassName: 'bg-[#2B7FFF]',
       icon: FilePlus2,
-      onOpen: () => navigateToDeals({ showClosed: 'true', dateField: 'createdAt' }),
+      onOpen: navigateToDeals && (() => navigateToDeals({ showClosed: 'true', dateField: 'createdAt' })),
     },
     {
       id: 'acceptance_rate',

@@ -7,11 +7,12 @@
 
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useRealtime } from '@/components/realtime-provider'
 import { api } from '@/lib/client/api'
 import { cn } from '@/lib/utils'
 
@@ -24,7 +25,7 @@ import { useDoneTasks } from './hooks/useDoneTasks'
 import { useBulkActions } from './hooks/useBulkActions'
 import { useTaskCustomStages } from './hooks/useTaskCustomStages'
 import { useTaskPermissions } from './hooks/useTaskPermissions'
-import { KEYBOARD_SHORTCUTS } from './constants'
+import { BOARD_REFRESH_MS, COLUMN_PAGE_SIZE, KEYBOARD_SHORTCUTS } from './constants'
 import type { Task, TaskView } from './types'
 
 // Components
@@ -65,11 +66,33 @@ const TasksPageInner = () => {
     findColumnId,
   } = useTaskColumns({ view, tzOffsetMinutes, customStages })
 
+  // Boshqa xodimlarning o'zgarishlari: oynaga qaytilganda, har daqiqada va yangi vazifa bildirishnomasida
+  const { mutate: refreshBoard } = useSWR<void>(
+    'tasks-board-refresh',
+    async () => {
+      // Kartasi ko'chib ketsa yozilgan matn, birinchi sahifa qayta olinsa "Ko'proq yuklash" bilan ochilganlari yo'qolardi
+      const busy =
+        document.querySelector('[data-task-editing]') !== null ||
+        loadingMoreColumnId !== null ||
+        (view === 'day' && columns.some((column) => column.tasks.length > COLUMN_PAGE_SIZE))
+      if (!busy) await loadColumns(true)
+    },
+    { refreshInterval: BOARD_REFRESH_MS, revalidateOnFocus: true, revalidateOnMount: false }
+  )
+  const { notifications } = useRealtime()
+  const newestTaskNotice = notifications.find((item) => item.type?.startsWith('task_'))?.key
+  const seenTaskNoticeRef = useRef(newestTaskNotice)
+  useEffect(() => {
+    if (seenTaskNoticeRef.current === newestTaskNotice) return
+    seenTaskNoticeRef.current = newestTaskNotice
+    void refreshBoard()
+  }, [newestTaskNotice, refreshBoard])
+
   const { doneTasks, loadingDone, doneError, hasMoreDone, loadDoneTasks, loadMoreDoneTasks } = useDoneTasks(tzOffsetMinutes)
 
-  const { form, setForm, saving, handleCreate, resetForm } = useTaskForm()
+  const { form, setForm, isDirty, saving, handleCreate, resetForm } = useTaskForm()
 
-  const { currentUserId, canDelete, canEdit } = useTaskPermissions()
+  const { currentUserId, canCreate, canDelete, canEdit } = useTaskPermissions()
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null)
 
   // Havoladagi vazifa taxtada bo'lmasa (bajarilgan, uzoq muddatli yoki hali yuklanmagan) alohida olinadi
@@ -85,9 +108,12 @@ const TasksPageInner = () => {
     (url: string) => api.request<{ task: Task }>(url),
     { revalidateOnFocus: false, shouldRetryOnError: false }
   )
+  const { mutate: globalMutate } = useSWRConfig()
   const reloadAfterAction = useCallback(async () => {
+    // Bajarilgan yoki o'chirilgan vazifaning eslatmasi serverda o'qilgan bo'ldi: qo'ng'iroqcha ham yangilansin
+    void globalMutate((key) => Array.isArray(key) && key[0] === '/api/notifications')
     await Promise.all([loadColumns(), reloadLinkedTask()])
-  }, [loadColumns, reloadLinkedTask])
+  }, [globalMutate, loadColumns, reloadLinkedTask])
 
   const {
     filterText,
@@ -114,7 +140,7 @@ const TasksPageInner = () => {
     setShowDeleteConfirm,
     confirmBulkDelete,
   } = useBulkActions({ 
-    loadColumns,
+    loadColumns: reloadAfterAction,
     loadDoneTasks,
     showDone,
     columns,
@@ -128,7 +154,7 @@ const TasksPageInner = () => {
 
     const handleKeyDown = (e: KeyboardEvent) => {
       // Ctrl/Cmd + N: Yangi vazifa
-      if ((e.ctrlKey || e.metaKey) && e.key === KEYBOARD_SHORTCUTS.NEW_TASK) {
+      if (canCreate && (e.ctrlKey || e.metaKey) && e.key === KEYBOARD_SHORTCUTS.NEW_TASK) {
         e.preventDefault()
         setShowCreate(prev => !prev)
       }
@@ -151,7 +177,8 @@ const TasksPageInner = () => {
       
       // Escape: Formalarni yopish (ochiq menyu yoki dialog Escape'ni o'zi ishlatgan bo'lsa — tegilmaydi)
       if (e.key === KEYBOARD_SHORTCUTS.CANCEL && !e.defaultPrevented) {
-        if (showCreate) {
+        // To'ldirilgan forma faqat "Bekor qilish" bilan yopiladi
+        if (showCreate && !isDirty) {
           setShowCreate(false)
           resetForm()
         }
@@ -165,13 +192,16 @@ const TasksPageInner = () => {
     return () => {
       window.removeEventListener('keydown', handleKeyDown)
     }
-  }, [showCreate, selectedTaskIds.length, resetForm, setSelectedTaskIds, loadDoneTasks])
+  }, [canCreate, showCreate, isDirty, selectedTaskIds.length, resetForm, setSelectedTaskIds, loadDoneTasks])
 
   // Filtr yoqilganda faqat topilganlar, aks holda hali yuklanmaganlar ham sanaladi
   const totalTasks = filteredColumns.reduce(
     (sum, c) => sum + c.tasks.length + (filteredColumns === columns ? c.unloadedCount ?? 0 : 0),
     0
   )
+
+  // Hech narsa yuklanmagan: bo'sh ustunlar va "0 vazifa" vazifa yo'qdek ko'rinardi
+  const boardFailed = error !== null && tasksById.size === 0
 
   // Handlers
   const handleViewChange = (nextView: TaskView) => {
@@ -211,10 +241,10 @@ const TasksPageInner = () => {
         filterText={filterText}
         setFilterText={setFilterText}
         totalTasks={totalTasks}
-        loading={loading}
+        loading={loading || boardFailed}
         showDone={showDone}
         setShowDone={setShowDone}
-        onShowCreate={() => setShowCreate((v) => !v)}
+        onShowCreate={canCreate ? () => setShowCreate((v) => !v) : undefined}
         onLoadDoneTasks={loadDoneTasks}
         customStages={customStages}
         onAddCustomStage={addCustomStage}
@@ -224,8 +254,14 @@ const TasksPageInner = () => {
       />
 
       {error && (
-        <div className="px-4 py-2 bg-destructive/10 text-destructive text-xs border-b border-destructive/20">
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 px-4 py-2 bg-destructive/10 text-destructive text-xs border-b border-destructive/20"
+        >
           {error}
+          <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs" disabled={loading} onClick={() => void loadColumns()}>
+            Qayta urinish
+          </Button>
         </div>
       )}
 
@@ -284,7 +320,7 @@ const TasksPageInner = () => {
 
       {firstLoading ? (
         <TaskColumnsSkeletonLoader view={view} />
-      ) : (
+      ) : boardFailed ? null : (
         <TaskColumns
           columns={filteredColumns}
           allColumns={columns}
@@ -311,6 +347,7 @@ const TasksPageInner = () => {
       {showDone && (
         <TaskDoneList
           tasks={filteredDoneTasks}
+          filtered={filteredDoneTasks !== doneTasks}
           loading={loadingDone}
           error={doneError}
           onRetry={() => void loadDoneTasks()}

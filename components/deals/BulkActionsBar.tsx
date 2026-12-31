@@ -42,10 +42,10 @@ export function BulkActionsBar({
   if (selectedCount === 0) return null
 
   return (
-    <div className="absolute bottom-6 left-1/2 z-50 flex -translate-x-1/2 items-center gap-4 rounded-2xl border border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-5 py-3 text-neutral-950 dark:text-neutral-50 shadow-xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300">
+    <div className="absolute bottom-6 left-1/2 z-50 flex w-max max-w-[calc(100%-1rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-4 gap-y-2 rounded-2xl border border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-3 py-3 sm:px-5 text-neutral-950 dark:text-neutral-50 shadow-xl backdrop-blur animate-in fade-in slide-in-from-bottom-4 duration-300">
       <span className="text-sm font-medium">{selectedCount} {LABEL_SELECTED_COUNT}</span>
-      <div className="h-6 w-px bg-border/70" />
-      <div className="flex items-center gap-3">
+      <div className="h-6 w-px bg-border/70 max-sm:hidden" />
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3">
         {canMove ? (
           // value="" — tanlov saqlanib qolmaydi: xatodan keyin o'sha bosqichni qayta tanlash ham ishlaydi
           <Select value="" onValueChange={onMove} disabled={isBulkMoving || isBulkDeleting}>
@@ -71,7 +71,7 @@ export function BulkActionsBar({
           <Button
             variant="destructive"
             size="sm"
-            className="h-9 rounded-xl px-3 text-xs font-semibold uppercase tracking-[0.14em]"
+            className="h-9 rounded-xl px-3 text-xs font-semibold"
             onClick={onDelete}
             disabled={isBulkDeleting || isBulkMoving}
             aria-label={ARIA_DELETE_SELECTED}

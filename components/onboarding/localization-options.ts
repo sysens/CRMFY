@@ -66,11 +66,24 @@ export function suggestCurrencyForTimeZone(timeZone: string | null | undefined):
   return (timeZone && TIME_ZONE_CURRENCY[timeZone]) || 'USD'
 }
 
+/** Ro'yxatdagi nomidan boshqacha yoziladigan shaharlarning o'zbekcha nomi — qidiruv uchun */
+const UZBEK_CITY_NAMES: Record<string, string> = {
+  'Asia/Tashkent': 'toshkent',
+  'Asia/Samarkand': 'samarqand',
+  'Asia/Almaty': 'olmaota',
+  'Asia/Ashgabat': 'ashxobod',
+  'Asia/Dubai': 'dubay',
+  'Asia/Seoul': 'seul',
+  'Europe/Moscow': 'moskva',
+}
+
 /** Qidiruv matni bo'yicha timezone'larni filtrlash (`_` bo'sh joy sifatida ham mos keladi). */
 export function filterTimeZones(timeZones: readonly string[], query: string): string[] {
   const normalized = query.trim().toLowerCase().replace(/\s+/g, '_')
   if (!normalized) return [...timeZones]
-  return timeZones.filter((timeZone) => timeZone.toLowerCase().includes(normalized))
+  return timeZones.filter(
+    (timeZone) => timeZone.toLowerCase().includes(normalized) || UZBEK_CITY_NAMES[timeZone]?.includes(normalized)
+  )
 }
 
 export const CURRENCY_LABELS: Record<SupportedCurrency, string> = {

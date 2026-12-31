@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const queryRaw = vi.hoisted(() => vi.fn(async () => []))
@@ -33,5 +34,16 @@ describe("globalSearch", () => {
   it("matches any apostrophe without letting the user type wildcards", async () => {
     const { contacts } = await likePatterns("G'ulom 100%")
     expect(contacts).toContain("%G_ulom 100\\%%")
+  })
+
+  it("puts the exact name and whole-word matches before prefix matches", async () => {
+    const { contacts, leads } = await likePatterns("Nodir Karimov")
+    const order = (call: unknown[]) => call.find((value) => String((value as Prisma.Sql)?.sql).includes("rank DESC")) as Prisma.Sql
+
+    expect(order(contacts).sql.replace(/\s+/g, " ").trim()).toBe(
+      "(COALESCE(name, '') ILIKE ?) DESC, (to_tsvector('simple', COALESCE(name, '')) @@ plainto_tsquery('simple', ?)) DESC, rank DESC, name, id"
+    )
+    expect(order(contacts).values).toEqual(["Nodir Karimov", "Nodir Karimov"])
+    expect(order(leads).sql).toContain("(COALESCE(name, '') ILIKE ? OR COALESCE(title, '') ILIKE ?) DESC")
   })
 })

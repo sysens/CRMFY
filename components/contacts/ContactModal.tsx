@@ -29,10 +29,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { api, ApiError } from '@/lib/client/api';
+import { pickChanged } from '@/lib/client/changed-fields';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings';
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput';
 import { RandevuPdfUpload } from '@/components/shared/RandevuPdfUpload';
+import { useAttemptClose } from '@/components/shared/use-attempt-close';
 import type {
   Contact,
   CustomFieldDefinition,
@@ -81,9 +83,9 @@ interface LeadSource {
 }
 
 const EMPTY_SELECT_VALUE = '__none__';
-const CONTACT_SAVE_ERROR_MESSAGE = 'Kontaktni saqlashda xatolik yuz berdi';
-const CONTACT_EXISTS_MESSAGE = 'Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud';
-const CONTACT_DEDUPED_MESSAGE = "Bunday kontakt allaqachon bor edi: yangi kontakt ochilmadi, mavjudining faqat bo'sh maydonlari to'ldirildi";
+const CONTACT_SAVE_ERROR_MESSAGE = 'Mijozni saqlashda xatolik yuz berdi';
+const CONTACT_EXISTS_MESSAGE = 'Bu telefon, email yoki identifikator bilan mijoz allaqachon mavjud';
+const CONTACT_DEDUPED_MESSAGE = "Bunday mijoz allaqachon bor edi: yangi mijoz ochilmadi, mavjudining faqat bo'sh maydonlari to'ldirildi";
 
 /** POST /api/contacts javobi: muvaffaqiyatda `{ contact, deduped? }`, xatoda `{ error, code?, existingId? }` */
 interface CreateContactResponseBody {
@@ -126,6 +128,8 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [serviceTypesLoaded, setServiceTypesLoaded] = useState(false);
   const [serviceTypesFailed, setServiceTypesFailed] = useState(false);
   const [serviceTypeId, setServiceTypeId] = useState(contact?.serviceTypeId || '');
+  // Yo'nalishsiz mijozga "general" o'zi qo'yiladi, bu foydalanuvchining tahriri emas
+  const [isServiceTypePicked, setIsServiceTypePicked] = useState(false);
   const [universities, setUniversities] = useState<UniversityOption[]>([]);
   const [selectedUniversityDetails, setSelectedUniversityDetails] = useState<UniversityDetails | null>(null);
   const [universityId, setUniversityId] = useState(contact?.universityId || '');
@@ -146,9 +150,14 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   const [error, setError] = useState('');
   const [existingContactId, setExistingContactId] = useState<string | null>(null);
 
+  // Moduli o'chirilgan yo'nalish ro'yxatda kelmaydi, lekin mijozda saqlangani ko'rinib turadi
+  const serviceTypeOptions = useMemo(
+    () => (serviceTypesLoaded ? withSavedOption<ServiceTypeOption>(serviceTypes, contact?.serviceType) : serviceTypes),
+    [contact?.serviceType, serviceTypes, serviceTypesLoaded]
+  );
   const selectedServiceType = useMemo(
-    () => serviceTypes.find((serviceType) => serviceType.id === serviceTypeId) ?? null,
-    [serviceTypeId, serviceTypes]
+    () => serviceTypeOptions.find((serviceType) => serviceType.id === serviceTypeId) ?? null,
+    [serviceTypeId, serviceTypeOptions]
   );
   const selectedServiceTypeKey = selectedServiceType?.key ?? 'general';
   // Xizmat turlari yuklanmagan bo'lsa ham kontaktning saqlangan turiga tegishli maydonlar olinadi
@@ -217,7 +226,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           return;
         }
         setServiceTypeId((current) => {
-          if (current && types.some((serviceType) => serviceType.id === current)) {
+          if (current && (current === contact?.serviceTypeId || types.some((serviceType) => serviceType.id === current))) {
             return current;
           }
           const preferred = contact?.serviceTypeId
@@ -288,6 +297,57 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   if (selectedProgram?.degree && !programDegree) setProgramDegree(selectedProgram.degree);
   if (selectedProgram?.facultyId && !facultyId) setFacultyId(selectedProgram.facultyId);
 
+  const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ');
+  const isServiceTypeChanged = isServiceTypePicked && (serviceTypeId || null) !== (contact?.serviceTypeId ?? null);
+  // Ta'lim moduli o'chiq yoki xizmat turlari yuklanmagan bo'lsa universitet/fakultet/dastur
+  // umuman yuborilmaydi (mavjud qiymatlar o'zgarmaydi)
+  const educationPayload: Pick<UpdateContactPayload, 'universityId' | 'facultyId' | 'programId'> =
+    educationEnabled && serviceTypesLoaded
+      ? {
+          universityId: isUniversityServiceType ? universityId || null : null,
+          facultyId: isUniversityServiceType ? facultyId || null : null,
+          programId: isUniversityServiceType ? programId || null : null,
+        }
+      : {};
+  const savedEducation = {
+    universityId: contact?.universityId,
+    // Fakulteti saqlanmagan bo'lsa, u dasturdan o'zi to'ldiriladi
+    facultyId:
+      contact?.facultyId ||
+      selectedUniversityDetails?.programs.find((program) => program.id === contact?.programId)?.facultyId,
+    programId: contact?.programId,
+  };
+  const isEducationChanged =
+    (isUniversityServiceType || isServiceTypeChanged) &&
+    Object.keys(pickChanged(savedEducation, { ...educationPayload })).length > 0;
+  // Faqat o'zgargan qiymat yuboriladi; bo'shatilgan maydon null bilan tozalanadi
+  const changedFields: UpdateContactPayload = {
+    ...pickChanged(
+      {
+        name: [initialNameParts.firstName, initialNameParts.lastName].filter(Boolean).join(' '),
+        email: contact?.email,
+        phone: contact?.phone,
+        ownerId: contact?.ownerId,
+        leadSourceId: contact?.leadSource?.id,
+      },
+      {
+        name,
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+        ownerId: ownerId || null,
+        leadSourceId: leadSourceId || null,
+      }
+    ),
+    ...(isServiceTypeChanged && { serviceTypeId: serviceTypeId || null }),
+    ...(isEducationChanged && educationPayload),
+    ...randevuPayload,
+  };
+  const changedCustomValues = pickChanged(initialCustomValues, customValues);
+  const attemptClose = useAttemptClose(
+    Object.keys(changedFields).length > 0 || Object.keys(changedCustomValues).length > 0,
+    onClose
+  );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -318,41 +378,19 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           hasFilledCustomFieldValue(value) ||
           !customFieldDefinitions.some((definition) => definition.id === fieldId && definition.required)
       );
-      const name = [firstName.trim(), lastName.trim()].filter(Boolean).join(' ').trim()
-      // Ta'lim moduli o'chiq yoki xizmat turlari yuklanmagan bo'lsa universitet/fakultet/dastur
-      // umuman yuborilmaydi (mavjud qiymatlar o'zgarmaydi)
-      const educationPayload: Pick<UpdateContactPayload, 'universityId' | 'facultyId' | 'programId'> =
-        educationEnabled && serviceTypesLoaded
-          ? {
-              universityId: isUniversityServiceType ? universityId || null : null,
-              facultyId: isUniversityServiceType ? facultyId || null : null,
-              programId: isUniversityServiceType ? programId || null : null,
-            }
-          : {};
-      const preferencePayload = {
-        serviceTypeId: serviceTypeId || null,
-        ...educationPayload,
-        ...randevuPayload,
-      };
 
       if (isEditing) {
         if (contact.name && !name) {
           setError("Ism bo'sh bo'lishi mumkin emas");
           return;
         }
-        // Faqat o'zgargan qiymat yuboriladi; bo'shatilgan maydon null bilan tozalanadi
-        const nextEmail = email.trim() || null;
-        const nextPhone = phone.trim() || null;
+        const changedCfValues = cfValues.filter(({ fieldId }) => fieldId in changedCustomValues);
         const payload: UpdateContactPayload = {
-          ...(name && { name }),
-          ...(nextEmail !== (contact.email || null) && { email: nextEmail }),
-          ...(nextPhone !== (contact.phone || null) && { phone: nextPhone }),
-          ...preferencePayload,
-          ownerId: ownerId || null,
-          leadSourceId: leadSourceId || null,
-          ...(cfValues.length > 0 && { customFields: cfValues }),
+          ...changedFields,
+          ...(changedCfValues.length > 0 && { customFields: changedCfValues }),
         };
         await api.contacts.update(contact.id, payload as Parameters<typeof api.contacts.update>[1]);
+        toast.success("Mijoz ma'lumotlari saqlandi");
       } else {
         if (!name && !phone.trim() && !email.trim()) {
           setError('Ism, telefon yoki email kiriting');
@@ -362,7 +400,9 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           ...(name && { name }),
           ...(email.trim() && { email: email.trim() }),
           ...(phone.trim() && { phone: phone.trim() }),
-          ...preferencePayload,
+          serviceTypeId: serviceTypeId || null,
+          ...educationPayload,
+          ...randevuPayload,
           ownerId: ownerId || undefined,
           leadSourceId: leadSourceId || undefined,
           ...(cfValues.length > 0 && { customFields: cfValues }),
@@ -387,7 +427,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
           setError(
             response.status === 403
-              ? "Kontakt yaratish uchun ruxsat yo'q"
+              ? "Mijoz yaratish uchun ruxsat yo'q"
               : body?.error || CONTACT_SAVE_ERROR_MESSAGE
           );
           return;
@@ -395,6 +435,8 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
 
         if (body?.deduped === true) {
           toast.info(CONTACT_DEDUPED_MESSAGE);
+        } else {
+          toast.success('Mijoz yaratildi');
         }
       }
 
@@ -504,7 +546,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
   };
 
   return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
         className="flex h-[88vh] max-h-[88vh] max-w-4xl flex-col gap-0 overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
@@ -513,10 +555,10 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2">
               <DialogTitle className="text-xl tracking-tight text-neutral-950 dark:text-neutral-50">
-                {isEditing ? 'Kontaktni tahrirlash' : 'Yangi kontakt'}
+                {isEditing ? 'Mijozni tahrirlash' : 'Yangi mijoz'}
               </DialogTitle>
             </div>
-            <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Yopish" className="rounded-full">
+            <Button type="button" variant="ghost" size="icon" onClick={() => void attemptClose()} aria-label="Yopish" className="rounded-full">
               <X size={20} />
             </Button>
           </div>
@@ -535,7 +577,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                   href={`/contacts/${encodeURIComponent(existingContactId)}`}
                   className="mt-1 block w-fit font-medium underline underline-offset-4"
                 >
-                  Mavjud kontaktni ochish
+                  Mavjud mijozni ochish
                 </Link>
               ) : null}
             </div>
@@ -545,7 +587,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
               <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                 <CardHeader className="border-b border-border/60">
                   <CardTitle className="text-base">Asosiy ma&apos;lumotlar</CardTitle>
-                  <CardDescription>Kontaktning asosiy aloqa ma&apos;lumotlari.</CardDescription>
+                  <CardDescription>Mijozning asosiy aloqa ma&apos;lumotlari.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 pt-6">
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -561,7 +603,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       />
                     </div>
                     <div className="space-y-1.5">
-                      <label htmlFor="contact-last-name" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Familya</label>
+                      <label htmlFor="contact-last-name" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Familiya</label>
                       <Input
                         id="contact-last-name"
                         type="text"
@@ -618,14 +660,17 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       <label htmlFor="contact-service-type" className="block text-sm font-medium text-neutral-950 dark:text-neutral-50">Xizmat yo&apos;nalishi</label>
                       <Select
                         value={serviceTypeId || EMPTY_SELECT_VALUE}
-                        onValueChange={(value) => setServiceTypeId(value === EMPTY_SELECT_VALUE ? '' : value)}
+                        onValueChange={(value) => {
+                          setServiceTypeId(value === EMPTY_SELECT_VALUE ? '' : value);
+                          setIsServiceTypePicked(true);
+                        }}
                       >
                         <SelectTrigger id="contact-service-type" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
                           <SelectValue placeholder="Xizmat yo'nalishini tanlang" />
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem>
-                          {serviceTypes.map((serviceType) => (
+                          {serviceTypeOptions.map((serviceType) => (
                             <SelectItem key={serviceType.id} value={serviceType.id}>
                               {serviceType.name}
                             </SelectItem>
@@ -810,7 +855,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                 <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                   <CardHeader className="border-b border-border/60">
                     <CardTitle className="text-base">Maxsus maydonlar</CardTitle>
-                    <CardDescription>Kontaktga tegishli qo&apos;shimcha maydonlarni to&apos;ldiring.</CardDescription>
+                    <CardDescription>Mijozga tegishli qo&apos;shimcha maydonlarni to&apos;ldiring.</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-4 pt-6">
                     {customFieldDefinitions.map((field) => (
@@ -831,7 +876,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
           </div>
 
           <div className="shrink-0 flex items-center justify-end gap-3 border-t border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-4">
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving} className="rounded-xl">
+            <Button type="button" variant="outline" onClick={() => void attemptClose()} disabled={saving} className="rounded-xl">
               Bekor qilish
             </Button>
             <Button type="submit" disabled={saving} className="rounded-xl">

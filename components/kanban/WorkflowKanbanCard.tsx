@@ -4,6 +4,7 @@ import { CheckSquare, Clock, CreditCard, MessageSquare, Paperclip } from "lucide
 import Link from "next/link"
 import type { CSSProperties, ReactNode } from "react"
 
+import { siteFileUrl } from "@/lib/client/file-url"
 import { cn } from "@/lib/utils"
 
 export interface WorkflowKanbanBadge {
@@ -54,7 +55,7 @@ function getAvatarStyle(avatarUrl?: string | null): CSSProperties | undefined {
   if (!avatarUrl) return undefined
 
   return {
-    backgroundImage: `url(${JSON.stringify(avatarUrl)})`,
+    backgroundImage: `url(${JSON.stringify(siteFileUrl(avatarUrl))})`,
   }
 }
 
@@ -98,10 +99,10 @@ function AvatarBubble({
 }
 
 const METRIC_ICONS = {
-  documents: { Icon: Paperclip, colorClassName: "text-orange-500" },
-  mentions: { Icon: MessageSquare, colorClassName: "text-neutral-500 dark:text-neutral-300" },
-  payments: { Icon: CreditCard, colorClassName: "text-emerald-500" },
-  tasks: { Icon: CheckSquare, colorClassName: "text-emerald-500" },
+  documents: { Icon: Paperclip, name: "Hujjatlar", colorClassName: "text-orange-500" },
+  mentions: { Icon: MessageSquare, name: "Eslatmalar", colorClassName: "text-neutral-500 dark:text-neutral-300" },
+  payments: { Icon: CreditCard, name: "To'lovlar", colorClassName: "text-emerald-500" },
+  tasks: { Icon: CheckSquare, name: "Bajarilgan vazifalar", colorClassName: "text-emerald-500" },
 }
 
 function MetricItem({
@@ -111,11 +112,12 @@ function MetricItem({
   icon: keyof typeof METRIC_ICONS
   label: string
 }) {
-  const { Icon, colorClassName } = METRIC_ICONS[icon]
+  const { Icon, name, colorClassName } = METRIC_ICONS[icon]
 
   return (
-    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 transition-colors group-hover:text-neutral-900 dark:text-neutral-400 dark:group-hover:text-neutral-100">
-      <Icon className={cn("h-3.5 w-3.5", colorClassName)} />
+    <div title={name} className="flex items-center gap-1.5 text-[11px] font-semibold text-neutral-500 transition-colors group-hover:text-neutral-900 dark:text-neutral-400 dark:group-hover:text-neutral-100">
+      <Icon className={cn("h-3.5 w-3.5", colorClassName)} aria-hidden="true" />
+      <span className="sr-only">{name}:</span>
       <span>{label}</span>
     </div>
   )

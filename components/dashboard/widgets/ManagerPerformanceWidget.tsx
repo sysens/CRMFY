@@ -9,7 +9,7 @@ import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currenc
 
 interface ManagerPerformanceWidgetProps {
   managers: ManagerStats[]
-  onClickManager: (ownerId: string) => void
+  onClickManager?: (ownerId: string) => void
   /** Server javobidagi valyuta */
   currency?: string
 }
@@ -60,9 +60,9 @@ export function ManagerPerformanceWidget({ managers, onClickManager, currency: r
             <button
               className="group w-full text-left"
               // Bitimlar taxtasida "mas'ulsiz" filtri yo'q
-              disabled={!manager.id}
+              disabled={!manager.id || !onClickManager}
               key={manager.id}
-              onClick={() => onClickManager(manager.id)}
+              onClick={() => onClickManager?.(manager.id)}
               type="button"
             >
               <div className="mb-1.5 flex items-center justify-between gap-3">

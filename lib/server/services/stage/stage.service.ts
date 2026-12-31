@@ -36,6 +36,15 @@ export class LastOpenStageError extends Error {
   }
 }
 
+export class StageNameTakenError extends Error {
+  readonly code = "STAGE_NAME_TAKEN"
+
+  constructor() {
+    super(getLeadStageErrorMessage(new Error("lead_stage_duplicate")))
+    this.name = "StageNameTakenError"
+  }
+}
+
 export interface StageDeleteResult {
   deletedStageId: string
   pipelineId: string
@@ -77,11 +86,23 @@ export class StageService {
     return stage
   }
 
+  /** Lid doskasidagi qoida: bitta voronkada ikki bir xil nomli ustun bo'lmaydi */
+  async assertNameIsFree(workspaceId: string, pipelineId: string, name: string, exceptStageId?: string) {
+    if (await repo.isStageNameTaken(workspaceId, pipelineId, name, exceptStageId)) throw new StageNameTakenError()
+  }
+
   /** `data.order` — bosqichning voronkadagi o'rni (1 dan): qolgan bosqichlar ham surilib, takror raqam qolmaydi. */
   async update(id: string, workspaceId: string, data: StageUpdateInput) {
-    const current = data.stageType !== undefined ? await repo.findStageById(id, workspaceId) : null
+    const stageTypeGiven = data.stageType !== undefined
+    const current = stageTypeGiven || data.name !== undefined ? await repo.findStageById(id, workspaceId) : null
     // Tartibdan oldin: rad etilgan so'rovdan hech narsa saqlanmaydi
-    if (current && data.stageType !== StageType.normal) await this.assertNotLastOpenStage(current, workspaceId)
+    if (current && stageTypeGiven && data.stageType !== StageType.normal) {
+      await this.assertNotLastOpenStage(current, workspaceId)
+    }
+    // Nomi o'zgarmasa tekshirilmaydi: avvaldan takror nomli bosqichning boshqa maydonlari saqlanaveradi
+    if (current && data.name !== undefined && data.name !== current.name) {
+      await this.assertNameIsFree(workspaceId, current.pipelineId, data.name, id)
+    }
     if (data.order !== undefined) await this.moveToPosition(id, workspaceId, data.order)
 
     const updateData: StageUpdateMutationData = {}
@@ -91,7 +112,10 @@ export class StageService {
     if (data.maxInactiveDays !== undefined) updateData.maxInactiveDays = data.maxInactiveDays
 
     const dealStageTypeChanged =
-      current !== null && current.pipeline.entityType === "deals" && current.stageType !== data.stageType
+      current !== null &&
+      stageTypeGiven &&
+      current.pipeline.entityType === "deals" &&
+      current.stageType !== data.stageType
 
     let stage: Awaited<ReturnType<typeof repo.updateStage>>
     let updatedDealsCount = 0

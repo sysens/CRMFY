@@ -62,7 +62,7 @@ export function StudentDetailModal({
               <Badge
                 variant="secondary"
                 className="w-fit border-0"
-                style={stage.color ? { backgroundColor: `${stage.color}20`, color: stage.color } : undefined}
+                style={stage.color ? { backgroundColor: `${stage.color}20` } : undefined}
               >
                 {stage.name}
               </Badge>

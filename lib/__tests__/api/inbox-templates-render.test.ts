@@ -32,7 +32,7 @@ import { renderInboxTemplate } from "@/lib/server/templates"
 it("bitim summasini tiyinda emas, valyutasi bilan yozadi", () => {
   const deal = { title: "Kurs", valueCents: 125050, currency: "USD", status: "open", leadSource: null }
 
-  expect(renderInboxTemplate("{{deal.value}} / {{deal.valueCents}}", { deal })).toBe("1250.50 USD / 1250.50 USD")
+  expect(renderInboxTemplate("{{deal.value}} / {{deal.valueCents}}", { deal })).toBe("1 250.50 USD / 1 250.50 USD")
   expect(renderInboxTemplate("[{{deal.value}}]", {})).toBe("[]")
 })
 

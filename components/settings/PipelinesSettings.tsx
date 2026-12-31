@@ -105,7 +105,7 @@ export default function PipelinesSettings({ permissions = FULL_ACCESS }: { permi
           </div>
         ) : null}
 
-        {!isLoading && !hasData ? (
+        {!isLoading && !hasData && !displayError ? (
           <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
             Hozircha voronkalar yo'q.
             {permissions.createPipeline ? <> &quot;Yangi voronka&quot; orqali bittasini yarating.</> : null}
@@ -115,7 +115,7 @@ export default function PipelinesSettings({ permissions = FULL_ACCESS }: { permi
         {hasData && selectedPipeline && (
           <>
             <div className="rounded-lg border border-border bg-neutral-50 dark:bg-neutral-900 px-4 py-2">
-              <h3 className="text-sm font-medium text-neutral-950 dark:text-neutral-50">Bosqichlar — {selectedPipeline.name}</h3>
+              <h3 className="wrap-anywhere text-sm font-medium text-neutral-950 dark:text-neutral-50">Bosqichlar — {selectedPipeline.name}</h3>
               {stagesLocked ? (
                 <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400">
                   Bu bosqichlar ariza holatlariga bog'langan: ularni qo'shib, o'chirib yoki tartibini o'zgartirib bo'lmaydi.
@@ -125,6 +125,7 @@ export default function PipelinesSettings({ permissions = FULL_ACCESS }: { permi
             <PipelinesStagesTable
               stages={paginatedStages}
               totalCount={filteredStages.length}
+              pipelineHasStages={selectedPipeline.stages.length > 0}
               onEditStage={permissions.editStage ? handleEditStage : undefined}
               onDeleteStage={
                 stagesLocked || !permissions.deleteStage ? undefined : (id) => void handleDeleteStage(id)

@@ -48,13 +48,20 @@ function buildContentDisposition(fileName: string, type: 'inline' | 'attachment'
   return `${type}; filename="${ascii}"; filename*=UTF-8''${encoded}`
 }
 
+/** Our names for media that looks unlike its MIME type, see getDocumentMediaType(). */
+const OWN_MEDIA_TYPES = new Map([
+  ['video_note', 'video/mp4'],
+  ['animation', 'video/mp4'],
+  ['video_sticker', 'video/webm'],
+])
+
 /** Storage name and headers for an incoming document; both inputs come from the sender. */
 export function describeIncomingDocument(
   documentId: string,
   originalName: string | undefined,
   mediaType: string | undefined
 ): { fileName: string; mimeType: string; contentDisposition?: string } {
-  const declared = mediaType === 'video_note' ? 'video/mp4' : (mediaType ?? '').toLowerCase()
+  const declared = OWN_MEDIA_TYPES.get(mediaType ?? '') ?? (mediaType ?? '').toLowerCase()
   // Types a browser would run as a page from the storage domain are kept as plain files.
   const isSafeType = /^[a-z]+\/[a-z0-9.+-]+$/.test(declared) && !/html|javascript|svg|[/+]xml/.test(declared)
   const mimeType = isSafeType ? declared : 'application/octet-stream'

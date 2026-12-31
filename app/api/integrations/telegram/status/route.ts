@@ -16,6 +16,7 @@ import {
   REDIS_SESSION_ID_PREFIX,
   resetTelegramAuthState,
 } from "@/lib/server/telegram/auth/handlers/utils"
+import { getPersonalConnectBlockReason } from "../../_lib/personal-connect"
 
 interface ConnectedUserPayload {
   id: string
@@ -156,10 +157,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
+  const connectBlockReason = await getPersonalConnectBlockReason(auth)
   let account = await findTelegramAccountForUser(auth.workspace.id, auth.user.id)
 
   if (!account) {
-    return NextResponse.json({ connected: false, account: null })
+    return NextResponse.json({ connected: false, account: null, connectBlockReason })
   }
 
   if (account.status === "pending_code" || account.status === "pending_2fa") {
@@ -302,6 +304,7 @@ export async function GET(req: NextRequest) {
               connectedUser,
               isOnline,
               connectionError: connectionError ?? undefined,
+              connectBlockReason,
             })
           }
           connectionError = getConnectionErrorMessage(activationError)
@@ -331,6 +334,7 @@ export async function GET(req: NextRequest) {
     connectedUser,
     isOnline,
     connectionError: connectionError ?? undefined,
+    connectBlockReason,
   })
 }
 

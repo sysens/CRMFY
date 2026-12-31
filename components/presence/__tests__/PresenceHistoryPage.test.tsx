@@ -19,6 +19,16 @@ it.each([
   expect(screen.getByText(text)).toBeTruthy()
 })
 
+it("shows only the error when loading fails, not zero totals or an empty list", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Yuklab bo'lmadi" }, { status: 500 })))
+  render(<PresenceHistoryPage />)
+
+  expect((await screen.findByRole("alert")).textContent).toBe("Yuklab bo'lmadi")
+  expect(screen.queryByText("0 daq")).toBeNull()
+  expect(screen.queryByText("Hozircha ish vaqti yozuvlari yo'q.")).toBeNull()
+  expect(screen.getByRole("button", { name: "Yangilash" })).toHaveProperty("disabled", false)
+})
+
 it("does not bring back the old error when the day is switched away and back", async () => {
   const fetchMock = vi
     .fn()
@@ -55,7 +65,7 @@ it("shows the last action in words and loads the chosen day", async () => {
   )
   vi.stubGlobal("fetch", fetchMock)
   render(<PresenceHistoryPage />)
-  await screen.findByText("Pauza")
+  await screen.findByRole("cell", { name: "Pauza" })
 
   fireEvent.change(screen.getByLabelText("Kun"), { target: { value: "2026-04-21" } })
 

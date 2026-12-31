@@ -16,6 +16,18 @@ export interface TaskFormValidation {
 /** Yil qisqa yozilsa (26), sana maydoni `0026-12-30` qaytaradi — bunday sana qabul qilinmaydi */
 export const MIN_TASK_DATE = '2000-01-01'
 
+/** Yaratish va tahrirlashda bir xil chegara; server ham shuni tekshiradi (task-input.ts) */
+export function taskTitleLengthError(title: string): string | undefined {
+  const { length } = title.trim()
+  if (length < 3) return 'Vazifa nomi kamida 3 ta belgidan iborat bo\'lishi kerak'
+  if (length > 200) return 'Vazifa nomi maksimal 200 ta belgidan iborat bo\'lishi mumkin'
+  return undefined
+}
+
+export function taskDescriptionLengthError(description: string): string | undefined {
+  return description.trim().length > 1000 ? 'Tavsif maksimal 1000 ta belgidan iborat bo\'lishi mumkin' : undefined
+}
+
 export function validateTaskForm(form: {
   title: string
   description: string
@@ -29,16 +41,14 @@ export function validateTaskForm(form: {
   // Title validation
   if (!form.title || form.title.trim().length === 0) {
     errors.title = 'Vazifa nomi majburiy'
-  } else if (form.title.trim().length < 3) {
-    errors.title = 'Vazifa nomi kamida 3 ta belgidan iborat bo\'lishi kerak'
-  } else if (form.title.length > 200) {
-    errors.title = 'Vazifa nomi maksimal 200 ta belgidan iborat bo\'lishi mumkin'
+  } else {
+    const titleError = taskTitleLengthError(form.title)
+    if (titleError) errors.title = titleError
   }
 
   // Description validation
-  if (form.description && form.description.length > 1000) {
-    errors.description = 'Tavsif maksimal 1000 ta belgidan iborat bo\'lishi mumkin'
-  }
+  const descriptionError = taskDescriptionLengthError(form.description)
+  if (descriptionError) errors.description = descriptionError
 
   // Due date validation
   if (!form.dueDate) {

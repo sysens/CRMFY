@@ -3,6 +3,7 @@ import { getAuth } from "@/lib/server/auth"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { inboxTemplateLimitError } from "@/lib/shared/inbox-template"
 
 interface RouteParams {
   params: Promise<{ id: string }>
@@ -92,6 +93,9 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
 
     updateData.shortcut = newShortcut
   }
+
+  const limitError = inboxTemplateLimitError(updateData)
+  if (limitError) return NextResponse.json({ error: limitError }, { status: 400 })
 
   const template = await prisma.inboxTemplate.update({
     where: { id },

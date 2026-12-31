@@ -30,6 +30,20 @@ describe("SavedRepliesSettings", () => {
     expect(screen.getByDisplayValue("Assalomu alaykum")).toBeInTheDocument()
   })
 
+  it("'Tozalash' forma bilan birga eski xatoni ham olib tashlaydi", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Yuklashda xatolik" }, { status: 500 })))
+    render(<SavedRepliesSettings />)
+    await screen.findByText("Yuklashda xatolik")
+    const body = screen.getByLabelText("Matn")
+    fireEvent.change(body, { target: { value: "Qoralama" } })
+
+    fireEvent.click(screen.getByRole("button", { name: "Tozalash" }))
+
+    expect(screen.queryByText("Yuklashda xatolik")).toBeNull()
+    expect(body).toHaveValue("")
+    expect(body).toHaveAttribute("maxlength", "4096")
+  })
+
   it("faqat ko'rish huquqida tugmalar o'chiq", async () => {
     render(<SavedRepliesSettings canCreate={false} canEdit={false} canDelete={false} />)
 

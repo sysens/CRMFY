@@ -140,6 +140,9 @@ export const CHANNEL_PROVIDER_LABELS: Record<ChannelProvider, string> = {
   [CHANNEL_PROVIDER.EMAIL]: "Email",
 }
 
+/** "Xabar kelganda" qoidasida tanlanadigan kanallar: "message.received" hodisasi shu nomlar bilan keladi */
+export const AUTOMATION_CHANNEL_LABELS: Readonly<Record<string, string>> = { ...CHANNEL_PROVIDER_LABELS, httpsms: "SMS" }
+
 export const CHANNEL_PROVIDER_COLORS: Record<ChannelProvider, string> = {
   [CHANNEL_PROVIDER.TELEGRAM]: "bg-blue-500",
   [CHANNEL_PROVIDER.WHATSAPP]: "bg-green-500",

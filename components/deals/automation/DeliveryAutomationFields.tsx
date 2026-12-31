@@ -29,9 +29,9 @@ export function DeliveryActionFields({
           placeholder="title, valueCents, serviceType, education, paymentLink"
         />
       </div>
-      <BooleanSwitch label="Payment link mahsulotlarini qo‘shish" field="includePaymentProducts" fallback config={config} setConfig={setActionConfig} />
+      <BooleanSwitch label="To‘lov havolasidagi mahsulotlarni qo‘shish" field="includePaymentProducts" fallback config={config} setConfig={setActionConfig} />
       <BooleanSwitch label="Universitet/fakultet/dastur ma’lumotlarini qo‘shish" field="includeEducationContext" fallback config={config} setConfig={setActionConfig} />
-      <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" fallback config={config} setConfig={setActionConfig} />
+      <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" fallback config={config} setConfig={setActionConfig} />
     </>
   )
 }
@@ -50,7 +50,7 @@ export function DeliveryTriggerFields({
   return (
     <>
       <SelectField
-        label="Delivery holati"
+        label="Yetkazib berish holati"
         field="status"
         config={triggerConfig}
         setConfig={setTriggerConfig}
@@ -63,11 +63,11 @@ export function DeliveryTriggerFields({
           ["failed", "Xatolik"],
         ]}
       />
-      <TextField label="Delivery ID" field="deliveryId" config={triggerConfig} setConfig={setTriggerConfig} />
+      <TextField label="Yetkazib berish ID" field="deliveryId" config={triggerConfig} setConfig={setTriggerConfig} />
       <TextField label="Manba ID" field="sourceId" config={triggerConfig} setConfig={setTriggerConfig} />
-      <TextField label="Tracking raqami" field="trackingNumber" config={triggerConfig} setConfig={setTriggerConfig} />
-      <TextField label="Delivery service" field="deliveryService" config={triggerConfig} setConfig={setTriggerConfig} placeholder="DHL, Yandex, UzPost..." />
-      <TextField label="Provider" field="provider" config={triggerConfig} setConfig={setTriggerConfig} />
+      <TextField label="Kuzatuv raqami" field="trackingNumber" config={triggerConfig} setConfig={setTriggerConfig} />
+      <TextField label="Yetkazib berish xizmati" field="deliveryService" config={triggerConfig} setConfig={setTriggerConfig} placeholder="DHL, Yandex, UzPost..." />
+      <TextField label="Tizim" field="provider" config={triggerConfig} setConfig={setTriggerConfig} />
     </>
   )
 }

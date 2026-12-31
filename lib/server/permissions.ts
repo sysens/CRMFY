@@ -391,11 +391,20 @@ export async function hasPermissionForAuth(auth: AuthContext, permission: Permis
     permission
   )
 
-  if (customPermission !== null) {
-    return customPermission
-  }
+  const allowed = customPermission ?? hasPermission(effectiveMembership.role, permission)
+  const [resource, action] = permission.split(":")
+  if (!allowed || action !== "view_all" || effectiveMembership.role === Role.admin) return allowed
 
-  return hasPermission(effectiveMembership.role, permission)
+  // "Barchasini ko'rish" bo'limni ochmaydi: u faqat "Ko'rish" bilan birga kuchga ega
+  return (
+    (await resolveResourceActionPermission(
+      auth.workspace.id,
+      effectiveMembership.role,
+      effectiveMembership.customRoleId,
+      resource,
+      "view"
+    )) ?? false
+  )
 }
 
 interface CheckPermissionOptions {

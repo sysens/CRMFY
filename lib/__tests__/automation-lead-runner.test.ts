@@ -102,6 +102,40 @@ describe("lead automation runner (S10)", () => {
     )
   })
 
+  it("tells the next robot about the owner whom the previous one has just assigned", async () => {
+    const robot = (id: string, type: string, configJson: object) => ({
+      id,
+      workspaceId: "ws-1",
+      kind: "rule",
+      stageId: "__lead_stage__:ws-1:CONTACTED",
+      triggerType: "stage_entry",
+      triggerConfigJson: { stageId: "__lead_stage__:ws-1:CONTACTED" },
+      actions: [{ id: `${id}-a`, type, configJson, order: 0 }],
+    })
+    mocks.ruleFindMany.mockResolvedValue([
+      robot("rule-1", "assign_round_robin_online", {}),
+      robot("rule-2", "send_notification", { title: "Lid", message: "Yangi lid" }),
+    ])
+    let ownerId: string | null = null
+    mocks.leadFindFirst.mockImplementation(async () => ({ ...lead, ownerId }))
+    mocks.distributeUnassignedLead.mockImplementation(async () => {
+      ownerId = "user-2"
+      return { status: "assigned", assignedUserId: "user-2" }
+    })
+
+    await runLeadStatusChangedAutomations({ workspaceId: "ws-1", leadId: "lead-1", event: statusEvent() })
+
+    expect(mocks.resolveAutomationRecipients).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({ ownerId: "user-2" }),
+      expect.anything()
+    )
+    // Biriktirish roboti ro'yxatda birinchi bo'lsa, birinchi ishlashi ham kerak
+    expect(mocks.ruleFindMany).toHaveBeenCalledWith(
+      expect.objectContaining({ orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }] })
+    )
+  })
+
   it("runs stage_entry robots placed on a lead column when the lead status changes", async () => {
     mocks.ruleFindMany.mockResolvedValue([
       {
@@ -136,6 +170,27 @@ describe("lead automation runner (S10)", () => {
       expect.objectContaining({
         payload: expect.objectContaining({ actionType: "add_tag", status: "skipped", error: "unsupported_for_lead" }),
       })
+    )
+  })
+
+  it("writes the stage name of the lead into the text, not the status code", async () => {
+    mocks.ruleFindMany.mockResolvedValue([
+      {
+        id: "rule-1",
+        workspaceId: "ws-1",
+        kind: "rule",
+        pipelineId: "leads-pipe",
+        stageId: "col-contacted",
+        triggerType: "stage_entry",
+        triggerConfigJson: { stageId: "col-contacted" },
+        actions: [{ id: "a1", type: "send_notification", configJson: { title: "t", message: "Holat: {{lead.status}}" }, order: 0 }],
+      },
+    ])
+
+    await runLeadStatusChangedAutomations({ workspaceId: "ws-1", leadId: "lead-1", event: statusEvent() })
+
+    expect(mocks.notificationCreateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: [expect.objectContaining({ body: "Holat: Aloqa qilindi" })] })
     )
   })
 

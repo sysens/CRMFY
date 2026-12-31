@@ -16,6 +16,8 @@ import { originateSipCall } from "../telephony/sip.service"
 import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
 import { changeDealStatus, moveDealToStage } from "@/lib/server/services/deal/deal-transition"
 import { presenceOnlineSince } from "@/lib/server/services/presence/presence.types"
+import { markRemindersRead } from "@/lib/server/services/task/task.repository"
+import { taskService } from "@/lib/server/services/task/task.service"
 import { getApplicationStatusDates } from "@/lib/shared/application-workflow"
 import type { ApplicationStatus, Provider } from "@/lib/shared/prisma-enums"
 import type {
@@ -25,6 +27,7 @@ import type {
   DelayedAutomationJob,
 } from "./types"
 import { DELAYED_AUTOMATION_QUEUE } from "./types"
+import { ReportedActionError, toTimelineReason } from "./action-errors"
 import { renderAutomationTemplate, textToEmailHtml } from "./templates"
 import { withDealTemplateVars, withStoredTemplateVars, loadDealTemplateVars } from "./template-vars"
 import { getActiveAutomationChain, runInAutomationChain } from "./chain"
@@ -290,7 +293,13 @@ export function validateActionConfig(actionType: ActionType, config: JsonValue) 
   return actionConfigSchemas[actionType].safeParse(config)
 }
 
-type ActionSkipReason = "no_recipients" | "owner_not_found" | "ad_provider_not_configured"
+type ActionSkipReason =
+  | "no_recipients"
+  | "owner_not_found"
+  | "ad_provider_not_configured"
+  | "lead_not_eligible"
+  | "no_members"
+  | "no_online_members"
 
 export async function runAction(action: AutomationActionRecord, inputContext: AutomationContext) {
   let context = inputContext
@@ -319,7 +328,7 @@ export async function runAction(action: AutomationActionRecord, inputContext: Au
         await handleAssignUserAction(parsedAction.data, context)
         break
       case "assign_round_robin_online":
-        await handleAssignRoundRobinOnlineAction(parsedAction.data, context)
+        skipReason = await handleAssignRoundRobinOnlineAction(parsedAction.data, context)
         break
       case "change_field":
         await handleChangeFieldAction(parsedAction.data, context)
@@ -655,6 +664,16 @@ export async function runAction(action: AutomationActionRecord, inputContext: Au
     }
 
     if (skipReason) {
+      // Qolgan sabablarni amalning o'zi tarixga yozadi
+      if (skipReason === "no_recipients") {
+        await recordTimelineEvent({
+          workspaceId: action.workspaceId,
+          entityType: TIMELINE_ENTITY_TYPES.deal,
+          entityId: context.deal.id,
+          type: "automation.skipped",
+          payload: { actionType: action.type, ruleId: action.ruleId, reason: skipReason, via: "automation" },
+        })
+      }
       await recordActionAudit(action, context, "skipped", undefined, { reason: skipReason })
       return
     }
@@ -662,31 +681,34 @@ export async function runAction(action: AutomationActionRecord, inputContext: Au
     await recordActionAudit(action, context, "success")
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : "Unknown error"
+    const reason = toTimelineReason(errorMessage)
     logger.error({ actionType: action.type, actionId: action.id, error: errorMessage }, "[automation] action failed")
 
     broadcastToWorkspace(action.workspaceId, {
       type: "automation.error",
       payload: {
         actionType: action.type,
-        error: errorMessage,
+        error: reason,
         dealId: context.deal.id,
         ruleId: action.ruleId,
       },
     })
 
-    await recordTimelineEvent({
-      workspaceId: action.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: context.deal.id,
-      type: "automation.failed",
-      payload: {
-        actionType: action.type,
-        actionId: action.id,
-        ruleId: action.ruleId,
-        error: errorMessage,
-        via: "automation",
-      },
-    })
+    if (!(error instanceof ReportedActionError)) {
+      await recordTimelineEvent({
+        workspaceId: action.workspaceId,
+        entityType: TIMELINE_ENTITY_TYPES.deal,
+        entityId: context.deal.id,
+        type: "automation.failed",
+        payload: {
+          actionType: action.type,
+          actionId: action.id,
+          ruleId: action.ruleId,
+          error: reason,
+          via: "automation",
+        },
+      })
+    }
 
     await recordActionAudit(action, context, "failed", errorMessage)
   }
@@ -1016,7 +1038,7 @@ async function createDealTask(input: {
 }) {
   if (!input.ownerId) return null
   const dueAt = minutesFromNow(input.dueInMinutes)
-  return prisma.task.create({
+  const task = await prisma.task.create({
     data: {
       workspaceId: input.workspaceId,
       type: input.type,
@@ -1028,6 +1050,17 @@ async function createDealTask(input: {
       dealId: input.deal.id,
       ownerId: input.ownerId,
     },
+  })
+  await notifyTaskOwner({ ...task, workspaceId: input.workspaceId, ownerId: input.ownerId })
+  return task
+}
+
+function notifyTaskOwner(task: { id: string; title: string | null; workspaceId: string; ownerId: string }) {
+  return taskService.notifyTaskAssignment({
+    workspaceId: task.workspaceId,
+    taskId: task.id,
+    title: task.title || "Yangi vazifa",
+    userIds: [task.ownerId],
   })
 }
 
@@ -1093,12 +1126,25 @@ async function resolveRoundRobinOrgUnitId(
 async function handleAssignRoundRobinOnlineAction(
   config: z.infer<typeof assignRoundRobinOnlineActionSchema>,
   { ctx, deal }: AutomationContext
-) {
+): Promise<ActionSkipReason | undefined> {
   const targetOrgUnitId = await resolveRoundRobinOrgUnitId(
     ctx.workspaceId,
     config.orgUnitId,
     deal.pipelineId
   )
+  const skip = async (reason: ActionSkipReason) => {
+    await recordTimelineEvent({
+      workspaceId: ctx.workspaceId,
+      entityType: TIMELINE_ENTITY_TYPES.deal,
+      entityId: deal.id,
+      type: "automation.round_robin_skipped",
+      payload: { roleName: config.roleName, orgUnitId: targetOrgUnitId, reason, via: "automation" },
+    })
+    return reason
+  }
+
+  // Lid robotidagi kabi: mas'uli bor bitim egasidan olinmaydi
+  if ((await reloadDealContext(deal)).ownerId) return skip("lead_not_eligible")
 
   const members = await prisma.workspaceMember.findMany({
     where: {
@@ -1129,57 +1175,32 @@ async function handleAssignRoundRobinOnlineAction(
     orderBy: [{ lastAssignedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
   })
 
-  if (members.length === 0) {
-    await recordTimelineEvent({
-      workspaceId: ctx.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: deal.id,
-      type: "automation.round_robin_skipped",
-      payload: {
-        roleName: config.roleName,
-        orgUnitId: targetOrgUnitId,
-        reason: "no_members",
-        via: "automation",
-      },
-    })
-    return
-  }
+  if (members.length === 0) return skip("no_members")
 
   const eligibleMembers = config.requireOnline
     ? await filterOnlineMembers(ctx.workspaceId, members)
     : members
   const selectedMember = eligibleMembers[0] ?? null
 
-  if (!selectedMember) {
-    await recordTimelineEvent({
-      workspaceId: ctx.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: deal.id,
-      type: "automation.round_robin_skipped",
-      payload: {
-        roleName: config.roleName,
-        orgUnitId: targetOrgUnitId,
-        reason: "no_online_members",
-        via: "automation",
-      },
-    })
-    return
-  }
+  if (!selectedMember) return skip("no_online_members")
 
-  const assignedAt = new Date()
-  await prisma.$transaction([
-    prisma.deal.update({
-      where: { id: deal.id, workspaceId: ctx.workspaceId },
+  const assigned = await prisma.$transaction(async (tx) => {
+    // ownerId: null sharti: shu orada boshqa robot yoki xodim biriktirgan mas'ul ustidan yozilmasin
+    const { count } = await tx.deal.updateMany({
+      where: { id: deal.id, workspaceId: ctx.workspaceId, ownerId: null },
       data: {
         ownerId: selectedMember.userId,
         ...(targetOrgUnitId ? { orgUnitId: targetOrgUnitId } : {}),
       },
-    }),
-    prisma.workspaceMember.update({
+    })
+    if (count === 0) return false
+    await tx.workspaceMember.update({
       where: { id: selectedMember.id },
-      data: { lastAssignedAt: assignedAt },
-    }),
-  ])
+      data: { lastAssignedAt: new Date() },
+    })
+    return true
+  })
+  if (!assigned) return skip("lead_not_eligible")
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -1195,15 +1216,13 @@ async function handleAssignRoundRobinOnlineAction(
     },
   })
 
-  if (deal.ownerId !== selectedMember.userId) {
-    await emitEvent({
-      name: "deal.owner_changed",
-      workspaceId: ctx.workspaceId,
-      entityType: TIMELINE_ENTITY_TYPES.deal,
-      entityId: deal.id,
-      payload: { dealId: deal.id, fromUserId: deal.ownerId, toUserId: selectedMember.userId, via: "automation" },
-    })
-  }
+  await emitEvent({
+    name: "deal.owner_changed",
+    workspaceId: ctx.workspaceId,
+    entityType: TIMELINE_ENTITY_TYPES.deal,
+    entityId: deal.id,
+    payload: { dealId: deal.id, fromUserId: null, toUserId: selectedMember.userId, via: "automation" },
+  })
 }
 
 async function filterOnlineMembers<T extends { userId: string }>(
@@ -1307,6 +1326,7 @@ async function handleCompleteTaskAction(config: z.infer<typeof completeTaskActio
     where: { id: task.id },
     data: { isDone: true, doneAt: new Date() },
   })
+  await markRemindersRead([task.id], ctx.workspaceId)
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -1412,6 +1432,7 @@ async function handleCompleteDealTasksAction(
       doneAt: completedAt,
     },
   })
+  await markRemindersRead(targetTasks.map((task) => task.id), ctx.workspaceId)
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -1492,7 +1513,7 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
         via: "automation",
       },
     })
-    throw new Error(reason)
+    throw new ReportedActionError(reason)
   }
 
   const trackedHtml = buildTrackedEmailHtml({
@@ -1522,12 +1543,12 @@ async function handleSendEmailAction(config: z.infer<typeof sendEmailActionSchem
       preview: body.slice(0, 120),
       delivered: result.success,
       accountId: result.success ? result.accountId : result.accountId ?? null,
-      reason: result.success ? undefined : result.error,
+      reason: result.success ? undefined : toTimelineReason(result.error, "email_send_failed"),
       via: "automation",
     },
   })
 
-  if (!result.success) throw new Error(result.error)
+  if (!result.success) throw new ReportedActionError(result.error)
 
   await emitEvent({
     name: "email.outbound_sent",
@@ -1743,6 +1764,7 @@ async function handleMakeCallAction(
       description: config.script ? renderAutomationTemplate(config.script, deal) : undefined,
     },
   })
+  await notifyTaskOwner({ ...task, workspaceId: ctx.workspaceId, ownerId })
 
   await recordTimelineEvent({
     workspaceId: ctx.workspaceId,
@@ -1808,13 +1830,15 @@ async function handleSendSmsAction(config: z.infer<typeof sendSmsActionSchema>, 
     payload: {
       phone: maskPhone(result.to),
       via: "automation",
-      ...(result.success ? { messageId: result.messageId } : { reason: result.error }),
+      ...(result.success
+        ? { messageId: result.messageId }
+        : { reason: toTimelineReason(result.error, "sms_send_failed") }),
     },
   })
 
   if (!result.success) {
     logger.warn({ dealId: deal.id, reason: result.error }, "[automation] SMS send failed")
-    throw new Error(result.error)
+    throw new ReportedActionError(result.error)
   }
 }
 
@@ -2194,12 +2218,20 @@ async function handleValidateApplicationDocumentsAction(
       stageId: targetStage.id,
     })
     if (move) {
+      const payload = { ...move, via: "validate_application_documents" }
+      await recordTimelineEvent({
+        workspaceId: ctx.workspaceId,
+        entityType: TIMELINE_ENTITY_TYPES.deal,
+        entityId: deal.id,
+        type: "deal.stage_changed",
+        payload,
+      })
       await emitEvent({
         name: "deal.stage_changed",
         workspaceId: ctx.workspaceId,
         entityType: TIMELINE_ENTITY_TYPES.deal,
         entityId: deal.id,
-        payload: { ...move, via: "validate_application_documents" },
+        payload,
       })
     }
   }

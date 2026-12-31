@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import { api, ApiError } from '@/lib/client/api'
-import { sileo } from 'sileo'
 import { toast } from 'sonner'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 
@@ -368,12 +367,12 @@ export function useUniversities() {
         })
         setError(null)
         await refreshUniversityById(universityId)
-        sileo.success({ title: "Dastur qo'shildi" })
+        toast.success("Dastur qo'shildi")
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni qo'shib bo'lmadi")
         setError(message)
-        sileo.error({ title: message })
+        toast.error(message)
         return false
       }
     },
@@ -396,12 +395,12 @@ export function useUniversities() {
         )
         setError(null)
         await refreshUniversityById(universityId)
-        sileo.success({ title: 'Dastur yangilandi' })
+        toast.success('Dastur yangilandi')
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni yangilab bo'lmadi")
         setError(message)
-        sileo.error({ title: message })
+        toast.error(message)
         return false
       }
     },
@@ -436,12 +435,12 @@ export function useUniversities() {
         )
         setError(null)
         await refreshUniversityById(universityId)
-        sileo.success({ title: "Dastur o'chirildi" })
+        toast.success("Dastur o'chirildi")
         return true
       } catch (error) {
         const message = getErrorMessage(error, "Dasturni o'chirib bo'lmadi")
         setError(message)
-        sileo.error({ title: message })
+        toast.error(message)
         return false
       }
     },

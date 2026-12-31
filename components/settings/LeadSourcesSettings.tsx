@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Loader2, Plus, RefreshCw, Save, Trash } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +14,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { api } from "@/lib/client/api"
 import { fetchWithNetworkError } from '@/lib/client/error-handling'
+import { useUnsavedChanges } from './unsaved-changes'
 
 interface LeadSource {
   id: string
@@ -41,6 +43,15 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
   const [edits, setEdits] = useState<Record<string, SourceDraft>>({})
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  useUnsavedChanges(
+    Boolean(newSource.name.trim()) ||
+      !newSource.active ||
+      sources.some((source) => {
+        const draft = edits[source.id]
+        return draft && (draft.name.trim() !== source.name || draft.active !== source.active)
+      })
+  )
 
   const activeCount = useMemo(() => sources.filter((s) => s.active).length, [sources])
 
@@ -110,6 +121,7 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
       })
       await loadSources()
       setEdits(({ [source.id]: _saved, ...rest }) => rest)
+      toast.success('Manba saqlandi')
     } catch (err) {
       setError(err instanceof Error ? err.message : "Manbani saqlab bo'lmadi")
     } finally {
@@ -200,7 +212,7 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
         </Card>
         ) : (
           <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
-            Manbalarni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak.
+            Manbalarni ko'rish mumkin, lekin o'zgartirish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
           </div>
         )}
 
@@ -236,9 +248,9 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
                   <TableBody>
                     {sources.map((source) => (
                       <TableRow key={source.id}>
-                        <TableCell>
+                        <TableCell className="min-w-40">
                           <Input
-                            aria-label="Manba nomi"
+                            aria-label={`${source.name}: nomi`}
                             disabled={!canEdit}
                             value={edits[source.id]?.name ?? source.name}
                             onChange={(e) =>
@@ -255,6 +267,7 @@ const LeadSourcesSettings = ({ canEdit = true }: { canEdit?: boolean }) => {
                         <TableCell>
                           <div className="flex items-center gap-2">
                             <Checkbox
+                              aria-label={`${source.name}: faol`}
                               disabled={!canEdit}
                               checked={edits[source.id]?.active ?? source.active}
                               onCheckedChange={(checked) =>

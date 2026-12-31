@@ -24,6 +24,15 @@ interface MarkOutboundMessagesReadInput {
   source: string
 }
 
+interface MarkInboundMessagesReadInput {
+  workspaceId: string
+  channelAccountId: string
+  externalChatIds: string[]
+  /** For channels whose message ids are growing numbers. */
+  maxExternalMessageId: number
+  source: string
+}
+
 interface ResetConversationUnreadByIdInput {
   workspaceId: string
   conversationId: string
@@ -83,6 +92,47 @@ async function applyUnreadReset(params: {
   )
 
   return params.conversationId
+}
+
+/**
+ * The chat was read in the channel's own app up to `maxExternalMessageId`: only later messages stay
+ * unread. A chat that was already read in the CRM stays read.
+ */
+export async function markInboundMessagesRead(input: MarkInboundMessagesReadInput): Promise<void> {
+  const { workspaceId, channelAccountId, maxExternalMessageId, source } = input
+  const conversation = await prisma.conversation.findFirst({
+    where: { workspaceId, channelAccountId, externalChatId: { in: normalizeIdList(input.externalChatIds) } },
+    select: { id: true, unreadCount: true },
+  })
+  if (!conversation || conversation.unreadCount <= 0) return
+
+  const unreadMessages = await prisma.message.findMany({
+    where: { conversationId: conversation.id, direction: Direction.in, deletedAt: null },
+    orderBy: { createdAt: "desc" },
+    take: conversation.unreadCount,
+    select: { externalMessageId: true },
+  })
+  const stillUnread = unreadMessages.filter(
+    ({ externalMessageId }) => Number(externalMessageId) > maxExternalMessageId
+  ).length
+  if (stillUnread === conversation.unreadCount) return
+
+  // Subtracted, not set: a message may arrive in between.
+  const [updated] = await prisma.conversation.updateManyAndReturn({
+    where: { id: conversation.id, unreadCount: { gte: conversation.unreadCount } },
+    data: { unreadCount: { decrement: conversation.unreadCount - stillUnread } },
+    select: { unreadCount: true },
+  })
+  if (!updated) return
+
+  await Promise.all([
+    broadcastConversationUpdated(workspaceId, conversation.id, { unreadCount: updated.unreadCount }),
+    invalidateConversationsCache(workspaceId),
+  ])
+  logger.info(
+    { workspaceId, channelAccountId, conversationId: conversation.id, unreadCount: updated.unreadCount, source },
+    "Inbound messages marked as read"
+  )
 }
 
 export async function setConversationUnreadCount(

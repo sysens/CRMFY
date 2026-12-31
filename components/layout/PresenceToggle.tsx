@@ -26,7 +26,7 @@ interface PresenceData {
 
 const STATUS_CONFIG: Record<PresenceStatus, { label: string; color: string; dotColor: string }> = {
   ONLINE: { label: 'Liniyada', color: 'text-emerald-600 dark:text-emerald-400', dotColor: 'bg-emerald-500' },
-  AWAY: { label: 'Band', color: 'text-amber-600 dark:text-amber-400', dotColor: 'bg-amber-500' },
+  AWAY: { label: 'Pauza', color: 'text-amber-600 dark:text-amber-400', dotColor: 'bg-amber-500' },
   OFFLINE: { label: 'Ishda emas', color: 'text-neutral-500 dark:text-neutral-400', dotColor: 'bg-neutral-500/50' },
 }
 
@@ -207,7 +207,7 @@ export function PresenceToggle() {
           </button>
           {/* Telefonda joy yo'q: raqamlar menyu tugmasini yopib qo'yardi */}
           <div className="hidden items-end gap-1 leading-none sm:flex">
-            <span className="mb-0.5 text-[11px] font-bold text-[#F5B400]">Timer</span>
+            <span className="mb-0.5 whitespace-nowrap text-[11px] font-bold text-[#F5B400]">Ish vaqti</span>
             <span className="font-mono text-2xl font-semibold tabular-nums text-[#F5B400]">
               {formatTimer(timerMinutes)}
             </span>

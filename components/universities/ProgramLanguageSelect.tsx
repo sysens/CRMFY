@@ -16,7 +16,7 @@ import {
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
-import { normalizeProgramLanguageSelection } from './program-group-utils'
+import { normalizeProgramLanguageSelection, programLanguageLabel } from './program-group-utils'
 
 interface ProgramLanguageSelectProps {
   id?: string
@@ -66,7 +66,11 @@ export function ProgramLanguageSelect({
   const normalizedSearch = normalizeLanguageLabel(search)
   const canCreate =
     normalizedSearch.length > 0 &&
-    !options.some((option) => normalizeLanguageKey(option) === normalizeLanguageKey(normalizedSearch))
+    !options.some((option) =>
+      [option, programLanguageLabel(option)].some(
+        (name) => normalizeLanguageKey(name) === normalizeLanguageKey(normalizedSearch)
+      )
+    )
 
   const triggerLabel = useMemo(() => {
     if (selectedValues.length === 0) {
@@ -74,7 +78,7 @@ export function ProgramLanguageSelect({
     }
 
     if (selectedValues.length === 1) {
-      return selectedValues[0] ?? DEFAULT_PROGRAM_LANGUAGE
+      return programLanguageLabel(selectedValues[0] ?? DEFAULT_PROGRAM_LANGUAGE)
     }
 
     return `${selectedValues.length} ta til tanlandi`
@@ -172,11 +176,12 @@ export function ProgramLanguageSelect({
                 return (
                   <CommandItem
                     key={language}
-                    value={language}
+                    // Qidiruv o'zbekcha nomni ham, saqlanadigan inglizcha nomni ham topadi
+                    value={`${programLanguageLabel(language)} ${language}`}
                     onSelect={() => toggleSelection(language)}
                   >
                     <Check className={cn('mr-2 size-4', isSelected ? 'opacity-100' : 'opacity-0')} />
-                    <span>{language}</span>
+                    <span>{programLanguageLabel(language)}</span>
                   </CommandItem>
                 )
               })}

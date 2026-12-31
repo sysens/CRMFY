@@ -39,6 +39,15 @@ interface SubmittedFieldEntry {
   value: string;
 }
 
+const PROVIDER_LABELS: Record<string, string> = {
+  telegram: 'Telegram',
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+  tiktok: 'TikTok',
+  form: 'Web forma',
+};
+
 const FORM_METADATA_HIDDEN_KEYS = new Set([
   '_hp_',
   '_redirect',
@@ -150,15 +159,15 @@ export default function WebhookLogsPage() {
           setTotal(data.total);
           setLoadError(null);
         } else {
-          const body = await res.json().catch(() => ({ error: 'Webhook loglarni yuklashda xatolik' })) as { error?: string }
+          const body = await res.json().catch(() => ({ error: 'Webhook jurnalini yuklashda xatolik' })) as { error?: string }
           if (requestId !== requestIdRef.current) return;
-          const nextError = body.error || 'Webhook loglarni yuklashda xatolik'
+          const nextError = body.error || 'Webhook jurnalini yuklashda xatolik'
           setLoadError(nextError);
           toast.error(nextError);
         }
       } catch {
         if (requestId !== requestIdRef.current) return;
-        const nextError = 'Webhook loglarni yuklashda xatolik'
+        const nextError = 'Webhook jurnalini yuklashda xatolik'
         setLoadError(nextError);
         toast.error(nextError);
       } finally {
@@ -206,7 +215,7 @@ export default function WebhookLogsPage() {
     <div className="space-y-6">
       <div className="flex justify-between items-center">
           <div>
-            <h1 className="text-2xl font-bold tracking-tight">Webhook Jurnallari</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Webhook jurnali</h1>
             <p className="text-neutral-500 dark:text-neutral-400">Tashqi provayderlardan kelayotgan webhooklarni kuzating.</p>
           </div>
           <Button variant="outline" size="sm" onClick={() => setRefreshCount((count) => count + 1)} disabled={loading}>
@@ -234,21 +243,18 @@ export default function WebhookLogsPage() {
               </div>
             </div>
             <Select value={provider} onValueChange={(value) => { setProvider(value); setPage(1); }}>
-              <SelectTrigger className="w-48">
+              <SelectTrigger aria-label="Provayder" className="w-48">
                 <SelectValue placeholder="Provayder" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Barcha provayderlar</SelectItem>
-                <SelectItem value="telegram">Telegram</SelectItem>
-                <SelectItem value="whatsapp">WhatsApp</SelectItem>
-                <SelectItem value="instagram">Instagram</SelectItem>
-                <SelectItem value="facebook">Facebook</SelectItem>
-                <SelectItem value="tiktok">TikTok</SelectItem>
-                <SelectItem value="form">Web forma</SelectItem>
+                {Object.entries(PROVIDER_LABELS).map(([value, label]) => (
+                  <SelectItem key={value} value={value}>{label}</SelectItem>
+                ))}
               </SelectContent>
             </Select>
             <Select value={status} onValueChange={(value) => { setStatus(value); setPage(1); }}>
-              <SelectTrigger className="w-42.5">
+              <SelectTrigger aria-label="Holat" className="w-42.5">
                 <SelectValue placeholder="Holat" />
               </SelectTrigger>
               <SelectContent>
@@ -299,7 +305,7 @@ export default function WebhookLogsPage() {
                   ) : logs.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={5} className="h-24 text-center text-neutral-500 dark:text-neutral-400">
-                        {errorMessage ? 'Yozuvlar yuklanmadi.' : 'Webhook jurnallari topilmadi.'}
+                        {errorMessage ? 'Yozuvlar yuklanmadi.' : 'Webhook yozuvlari topilmadi.'}
                       </TableCell>
                     </TableRow>
                   ) : (
@@ -312,13 +318,13 @@ export default function WebhookLogsPage() {
                           {format(new Date(log.createdAt), 'dd.MM.yyyy HH:mm:ss')}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="outline" className="uppercase text-[10px] font-bold">
-                            {log.provider}
+                          <Badge variant="outline" className="text-[10px] font-bold">
+                            {PROVIDER_LABELS[log.provider] ?? log.provider}
                           </Badge>
                         </TableCell>
                         <TableCell>
                           {getStatusBadge(log.status)}
-                          {log.deduped && (
+                          {log.deduped && log.status !== 'deduped' && (
                             <Badge variant="outline" className="ml-1 border-orange-500/10 bg-orange-500/5 text-[10px] text-orange-700 dark:text-orange-400">Takroriy</Badge>
                           )}
                         </TableCell>
@@ -380,7 +386,7 @@ export default function WebhookLogsPage() {
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <div className="text-neutral-500 dark:text-neutral-400">Provayder</div>
-                  <div className="font-medium uppercase">{selectedLog.provider}</div>
+                  <div className="font-medium">{PROVIDER_LABELS[selectedLog.provider] ?? selectedLog.provider}</div>
                 </div>
                 <div>
                   <div className="text-neutral-500 dark:text-neutral-400">Holat</div>
@@ -388,7 +394,7 @@ export default function WebhookLogsPage() {
                 </div>
                 {selectedLog.provider !== 'form' ? (
                   <div>
-                    <div className="text-neutral-500 dark:text-neutral-400">Event ID</div>
+                    <div className="text-neutral-500 dark:text-neutral-400">Hodisa ID</div>
                     <div className="font-mono text-xs break-all">{selectedLog.externalEventId}</div>
                   </div>
                 ) : null}
@@ -424,7 +430,7 @@ export default function WebhookLogsPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-neutral-500 dark:text-neutral-400">Metadata</div>
+                    <div className="text-neutral-500 dark:text-neutral-400">Qo&apos;shimcha ma&apos;lumot</div>
                     <pre className="mt-1 max-h-96 overflow-auto rounded-md border border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 p-3 text-xs">
                       {selectedLogMetadata || '{}'}
                     </pre>

@@ -209,6 +209,7 @@ export class TaskService {
       isDone,
       doneAt: isDone ? new Date() : null,
     })
+    if (isDone) await repo.markRemindersRead([id], workspaceId)
 
     logger.info({
       type: "business_event",
@@ -224,6 +225,7 @@ export class TaskService {
 
   async delete(id: string, workspaceId: string) {
     await repo.deleteTask(id, workspaceId)
+    await repo.markRemindersRead([id], workspaceId)
 
     logger.info({
       type: "business_event",

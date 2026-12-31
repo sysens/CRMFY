@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 
+vi.mock("@/lib/server/db", () => ({ prisma: {} }))
+
 import {
   splitZernioMessageAttachments,
   syncZernioMessage,

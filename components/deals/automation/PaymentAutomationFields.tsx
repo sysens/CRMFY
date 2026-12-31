@@ -56,7 +56,7 @@ export function PaymentActionFields({
           field="sourceType"
           config={config}
           setConfig={setActionConfig}
-          options={[["order", "Order"], ["invoice", "Invoice"], ["payment_link", "Payment link"]]}
+          options={[["order", "Buyurtma"], ["invoice", "Hisob"], ["payment_link", "To‘lov havolasi"]]}
         />
         <CurrencyAmountFields config={config} setActionConfig={setActionConfig} />
         <TextAreaField label="Tavsif shabloni" field="descriptionTemplate" config={config} setConfig={setActionConfig} placeholder="Mijoz ko‘radigan qisqa izoh" />
@@ -70,7 +70,7 @@ export function PaymentActionFields({
         <TextField label="Manba ID" field="sourceId" config={config} setConfig={setActionConfig} placeholder="Ixtiyoriy" />
         <NumberField label="Muddati, daqiqa" field="expiresInMinutes" min={1} config={config} setConfig={setActionConfig} placeholder="Ixtiyoriy" />
         <BooleanSwitch label="Havolani avtomatik yaratish" field="autoCreatePaymentLink" fallback config={config} setConfig={setActionConfig} />
-        <BooleanSwitch label="Public to‘lov havolasi" field="createPublicLink" fallback config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Ochiq to‘lov havolasi" field="createPublicLink" fallback config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -79,8 +79,8 @@ export function PaymentActionFields({
     return (
       <>
         <CurrencyAmountFields config={config} setActionConfig={setActionConfig} />
-        <TextField label="Provider" field="provider" config={config} setConfig={setActionConfig} placeholder="stripe, payme, click..." />
-        <TextField label="Payment method token" field="paymentMethodToken" config={config} setConfig={setActionConfig} placeholder="Provider tokeni" />
+        <TextField label="To‘lov tizimi" field="provider" config={config} setConfig={setActionConfig} placeholder="stripe, payme, click..." />
+        <TextField label="To‘lov usuli tokeni" field="paymentMethodToken" config={config} setConfig={setActionConfig} placeholder="To‘lov tizimi bergan token" />
         <TextAreaField label="To‘lov izohi" field="descriptionTemplate" config={config} setConfig={setActionConfig} />
       </>
     )
@@ -95,17 +95,17 @@ export function PaymentActionFields({
           config={config}
           setConfig={setActionConfig}
           options={[
-            ["order", "Order"],
-            ["invoice", "Invoice"],
-            ["payment_link", "Payment link"],
-            ["auto_payment", "Auto payment"],
-            ["resource", "Resource"],
+            ["order", "Buyurtma"],
+            ["invoice", "Hisob"],
+            ["payment_link", "To‘lov havolasi"],
+            ["auto_payment", "Avtomatik to‘lov"],
+            ["resource", "Tayyor manba"],
           ]}
         />
         <CommaListField label="Olinadigan maydonlar" field="fields" config={config} setConfig={setActionConfig} placeholder="status, amountCents, currency" />
-        <TextField label="Payment ID" field="paymentId" config={config} setConfig={setActionConfig} />
-        <TextField label="Payment link ID" field="paymentLinkId" config={config} setConfig={setActionConfig} />
-        <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" fallback config={config} setConfig={setActionConfig} />
+        <TextField label="To‘lov ID" field="paymentId" config={config} setConfig={setActionConfig} />
+        <TextField label="To‘lov havolasi ID" field="paymentLinkId" config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" fallback config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -118,7 +118,7 @@ export function PaymentActionFields({
           field="resourceType"
           config={config}
           setConfig={setActionConfig}
-          options={[["invoice", "Invoice"], ["estimate", "Estimate"], ["order", "Order"], ["document", "Document"]]}
+          options={[["invoice", "Hisob"], ["estimate", "Smeta"], ["order", "Buyurtma"], ["document", "Hujjat"]]}
         />
         <TextField label="Nomi shabloni" field="titleTemplate" config={config} setConfig={setActionConfig} />
         <CurrencyAmountFields config={config} setActionConfig={setActionConfig} />
@@ -149,8 +149,8 @@ export function PaymentTriggerFields({
 
   return (
     <>
-      <TextField label="Payment ID" field="paymentId" config={triggerConfig} setConfig={setTriggerConfig} />
-      <TextField label="Payment link ID" field="paymentLinkId" config={triggerConfig} setConfig={setTriggerConfig} />
+      <TextField label="To‘lov ID" field="paymentId" config={triggerConfig} setConfig={setTriggerConfig} />
+      <TextField label="To‘lov havolasi ID" field="paymentLinkId" config={triggerConfig} setConfig={setTriggerConfig} />
       <TextField label="Manba ID" field="sourceId" config={triggerConfig} setConfig={setTriggerConfig} />
       <MoneyField label="Minimal summa" field="minAmountCents" config={triggerConfig} setConfig={setTriggerConfig} />
       <CurrencyField config={triggerConfig} setConfig={setTriggerConfig} />

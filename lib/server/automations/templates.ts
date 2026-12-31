@@ -79,7 +79,11 @@ export function textToEmailHtml(html: string): string {
 
 export function formatMoney(valueCents: number | null | undefined, currency: string | null | undefined): string {
   if (typeof valueCents !== "number" || !Number.isFinite(valueCents)) return ""
-  const amount = (valueCents / 100).toFixed(2).replace(/\.00$/, "")
+  // Oddiy bo'shliq: Intl qo'yadigan U+00A0 SMS'ni qimmatroq kodlashga o'tkazadi
+  const amount = (valueCents / 100)
+    .toFixed(2)
+    .replace(/\.00$/, "")
+    .replace(/\B(?=(\d{3})+(?!\d))/g, " ")
   return currency ? `${amount} ${currency}` : amount
 }
 

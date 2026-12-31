@@ -21,8 +21,9 @@ export const GET = withAuth<RouteParamsResolved>(async (req, auth, params) => {
   const limitRaw = Math.trunc(Number(url.searchParams.get("limit") ?? "50"))
   const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? Math.min(limitRaw, 100) : 50
   const cursor = url.searchParams.get("cursor") ?? undefined
+  const mediaOnly = url.searchParams.has("media")
   try {
-    const result = await conversationMessageService.listMessages(auth, params!.id, limit, cursor)
+    const result = await conversationMessageService.listMessages(auth, params!.id, limit, cursor, mediaOnly)
     return NextResponse.json(result)
   } catch (error) {
     return conversationErrorResponse(error, 500)
@@ -65,6 +66,11 @@ export const POST = withAuth<RouteParamsResolved>(async (req, auth, params) => {
   // faqat o'z storage'imizdagi (joriy workspace) fayllarga ruxsat beriladi.
   const attachments: typeof parsed.data.attachments = []
   for (const attachment of parsed.data.attachments) {
+    // Telegram'dagi stiker/GIF yuklab olinmaydi; qaysi akkauntniki ekanini suhbat topilgach servis tekshiradi.
+    if (attachment.url.startsWith("tg://")) {
+      attachments.push(attachment)
+      continue
+    }
     const safeUrl = resolveAllowedOutboundAttachmentUrl(attachment.url, auth.workspace.id)
     if (!safeUrl) {
       return NextResponse.json({ error: "Faylni qaytadan biriktiring: bu havoladagi faylni yuborib bo'lmaydi." }, { status: 400 })

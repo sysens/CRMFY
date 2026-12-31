@@ -45,9 +45,11 @@ import { cn } from '@/lib/utils'
 import { api } from '@/lib/client/api'
 import { STATUS_CONFIG as VISA_STATUS_CONFIG } from '@/components/applications/VisaTracker'
 import { TASK_TYPE_LABELS } from '@/components/tasks/constants'
+import { useAttemptClose } from '@/components/shared/use-attempt-close'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
+import { DEAL_PRIORITY_LABELS } from '@/lib/constants'
 import { APPLICATION_WORKFLOW_STAGE_DEFINITIONS } from '@/lib/shared/application-workflow'
 import { getDynamicFieldPrefix, getWorkflowFields } from '@/lib/shared/workflow-fields'
 import { MoneyField } from '@/components/deals/automation/advancedAutomationFieldUtils'
@@ -67,8 +69,8 @@ interface ErrorPayload {
 async function fetchWorkflowList(url: string): Promise<WorkflowListResponse> {
   const response = await fetchWithNetworkError(url)
   if (!response.ok) {
-    const payload = (await response.json().catch(() => ({ error: "Workflow'lar yuklanmadi" }))) as ErrorPayload
-    throw new Error(payload.error || "Workflow'lar yuklanmadi")
+    const payload = (await response.json().catch(() => ({ error: "Jarayonlar yuklanmadi" }))) as ErrorPayload
+    throw new Error(payload.error || "Jarayonlar yuklanmadi")
   }
 
   return (await response.json()) as WorkflowListResponse
@@ -104,7 +106,7 @@ const TRIGGER_TYPES = [
   { value: 'lead_created', label: 'Lid qo\'shilganda', icon: User },
   { value: 'application_status_changed', label: 'Ariza (hujjat) statusi o\'zgarganda', icon: GitBranch },
   { value: 'visa_status_changed', label: 'Viza statusi o\'zgarganda', icon: GitBranch },
-  { value: 'deadline_approaching', label: 'Ariza deadline\'i yaqinlashganda', icon: Clock },
+  { value: 'deadline_approaching', label: 'Ariza muddati yaqinlashganda', icon: Clock },
 ] as const
 
 const NODE_TYPES = [
@@ -139,7 +141,8 @@ const EDUCATION_TRIGGER_TYPES: ReadonlySet<TriggerType> = new Set<TriggerType>([
 const PALETTE_HIDDEN_NODE_TYPES: ReadonlySet<WorkflowNodeType> = new Set<WorkflowNodeType>(['send_telegram'])
 const PALETTE_NODE_TYPES = NODE_TYPES.filter((nodeType) => !PALETTE_HIDDEN_NODE_TYPES.has(nodeType.value))
 
-type StatusOption = { value: string; label: string }
+/** `hidden` variant faqat allaqachon tanlangan bo'lsa ro'yxatda ko'rinadi. */
+type StatusOption = { value: string; label: string; hidden?: boolean }
 
 const DEAL_STATUS_OPTIONS: StatusOption[] = [
   { value: 'open', label: 'Ochiq' },
@@ -178,17 +181,25 @@ const OPERATOR_OPTIONS: StatusOption[] = [
   { value: 'gt', label: 'Katta' },
   { value: 'lt', label: 'Kichik' },
 ]
-/** Qiymati oddiy matn emas, maxsus maydonda kiritiladigan shart maydonlari. */
-const TYPED_CONDITION_FIELDS: ReadonlySet<string> = new Set(['status', 'valueCents'])
+/** Qiymati tayyor ro'yxatdan tanlanadigan maydonlar. */
+const FIELD_VALUE_OPTIONS: Readonly<Record<string, StatusOption[]>> = {
+  priority: Object.entries(DEAL_PRIORITY_LABELS).map(([value, label]) => ({ value, label })),
+  isCompleted: [
+    { value: 'true', label: 'Ha' },
+    { value: 'false', label: "Yo'q" },
+  ],
+}
+/** Qiymati oddiy matn emas, maxsus maydonda kiritiladigan maydonlar. */
+const TYPED_FIELDS: ReadonlySet<string> = new Set(['status', 'valueCents', ...Object.keys(FIELD_VALUE_OPTIONS)])
 const DYNAMIC_FIELD_OPTIONS: StatusOption[] = [
-  { value: 'payload.', label: "Hodisa ma'lumoti (payload)" },
+  { value: 'payload.', label: "Hodisa ma'lumoti" },
   { value: 'form.', label: 'Forma javobi' },
 ]
 
 /** Lid bosqichlari (bitim ochadigan konvertatsiya bosqichisiz — uni server ham rad etadi). */
 async function fetchLeadStatusOptions(): Promise<StatusOption[]> {
   const { pipelines } = await api.request<{ pipelines: Array<{ id: string; name: string }> }>('/api/pipelines?purpose=leads')
-  const stageLists = await Promise.all(
+  const [defaultStages, ...pipelineStages] = await Promise.all(
     [null, ...pipelines].map(async (pipeline) => {
       const { stages } = await api.request<{
         stages: Array<{ id: string; name: string; isCustom: boolean; isConversion: boolean }>
@@ -201,7 +212,18 @@ async function fetchLeadStatusOptions(): Promise<StatusOption[]> {
         }))
     })
   )
-  return [...new Map(stageLists.flat().map((option) => [option.value, option])).values()]
+  const options = new Map(pipelineStages.flat().map((option) => [option.value, option]))
+  // Voronkaning o'z bosqichlari bo'lsa, xuddi shu nomli standart bosqich faqat eski qadamda saqlangan bo'lsa ko'rinadi.
+  return [
+    ...options.values(),
+    ...defaultStages
+      .filter((option) => !options.has(option.value))
+      .map((option) => ({ ...option, hidden: pipelines.length > 0 })),
+  ]
+}
+
+function changeField(current: JsonValue | undefined, field: string): JsonObject {
+  return TYPED_FIELDS.has(field) || TYPED_FIELDS.has(String(current)) ? { field, value: null } : { field }
 }
 
 /** Trigger qaysi yozuv ustida ishlashi: status ro'yxati shunga bog'liq. */
@@ -242,7 +264,7 @@ function normalizeWorkflowNodesForSave(nodes: WorkflowNode[]): WorkflowNode[] {
         },
       }
     } catch {
-      throw new Error(`${index + 1}-qadam: forma sxemasi noto'g'ri JSON. Uni tuzatib, qayta saqlang`)
+      throw new Error(`${index + 1}-qadam: forma maydonlari noto'g'ri JSON. Uni tuzatib, qayta saqlang`)
     }
   })
 }
@@ -294,7 +316,7 @@ function isConfiguredNode(node: WorkflowNode): boolean {
       return typeof node.config.title === 'string' && node.config.title.trim().length > 0
     case 'set_field':
       return typeof node.config.field === 'string' && node.config.field.trim().length > 0 &&
-        node.config.value !== undefined
+        node.config.value != null
     case 'webhook':
       return typeof node.config.url === 'string' && node.config.url.trim().length > 0
     case 'approval':
@@ -431,7 +453,7 @@ function FieldSelect({
         <OptionSelect label="Maydon" value={selected} options={options} placeholder="Maydon tanlang" onChange={onChange} />
       ) : (
         <p className="text-xs text-amber-700 dark:text-amber-300">
-          Bu trigger yozuvida shu qadam o&apos;zgartira oladigan maydon yo&apos;q.
+          Bu hodisa yozuvida shu qadam o&apos;zgartira oladigan maydon yo&apos;q.
           {'status' in getWorkflowFields(nodeType, triggerType) ? ' Status uchun "Status o\'zgartirish" qadami bor.' : null}
         </p>
       )}
@@ -513,6 +535,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
   })
 
   const [nodes, setNodes] = useState<WorkflowNode[]>([])
+  const [openedContent, setOpenedContent] = useState('')
   const [selectedNode, setSelectedNode] = useState<string | null>(null)
   const stepSettingsRef = useRef<HTMLDivElement>(null)
 
@@ -531,16 +554,23 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
 
   // Forma har ochilishda qayta to'ldiriladi: bekor qilingan yoki oldingi workflow ma'lumoti qolib ketmasin.
   const openDialog = (workflow: Workflow | null) => {
+    const content = {
+      form: {
+        name: workflow?.name ?? '',
+        description: workflow?.description ?? '',
+        triggerType: workflow?.trigger.type ?? ('deal_created' as const),
+      },
+      nodes: synchronizeNextNodes(workflow?.nodes ?? []),
+    }
     setEditingWorkflow(workflow)
-    setForm({
-      name: workflow?.name ?? '',
-      description: workflow?.description ?? '',
-      triggerType: workflow?.trigger.type ?? 'deal_created',
-    })
-    setNodes(synchronizeNextNodes(workflow?.nodes ?? []))
+    setForm(content.form)
+    setNodes(content.nodes)
+    setOpenedContent(JSON.stringify(content))
     setSelectedNode(null)
     setIsDialogOpen(true)
   }
+
+  const attemptClose = useAttemptClose(JSON.stringify({ form, nodes }) !== openedContent, () => setIsDialogOpen(false))
 
   const triggerEntity = getTriggerEntity(form.triggerType)
   const { data: leadStatusOptions, error: leadStatusError } = useSWR<StatusOption[], Error>(
@@ -554,6 +584,8 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
     visa: VISA_STATUS_OPTIONS,
     deadline: [],
   }[triggerEntity]
+  const getStatusOptions = (selected: JsonValue | undefined) =>
+    statusOptions.filter((option) => !option.hidden || option.value === selected)
 
   const changeTrigger = (triggerType: TriggerType) => {
     if (getTriggerEntity(triggerType) !== triggerEntity) {
@@ -602,11 +634,11 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
 
   const handleSave = async () => {
     if (!form.name.trim()) {
-      toast.error('Workflow nomi kiritilishi kerak')
+      toast.error('Jarayon nomi kiritilishi kerak')
       return
     }
     if (nodes.length === 0) {
-      toast.error('Workflow uchun kamida bitta qadam qo\'shing')
+      toast.error('Jarayonga kamida bitta qadam qo\'shing')
       return
     }
 
@@ -626,7 +658,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
             }),
           })
 
-          toast.success('Workflow yangilandi')
+          toast.success('Jarayon yangilandi')
         } else {
         await api.request('/api/workflows', {
           method: 'POST',
@@ -638,7 +670,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
             nodes: normalizedNodes,
           }),
         })
-        toast.success('Workflow yaratildi')
+        toast.success('Jarayon yaratildi')
       }
 
       mutate('/api/workflows')
@@ -659,7 +691,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
         body: JSON.stringify({ isActive: !workflow.isActive }),
       })
       mutate('/api/workflows')
-      toast.success(workflow.isActive ? "Workflow to'xtatildi" : 'Workflow faollashtirildi')
+      toast.success(workflow.isActive ? "Jarayon to'xtatildi" : 'Jarayon faollashtirildi')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi')
     }
@@ -667,8 +699,8 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
 
   const handleDelete = async (id: string) => {
     const confirmed = await confirmAsync({
-      title: "Workflow'ni o'chirish",
-      message: "Workflow'ni o'chirishni xohlaysizmi?",
+      title: "Jarayonni o'chirish",
+      message: "Jarayonni o'chirishni xohlaysizmi?",
       confirmLabel: "O'chirish",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
@@ -677,7 +709,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
     try {
       await api.request(`/api/workflows?id=${id}`, { method: 'DELETE' })
       mutate('/api/workflows')
-      toast.success('Workflow o\'chirildi')
+      toast.success('Jarayon o\'chirildi')
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Xatolik yuz berdi')
     }
@@ -712,7 +744,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
         {canCreate ? (
           <Button onClick={() => openDialog(null)}>
             <Plus className="w-4 h-4 mr-2" />
-            Yangi workflow
+            Yangi jarayon
           </Button>
         ) : null}
       </CardHeader>
@@ -723,7 +755,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
           </div>
         ) : error ? (
           <div className="rounded-lg border border-destructive/20 bg-destructive/5 p-4">
-            <p className="font-medium text-neutral-950 dark:text-neutral-50">Workflow&apos;lar yuklanmadi</p>
+            <p className="font-medium text-neutral-950 dark:text-neutral-50">Jarayonlar yuklanmadi</p>
             <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">{error.message}</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={() => void refreshWorkflows()}>
               Qayta urinish
@@ -732,9 +764,9 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
         ) : workflows.length === 0 ? (
           <div className="text-center py-8 text-neutral-500 dark:text-neutral-400">
             <Zap className="w-12 h-12 mx-auto mb-4 opacity-20" />
-            <p>Workflow'lar topilmadi</p>
+            <p>Jarayonlar topilmadi</p>
             {canCreate ? (
-              <p className="text-sm">Yangi workflow yaratib, jarayonlarni avtomatlashtirishni boshlang</p>
+              <p className="text-sm">Yangi jarayon yaratib, ishlarni avtomatlashtirishni boshlang</p>
             ) : null}
           </div>
         ) : (
@@ -791,7 +823,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                           variant="ghost"
                           size="icon"
                           onClick={() => openDialog(workflow)}
-                          aria-label="Workflowni tahrirlash"
+                          aria-label="Jarayonni tahrirlash"
                         >
                           <Settings className="w-4 h-4" />
                         </Button>
@@ -801,7 +833,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                           variant="ghost"
                           size="icon"
                           onClick={() => handleDelete(workflow.id)}
-                          aria-label="Workflowni o'chirish"
+                          aria-label="Jarayonni o'chirish"
                         >
                           <Trash2 className="w-4 h-4 text-destructive" />
                         </Button>
@@ -816,11 +848,16 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
         )}
       </CardContent>
 
-      <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
+      <Dialog
+        open={isDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !saving) void attemptClose()
+        }}
+      >
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
           <DialogHeader>
             <DialogTitle>
-              {editingWorkflow ? 'Workflowni tahrirlash' : 'Yangi workflow'}
+              {editingWorkflow ? 'Jarayonni tahrirlash' : 'Yangi jarayon'}
             </DialogTitle>
           </DialogHeader>
 
@@ -828,7 +865,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
             <div className="space-y-6">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="workflow-name">Workflow nomi *</Label>
+                  <Label htmlFor="workflow-name">Jarayon nomi *</Label>
                   <Input
                     id="workflow-name"
                     value={form.name}
@@ -837,7 +874,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="workflow-trigger">Trigger (Boshlang'ich hodisa)</Label>
+                  <Label htmlFor="workflow-trigger">Boshlanish sababi</Label>
                   <Select value={form.triggerType} onValueChange={changeTrigger}>
                     <SelectTrigger id="workflow-trigger">
                       <SelectValue />
@@ -855,9 +892,9 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                   </Select>
                   {isSelectedTriggerUnavailable ? (
                     <p className="text-xs text-amber-700 dark:text-amber-300">
-                      Bu trigger &quot;Ta&apos;lim va xorijda o&apos;qish&quot; moduliga tegishli va modul o&apos;chiq
+                      Bu sabab &quot;Ta&apos;lim va xorijda o&apos;qish&quot; moduliga tegishli va modul o&apos;chiq
                       bo&apos;lgani uchun ishlamaydi. Sozlamalar → Modullar va lokalizatsiya bo&apos;limidan yoqing yoki
-                      boshqa trigger tanlang.
+                      boshqasini tanlang.
                     </p>
                   ) : null}
                 </div>
@@ -869,7 +906,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                   id="workflow-description"
                   value={form.description}
                   onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Bu workflow nima ish bajaradi?"
+                  placeholder="Bu jarayon nima ish bajaradi?"
                   rows={2}
                 />
               </div>
@@ -1115,7 +1152,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                             <Label htmlFor="workflow-new-status" className="text-xs">Yangi status</Label>
                             {triggerEntity === 'deadline' ? (
                               <p className="text-xs text-amber-700 dark:text-amber-300">
-                                Muddatning statusi yo&apos;q, shuning uchun bu trigger bilan status o&apos;zgartirib bo&apos;lmaydi.
+                                Muddatning statusi yo&apos;q, shuning uchun bu yerda status o&apos;zgartirib bo&apos;lmaydi.
                               </p>
                             ) : (
                               <Select
@@ -1126,7 +1163,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                                   <SelectValue placeholder="Status tanlang" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                  {statusOptions.map((option) => (
+                                  {getStatusOptions(selectedNodeData.config.status).map((option) => (
                                     <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
                                   ))}
                                 </SelectContent>
@@ -1151,12 +1188,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                               triggerType={form.triggerType}
                               value={String(selectedNodeData.config.field || '')}
                               onChange={(field) =>
-                                updateNodeConfig(
-                                  selectedNode,
-                                  TYPED_CONDITION_FIELDS.has(field) || TYPED_CONDITION_FIELDS.has(String(selectedNodeData.config.field))
-                                    ? { field, value: null }
-                                    : { field }
-                                )
+                                updateNodeConfig(selectedNode, changeField(selectedNodeData.config.field, field))
                               }
                             />
                             <OptionSelect
@@ -1170,8 +1202,16 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                               <OptionSelect
                                 label="Qiymat"
                                 value={String(selectedNodeData.config.value || '')}
-                                options={statusOptions}
+                                options={getStatusOptions(selectedNodeData.config.value)}
                                 placeholder="Status tanlang"
+                                onChange={(value) => updateNodeConfig(selectedNode, { value })}
+                              />
+                            ) : FIELD_VALUE_OPTIONS[String(selectedNodeData.config.field)] ? (
+                              <OptionSelect
+                                label="Qiymat"
+                                value={String(selectedNodeData.config.value ?? '')}
+                                options={FIELD_VALUE_OPTIONS[String(selectedNodeData.config.field)]}
+                                placeholder="Tanlang"
                                 onChange={(value) => updateNodeConfig(selectedNode, { value })}
                               />
                             ) : selectedNodeData.config.field === 'valueCents' ? (
@@ -1261,17 +1301,29 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                               nodeType="set_field"
                               triggerType={form.triggerType}
                               value={String(selectedNodeData.config.field || '')}
-                              onChange={(field) => updateNodeConfig(selectedNode, { field })}
+                              onChange={(field) =>
+                                updateNodeConfig(selectedNode, changeField(selectedNodeData.config.field, field))
+                              }
                             />
-                            <div className="space-y-1">
-                              <Label htmlFor="workflow-field-value" className="text-xs">Yangi qiymat</Label>
-                              <Input
-                                id="workflow-field-value"
-                                value={String(selectedNodeData.config.value || '')}
-                                onChange={(e) => updateNodeConfig(selectedNode, { value: e.target.value })}
-                                className="h-8 text-sm"
+                            {FIELD_VALUE_OPTIONS[String(selectedNodeData.config.field)] ? (
+                              <OptionSelect
+                                label="Yangi qiymat"
+                                value={String(selectedNodeData.config.value ?? '')}
+                                options={FIELD_VALUE_OPTIONS[String(selectedNodeData.config.field)]}
+                                placeholder="Tanlang"
+                                onChange={(value) => updateNodeConfig(selectedNode, { value })}
                               />
-                            </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <Label htmlFor="workflow-field-value" className="text-xs">Yangi qiymat</Label>
+                                <Input
+                                  id="workflow-field-value"
+                                  value={String(selectedNodeData.config.value || '')}
+                                  onChange={(e) => updateNodeConfig(selectedNode, { value: e.target.value })}
+                                  className="h-8 text-sm"
+                                />
+                              </div>
+                            )}
                           </>
                         )}
 
@@ -1323,7 +1375,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
                               />
                             </div>
                             <div className="space-y-1">
-                              <Label htmlFor="workflow-form-schema" className="text-xs">Forma sxemasi (JSON)</Label>
+                              <Label htmlFor="workflow-form-schema" className="text-xs">Forma maydonlari (JSON ko&apos;rinishida)</Label>
                               <Textarea
                                 id="workflow-form-schema"
                                 value={
@@ -1368,7 +1420,7 @@ export default function WorkflowBuilder({ canCreate = true, canEdit = true, canD
           </div>
 
           <DialogFooter className="border-t pt-4">
-            <Button variant="outline" onClick={() => setIsDialogOpen(false)}>
+            <Button variant="outline" onClick={() => void attemptClose()} disabled={saving}>
               Bekor qilish
             </Button>
             <Button onClick={handleSave} disabled={!form.name || saving}>

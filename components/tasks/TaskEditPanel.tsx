@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, type ReactNode, type SyntheticEvent } from "react"
+import { useEffect, useId, useState, type ReactNode, type SyntheticEvent } from "react"
 import { Loader2, Save } from "lucide-react"
 import { toast } from "sonner"
 
@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { logger } from "@/lib/utils/logger"
 import { useTaskPermissions } from "./hooks/useTaskPermissions"
 import type { Task, TaskUpdatePayload } from "./types"
-import { MIN_TASK_DATE } from "./utils/validation"
+import { MIN_TASK_DATE, taskDescriptionLengthError, taskTitleLengthError } from "./utils/validation"
 
 const stopPropagation = (event: SyntheticEvent) => event.stopPropagation()
 
@@ -119,12 +119,15 @@ export function buildTaskUpdateDiff(original: Task, form: TaskFormState): TaskUp
 
   const nextTitle = form.title.trim()
   if (nextTitle !== (original.title || "").trim()) {
-    if (!nextTitle) return { error: "Vazifa nomini kiriting" }
+    const titleError = nextTitle ? taskTitleLengthError(nextTitle) : "Vazifa nomini kiriting"
+    if (titleError) return { error: titleError }
     payload.title = nextTitle
   }
 
   const nextDescription = form.description.trim()
   if (nextDescription !== (original.description || "").trim()) {
+    const descriptionError = taskDescriptionLengthError(nextDescription)
+    if (descriptionError) return { error: descriptionError }
     payload.description = nextDescription || null
   }
 
@@ -156,6 +159,7 @@ export function buildTaskUpdateDiff(original: Task, form: TaskFormState): TaskUp
     if (nextReminderAt && new Date(nextReminderAt) >= new Date(nextDueAt)) {
       return { error: "Eslatma vaqti vazifa muddatidan oldin bo'lishi kerak" }
     }
+    if (nextReminderAt && new Date(nextReminderAt) < new Date()) return { error: "Eslatma vaqti o'tib ketgan" }
     payload.reminderAt = nextReminderAt
   }
 
@@ -237,6 +241,7 @@ export function TaskEditPanel({ onCancel, onUpdate, task }: TaskEditPanelProps) 
 
   return (
     <div
+      data-task-editing
       // z-10: backdrop-blur alohida qatlam ochadi, usiz tanlash ro'yxatini keyingi karta yopib qo'yadi
       className="relative z-10 space-y-3 rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-950/72 p-4 text-xs shadow-sm backdrop-blur-xl"
       {...stopCardDrag}
@@ -250,53 +255,55 @@ export function TaskEditPanel({ onCancel, onUpdate, task }: TaskEditPanelProps) 
       {/* Yuklanish tugaguncha yozilgan matn kelgan javob bilan almashib ketmasin */}
       <fieldset disabled={loadingDetails} className="min-w-0 space-y-3">
         <Field label="Nomi">
-          <Input value={form.title} onChange={(event) => updateForm("title", event.target.value)} placeholder="Vazifa nomi" />
+          {(id) => <Input id={id} value={form.title} onChange={(event) => updateForm("title", event.target.value)} placeholder="Vazifa nomi" />}
         </Field>
         <Field label="Tavsif">
-          <Textarea value={form.description} onChange={(event) => updateForm("description", event.target.value)} placeholder="Tavsif..." className="min-h-20 resize-none" />
+          {(id) => <Textarea id={id} value={form.description} onChange={(event) => updateForm("description", event.target.value)} placeholder="Tavsif..." className="min-h-20 resize-none" />}
         </Field>
         <Field label="Turi">
           {/* Radix ro'yxati pointerdown'da ochiladi — fieldset uni to'xtatmaydi */}
-          <Select value={form.type} onValueChange={(value) => updateForm("type", value as Task["type"])} disabled={loadingDetails}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="call">Qo'ng'iroq</SelectItem>
-              <SelectItem value="meet">Uchrashuv</SelectItem>
-              <SelectItem value="email">Email</SelectItem>
-              <SelectItem value="message">Xabar</SelectItem>
-            </SelectContent>
-          </Select>
+          {(id) => (
+            <Select value={form.type} onValueChange={(value) => updateForm("type", value as Task["type"])} disabled={loadingDetails}>
+              <SelectTrigger id={id}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="call">Qo'ng'iroq</SelectItem>
+                <SelectItem value="meet">Uchrashuv</SelectItem>
+                <SelectItem value="email">Email</SelectItem>
+                <SelectItem value="message">Xabar</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Muddat sanasi">
-            <Input type="date" value={form.dueDate} onChange={(event) => updateForm("dueDate", event.target.value)} />
+            {(id) => <Input id={id} type="date" value={form.dueDate} onChange={(event) => updateForm("dueDate", event.target.value)} />}
           </Field>
           <Field label="Muddat vaqti">
-            <Input type="time" value={form.dueTime} onChange={(event) => updateForm("dueTime", event.target.value)} />
+            {(id) => <Input id={id} type="time" value={form.dueTime} onChange={(event) => updateForm("dueTime", event.target.value)} />}
           </Field>
         </div>
-        <Field label="Kontakt"><ContactPicker value={form.contact} onChange={(value) => updateForm("contact", value)} /></Field>
-        <Field label="Bitim"><DealPicker value={form.deal} onChange={(value) => updateForm("deal", value)} /></Field>
+        <Field label="Kontakt">{(id) => <ContactPicker id={id} value={form.contact} onChange={(value) => updateForm("contact", value)} />}</Field>
+        <Field label="Bitim">{(id) => <DealPicker id={id} value={form.deal} onChange={(value) => updateForm("deal", value)} />}</Field>
         <Field label="Mas'ul">
-          {canAssignOwner ? (
-            <MemberPicker value={form.owner} onChange={(value) => updateForm("owner", value)} purpose="mentions" />
+          {(id) => canAssignOwner ? (
+            <MemberPicker id={id} value={form.owner} onChange={(value) => updateForm("owner", value)} purpose="mentions" />
           ) : (
-            <Input value={form.owner?.name || "Nomsiz"} disabled aria-label="Mas'ul" />
+            <Input id={id} value={form.owner?.name || "Nomsiz"} disabled />
           )}
         </Field>
         <Field label="Ijrochilar">
-          {canEditAssignees(original) ? (
-            <MultiMemberPicker value={form.assignees} onChange={(value) => updateForm("assignees", value)} purpose="mentions" />
+          {(id) => canEditAssignees(original) ? (
+            <MultiMemberPicker id={id} value={form.assignees} onChange={(value) => updateForm("assignees", value)} purpose="mentions" />
           ) : (
-            <Input value={form.assignees.map((assignee) => assignee.name || "Nomsiz").join(", ") || "Yo'q"} disabled aria-label="Ijrochilar" />
+            <Input id={id} value={form.assignees.map((assignee) => assignee.name || "Nomsiz").join(", ") || "Yo'q"} disabled />
           )}
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="Eslatma sanasi">
-            <Input type="date" value={form.reminderDate} onChange={(event) => updateReminderDate(event.target.value)} />
+            {(id) => <Input id={id} type="date" value={form.reminderDate} onChange={(event) => updateReminderDate(event.target.value)} />}
           </Field>
           <Field label="Eslatma vaqti">
-            <Input type="time" value={form.reminderTime} onChange={(event) => updateForm("reminderTime", event.target.value)} />
+            {(id) => <Input id={id} type="time" value={form.reminderTime} onChange={(event) => updateForm("reminderTime", event.target.value)} />}
           </Field>
         </div>
         {isReminderShifted(original, form) ? (
@@ -316,11 +323,12 @@ export function TaskEditPanel({ onCancel, onUpdate, task }: TaskEditPanelProps) 
   )
 }
 
-function Field({ children, label }: { children: ReactNode; label: string }) {
+function Field({ children, label }: { children: (id: string) => ReactNode; label: string }) {
+  const id = useId()
   return (
     <div className="space-y-1">
-      <Label className="text-[11px] font-semibold uppercase text-neutral-500 dark:text-neutral-400">{label}</Label>
-      {children}
+      <Label htmlFor={id} className="text-[11px] font-semibold uppercase text-neutral-500 dark:text-neutral-400">{label}</Label>
+      {children(id)}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { CalendarClock, FileText, FolderUp, Plane, StickyNote, Trash2, UserRound, X } from 'lucide-react'
 import { toast } from 'sonner'
 
+import { useAttemptClose } from '@/components/shared/use-attempt-close'
 import { Button } from '@/components/ui/button'
 import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -69,6 +70,10 @@ export function ApplicationDetailModal({
   const randevuEnabled = isEnabled('tr_residence')
   const [isSaving, setIsSaving] = useState(false)
   const selectedStatus = statusOptions.find((option) => option.status === status)
+  const attemptClose = useAttemptClose(
+    status !== application.status || notes.trim() !== formatMentions(storedNotes).trim(),
+    onClose
+  )
 
   const handleSave = async () => {
     const nextNotes =
@@ -167,7 +172,7 @@ export function ApplicationDetailModal({
   }
 
   return (
-    <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+    <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
         className="flex h-[calc(100vh-1rem)] max-h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90 sm:!max-w-[calc(100vw-1rem)]"
@@ -191,7 +196,7 @@ export function ApplicationDetailModal({
               </p>
             </div>
           </div>
-          <Button variant="ghost" size="icon" onClick={onClose} className="rounded-full" aria-label="Yopish">
+          <Button variant="ghost" size="icon" onClick={() => void attemptClose()} className="rounded-full" aria-label="Yopish">
             <X className="h-5 w-5" />
           </Button>
         </div>
@@ -295,7 +300,7 @@ export function ApplicationDetailModal({
               </p>
               {!randevuEnabled ? (
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  &quot;Turkiya yashash ruxsatnomasi&quot; moduli yoqilmagan. Uni Sozlamalar → Modullar bo&apos;limidan yoqish mumkin.
+                  &quot;Turkiya yashash ruxsatnomasi&quot; moduli yoqilmagan. Uni Sozlamalar → Modullar va lokalizatsiya bo&apos;limidan yoqish mumkin.
                 </p>
               ) : canEdit ? (
                 <RandevuPdfUpload variant="full" onDataExtracted={handleRandevuDataExtracted} />
@@ -333,7 +338,7 @@ export function ApplicationDetailModal({
               O&apos;chirish
             </Button>
           ) : null}
-          <Button variant="outline" onClick={onClose} disabled={isSaving}>
+          <Button variant="outline" onClick={() => void attemptClose()} disabled={isSaving}>
             {canEdit ? 'Bekor' : 'Yopish'}
           </Button>
           {canEdit ? <SaveToggle disabled={isSaving} loading={isSaving} onClick={handleSave} /> : null}

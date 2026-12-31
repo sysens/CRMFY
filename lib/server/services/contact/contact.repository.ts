@@ -49,7 +49,6 @@ interface ContactCreateData {
   leadSourceId?: string | null
   identities?: {
     create: Array<{
-      workspaceId: string
       provider: Provider
       externalId: string
       username?: string | null
@@ -399,6 +398,18 @@ export async function restoreContactOnInbound(
     })
   }
   return contactId
+}
+
+/** Chatga bog'langan faol kontakt. Xodim uni qo'lda tanlagan bo'lishi mumkin, yangi xabar buni o'zgartirmasin. */
+export async function findLinkedContactId(
+  chat: { workspaceId: string; channelAccountId: string; externalChatId: string },
+  db: DbClient = prisma,
+): Promise<string | null> {
+  const linked = await db.conversation.findUnique({
+    where: { workspaceId_channelAccountId_externalChatId: chat },
+    select: { contact: { select: { id: true, deletedAt: true } } },
+  })
+  return linked?.contact && !linked.contact.deletedAt ? linked.contact.id : null
 }
 
 export async function archiveContact(id: string, workspaceId: string, db: DbClient = prisma) {

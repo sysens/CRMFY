@@ -167,7 +167,7 @@ export function LeadDetailSidePanels({
                   {!task.status && canCompleteTask(task) ? (
                     <button
                       type="button"
-                      aria-label={task.isDone ? 'Bekor qilish' : 'Bajarildi deb belgilash'}
+                      aria-label={task.isDone ? 'Bajarilmagan deb belgilash' : 'Bajarildi deb belgilash'}
                       className="shrink-0 text-neutral-500 hover:text-neutral-100 disabled:opacity-50"
                       disabled={togglingTaskId !== null}
                       onClick={() => void toggleTask(task)}

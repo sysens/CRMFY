@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { parseMoneyInputToCents } from "@/lib/currency"
 import { cn } from "@/lib/utils"
+import { VALIDATION_VALUE_NON_NEGATIVE } from "../constants"
 import { centsToValue } from "../utils/formatters"
 import type { AutomationConfigRecord, AutomationConfigValue } from "./types"
 
@@ -62,21 +63,27 @@ export function CommaListInput({
 /** Summa butun birlikda yoziladi, sozlamada esa tiyinda saqlanadi */
 export function MoneyField({ label, field, config, setConfig }: { label: string; field: string; config: AutomationConfigRecord; setConfig: SetConfig }) {
   const id = useId()
-  const cents = readString(config, field)
+  const [text, setText] = useState(() => {
+    const cents = readString(config, field)
+    return cents === "" ? "" : String(centsToValue(Number(cents)))
+  })
+  const invalid = parseMoneyInputToCents(text) === null
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
-        type="number"
-        min={0}
-        step="any"
-        value={cents === "" ? "" : centsToValue(Number(cents))}
+        inputMode="decimal"
+        aria-invalid={invalid}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        value={text}
         onChange={(event) => {
-          const next = event.target.value === "" ? "" : parseMoneyInputToCents(event.target.value)
-          if (next !== null) setConfig(field, next)
+          setText(event.target.value)
+          // Noto‘g‘ri summa NaN bo‘lib ketadi va server uni rad etadi: eski summa indamay saqlanib qolmasin
+          setConfig(field, event.target.value.trim() === "" ? "" : parseMoneyInputToCents(event.target.value) ?? NaN)
         }}
       />
+      {invalid ? <p id={`${id}-error`} className="text-xs text-destructive">{VALIDATION_VALUE_NON_NEGATIVE}</p> : null}
     </div>
   )
 }

@@ -35,7 +35,7 @@ export function EmployeeAlertRecipientFields({ config, setActionConfig }: Props)
           ["role", "Rol bo‘yicha"],
           ["org_unit", "Bo‘lim bo‘yicha"],
           ["org_manager", "Bo‘lim rahbari"],
-          ["workspace_admin", "Workspace administratorlari (ROP)"],
+          ["workspace_admin", "Kompaniya administratorlari (ROP)"],
           ["original_lead_operator", "Lidni birinchi qabul qilgan operator"],
         ]}
       />

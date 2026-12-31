@@ -111,6 +111,15 @@ describe("LeadManagementService.updateLead", () => {
     expect(savedData()).toMatchObject({ title: "Ali", phone: undefined })
   })
 
+  it("yuborilmagan ism qismi saqlanganidan olinadi, ikkalasi tozalansa umumiy ism ham tozalanadi", async () => {
+    mocks.findById.mockResolvedValue({ ...stored, firstName: "Olim", lastName: "Karimov" })
+    await leadManagementService.updateLead(auth, "lead-1", { lastName: "Valiyev" })
+    expect(savedData()).toMatchObject({ firstName: undefined, lastName: "Valiyev", name: "Olim Valiyev" })
+
+    await leadManagementService.updateLead(auth, "lead-1", { firstName: null, lastName: null })
+    expect(savedData()).toMatchObject({ firstName: null, lastName: null, name: null })
+  })
+
   it("bitimi bor lid qaytadan ochilmaydi, bitimi o'chirilgani ochiladi", async () => {
     mocks.findById.mockResolvedValue({ ...stored, status: "CONVERTED", ownerId: "user-1" })
     mocks.leadHasLiveDeal.mockResolvedValueOnce(true).mockResolvedValueOnce(false)

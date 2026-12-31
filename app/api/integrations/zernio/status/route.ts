@@ -49,6 +49,9 @@ export async function GET(req: NextRequest) {
       )
     }
 
+    // Ulash va uzish shu huquqni talab qiladi: karta usiz tugma ko'rsatmaydi
+    const canManage = await hasIntegrationSettingsAccessForAuth(auth, "edit")
+
     const account = await prisma.channelAccount.findFirst({
       where: {
         workspaceId: auth.workspace.id,
@@ -60,7 +63,7 @@ export async function GET(req: NextRequest) {
     })
 
     if (!account) {
-      return NextResponse.json({ account: null, hasApiKey: false })
+      return NextResponse.json({ account: null, hasApiKey: false, canManage })
     }
 
     const credentials = readZernioCredentials(account.credentials)
@@ -121,6 +124,7 @@ export async function GET(req: NextRequest) {
         zernioAccountId: credentials.zernioAccountId,
       },
       hasApiKey,
+      canManage,
       zernioAccount,
     })
   } catch (err) {

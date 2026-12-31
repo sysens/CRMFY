@@ -70,6 +70,27 @@ describe("/api/settings/sales-target", () => {
     expect(mocks.prisma.salesTarget.create.mock.calls[0][0].data.targetCents).toBe(1)
   })
 
+  it("moves the edited target instead of creating a second one", async () => {
+    const saved = { id: "t-1", createdAt: new Date(), updatedAt: new Date() }
+    const { findFirst, create, update } = mocks.prisma.salesTarget
+    update.mockImplementation(async ({ data }) => ({ ...saved, ...data }))
+
+    findFirst.mockResolvedValueOnce(saved)
+    const res = await post({ ...june, id: "t-1", endDate: "2026-06-25", period: "custom" })
+    expect(res.status).toBe(200)
+    expect((await res.json()).target).toMatchObject({ id: "t-1", period: "custom", endDate: "2026-06-25" })
+    expect(findFirst.mock.calls[0][0].where).toEqual({ id: "t-1", workspaceId: "ws-1" })
+    expect(findFirst.mock.calls[1][0].where).toMatchObject({ id: { not: "t-1" }, userId: null })
+
+    // Boshqa reja bilan kesishsa yoki reja topilmasa hech narsa yozilmaydi
+    update.mockClear()
+    findFirst.mockResolvedValueOnce(saved).mockResolvedValueOnce({ id: "t-2" })
+    expect((await post({ ...june, id: "t-1" })).status).toBe(409)
+    expect((await post({ ...june, id: "gone" })).status).toBe(404)
+    expect(update).not.toHaveBeenCalled()
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it("creates a personal target only for a workspace member", async () => {
     mocks.prisma.workspaceMember.findUnique.mockResolvedValueOnce(null)
     expect((await post({ ...june, userId: "stranger" })).status).toBe(400)

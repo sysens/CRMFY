@@ -55,7 +55,7 @@ export function EmployeeAlertActionFields({ actionType, config, setActionConfig 
 
       {actionType === "create_feed_post" ? (
         <>
-          <TextField label="Post sarlavhasi" field="title" config={config} setConfig={setActionConfig} />
+          <TextField label="Yangilik sarlavhasi" field="title" config={config} setConfig={setActionConfig} />
           <SelectField
             label="Muhimlik"
             field="importance"
@@ -64,7 +64,7 @@ export function EmployeeAlertActionFields({ actionType, config, setActionConfig 
             setConfig={setActionConfig}
             options={[["announcement", "E’lon"], ["notification", "Bildirishnoma"], ["message", "Xabar"]]}
           />
-          <TextAreaField label="Post matni" field="body" config={config} setConfig={setActionConfig} />
+          <TextAreaField label="Yangilik matni" field="body" config={config} setConfig={setActionConfig} />
         </>
       ) : null}
 

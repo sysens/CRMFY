@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { getZernioInboxPlatform } from "@/lib/server/zernio-inbox-config"
+import { NOT_PHOTO_OR_VIDEO } from "@/lib/shared/chat-media"
 import { Provider } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 
@@ -177,9 +179,10 @@ export async function deleteConversationCascade(workspaceId: string, id: string)
       where: { conversationId: id, workspaceId, deletedAt: null },
       data: { deletedAt },
     }),
+    // Xabarlar ham o'chadi: chat yangi xabar bilan qaytsa, faqat yangisi o'qilmagan bo'ladi
     prisma.conversation.updateMany({
       where: { id, workspaceId, deletedAt: null },
-      data: { deletedAt },
+      data: { deletedAt, unreadCount: 0 },
     }),
   ])
 }
@@ -214,21 +217,77 @@ export async function findWorkspaceMemberOrgScope(workspaceId: string, userId: s
   })
 }
 
+interface LinkedChat {
+  id: string
+  contactId: string | null
+  externalChatId: string
+  channelAccount: { provider: Provider }
+}
+
+/**
+ * Kiruvchi xabar kontaktni kanal identity'si bo'yicha topadi. Xodim boshqa kontaktni tanlasa, identity ham
+ * o'sha kontaktga o'tadi, aks holda keyingi xabar chatni avvalgisiga qaytaradi. Shu mijozning boshqa
+ * hisoblardagi chatlari ham birga o'tadi.
+ */
+async function moveChatIdentity(
+  tx: TransactionClient,
+  workspaceId: string,
+  chat: LinkedChat,
+  contactId: string
+): Promise<void> {
+  const { externalChatId } = chat
+  const { provider } = chat.channelAccount
+  const identities = { workspaceId, provider }
+  const chats = { workspaceId, channelAccount: { provider } }
+
+  if (!getZernioInboxPlatform(provider)) {
+    await tx.contactIdentity.upsert({
+      where: { workspaceId_provider_externalId: { ...identities, externalId: externalChatId } },
+      update: { contactId },
+      create: { ...identities, externalId: externalChatId, contactId },
+    })
+    await tx.conversation.updateMany({ where: { ...chats, externalChatId }, data: { contactId } })
+    return
+  }
+
+  // Instagram, Facebook va TikTok'da chat ID'si odatda mijoz ID'si emas: identity avvalgi kontakt orqali topiladi.
+  await tx.contactIdentity.updateMany({
+    where: { ...identities, externalId: externalChatId },
+    data: { contactId },
+  })
+  if (!chat.contactId || chat.contactId === contactId) return
+  const previous = { contactId: chat.contactId }
+  const identityCount = await tx.contactIdentity.count({ where: { ...identities, ...previous } })
+  const previousChats = await tx.conversation.findMany({
+    where: { ...chats, ...previous },
+    select: { channelAccountId: true },
+  })
+  // Bitta hisobdagi ikkita chat ikki xil odamniki: identity qaysi biriniki ekani noma'lum, faqat shu chat bog'lanadi.
+  const isOnePerson = new Set(previousChats.map((item) => item.channelAccountId)).size === previousChats.length
+  if (identityCount !== 1 || !isOnePerson) return
+  await tx.contactIdentity.updateMany({ where: { ...identities, ...previous }, data: { contactId } })
+  await tx.conversation.updateMany({ where: { ...chats, ...previous }, data: { contactId } })
+}
+
 export async function updateConversationLinks(
-  id: string,
-  input: { contactId?: string; dealId?: string; orgUnitId?: string | null }
+  workspaceId: string,
+  chat: LinkedChat,
+  input: { contactId?: string; dealId?: string }
 ) {
-  const updated = await prisma.conversation.update({
-    where: { id },
-    data: {
-      ...(input.contactId !== undefined ? { contactId: input.contactId } : {}),
-      ...(input.dealId !== undefined ? { dealId: input.dealId } : {}),
-      ...(input.orgUnitId !== undefined ? { orgUnitId: input.orgUnitId } : {}),
-    },
-    include: {
-      contact: { select: { id: true, name: true } },
-      deal: { select: { id: true, title: true } },
-    },
+  const { contactId, dealId } = input
+  const updated = await prisma.$transaction(async (tx: TransactionClient) => {
+    if (contactId) await moveChatIdentity(tx, workspaceId, chat, contactId)
+    return tx.conversation.update({
+      where: { id: chat.id },
+      data: {
+        ...(contactId !== undefined ? { contactId } : {}),
+        ...(dealId !== undefined ? { dealId } : {}),
+      },
+      include: {
+        contact: { select: { id: true, name: true } },
+        deal: { select: { id: true, title: true } },
+      },
+    })
   })
 
   return {
@@ -313,10 +372,20 @@ export async function listConversationMessages(
   workspaceId: string,
   conversationId: string,
   limit: number,
-  cursor?: string
+  cursor?: string,
+  mediaOnly = false
 ) {
   return prisma.message.findMany({
-    where: { conversationId, workspaceId, deletedAt: null },
+    where: {
+      conversationId,
+      workspaceId,
+      deletedAt: null,
+      ...(mediaOnly && {
+        mediaUrl: { not: null },
+        mediaType: { notIn: NOT_PHOTO_OR_VIDEO },
+        OR: [{ mediaType: { startsWith: "image" } }, { mediaType: { startsWith: "video" } }],
+      }),
+    },
     take: limit + 1,
     cursor: cursor ? { id: cursor } : undefined,
     skip: cursor ? 1 : 0,
@@ -503,13 +572,6 @@ export async function executeConversationEntityTransaction(
   }>
 ) {
   return prisma.$transaction(async (tx: TransactionClient) => handler(tx))
-}
-
-export async function updateMessageText(messageId: string, text: string) {
-  return prisma.message.update({
-    where: { id: messageId },
-    data: { text },
-  })
 }
 
 export async function softDeleteMessage(messageId: string) {

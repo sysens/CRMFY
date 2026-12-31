@@ -189,7 +189,6 @@ export interface CustomFieldSavePayload {
   entityType: 'deal'
   entityId: string
   valueString?: string | null
-  valueNumber?: number | null
   valueBool?: boolean
   valueDate?: string | null
   valueJson?: string[] | { url: string; text?: string } | null

@@ -4,11 +4,11 @@ import React, { useMemo, useState, useEffect, useCallback } from 'react'
 import { X, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Input } from '@/components/ui/input'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { useAttemptClose } from '@/components/shared/use-attempt-close'
 import { toast } from 'sonner'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { api } from '@/lib/client/api'
@@ -57,7 +57,7 @@ interface LeadStage {
 const FIELD_LABELS: Record<string, string> = {
   title: 'Sarlavha',
   firstName: 'Ism',
-  lastName: 'Familya',
+  lastName: 'Familiya',
   phone: 'Telefon',
   email: 'Email',
   username: 'Username',
@@ -80,7 +80,6 @@ export const CreateLeadModal = ({
   canAssignOwner,
   canCreateStage,
 }: CreateLeadModalProps) => {
-  const { confirmAsync } = useConfirmDialog()
   const { isEnabled } = useWorkspaceSettings()
   const isEducationEnabled = isEnabled('education')
   const [formData, setFormData] = useState({
@@ -165,24 +164,7 @@ export const CreateLeadModal = ({
       return Object.keys(value).length > 0
     })
 
-  const attemptClose = async () => {
-    if (!hasUnsavedChanges) {
-      onClose()
-      return
-    }
-
-    const confirmed = await confirmAsync({
-      title: "Saqlanmagan o'zgarishlar",
-      message: "Kiritilgan ma'lumotlar saqlanmagan. Modalni yopishni xohlaysizmi?",
-      confirmLabel: 'Yopish',
-      cancelLabel: 'Qolish',
-      variant: 'destructive',
-    })
-
-    if (confirmed) {
-      onClose()
-    }
-  }
+  const attemptClose = useAttemptClose(hasUnsavedChanges, onClose)
 
   useEffect(() => {
     fetch('/api/lead-sources?active=true', { credentials: 'include' })
@@ -344,7 +326,7 @@ export const CreateLeadModal = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!formData.title.trim() && !formData.firstName.trim() && !formData.lastName.trim()) {
-      toast.error('Sarlavha yoki ism-familyani kiriting')
+      toast.error('Sarlavha yoki ism-familiyani kiriting')
       return
     }
 
@@ -444,7 +426,7 @@ export const CreateLeadModal = ({
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)]">
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
           <div className="space-y-1">
-            <label htmlFor="create-lead-title" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Sarlavha (yoki ism-familya zarur)</label>
+            <label htmlFor="create-lead-title" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Sarlavha (yoki ism-familiya zarur)</label>
             <Input
               id="create-lead-title"
               placeholder="Masalan: Yangi mijoz so'rovi" 
@@ -466,10 +448,10 @@ export const CreateLeadModal = ({
               />
             </div>
             <div className="space-y-1">
-              <label htmlFor="create-lead-last-name" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familya</label>
+              <label htmlFor="create-lead-last-name" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familiya</label>
               <Input
                 id="create-lead-last-name"
-                placeholder="Familya" 
+                placeholder="Familiya"
                 value={formData.lastName} 
                 onChange={e => setFormData({...formData, lastName: e.target.value})}
                 className="bg-neutral-50 dark:bg-neutral-950 border-border"

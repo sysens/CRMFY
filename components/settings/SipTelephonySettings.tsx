@@ -45,17 +45,6 @@ type SipAccount = {
   sipnumber2: string | null
 }
 
-type CurrentUserResponse = {
-  user?: {
-    name?: string | null
-    email?: string | null
-    isAdmin?: boolean
-  }
-  membership?: {
-    role?: string | null
-  }
-}
-
 const readJsonSafe = async (res: Response) => {
   const text = await res.text()
   if (!text) return {}
@@ -140,7 +129,7 @@ function buildWebhookFields(pbxType: SipPbxType, accountId: string, secret: stri
   ]
 }
 
-export function SipTelephonySettings() {
+export function SipTelephonySettings({ adminName = "" }: { adminName?: string }) {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<SipAccount[]>([])
   const [loading, setLoading] = useState(true)
@@ -150,8 +139,6 @@ export function SipTelephonySettings() {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
-  const [adminName, setAdminName] = useState("")
 
   const [pbxType, setPbxType] = useState<SipPbxType>("sipuni")
   const [countryCode, setCountryCode] = useState<SipCountryCode>("UZ")
@@ -176,49 +163,29 @@ export function SipTelephonySettings() {
 
   const countryOption = getSipCountryOption(countryCode)
 
-  const loadStatus = useCallback(async () => {
-    setRefreshing(true)
-    setError(null)
-    try {
-      const res = await fetchWithNetworkError("/api/integrations/sip/status", { credentials: "include" })
+  const fetchStatus = useCallback(() =>
+    fetchWithNetworkError("/api/integrations/sip/status", { credentials: "include" }).then(async (res) => {
       const body = await readJsonSafe(res)
       if (!res.ok) {
         throw new Error(body.error || "SIP statusini yuklashda xatolik")
       }
       setAccounts(body.accounts || [])
-    } catch (err) {
+    }).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : "SIP statusini yuklashda xatolik")
-    } finally {
+    }).finally(() => {
       setLoading(false)
       setRefreshing(false)
-    }
-  }, [])
+    }), [])
+
+  const loadStatus = useCallback(() => {
+    setRefreshing(true)
+    setError(null)
+    return fetchStatus()
+  }, [fetchStatus])
 
   useEffect(() => {
-    let active = true
-    const loadMe = async () => {
-      try {
-        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
-        const body = (await readJsonSafe(res)) as CurrentUserResponse
-        if (!active) return
-        if (res.ok) {
-          const name = (body.user?.name || body.user?.email || "").trim()
-          const admin = body.membership?.role === "admin"
-          setAdminName(name)
-          setIsAdmin(admin)
-          if (admin) void loadStatus()
-          return
-        }
-      } catch {
-      }
-      setIsAdmin(false)
-    }
-
-    void loadMe()
-    return () => {
-      active = false
-    }
-  }, [loadStatus])
+    void fetchStatus()
+  }, [fetchStatus])
 
   const resetForm = () => {
     setPbxType("sipuni")
@@ -339,10 +306,6 @@ export function SipTelephonySettings() {
     } finally {
       setDeleting(null)
     }
-  }
-
-  if (isAdmin === false) {
-    return null
   }
 
   const currentPbxOption = PBX_TYPE_OPTIONS.find((option) => option.value === pbxType) ?? PBX_TYPE_OPTIONS[0]

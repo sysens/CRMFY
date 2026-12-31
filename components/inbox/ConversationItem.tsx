@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useMemo } from 'react';
-import { Check, Trash, Archive, X, MoreHorizontal } from 'lucide-react';
+import React from 'react';
+import { Archive, Ban, Check, CheckCheck, Clock, ExternalLink, MoreHorizontal, Trash, Volume2, VolumeX, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,14 +13,20 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { toggleConversationMute } from '@/lib/client/sound-manager';
 import { cn } from '@/lib/utils';
-import { formatDistanceToNowStrict, formatDistanceToNow } from 'date-fns';
-import { uz } from 'date-fns/locale';
-import type { Conversation } from '@/lib/types/inbox';
+import { formatUzDate } from '@/lib/shared/uz-date';
+import type { Conversation, ConversationContactStatus, ConversationLastMessage } from '@/lib/types/inbox';
+import { getLocationLabel } from './location';
 import {
   PlatformIcon,
+  getAvatarColor,
   getConversationAvatarUrl,
+  describeContactStatus,
   getConversationDisplayName,
+  getLocalTimeString,
+  parseMessageDate,
+  useConversationMuted,
 } from './shared';
 
 interface ConversationItemProps {
@@ -31,181 +38,190 @@ interface ConversationItemProps {
   canEdit: boolean;
   canDelete: boolean;
   /** Real-time status override (Pusher) */
-  contactStatusOverride?: { isOnline: boolean; lastSeenAt?: string };
-}
-
-function formatLastSeenShort(lastSeenAt: string): string {
-  try {
-    const date = new Date(lastSeenAt);
-    return formatDistanceToNow(date, { addSuffix: true, locale: uz });
-  } catch {
-    return '—';
-  }
+  contactStatusOverride?: ConversationContactStatus;
 }
 
 /** Matnsiz xabar ro'yxatda bo'sh qator bo'lib ko'rinmasin */
 function getMediaLabel(mediaType: string | null | undefined): string {
   if (!mediaType) return 'Media xabar';
-  if (/^(image|sticker)/i.test(mediaType)) return 'Rasm';
+  if (/^(image\/webp|sticker|video_sticker|application\/x-tgsticker)$/i.test(mediaType)) return 'Stiker';
+  if (mediaType === 'animation') return 'GIF';
+  if (/^image/i.test(mediaType)) return 'Rasm';
   if (/^video/i.test(mediaType)) return 'Video';
   if (/^(audio|voice)/i.test(mediaType)) return 'Audio';
   return 'Fayl';
 }
 
+function getPreview({ text, mediaType }: ConversationLastMessage): string {
+  if (!text) return getMediaLabel(mediaType);
+  return getLocationLabel(text) ?? text;
+}
+
+/** Bugungi xabarning soati, "Kecha", eskirog'ining sanasi */
+function getListTime(lastMessageAt: string | null | undefined): string {
+  const date = lastMessageAt ? parseMessageDate(lastMessageAt) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return getLocalTimeString(lastMessageAt!);
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  if (date.toDateString() === yesterday.toDateString()) return 'Kecha';
+  return formatUzDate(date, { year: date.getFullYear() !== now.getFullYear() });
+}
+
 export function ConversationItem({ conversation, isActive, onClick, onAction, canEdit, canDelete, contactStatusOverride }: ConversationItemProps) {
   const displayName = getConversationDisplayName(conversation);
-  const status = contactStatusOverride ?? conversation.contactStatus;
-  const isOnline = status?.isOnline ?? false;
-  const lastSeenAt = status?.lastSeenAt;
-  const statusLabel = isOnline ? 'Onlayn' : lastSeenAt ? formatLastSeenShort(lastSeenAt) : null;
+  const { isOnline } = describeContactStatus(contactStatusOverride ?? conversation.contactStatus);
+  const { lastMessage } = conversation;
+  const DeliveryIcon = lastMessage?.status === 'pending' ? Clock : lastMessage?.status === 'read' ? CheckCheck : Check;
+  const secondary = isActive ? 'text-white' : 'text-(--chat-secondary)';
 
-  const lastMsgTime = useMemo(() => {
-    if (!conversation.lastMessageAt) return '';
-    try {
-      const date = new Date(conversation.lastMessageAt);
-      return formatDistanceToNowStrict(date, { locale: uz });
-    } catch (err) {
-      console.warn('[ConversationItem] Sana formatlashda xatolik:', err);
-      return '';
-    }
-  }, [conversation.lastMessageAt]);
+  const isMuted = useConversationMuted(conversation.id);
 
-  const handleActionClick = (
-    e: React.MouseEvent,
-    action: 'archive' | 'unarchive' | 'delete' | 'block' | 'unblock'
-  ) => {
-    e.stopPropagation();
-    onAction(conversation.id, action);
+  /** "⋯" tugmasi va o'ng tugma bitta ro'yxatni ochadi */
+  const renderActions = (Item: typeof DropdownMenuItem | typeof ContextMenuItem) => {
+    const className = 'gap-3 rounded-xl px-3 py-2 text-sm font-medium';
+    const act = (action: Parameters<typeof onAction>[1]) => () => onAction(conversation.id, action);
+    return (
+      <>
+        <Item className={className} onSelect={() => window.open(`/inbox?id=${conversation.id}`, '_blank', 'noopener')}>
+          <ExternalLink />
+          Yangi oynada ochish
+        </Item>
+        <Item className={className} onSelect={() => toggleConversationMute(conversation.id)}>
+          {isMuted ? <Volume2 /> : <VolumeX />}
+          {isMuted ? 'Ovozini yoqish' : "Ovozini o'chirish"}
+        </Item>
+        {canEdit && (
+          <>
+            <Item className={className} onSelect={act(conversation.archivedAt ? 'unarchive' : 'archive')}>
+              <Archive />
+              {conversation.archivedAt ? 'Arxivdan chiqarish' : "Arxivga qo'shish"}
+            </Item>
+            <Item className={className} onSelect={act(conversation.blockedAt ? 'unblock' : 'block')}>
+              <Ban />
+              {conversation.blockedAt ? 'Blokdan chiqarish' : 'Bloklash'}
+            </Item>
+          </>
+        )}
+        {canDelete && (
+          <Item className={className} variant="destructive" onSelect={act('delete')}>
+            <Trash />
+            O&apos;chirish
+          </Item>
+        )}
+      </>
+    );
   };
 
   return (
-    <div 
-      onClick={onClick}
-      className={cn(
-        "group relative flex w-full min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-2xl border px-1.5 py-1.5 text-left shadow-sm backdrop-blur transition-all ",
-        isActive
-          ? "bg-[rgb(118,106,200,1)] shadow-primary/10"
-          : "border-border/0 hover:bg-neutral-50 dark:bg-transparent dark:hover:bg-neutral-800/50",
-        conversation.archivedAt && "opacity-75 dark:bg-transparent"
-      )}
-    >
-      <div className="relative shrink-0">
-        <Avatar className="h-12 w-12 border border-border shadow-sm">
-          <AvatarImage
-            src={getConversationAvatarUrl(conversation)}
-            alt={displayName}
-            className="object-cover"
-            referrerPolicy="no-referrer"
-          />
-          <AvatarFallback className={cn('bg-white text-xs font-bold text-orange-500', isActive ? 'dark:bg-neutral-900' : 'dark:bg-transparent')}>
-            {displayName.substring(0, 2).toUpperCase()}
-          </AvatarFallback>
-        </Avatar>
-        {conversation.channel && (
-          <div className="absolute -bottom-1 -right-1">
-             <PlatformIcon provider={conversation.channel.provider} className="w-5 h-5 border-2 border-background" />
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <div
+          onClick={onClick}
+          className={cn(
+            'group relative flex h-[72px] w-full min-w-0 cursor-pointer items-center gap-[9px] rounded-2xl px-[9px]',
+            isActive ? 'bg-(--chat-accent) text-white' : 'text-(--chat-text) hover:bg-(--chat-secondary)/10',
+            conversation.archivedAt && 'opacity-75'
+          )}
+        >
+          <div className="relative shrink-0">
+            <Avatar className="size-[54px]">
+              <AvatarImage
+                src={getConversationAvatarUrl(conversation)}
+                alt={displayName}
+                className="object-cover"
+                referrerPolicy="no-referrer"
+              />
+              <AvatarFallback className={cn('text-xl', getAvatarColor(conversation.id))}>
+                {displayName.substring(0, 2).toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            {isOnline && (
+              <span
+                role="img"
+                aria-label="Onlayn"
+                title="Onlayn"
+                className={cn('absolute right-0.5 top-0.5 size-3 rounded-full border-2 bg-green-500', isActive ? 'border-(--chat-accent)' : 'border-(--chat-panel)')}
+              />
+            )}
+            {conversation.channel && (
+              <PlatformIcon
+                provider={conversation.channel.provider}
+                className={cn('absolute -right-0.5 -bottom-0.5 size-5 border-2 shadow-none', isActive ? 'border-(--chat-accent)' : 'border-(--chat-panel)')}
+              />
+            )}
           </div>
-        )}
-      </div>
 
-      {conversation.unreadCount > 0 && (
-        <div className="absolute right-3 top-3 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-white shadow-sm">
-          {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
-        </div>
-      )}
-
-      <div className="flex-1 min-w-0 flex flex-col gap-0.5 pr-8">
-        <div className="flex items-center justify-between">
-          {/* Bosilganda hodisa qatorning onClick'iga ko'tariladi: klaviatura bilan ham ochiladi */}
-          <button
-            type="button"
-            aria-current={isActive ? 'true' : undefined}
-            className={cn("cursor-pointer text-left font-bold truncate text-[15px] leading-tight", isActive ? "text-white" : "text-neutral-950 dark:text-neutral-50")}
-          >
-            {displayName}
-          </button>
-          <span className={cn("text-[11px] shrink-0", isActive ? "text-white" : "text-neutral-500 dark:text-white")}>
-            {lastMsgTime}
-          </span>
-        </div>
-        {statusLabel != null && (
-          <div className={cn("flex items-center gap-1.5 text-[11px]", isActive ? "text-white" : "text-neutral-500 dark:text-neutral-400")}>
-            <span
-              className={cn(
-                'w-1.5 h-1.5 rounded-full shrink-0',
-                isOnline ? 'bg-green-500' : 'bg-neutral-500/50'
-              )}
-            />
-            <span className="truncate">{statusLabel}</span>
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          <div className={cn("text-[13px] truncate line-clamp-1 flex-1", isActive ? "text-white" : "text-neutral-500 dark:text-white")}>
-            {conversation.lastMessage ? (
-              <>
-                {conversation.lastMessage.direction === 'out' && (
-                  conversation.lastMessage.status === 'failed' ? (
+          <div className="min-w-0 flex-1">
+            <div className="flex h-6 items-center gap-2">
+              {/* Bosilganda hodisa qatorning onClick'iga ko'tariladi: klaviatura bilan ham ochiladi */}
+              <button
+                type="button"
+                aria-current={isActive ? 'true' : undefined}
+                className="min-w-0 cursor-pointer truncate rounded-sm text-left text-base font-medium outline-none focus-visible:outline-2 focus-visible:outline-current"
+              >
+                {displayName}
+              </button>
+              <span className={cn('ml-auto flex shrink-0 items-center gap-0.5 text-xs', secondary)}>
+                {lastMessage?.direction === 'out' &&
+                  (lastMessage.status === 'failed' ? (
                     <span role="img" aria-label="Yuborilmadi" title="Yuborilmadi">
-                      <X size={14} className={cn("inline mr-1", isActive ? "text-white" : "text-red-600 dark:text-red-400")} />
+                      <X size={16} className={cn(!isActive && 'text-red-600 dark:text-red-400')} />
                     </span>
                   ) : (
-                    <Check size={14} className={cn("inline mr-1", isActive ? "text-white" : "text-primary")} />
-                  )
-                )}
-                {conversation.lastMessage.text || getMediaLabel(conversation.lastMessage.mediaType)}
-              </>
-            ) : (
-              <span className="italic text-xs opacity-50">Xabarlar yo'q</span>
-            )}
+                    <DeliveryIcon size={16} className={cn(!isActive && 'text-(--chat-link)')} />
+                  ))}
+                {getListTime(conversation.lastMessageAt)}
+              </span>
+            </div>
+            <div className="flex h-6 items-center gap-2">
+              <p className={cn('min-w-0 flex-1 truncate text-base', secondary)}>
+                {lastMessage ? getPreview(lastMessage) : "Xabarlar yo'q"}
+              </p>
+              {conversation.unreadCount > 0 && (
+                // Sensorli ekranda pastki burchakda amallar tugmasi doim turadi
+                <span
+                  className={cn(
+                    'inline-flex h-[22px] min-w-[22px] shrink-0 items-center justify-center rounded-full px-1.5 text-sm font-medium pointer-coarse:mr-9',
+                    isActive ? 'bg-white text-(--chat-accent)' : 'bg-(--chat-accent) text-white'
+                  )}
+                >
+                  {conversation.unreadCount > 99 ? '99+' : conversation.unreadCount}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="absolute right-1.5 bottom-1.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 has-data-[state=open]:opacity-100 pointer-coarse:opacity-100" onClick={(e) => e.stopPropagation()}>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Chat amallari"
+                  className="size-8 rounded-full bg-(--chat-panel) dark:bg-(--chat-panel) text-(--chat-secondary) shadow-sm hover:bg-(--chat-field) hover:text-(--chat-text) dark:hover:bg-(--chat-field)"
+                >
+                  <MoreHorizontal size={18} />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
+                <DropdownMenuLabel className="px-3 py-2">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Chat ma&apos;lumotlari</p>
+                  <div className="mt-1 flex items-center gap-1.5 truncate text-xs font-bold">
+                    <div className={cn('h-2 w-2 rounded-full', conversation.deal ? 'bg-primary' : 'bg-neutral-500/30')} />
+                    {conversation.deal ? `Bitimga biriktirilgan: ${conversation.deal.title}` : 'Bitim biriktirilmagan'}
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {renderActions(DropdownMenuItem)}
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
-      </div>
-
-      <div className="absolute right-2 top-1/2 z-20 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100" onClick={(e) => e.stopPropagation()}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button 
-              variant="secondary" 
-              size="icon"
-              aria-label="Chat amallari"
-              className="h-9 w-9 rounded-full border border-border/70 bg-neutral-50 dark:bg-neutral-950 shadow-sm transition-transform hover:scale-105"
-            >
-              <MoreHorizontal size={18} />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
-            <DropdownMenuLabel className="px-3 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Chat ma&apos;lumotlari</p>
-              <div className="mt-1 flex items-center gap-1.5 truncate text-xs font-bold">
-                <div className={cn('h-2 w-2 rounded-full', conversation.deal ? 'bg-primary' : 'bg-neutral-500/30')} />
-                {conversation.deal ? `Bitimga biriktirilgan: ${conversation.deal.title}` : 'Bitim biriktirilmagan'}
-              </div>
-            </DropdownMenuLabel>
-            {canEdit && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={(e) => handleActionClick(e, conversation.archivedAt ? 'unarchive' : 'archive')} className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
-                  <Archive size={16} className="text-neutral-500 dark:text-neutral-400" />
-                  {conversation.archivedAt ? "Arxivdan chiqarish" : "Arxivga qo'shish"}
-                </DropdownMenuItem>
-              </>
-            )}
-            {(canEdit || canDelete) && <DropdownMenuSeparator />}
-            {canDelete && (
-              <DropdownMenuItem onClick={(e) => handleActionClick(e, 'delete')} variant="destructive" className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
-                <Trash size={16} />
-                O'chirish
-              </DropdownMenuItem>
-            )}
-            {canEdit && (
-              <DropdownMenuItem onClick={(e) => handleActionClick(e, conversation.blockedAt ? 'unblock' : 'block')} variant={conversation.blockedAt ? 'default' : 'destructive'} className="gap-3 rounded-xl px-3 py-2 text-sm font-medium">
-                <X size={16} />
-                {conversation.blockedAt ? 'Blokdan chiqarish' : 'Bloklash'}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </div>
-    </div>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
+        {renderActions(ContextMenuItem)}
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import { resolveAppUrl } from "@/lib/server/app-url"
-import { hashPassword, createResetToken, deleteSession } from "@/lib/server/auth"
+import { hashPassword, createResetToken, deleteSession, switchWorkspace } from "@/lib/server/auth"
 import {
   ensureCustomRole,
   ensureWorkspaceAdminRole,
@@ -21,7 +21,7 @@ import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { EMAIL_DOMAIN_NOT_ALLOWED_MESSAGE, isAllowedEmailDomain } from "@/lib/email-validation"
 import { logger } from "@/lib/server/logger"
 import { handleApiError } from "@/lib/server/responses"
-import { orgStructureService } from "@/lib/server/services"
+import { orgStructureService, type OrgUnitRecord } from "@/lib/server/services"
 import { buildEligibleOwnerWhere } from "@/lib/server/services/deal/owner-eligibility"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { ROLE_VALUES, Role, type WorkspaceRole } from "@/lib/shared/workspace-role"
@@ -322,10 +322,17 @@ async function assertRoleAssignmentAllowed(
   if (input.plan.kind === "create" && !(await hasResourceActionForAuth(auth, "settings", "edit"))) {
     throw new MemberRequestError(
       403,
-      "Yangi rol yaratish uchun rollarni boshqarish (settings:edit) huquqi kerak",
+      "Yangi rol yaratish uchun \"Sozlamalarni tahrirlash\" huquqi kerak",
       "ROLE_ASSIGNMENT_FORBIDDEN"
     )
   }
+}
+
+/** Bo'limning o'zida filial yozuvi yo'q: uning filiali yuqori bo'g'ini */
+async function resolveUnitBranchId(workspaceId: string, orgUnit: OrgUnitRecord): Promise<string | null> {
+  if (orgUnit.type !== "DEPARTMENT" || !orgUnit.parentId) return orgUnit.compatibility.branchId
+  const parent = await orgStructureService.getById(workspaceId, orgUnit.parentId)
+  return parent?.compatibility.branchId ?? null
 }
 
 async function resolveMembershipAssignment(
@@ -340,7 +347,7 @@ async function resolveMembershipAssignment(
       }
 
       return {
-        branchId: orgUnit.compatibility.branchId,
+        branchId: await resolveUnitBranchId(workspaceId, orgUnit),
         departmentId: orgUnit.compatibility.departmentId,
         orgUnitId: orgUnit.id,
       }
@@ -361,9 +368,11 @@ async function resolveMembershipAssignment(
     branchId,
     departmentId
   )
+  const departmentUnit =
+    departmentId && !branchId && orgUnitId ? await orgStructureService.getById(workspaceId, orgUnitId) : null
 
   return {
-    branchId,
+    branchId: departmentUnit ? await resolveUnitBranchId(workspaceId, departmentUnit) : branchId,
     departmentId,
     orgUnitId,
   }
@@ -567,6 +576,20 @@ async function invalidateWorkspaceSessionsForUser(userId: string, workspaceId: s
     select: { id: true },
   })
   await Promise.allSettled(sessions.map((session: { id: string }) => deleteSession(session.id)))
+}
+
+/** Xodimning shu ish maydonidagi ochiq sessiyalari yangi rol va bo'limni darhol oladi (keshdagi a'zolik eskirib qolmaydi). */
+async function refreshWorkspaceSessionsForUser(userId: string, workspaceId: string) {
+  try {
+    const sessions = await prisma.session.findMany({
+      where: { userId, workspaceId },
+      select: { id: true },
+    })
+    await Promise.all(sessions.map((session: { id: string }) => switchWorkspace(session.id, workspaceId, userId)))
+  } catch (err) {
+    // A'zolik bazada saqlangan: sessiya keyingi sinxronlashda o'zi yangilanadi
+    logger.warn({ err, userId, workspaceId }, "Failed to refresh member sessions")
+  }
 }
 
 export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
@@ -967,7 +990,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
           ? null
           : existingMember.departmentId
 
-    await assertBranchAndDepartment(workspaceId, nextBranchId, nextDepartmentId)
+    // Faqat yuborilgan qiymatlar tekshiriladi: bazadagi eski juftlik rol o'zgartirishga to'sqinlik qilmasin
+    if (branchId !== undefined || departmentId !== undefined) {
+      await assertBranchAndDepartment(workspaceId, nextBranchId, nextDepartmentId)
+    }
 
     const assignment = hasAssignmentOverride
       ? await resolveMembershipAssignment(workspaceId, {
@@ -1023,6 +1049,10 @@ export const PATCH = withAuth(async (req: NextRequest, auth: AuthenticatedContex
 
     // Filiali ko'rsatilmagan bitimlar mas'ul xodimning filialiga hisoblanadi
     if (member.branchId !== existingMember.branchId) await bumpDashboardCacheVersion(workspaceId)
+
+    if (rolePlan || assignment) {
+      await refreshWorkspaceSessionsForUser(existingMember.userId, workspaceId)
+    }
 
     if (rolePlan) {
       await recordAuditLog({
@@ -1095,6 +1125,11 @@ export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedConte
       await tx.orgUnit.updateMany({
         where: { workspaceId, managerUserId: member.userId },
         data: { managerUserId: null },
+      })
+      // Bekor qilingan taklif havolasi ishlamasin. Token o'chirilmaydi: qayta taklif "hisob hali ochilmagan"ini shundan biladi.
+      await tx.onboardingToken.updateMany({
+        where: { userId: member.userId, usedAt: null, user: { memberships: { none: {} } } },
+        data: { expiresAt: new Date() },
       })
       // Uning extension'iga kelgan qo'ng'iroqlar endi tizimga kira olmaydigan xodimga tushmasin.
       await tx.utelExtensionMapping.updateMany({

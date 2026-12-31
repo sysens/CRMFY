@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => {
     utelAccount: { updateMany: vi.fn() },
     permission: { findMany: vi.fn() },
     user: { findUnique: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
-    onboardingToken: { deleteMany: vi.fn(), create: vi.fn() },
+    onboardingToken: { deleteMany: vi.fn(), create: vi.fn(), updateMany: vi.fn() },
     session: { findMany: vi.fn() },
     branch: { findFirst: vi.fn() },
     department: { findFirst: vi.fn() },
@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => {
     sendEmail: vi.fn(),
     sendWorkspaceEmail: vi.fn(),
     deleteSession: vi.fn(),
+    switchWorkspace: vi.fn(),
     createResetToken: vi.fn(),
     recordAuditLog: vi.fn(),
     bumpDashboardCacheVersion: vi.fn(),
@@ -67,6 +68,7 @@ vi.mock("@/lib/server/auth", () => ({
   hashPassword: vi.fn(async () => "hashed-placeholder"),
   createResetToken: mocks.createResetToken,
   deleteSession: mocks.deleteSession,
+  switchWorkspace: mocks.switchWorkspace,
 }))
 
 vi.mock("@/lib/server/custom-roles", async () => {
@@ -515,6 +517,64 @@ describe("workspace members route — access control", () => {
     )
   })
 
+  it("counts a member of a department inside a branch in that branch", async () => {
+    setActorRole("admin")
+    prisma.workspaceMember.findFirst.mockResolvedValue({
+      id: "m-2",
+      userId: "user-2",
+      role: "custom",
+      customRoleId: "role-op",
+      branchId: null,
+      departmentId: null,
+      orgUnitId: "org-root",
+    })
+    const units: Record<string, object> = {
+      "org-sales": { id: "org-sales", type: "DEPARTMENT", parentId: "org-branch", compatibility: { branchId: null, departmentId: "dep-sales" } },
+      "org-branch": { id: "org-branch", type: "BRANCH", parentId: "org-root", compatibility: { branchId: "branch-1", departmentId: null } },
+    }
+    mocks.orgStructureService.getById.mockImplementation(async (_workspaceId: string, id: string) => units[id] ?? null)
+    prisma.workspaceMember.update.mockResolvedValue(memberRow({ id: "m-2", branchId: "branch-1" }))
+
+    const { PATCH } = await import("@/app/api/settings/workspace/members/route")
+    expect((await PATCH(jsonRequest("PATCH", { memberId: "m-2", orgUnitId: "org-sales" }))).status).toBe(200)
+    expect(prisma.workspaceMember.update.mock.calls[0][0].data).toEqual({
+      branchId: "branch-1",
+      departmentId: "dep-sales",
+      orgUnitId: "org-sales",
+    })
+  })
+
+  it("gives the member's open sessions the new role at once, even if the saved branch and department no longer match", async () => {
+    setActorRole("admin")
+    prisma.workspaceMember.findFirst.mockResolvedValue({
+      id: "m-2",
+      userId: "user-2",
+      role: "admin",
+      customRoleId: "role-admin",
+      branchId: "branch-old",
+      departmentId: "dep-moved",
+      orgUnitId: "org-moved",
+    })
+    prisma.workspaceMember.count.mockResolvedValue(2)
+    prisma.workspaceMember.update.mockResolvedValue(memberRow({ id: "m-2", branchId: "branch-old" }))
+    prisma.branch.findFirst.mockResolvedValue({ id: "branch-old" })
+    prisma.department.findFirst.mockResolvedValue(null)
+    prisma.session.findMany.mockResolvedValue([{ id: "sess-a" }, { id: "sess-b" }])
+
+    const { PATCH } = await import("@/app/api/settings/workspace/members/route")
+    const response = await PATCH(jsonRequest("PATCH", { memberId: "m-2", role: { type: "custom", customRoleId: "role-op" } }))
+
+    expect(response.status).toBe(200)
+    expect(prisma.session.findMany).toHaveBeenCalledWith({
+      where: { userId: "user-2", workspaceId: "ws-1" },
+      select: { id: true },
+    })
+    expect(mocks.switchWorkspace.mock.calls).toEqual([
+      ["sess-a", "ws-1", "user-2"],
+      ["sess-b", "ws-1", "user-2"],
+    ])
+  })
+
   it("returns only id/name/avatar for mention lookups", async () => {
     prisma.workspaceMember.findMany.mockResolvedValue([
       { id: "m-2", userId: "user-2", user: { id: "user-2", name: "Ali", avatarUrl: null } },
@@ -581,6 +641,11 @@ describe("workspace members route — access control", () => {
     expect(mocks.deleteSession).toHaveBeenCalledTimes(2)
     expect(mocks.deleteSession).toHaveBeenCalledWith("sess-ws1-a")
     expect(mocks.bumpDashboardCacheVersion).toHaveBeenCalledWith("ws-1")
+    // Ochilmagan taklif havolasi ham to'xtaydi, boshqa ish maydoniga taklif qilingan bo'lsa qoladi
+    expect(prisma.onboardingToken.updateMany).toHaveBeenCalledWith({
+      where: { userId: "user-2", usedAt: null, user: { memberships: { none: {} } } },
+      data: { expiresAt: expect.any(Date) },
+    })
     // Olib tashlangan xodim bo'lim rahbari bo'lib qolmaydi
     expect(prisma.orgUnit.updateMany).toHaveBeenCalledWith({
       where: { workspaceId: "ws-1", managerUserId: "user-2" },

@@ -175,17 +175,30 @@ export function attachTelegramUpdatesCatchUp(params: {
     }
 
     let replayed = 0
-    for (const message of difference.newMessages) {
-      if (!(message instanceof Api.Message) && !(message instanceof Api.MessageService)) continue
+    const missedUpdates = [
+      ...difference.newMessages
+        .filter((message) => message instanceof Api.Message || message instanceof Api.MessageService)
+        .map((message) => new Api.UpdateNewMessage({ message, pts: 0, ptsCount: 0 })),
+      // A message sent and edited within the gap comes once, with its last text. The CRM may already have the first one.
+      ...difference.newMessages
+        .filter((message) => message instanceof Api.Message && message.editDate)
+        .map((message) => new Api.UpdateEditMessage({ message, pts: 0, ptsCount: 0 })),
+      ...difference.otherUpdates.filter(
+        (update) =>
+          update instanceof Api.UpdateEditMessage ||
+          update instanceof Api.UpdateReadHistoryInbox ||
+          update instanceof Api.UpdateReadHistoryOutbox
+      ),
+    ]
+    for (const update of missedUpdates) {
       if (!isCurrent()) return { status: 'stale', replayed }
 
-      const update = new Api.UpdateNewMessage({ message, pts: 0, ptsCount: 0 })
       // GramJS event builders read entities from the update (see _processUpdate / NewMessageEvent).
       ;(update as unknown as { _entities?: Map<string, unknown> })._entities = entities
       try {
         await _dispatchUpdate(client, { update })
       } catch (error) {
-        logger.warn(`Telegram catch-up dispatch failed for ${channelAccountId} message ${message.id}:`, errorMessage(error))
+        logger.warn(`Telegram catch-up dispatch of ${update.className} failed for ${channelAccountId}:`, errorMessage(error))
       }
       replayed++
 

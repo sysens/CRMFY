@@ -94,13 +94,19 @@ describe("GET /api/inbox/conversations/[id]/messages", () => {
 
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ messages: [{ id: "msg-1" }], nextCursor: "msg-1" })
-    expect(mocks.listMessages).toHaveBeenCalledWith(authMatcher, "conv-1", limit, undefined)
+    expect(mocks.listMessages).toHaveBeenCalledWith(authMatcher, "conv-1", limit, undefined, false)
   })
 
   it("passes the cursor on", async () => {
     await list("?limit=20&cursor=msg-9")
 
-    expect(mocks.listMessages).toHaveBeenCalledWith(authMatcher, "conv-1", 20, "msg-9")
+    expect(mocks.listMessages).toHaveBeenCalledWith(authMatcher, "conv-1", 20, "msg-9", false)
+  })
+
+  it("asks only for photos and videos", async () => {
+    await list("?media&limit=30")
+
+    expect(mocks.listMessages).toHaveBeenCalledWith(authMatcher, "conv-1", 30, undefined, true)
   })
 
   it.each([

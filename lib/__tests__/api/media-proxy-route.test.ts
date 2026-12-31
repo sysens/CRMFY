@@ -51,6 +51,7 @@ describe("GET /api/media/proxy", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
     if (originalPublicDomain) {
       process.env.R2_PUBLIC_DOMAIN = originalPublicDomain
       return
@@ -58,8 +59,9 @@ describe("GET /api/media/proxy", () => {
     delete process.env.R2_PUBLIC_DOMAIN
   })
 
-  it("redirects public R2 URLs instead of proxying the media body", async () => {
+  it("sends public R2 URLs to the site's own file address", async () => {
     const fetchMock = vi.fn()
+    vi.stubEnv("NEXT_PUBLIC_FILES_ORIGIN", "https://cdn.crmfy.test")
     vi.stubGlobal("fetch", fetchMock)
 
     const { GET } = await import("@/app/api/media/proxy/route")
@@ -72,7 +74,7 @@ describe("GET /api/media/proxy", () => {
     )
 
     expect(response.status).toBe(307)
-    expect(response.headers.get("location")).toBe("https://cdn.crmfy.test/uploads/ws-1/avatar.jpg")
+    expect(response.headers.get("location")).toBe("/api/media/storage?key=uploads%2Fws-1%2Favatar.jpg")
     expect(response.headers.get("cache-control")).toBe("public, max-age=31536000, immutable")
     expect(fetchMock).not.toHaveBeenCalled()
   }, 10000)

@@ -206,7 +206,7 @@ export default function UniversityStudentsPage() {
         <div className="grid gap-4 md:grid-cols-3">
           <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
             <div className="text-sm text-neutral-500 dark:text-neutral-400">Talabalar soni</div>
-            <div className="mt-2 text-3xl font-semibold">{university.uniqueStudentCount ?? 0}</div>
+            <div className="mt-2 text-3xl font-semibold">{university.uniqueStudentCount ?? '-'}</div>
           </div>
           <div className="rounded-xl border bg-neutral-50 dark:bg-neutral-900 p-4">
             <div className="text-sm text-neutral-500 dark:text-neutral-400">Arizalar soni</div>

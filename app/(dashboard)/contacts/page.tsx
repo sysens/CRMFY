@@ -3,7 +3,7 @@ import { canOpenDashboardResource, PermissionDeniedCard } from '../_lib/dashboar
 
 export default async function ContactsPage() {
   if (!(await canOpenDashboardResource('contacts'))) {
-    return <PermissionDeniedCard title="Kontaktlar" />
+    return <PermissionDeniedCard title="Mijozlar" />
   }
 
   return <ContactsList />

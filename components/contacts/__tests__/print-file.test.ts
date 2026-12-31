@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }))
 vi.mock("sonner", () => ({ toast: { error: toastError } }))
 
-import { printFile } from "@/lib/client/file-actions"
+import { downloadFile, printFile } from "@/lib/client/file-actions"
 
 const respondWith = (type: string) =>
   vi.stubGlobal("fetch", vi.fn(async () => new Response("data", { headers: { "Content-Type": type } })))
@@ -46,6 +46,23 @@ it.each(["https://cdn.example.com/uploads/ws1/abc/pasport.pdf", "uploads/ws1/abc
     expect(window.open).not.toHaveBeenCalled()
   }
 )
+
+it("downloads an uploaded file from this site and opens another site's file in a new tab", () => {
+  const clicked: HTMLAnchorElement[] = []
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+    clicked.push(this)
+  })
+  downloadFile("https://cdn.example.com/uploads/ws1/abc/pasport.pdf", "Pasport.pdf")
+  downloadFile("/uploads/ws1/abc/pasport.pdf")
+  downloadFile("https://files.example.com/a.pdf")
+
+  const own = `${window.location.origin}/api/media/storage?key=uploads%2Fws1%2Fabc%2Fpasport.pdf`
+  expect(clicked.map((anchor) => [anchor.href, anchor.download, anchor.target])).toEqual([
+    [own, "Pasport.pdf", ""],
+    [own, "pasport.pdf", ""],
+    ["https://files.example.com/a.pdf", "a.pdf", "_blank"],
+  ])
+})
 
 it("does not run an HTML file and explains what can be printed", async () => {
   respondWith("text/html")

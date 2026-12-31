@@ -25,6 +25,8 @@ import { DONE_LIST_HEIGHT_PX, TASK_ROW_ESTIMATE_HEIGHT_PX, VIRTUAL_SCROLL_OVERSC
 
 interface TaskDoneListProps {
   tasks: Task[]
+  /** Qidiruv yoki filtr yoqilgan: `tasks` yuklanganlarning bir qismi */
+  filtered?: boolean
   loading: boolean
   error?: string | null
   onRetry?: () => void
@@ -46,6 +48,7 @@ function SpacerRow({ height }: { height: number }) {
 
 export function TaskDoneList({
   tasks,
+  filtered = false,
   loading,
   error,
   onRetry,
@@ -121,7 +124,7 @@ export function TaskDoneList({
               {tasks.length === 0 ? (loading || error ? null : (
                 <TableRow>
                   <TableCell colSpan={4} className="h-24 text-center text-sm italic text-neutral-500 dark:text-neutral-400">
-                    Bajarilgan vazifalar yo&apos;q
+                    {filtered ? 'Mos vazifa topilmadi' : "Bajarilgan vazifalar yo'q"}
                   </TableCell>
                 </TableRow>
               )) : (
@@ -203,7 +206,12 @@ export function TaskDoneList({
           </Table>
         </div>
         {hasMore && onLoadMore ? (
-          <div className="mt-3 flex justify-center">
+          <div className="mt-3 flex flex-col items-center gap-2">
+            {filtered ? (
+              <p role="status" className="text-center text-[11px] text-neutral-500 dark:text-neutral-400">
+                Qidiruv va filtr faqat yuklanganlar ichida ishlaydi.
+              </p>
+            ) : null}
             <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs" disabled={loading} onClick={onLoadMore}>
               {loading ? 'Yuklanmoqda...' : "Ko'proq yuklash"}
             </Button>

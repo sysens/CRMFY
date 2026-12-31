@@ -291,9 +291,9 @@ describe("deals board refresh", () => {
     }
   })
 
-  it("jarayondagi bitimlar soni va qiymatiga yopiq bosqichlar qo'shilmaydi", () => {
+  it("jarayondagi bitimlar soni, qiymati va kechikkanlariga yopiq bosqichlar qo'shilmaydi", () => {
     const column = (id: string, stageType: "normal" | "won", totalDeals: number) =>
-      ({ id, title: id, stageType, deals: [], totalDeals, totalsByCurrency: { UZS: totalDeals * 100 } }) as unknown as DealColumn
+      ({ id, title: id, stageType, deals: [], totalDeals, overdueDeals: 1, totalsByCurrency: { UZS: totalDeals * 100 } }) as unknown as DealColumn
     const { result } = renderHook(() =>
       useBoardFilters({ columns: [column("new", "normal", 2), column("won", "won", 5)], showClosedDeals: true })
     )
@@ -301,6 +301,7 @@ describe("deals board refresh", () => {
     expect(result.current.filteredColumns).toHaveLength(2)
     expect(result.current.totalDealsCount).toBe(2)
     expect(result.current.totalsByCurrency).toEqual({ UZS: 200 })
+    expect(result.current.overdueCount).toBe(1)
   })
 })
 
@@ -336,7 +337,7 @@ describe("deals board filters", () => {
 describe("deals board load errors", () => {
   it.each([
     ["/api/pipelines", "Voronkalarni yuklashda xatolik"],
-    ["/api/deals/kanban", "Board ma'lumotlarini yuklashda xatolik"],
+    ["/api/deals/kanban", "Doska ma'lumotlarini yuklashda xatolik"],
   ])("%s yuklanmasa bo'sh taxta emas, xato va qayta urinish chiqadi", async (failingUrl, message) => {
     const respond = mocks.request.getMockImplementation()!
     mocks.request.mockImplementation(async (url: string) => {

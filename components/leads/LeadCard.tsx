@@ -93,12 +93,13 @@ export const LeadCard = ({ lead, showEducationDetails = false }: LeadCardProps) 
     serviceType: lead.serviceType,
     university: showEducationDetails ? lead.university : null,
   })
+  // Lid oynasida tuzatilgan ism va telefon bog'langan mijozga yozilmaydi, shuning uchun avval lidniki ko'rsatiladi
   const customer = toWorkflowCustomer(
-    lead.contact ?? {
-      avatarUrl: null,
-      email: lead.email ?? null,
-      name: lead.name ?? null,
-      phone: lead.phone ?? null,
+    {
+      avatarUrl: lead.contact?.avatarUrl ?? null,
+      email: lead.email || lead.contact?.email || null,
+      name: lead.name || lead.contact?.name || null,
+      phone: lead.phone || lead.contact?.phone || null,
     },
     'Lid mijozi'
   )

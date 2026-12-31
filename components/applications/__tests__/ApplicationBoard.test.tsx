@@ -155,6 +155,17 @@ describe("ApplicationBoard", () => {
     expect(copy?.closest(".overflow-x-auto")).toBeNull()
   })
 
+  it("tells a screen reader in Uzbek which column the card is over", async () => {
+    await openBoard()
+
+    const { announcements, screenReaderInstructions } = mocks.dnd.current!.accessibility!
+    const over = { id: workflowColumnSortableId("SUBMITTED") }
+    const dragged = { active: { id: "app-1" }, over } as unknown as DragEndEvent
+    expect(screenReaderInstructions?.draggable).toContain("strelkalar")
+    expect(announcements?.onDragOver(dragged)).toBe('Ali Valiyev arizasi "Topshirildi" bosqichi ustida.')
+    expect(announcements?.onDragEnd({ ...dragged, over: null })).toBe("Ali Valiyev arizasi o'z joyida qoldi.")
+  })
+
   it.each([
     ["an editor", ALL],
     ["a viewer", { applications: { view: true } }],
@@ -197,6 +208,24 @@ describe("ApplicationBoard", () => {
     await waitFor(() => expect(boardFetches()).toBe(2))
     fireEvent.click(screen.getByRole("tab", { name: "Eslatmalar" }))
     expect(screen.getByDisplayValue("yangi izoh")).toBeInTheDocument()
+  })
+
+  it("asks before it closes an application with an unsaved note", async () => {
+    await openBoard()
+    await screen.findByRole("button", { name: "Yangi ariza" })
+
+    fireEvent.click(screen.getAllByText("Ali Valiyev")[0])
+    fireEvent.click(await screen.findByRole("tab", { name: "Eslatmalar" }))
+    fireEvent.change(screen.getByDisplayValue("eski izoh"), { target: { value: "yangi izoh" } })
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    fireEvent.click(await screen.findByRole("button", { name: "Qolish" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    expect(screen.getByDisplayValue("yangi izoh")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Bekor" }))
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Yopish" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Ali Valiyev" })).not.toBeInTheDocument())
+    expect(mocks.request).not.toHaveBeenCalled()
   })
 
   it("saves only the field that was changed", async () => {

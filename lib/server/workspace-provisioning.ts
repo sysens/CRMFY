@@ -1,4 +1,5 @@
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
+import { isCountryCode } from "@/lib/shared/countries"
 import {
   DEFAULT_WORKSPACE_LOCALIZATION,
   getIndustryPreset,
@@ -47,7 +48,7 @@ export function buildWorkspaceSettingsData(input: WorkspaceProvisioningInput = {
       : DEFAULT_WORKSPACE_LOCALIZATION.defaultCurrency,
     timezone: isValidTimeZone(input.timezone) ? input.timezone : DEFAULT_WORKSPACE_LOCALIZATION.timezone,
     locale: isSupportedLocale(input.locale) ? input.locale : DEFAULT_WORKSPACE_LOCALIZATION.locale,
-    country: country && /^[A-Z]{2}$/.test(country) ? country : (timeZoneCountry ?? null),
+    country: country && isCountryCode(country) ? country : (timeZoneCountry ?? null),
   }
 }
 

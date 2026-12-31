@@ -1,3 +1,4 @@
+import { AUTOMATION_CHANNEL_LABELS } from "@/lib/constants"
 import { isDefaultLeadStageId } from "@/lib/server/lead-stages"
 import { EDUCATION_ONLY_ACTION_TYPES } from "@/lib/server/automations/catalog"
 import { LEAD_SUPPORTED_ACTION_TYPES } from "@/lib/server/automations/lead-runner"
@@ -29,6 +30,10 @@ const UNSUPPORTED_TRIGGER_TYPES: ReadonlyMap<string, string> = new Map([
     "crm_form_submitted",
     "customer_meeting_recorded",
     "returning_customer",
+    // To'lovni "to'langan" deb belgilaydigan joy yo'q: hodisa faqat test rejimida chiqadi
+    "invoice_payment_paid",
+    "order_payment_paid",
+    "payment_link_paid",
   ].map((type): [string, string] => [
     type,
     "Bu trigger hozircha qo'llab-quvvatlanmaydi. Boshqa trigger bilan yangi qoida yarating.",
@@ -135,7 +140,7 @@ export async function assertAutomationReferencesBelongToWorkspace(input: {
   const missingUsers = missing(refs.userIds, memberUserIds)
   if (missingUsers.length > 0) {
     throw new AutomationRuleValidationError(
-      `Xodim(lar) workspace a'zosi emas: ${missingUsers.join(", ")}`
+      `Xodim(lar) kompaniya a'zosi emas: ${missingUsers.join(", ")}`
     )
   }
   const missingStages = missing(refs.stageIds, stageIds)
@@ -182,10 +187,25 @@ export async function assertAutomationRuleShape(input: {
   stageId?: string | null
   triggerType: TriggerType | string
   triggerConfigJson?: JsonObject | null
+  /** Tahrirlanayotgan qoida: undagi eski trigger va kanal o'zgarmagan bo'lsa, saqlashga to'siq bo'lmaydi */
+  existing?: { triggerType: string; triggerConfigJson: JsonObject }
   actions: Array<{ type: ActionType | string }>
 }): Promise<void> {
-  const unsupported = UNSUPPORTED_TRIGGER_TYPES.get(input.triggerType)
+  const unsupported =
+    input.triggerType === input.existing?.triggerType ? undefined : UNSUPPORTED_TRIGGER_TYPES.get(input.triggerType)
   if (unsupported) throw new AutomationRuleValidationError(unsupported)
+
+  // Noto'g'ri yozilgan kanal ("telegramm") bilan qoida hech qachon ishga tushmaydi
+  const channel = input.triggerConfigJson?.channel
+  if (
+    typeof channel === "string" &&
+    channel !== input.existing?.triggerConfigJson.channel &&
+    !Object.hasOwn(AUTOMATION_CHANNEL_LABELS, channel.trim().toLowerCase())
+  ) {
+    throw new AutomationRuleValidationError(
+      `Bunday kanal yo'q: ${channel}. Kanallar: ${Object.values(AUTOMATION_CHANNEL_LABELS).join(", ")}`
+    )
+  }
 
   if (input.kind !== "trigger" && input.actions.length === 0) {
     throw new AutomationRuleValidationError("Robotda kamida bitta amal bo'lishi kerak")
@@ -224,7 +244,7 @@ export async function assertAutomationRuleShape(input: {
   const educationOnly = input.actions.filter((action) => EDUCATION_ONLY_ACTION_TYPES.has(action.type as ActionType))
   if (educationOnly.length > 0 && !(await isWorkspaceModuleEnabled(input.workspaceId, "education"))) {
     throw new AutomationRuleValidationError(
-      "Bu amal faqat \"Ta'lim va xorijda o'qish\" moduli yoqilgan workspace'larda ishlaydi"
+      "Bu amal faqat \"Ta'lim va xorijda o'qish\" moduli yoqilgan kompaniyalarda ishlaydi"
     )
   }
 }
@@ -233,7 +253,7 @@ export async function assertAutomationRuleCapacity(workspaceId: string): Promise
   const count = await countAutomationRules(workspaceId)
   if (count >= MAX_AUTOMATION_RULES_PER_WORKSPACE) {
     throw new AutomationRuleValidationError(
-      `Workspace'da ko'pi bilan ${MAX_AUTOMATION_RULES_PER_WORKSPACE} ta avtomatlashtirish qoidasi bo'lishi mumkin`
+      `Kompaniyada ko'pi bilan ${MAX_AUTOMATION_RULES_PER_WORKSPACE} ta avtomatlashtirish qoidasi bo'lishi mumkin`
     )
   }
 }

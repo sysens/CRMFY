@@ -2,6 +2,8 @@
  * Telegram Message Types
  */
 
+import type { LastSeenPeriod } from '@/lib/types/inbox'
+
 /**
  * Incoming Telegram Message
  */
@@ -54,7 +56,9 @@ export interface UserStatusUpdate {
   workspaceId: string
   userId: string
   isOnline: boolean
+  /** Unix seconds; for an online user, when the status expires */
   lastSeen?: number
+  lastSeenPeriod?: LastSeenPeriod
   timestamp: number
 }
 
@@ -74,7 +78,7 @@ export interface ReadReceiptUpdate {
 
 /**
  * Inbox Read – foydalanuvchi Telegram ilovasida bizning kiruvchi xabarlarni o'qiganda
- * (conversation.unreadCount ni CRM tarafda qolgan o'qilmaganlar soniga tenglash uchun).
+ * (undan keyingi xabarlargina CRM'da o'qilmagan bo'lib qoladi).
  */
 export interface InboxReadUpdate {
   type: 'inbox_read'
@@ -82,10 +86,8 @@ export interface InboxReadUpdate {
   workspaceId: string
   /** Telegram chat ID (user chatda = userId) */
   chatId: string
-  /** Telegram tomonidan berilgan oxirgi o'qilgan xabar ID (informativ) */
+  /** Oxirgi o'qilgan xabar ID */
   maxId: number
-  /** Chatda hali o'qilmay qolgan xabarlar soni */
-  stillUnreadCount?: number
   timestamp: number
 }
 
@@ -102,6 +104,19 @@ export interface InboxUnreadSnapshotUpdate {
   /** Telegram dialogidagi hozirgi unread count */
   unreadCount: number
   timestamp: number
+}
+
+/** Telegram ilovasida tahrirlangan xabar */
+export interface MessageEditedUpdate {
+  type: 'message_edited'
+  channelAccountId: string
+  workspaceId: string
+  /** Telegram chat ID (user chatda = userId) */
+  chatId: string
+  messageId: number
+  text: string
+  /** Xabar yuborilgan (tahrirlangan emas) vaqt, ms */
+  sentAt: number
 }
 
 /**

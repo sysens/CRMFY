@@ -14,9 +14,12 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { fetchWithNetworkError } from "@/lib/client/error-handling"
+import { parseMoneyInputToCents } from "@/lib/currency"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 const SALES_TARGET_URL = "/api/settings/sales-target"
 const COMPANY = "company"
+const MAX_TARGET_CENTS = 1_000_000_000_000
 
 const PERIODS = [
   { value: "monthly", label: "Oylik", months: 1 },
@@ -62,11 +65,30 @@ export function fitToPeriod(period: string, startDate: string, endDate: string) 
   }
 }
 
-function emptyForm() {
+interface TargetForm {
+  /** Tahrirlanayotgan reja; yangi reja uchun bo'sh */
+  id?: string
+  owner: string
+  period: string
+  startDate: string
+  endDate: string
+  amount: string
+}
+
+function emptyForm(): TargetForm {
   const now = new Date()
   const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`
   return { owner: COMPANY, period: "monthly", ...fitToPeriod("monthly", today, today), amount: "" }
 }
+
+const toForm = (target: SalesTarget): TargetForm => ({
+  id: target.id,
+  owner: target.userId ?? COMPANY,
+  period: target.period,
+  startDate: target.startDate,
+  endDate: target.endDate,
+  amount: String(target.targetAmount),
+})
 
 const SalesTargetSettings = () => {
   const currency = useDashboardCurrency()
@@ -77,6 +99,8 @@ const SalesTargetSettings = () => {
 
   const members = data?.members ?? []
   const targets = data?.targets ?? []
+  const editedTarget = targets.find((target) => target.id === form.id)
+  useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(editedTarget ? toForm(editedTarget) : emptyForm()))
   const ownerName = (userId: string | null) =>
     userId ? members.find((member) => member.userId === userId)?.name ?? "Sobiq xodim" : "Butun kompaniya"
 
@@ -94,17 +118,23 @@ const SalesTargetSettings = () => {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    const targetCents = parseMoneyInputToCents(form.amount)
+    if (!targetCents || targetCents > MAX_TARGET_CENTS) {
+      toast.error("Reja summasi 0 dan katta va 10 milliarddan oshmasligi kerak, masalan: 1500000 yoki 1500,50")
+      return
+    }
     setSaving(true)
     try {
       await send(SALES_TARGET_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          id: form.id,
           userId: form.owner === COMPANY ? null : form.owner,
           period: form.period,
           startDate: form.startDate,
           endDate: form.endDate,
-          targetAmount: Number(form.amount),
+          targetAmount: targetCents / 100,
         }),
       })
       toast.success("Savdo rejasi saqlandi")
@@ -130,6 +160,7 @@ const SalesTargetSettings = () => {
     try {
       await send(`${SALES_TARGET_URL}?id=${encodeURIComponent(target.id)}`, { method: "DELETE" })
       toast.success("Savdo rejasi o'chirildi")
+      setForm((prev) => (prev.id === target.id ? emptyForm() : prev))
       await mutate()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "O'chirishda xatolik")
@@ -141,7 +172,7 @@ const SalesTargetSettings = () => {
       <CardHeader>
         <CardTitle>Savdo rejasi</CardTitle>
         <CardDescription>
-          Dashboarddagi &quot;Savdo rejasi&quot; vidjeti shu yerdagi summa bilan solishtiriladi. Summa asosiy valyutada ({currency}) kiritiladi.
+          Ish stolidagi &quot;Savdo rejasi&quot; vidjeti shu yerdagi summa bilan solishtiriladi. Summa asosiy valyutada ({currency}) kiritiladi.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -181,11 +212,9 @@ const SalesTargetSettings = () => {
             <Label htmlFor="sales-target-amount">Reja summasi ({currency})</Label>
             <Input
               id="sales-target-amount"
-              type="number"
+              // type="number" emas: brauzer vergulni indamay tashlab, 1000,50 ni 100050 qilib yuboradi
+              type="text"
               inputMode="decimal"
-              min={0.01}
-              max={10_000_000_000}
-              step="any"
               required
               value={form.amount}
               onChange={(event) => setForm((prev) => ({ ...prev, amount: event.target.value }))}
@@ -214,11 +243,16 @@ const SalesTargetSettings = () => {
               onChange={(event) => updatePeriod({ endDate: event.target.value })}
             />
           </div>
-          <div className="flex items-end">
+          <div className="flex items-end gap-2">
             <Button type="submit" size="sm" disabled={saving}>
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               <span className="ml-1.5">Saqlash</span>
             </Button>
+            {form.id ? (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setForm(emptyForm())}>
+                Bekor qilish
+              </Button>
+            ) : null}
           </div>
         </form>
 
@@ -250,15 +284,7 @@ const SalesTargetSettings = () => {
                     variant="ghost"
                     size="icon"
                     aria-label={`${ownerName(target.userId)} rejasini tahrirlash`}
-                    onClick={() =>
-                      setForm({
-                        owner: target.userId ?? COMPANY,
-                        period: target.period,
-                        startDate: target.startDate,
-                        endDate: target.endDate,
-                        amount: String(target.targetAmount),
-                      })
-                    }
+                    onClick={() => setForm(toForm(target))}
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>

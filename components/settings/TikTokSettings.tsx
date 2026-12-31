@@ -18,6 +18,7 @@ interface TikTokAccount {
 }
 
 interface TikTokStatusResponse {
+  canManage?: boolean
   accounts: TikTokAccount[]
   configured: {
     business: boolean
@@ -87,6 +88,7 @@ export function TikTokSettings() {
   const shownAccount = activeAccount ?? brokenAccount
   const otherAccounts = statusData?.accounts.filter((account) => account.id !== shownAccount?.id) ?? []
   const hasBusinessConfig = statusData?.configured.business ?? false
+  const canManage = statusData?.canManage !== false
 
   const handleConnect = async () => {
     if (!hasBusinessConfig) {
@@ -144,17 +146,19 @@ export function TikTokSettings() {
       status={activeAccount ? "online" : "offline"}
       statusSubtitle={shownAccount?.externalId ? `ID: ${shownAccount.externalId.slice(-8)}` : undefined}
       loading={loading}
-      onDisconnect={shownAccount ? () => void handleDisconnect(shownAccount.id) : undefined}
-      onAction={!activeAccount ? () => void handleConnect() : undefined}
+      onDisconnect={canManage && shownAccount ? () => void handleDisconnect(shownAccount.id) : undefined}
+      onAction={canManage && !activeAccount ? () => void handleConnect() : undefined}
       actionLabel={connecting ? "Ulanmoqda..." : brokenAccount ? "Qayta ulash" : "Ulash"}
       actionDisabled={connecting || loading}
       disconnectDisabled={disconnecting || loading}
       footerNote={
-        !activeAccount && hasBusinessConfig
-          ? "Business API: DM webhook va javob yuborish"
-          : !activeAccount
-            ? "Tizim administratoriga murojaat qiling"
-            : undefined
+        !canManage
+          ? undefined
+          : !activeAccount && hasBusinessConfig
+            ? "Business API: DM webhook va javob yuborish"
+            : !activeAccount
+              ? "Tizim administratoriga murojaat qiling"
+              : undefined
       }
     >
       {!activeAccount || errorMessage || otherAccounts.length > 0 ? (
@@ -166,9 +170,11 @@ export function TikTokSettings() {
             <div className="flex items-start gap-2 text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
               <ExternalLink className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
               <span>
-                {brokenAccount
-                  ? "TikTok ulanishi ishlamayapti: xabarlar kelmaydi va yuborilmaydi. \"Qayta ulash\" tugmasini bosib, xabarlarga barcha ruxsatlarni bering."
-                  : "TikTok'da yozilgan shaxsiy xabarlar Xabarlar bo'limiga tushadi, u yerdan yozilgan javob esa TikTok suhbatiga yuboriladi."}
+                {!canManage
+                  ? "TikTok'ni administrator ulaydi."
+                  : brokenAccount
+                    ? "TikTok ulanishi ishlamayapti: xabarlar kelmaydi va yuborilmaydi. \"Qayta ulash\" tugmasini bosib, xabarlarga barcha ruxsatlarni bering."
+                    : "TikTok'da yozilgan shaxsiy xabarlar Xabarlar bo'limiga tushadi, u yerdan yozilgan javob esa TikTok suhbatiga yuboriladi."}
               </span>
             </div>
           ) : null}
@@ -178,16 +184,18 @@ export function TikTokSettings() {
               className="flex items-center justify-between gap-2 text-[11px] text-neutral-500 dark:text-neutral-400"
             >
               <span>{account.status === "error" ? `${account.name}: ruxsat tugagan` : account.name}</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-7 px-2 text-xs hover:text-destructive"
-                aria-label={`Uzish: ${account.name}`}
-                onClick={() => void handleDisconnect(account.id)}
-                disabled={disconnecting || loading}
-              >
-                Uzish
-              </Button>
+              {canManage ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs hover:text-destructive"
+                  aria-label={`Uzish: ${account.name}`}
+                  onClick={() => void handleDisconnect(account.id)}
+                  disabled={disconnecting || loading}
+                >
+                  Uzish
+                </Button>
+              ) : null}
             </div>
           ))}
         </>

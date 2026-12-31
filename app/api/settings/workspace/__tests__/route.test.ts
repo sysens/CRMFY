@@ -35,6 +35,7 @@ vi.mock("@/lib/server/workspace-settings", () => ({
 import { PATCH } from "@/app/api/settings/workspace/route"
 import { invalidateCache } from "@/lib/server/cache"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
+import { updateWorkspaceSettings } from "@/lib/server/workspace-settings"
 
 const patch = (body: unknown) =>
   PATCH(new NextRequest("http://localhost/api/settings/workspace", { method: "PATCH", body: JSON.stringify(body) }))
@@ -66,6 +67,16 @@ describe("PATCH /api/settings/workspace", () => {
   it("rebuilds the pipelines list, so a newly enabled module gets its pipeline at once", async () => {
     expect((await patch({ enabledModules: ["education"] })).status).toBe(200)
     expect(invalidateCache).toHaveBeenCalledWith("pipelines:ws-1")
+  })
+
+  it("accepts only an existing country code", async () => {
+    const res = await patch({ country: "ZZ" })
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toContain("Bunday mamlakat kodi yo'q")
+
+    expect((await patch({ country: "uz" })).status).toBe(200)
+    expect(updateWorkspaceSettings).toHaveBeenCalledWith("ws-1", { country: "UZ" })
+    expect((await patch({ country: null })).status).toBe(200)
   })
 
   it("refuses a member without the right in Uzbek", async () => {

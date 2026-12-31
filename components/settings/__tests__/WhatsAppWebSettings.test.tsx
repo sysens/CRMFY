@@ -57,6 +57,23 @@ describe("WhatsAppWebSettings", () => {
     expect(fetch).toHaveBeenCalledTimes(calls)
   })
 
+  it("offers no new pairing when only an administrator may connect, but keeps a paired phone manageable", async () => {
+    const connectBlockReason = "Messengerlarni administrator ulaydi."
+    status = { ...unpaired, connectBlockReason }
+    renderCard()
+    await flush()
+    expect(screen.getByText(connectBlockReason)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ulash" })).not.toBeInTheDocument()
+
+    cleanup()
+    status = { ...paired, connectBlockReason }
+    renderCard()
+    await flush()
+    expect(screen.queryByText(connectBlockReason)).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Qayta ulash" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Uzish" })).toBeEnabled()
+  })
+
   it("does not reopen the QR dialog that was closed while connecting", async () => {
     status = unpaired
     let respond: (response: Response) => void = () => {}

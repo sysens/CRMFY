@@ -10,6 +10,7 @@ import { hasIntegrationSettingsAccessForAuth } from "@/lib/server/permissions"
 import { SIP_TRUNK_COUNTRIES, type SipTrunkCountry } from "@/lib/server/telephony/sip.types"
 import { assertSafeOutboundUrl, checkOutboundUrlFormat } from "@/lib/server/telephony/ssrf-guard"
 import { isWorkspaceRootAdmin } from "@/lib/server/workspace-root-admin"
+import { isValidPhoneInput, normalizePhoneNumber, phoneLookupCandidates } from "@/lib/shared/phone"
 import { Provider } from "@/lib/shared/prisma-enums"
 
 /** Format-level check (http/https, no credentials, no internal hostname / private IP literal). */
@@ -111,7 +112,13 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const data = parsed.data
+    const defaultCountry = parsed.data.countryCode
+    const phoneNumber = normalizePhoneNumber(parsed.data.phoneNumber, { defaultCountry })
+    if (!phoneNumber || !isValidPhoneInput(parsed.data.phoneNumber, { defaultCountry })) {
+      const example = defaultCountry === "TR" ? "+905321234567" : "+998901234567"
+      return NextResponse.json({ error: `Telefon raqam noto'g'ri. Masalan: ${example}` }, { status: 400 })
+    }
+    const data = { ...parsed.data, phoneNumber }
     if (!isPhoneCompatibleWithCountry(data.phoneNumber, data.countryCode)) {
       return NextResponse.json(
         {
@@ -140,19 +147,24 @@ export async function POST(req: NextRequest) {
     const workspaceId = auth.workspace.id
     const { accessTokenEncrypted, credentials, defaultName } = buildAccountPayload(data)
 
-    const existing = await prisma.channelAccount.findFirst({
+    // Raqam ilgari boshqa ko'rinishda ("998901234567") saqlangan bo'lsa ham o'sha qator davom etadi.
+    const matches = await prisma.channelAccount.findMany({
       where: {
         workspaceId,
         provider: Provider.sip,
-        externalId: data.phoneNumber,
+        externalId: {
+          in: [parsed.data.phoneNumber, ...phoneLookupCandidates(parsed.data.phoneNumber, { defaultCountry })],
+        },
       },
     })
+    const existing = matches.find((match) => match.externalId === phoneNumber) ?? matches[0]
 
     const account = existing
       ? await prisma.channelAccount.update({
           where: { id: existing.id },
           data: {
             name: data.name ?? existing.name ?? defaultName,
+            externalId: phoneNumber,
             accessTokenEncrypted,
             status: "active",
             // Reconnecting reuses a soft-disconnected row (call history is kept).

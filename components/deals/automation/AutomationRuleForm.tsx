@@ -245,6 +245,13 @@ export function AutomationRuleForm({
                 placeholder="3"
               />
             </div>
+            <BooleanSwitch
+              label="Depozit to‘lovi shart"
+              field="requireDepositPayment"
+              fallback
+              config={config}
+              setConfig={setActionConfig}
+            />
           </>
         ) : null}
 
@@ -317,7 +324,7 @@ export function AutomationRuleForm({
             <TextField label="Vazifa nomi" field="title" config={config} setConfig={setActionConfig} placeholder="Masalan: Mijoz bilan bog‘lanish" />
             <SelectField label="Vazifa turi" field="type" config={config} setConfig={setActionConfig} options={TASK_TYPES} />
             <NumberField label="Necha daqiqadan keyin" field="dueInMinutes" min={0} config={config} setConfig={setActionConfig} />
-            <NumberField label="Eslatma, deadline’dan necha daqiqa oldin" field="reminderInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <NumberField label="Eslatma, muddatdan necha daqiqa oldin" field="reminderInMinutes" min={0} config={config} setConfig={setActionConfig} />
             <TextAreaField label="Vazifa tavsifi" field="description" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
@@ -340,7 +347,7 @@ export function AutomationRuleForm({
             <TextField label="Faoliyat nomi" field="title" config={config} setConfig={setActionConfig} />
             <SelectField label="Faoliyat turi" field="type" fallback="meet" config={config} setConfig={setActionConfig} options={TASK_TYPES} />
             <NumberField label="Necha daqiqadan keyin" field="dueInMinutes" min={0} config={config} setConfig={setActionConfig} />
-            <NumberField label="Eslatma, deadline’dan necha daqiqa oldin" field="reminderInMinutes" min={0} config={config} setConfig={setActionConfig} />
+            <NumberField label="Eslatma, muddatdan necha daqiqa oldin" field="reminderInMinutes" min={0} config={config} setConfig={setActionConfig} />
             <TextAreaField label="Faoliyat tavsifi" field="description" config={config} setConfig={setActionConfig} />
           </>
         ) : null}
@@ -437,7 +444,7 @@ export function AutomationRuleForm({
       </div>
 
       <div className="mt-4 flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>
           Bekor qilish
         </Button>
         <Button type="button" onClick={onSave} disabled={saving || draft.name.trim().length === 0}>

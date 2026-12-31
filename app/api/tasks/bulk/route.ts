@@ -7,7 +7,7 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { bumpDashboardCacheVersion } from "@/lib/server/cache"
 import { recordTaskStatusChange } from "@/lib/server/services/task/task-status-events"
-import { silencePastReminders } from "@/lib/server/services/task/task.repository"
+import { markRemindersRead, silencePastReminders } from "@/lib/server/services/task/task.repository"
 const MAX_BULK_ITEMS = 100
 
 type BulkTaskRow = {
@@ -128,6 +128,7 @@ export async function PATCH(req: NextRequest) {
       },
       data: { isDone: done, doneAt: completedAt },
     })
+    if (done) await markRemindersRead(changedIds, workspaceId)
 
     await createAuditLog({
       action: AuditAction.UPDATE,
@@ -188,6 +189,7 @@ export async function DELETE(req: NextRequest) {
     },
     data: { deletedAt: new Date() },
   })
+  await markRemindersRead(uniqueIds, workspaceId)
 
   await createAuditLog({
     action: AuditAction.DELETE,

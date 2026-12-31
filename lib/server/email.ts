@@ -37,7 +37,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   const { from } = getResendConfig()
   const client = getResendClient()
   if (!from || !client) {
-    return { success: false, error: "Resend not configured; set RESEND_API_KEY and RESEND_FROM" }
+    return { success: false, error: "serverda RESEND_API_KEY va RESEND_FROM kiritilmagan" }
   }
 
   try {

@@ -134,6 +134,10 @@ export const GET = withAuth(async (_req: NextRequest, auth: AuthenticatedContext
         permissions[permission.resource][permission.action] = permission.allowed
       }
     }
+    // Server bilan bir xil: "Barchasini ko'rish" faqat "Ko'rish" bilan birga kuchga ega
+    for (const actions of Object.values(permissions)) {
+      actions.view_all = actions.view_all && actions.view
+    }
   }
 
   if (auth.member.role === "admin") {

@@ -15,7 +15,7 @@ vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ co
 const CONNECTION_ERROR = "Telegram xizmati javobi kechikdi. Qayta urinib ko'ring."
 
 describe("TelegramSettings", () => {
-  let status: { account: { id: string; status: string }; [key: string]: unknown }
+  let status: { account: { id: string; status: string } | null; [key: string]: unknown }
   const posted: unknown[] = []
 
   beforeEach(() => {
@@ -61,6 +61,15 @@ describe("TelegramSettings", () => {
       })
       expect(screen.getByPlaceholderText("+998901234567")).toBeInTheDocument()
     })
+  })
+
+  it("says why a personal account cannot be connected instead of asking for a phone", async () => {
+    status = { account: null, connectBlockReason: "Messengerlarni administrator ulaydi." }
+    render(<TelegramSettings workspaceId="ws-1" />)
+
+    expect(await screen.findByText("Messengerlarni administrator ulaydi.")).toBeInTheDocument()
+    expect(screen.queryByPlaceholderText("+998901234567")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ulash" })).toBeNull()
   })
 
   it("sends the 2FA password as typed", async () => {

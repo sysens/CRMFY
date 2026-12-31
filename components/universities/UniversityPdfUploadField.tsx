@@ -102,7 +102,7 @@ export function UniversityPdfUploadField({
               {value?.fileName || "PDF fayl biriktirilmagan"}
             </p>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              {value ? `${formatFileSize(value.sizeBytes)} · preview va download uchun ishlatiladi` : "Prospekt, shartnoma yoki universitet ma'lumotnomasi"}
+              {value ? `${formatFileSize(value.sizeBytes)} · ko'rish va yuklab olish uchun ishlatiladi` : "Prospekt, shartnoma yoki universitet ma'lumotnomasi"}
             </p>
           </div>
         </div>

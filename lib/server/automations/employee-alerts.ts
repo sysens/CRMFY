@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client"
+
 import { decryptSecret } from "@/lib/server/crypto"
 import { getWorkspacePhoneCountry, normalizePhone } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
@@ -257,18 +259,19 @@ async function loadRecipients(workspaceId: string, userIds: string[]): Promise<E
   }))
 }
 
+/** Bitimga qarab topiladigan qabul qiluvchi `deal` berilmasa bo'sh qaytadi (test rejimida bitim bo'lmasligi mumkin). */
 export async function resolveAutomationRecipients(
   workspaceId: string,
-  deal: DealContext,
+  deal: DealContext | null,
   config: RecipientConfig
 ): Promise<EmployeeRecipient[]> {
   const recipientType = config.recipientType ?? "responsible"
   const userIds = await (async () => {
     switch (recipientType) {
       case "responsible":
-        return resolveResponsibleUserId(workspaceId, deal)
+        return deal ? resolveResponsibleUserId(workspaceId, deal) : []
       case "responsible_manager":
-        return resolveResponsibleManagerUserIds(workspaceId, deal)
+        return deal ? resolveResponsibleManagerUserIds(workspaceId, deal) : []
       case "specific_users":
         return resolveSpecificUserIds(workspaceId, config.recipientUserIds ?? [])
       case "role":
@@ -280,7 +283,7 @@ export async function resolveAutomationRecipients(
       case "workspace_admin":
         return resolveWorkspaceAdminUserIds(workspaceId)
       case "original_lead_operator":
-        return resolveOriginalLeadOwnerUserIds(workspaceId, deal)
+        return deal ? resolveOriginalLeadOwnerUserIds(workspaceId, deal) : []
     }
   })()
 
@@ -340,10 +343,10 @@ export async function createAutomationFeedPost(input: {
       },
       recipients: {
         createMany: {
-          data: recipients.map((recipient) => ({
-            workspaceId: input.workspaceId,
-            userId: recipient.userId,
-          })),
+          // `satisfies`: ortiqcha maydonni (workspaceId ni Prisma o'zi qo'yadi) kompilyator .map() ichida o'zi topmaydi
+          data: recipients.map(
+            (recipient) => ({ userId: recipient.userId }) satisfies Prisma.InternalFeedPostRecipientCreateManyPostInput
+          ),
           skipDuplicates: true,
         },
       },
@@ -391,11 +394,13 @@ export async function createAutomationInternalChat(input: {
       createdByUserId: creatorMemberIds[0] ?? undefined,
       members: {
         createMany: {
-          data: memberUserIds.map((userId) => ({
-            workspaceId: input.workspaceId,
-            userId,
-            role: userId === creatorMemberIds[0] ? "owner" : "member",
-          })),
+          data: memberUserIds.map(
+            (userId) =>
+              ({
+                userId,
+                role: userId === creatorMemberIds[0] ? "owner" : "member",
+              }) satisfies Prisma.InternalChatMemberCreateManyChatInput
+          ),
           skipDuplicates: true,
         },
       },
@@ -600,11 +605,13 @@ export async function sendDirectEmployeeMessage(input: {
         createdByUserId: senderUserId ?? undefined,
         members: {
           createMany: {
-            data: memberUserIds.map((userId) => ({
-              workspaceId: input.workspaceId,
-              userId,
-              role: userId === senderUserId ? "owner" : "member",
-            })),
+            data: memberUserIds.map(
+              (userId) =>
+                ({
+                  userId,
+                  role: userId === senderUserId ? "owner" : "member",
+                }) satisfies Prisma.InternalChatMemberCreateManyChatInput
+            ),
             skipDuplicates: true,
           },
         },

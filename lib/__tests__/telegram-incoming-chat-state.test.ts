@@ -6,12 +6,15 @@ const mocks = vi.hoisted(() => {
     chat,
     queueAdd: vi.fn(),
     resetUnread: vi.fn(),
+    applyEarlierRead: vi.fn(),
     emitEvent: vi.fn(),
+    broadcast: vi.fn(async () => {}),
+    downloadPhoto: vi.fn(),
     prisma: {
       workspace: { findUnique: vi.fn(async () => ({ inboxRoutingMode: "per_user" })) },
       channelAccount: { findUnique: vi.fn() },
       contactIdentity: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
-      contact: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+      contact: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
       lead: { findFirst: vi.fn(), create: vi.fn(async () => ({ id: "lead-1", status: "NEW" })) },
       conversation: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
       message: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -25,12 +28,13 @@ vi.mock("@/lib/server/db", () => ({ prisma: mocks.prisma }))
 vi.mock("@/lib/server/redis", () => ({ redis: {} }))
 vi.mock("@/lib/server/queue", () => ({ telegramMediaQueue: { add: mocks.queueAdd } }))
 vi.mock("@/lib/server/events", () => ({ emitEvent: mocks.emitEvent, recordTimelineEvent: vi.fn() }))
-vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime: vi.fn(async () => {}) }))
+vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime: mocks.broadcast }))
 vi.mock("@/lib/server/cache/workspace-cache", () => ({ invalidateConversationsCache: vi.fn(async () => {}) }))
 vi.mock("@/lib/server/inbox/read-state", () => ({ resetConversationUnreadCountByConversationId: mocks.resetUnread }))
+vi.mock("@/lib/server/telegram/messaging/inbox-read", () => ({ applyEarlierInboxRead: mocks.applyEarlierRead }))
 vi.mock("@/lib/server/lead-sources", () => ({ ensureLeadSource: vi.fn(async () => ({ id: "source-1" })) }))
 vi.mock("@/lib/server/services/inbox-lead-bridge", () => ({ ensureLeadForConversation: vi.fn() }))
-vi.mock("@/lib/server/telegram/client/profile-photo", () => ({ downloadProfilePhoto: async () => ({ url: null }) }))
+vi.mock("@/lib/server/telegram/client/profile-photo", () => ({ downloadProfilePhoto: mocks.downloadPhoto }))
 vi.mock("@/lib/server/telegram/redis/publisher", () => ({ getReadyPublisher: async () => null, getPublisher: vi.fn() }))
 
 const { prisma, chat } = mocks
@@ -65,6 +69,8 @@ describe("telegram message and the state of its chat", () => {
     prisma.contactIdentity.findFirst.mockResolvedValue(null)
     prisma.contact.findUnique.mockResolvedValue({ name: "Ali", avatarUrl: null, phone: null, email: null, deletedAt: null })
     prisma.contact.findFirst.mockResolvedValue(null)
+    prisma.contact.updateMany.mockResolvedValue({ count: 1 })
+    mocks.downloadPhoto.mockResolvedValue({ url: undefined })
     prisma.lead.findFirst.mockResolvedValue(null)
   })
 
@@ -77,6 +83,45 @@ describe("telegram message and the state of its chat", () => {
     expect(prisma.conversation.updateMany).not.toHaveBeenCalled()
     expect(prisma.message.create).not.toHaveBeenCalled()
     expect(mocks.resetUnread).not.toHaveBeenCalled()
+  }, 30_000)
+
+  it("saves messages without waiting for a slow profile picture and shows it when it comes", async () => {
+    let pictureArrives = (_photo: { url: string }) => {}
+    mocks.downloadPhoto.mockReturnValue(new Promise((resolve) => { pictureArrives = resolve }))
+
+    await receive({})
+    await receive({ messageId: 8 })
+
+    expect(prisma.message.create).toHaveBeenCalledTimes(2)
+    expect(prisma.contact.updateMany).not.toHaveBeenCalled()
+
+    pictureArrives({ url: "https://cdn.test/ali.jpg" })
+    await vi.waitFor(() =>
+      expect(mocks.broadcast).toHaveBeenCalledWith("ws-1", {
+        type: "conversation_updated",
+        payload: { conversationId: "chat-1", contactId: "contact-1" },
+      })
+    )
+    expect(mocks.downloadPhoto).toHaveBeenCalledTimes(1)
+    expect(prisma.contact.updateMany).toHaveBeenCalledWith({
+      where: { id: "contact-1", workspaceId: "ws-1", avatarUrl: null },
+      data: { avatarUrl: "https://cdn.test/ali.jpg" },
+    })
+  }, 30_000)
+
+  it("checks after saving whether the message was already read in Telegram", async () => {
+    await receive({})
+    await receive({ messageId: 8, isOutgoing: true })
+
+    expect(mocks.applyEarlierRead.mock.calls).toEqual([[{ workspaceId: "ws-1", channelAccountId: "acc-1", chatId: "42" }, 7]])
+  }, 30_000)
+
+  it("does not ask Telegram for a picture that the contact already has", async () => {
+    prisma.contact.findUnique.mockResolvedValue({ name: "Ali", avatarUrl: "https://cdn.test/old.jpg", phone: null, deletedAt: null })
+
+    await receive({})
+
+    expect(mocks.downloadPhoto).not.toHaveBeenCalled()
   }, 30_000)
 
   it("ignores the operator's Saved Messages", async () => {

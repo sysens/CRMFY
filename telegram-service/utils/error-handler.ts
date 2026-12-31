@@ -20,6 +20,10 @@ export enum TelegramErrorCode {
   USER_PRIVACY_RESTRICTED = 'USER_PRIVACY_RESTRICTED',
   PRIVACY_PREMIUM_REQUIRED = 'PRIVACY_PREMIUM_REQUIRED',
   CHAT_WRITE_FORBIDDEN = 'CHAT_WRITE_FORBIDDEN',
+  MESSAGE_EDIT_TIME_EXPIRED = 'MESSAGE_EDIT_TIME_EXPIRED',
+  MESSAGE_ID_INVALID = 'MESSAGE_ID_INVALID',
+  /** Ours, not Telegram's: see handlers/edit.ts */
+  MESSAGE_HAS_FORMATTING = 'MESSAGE_HAS_FORMATTING',
   UNKNOWN_ERROR = 'UNKNOWN_ERROR',
 }
 
@@ -32,6 +36,9 @@ const SEND_REFUSALS: ReadonlyArray<[TelegramErrorCode, string]> = [
   [TelegramErrorCode.USER_PRIVACY_RESTRICTED, 'Mijozning maxfiylik sozlamalari xabarni qabul qilmaydi. Boshqa kanal orqali bog\'laning.'],
   [TelegramErrorCode.PRIVACY_PREMIUM_REQUIRED, 'Mijoz faqat Telegram Premium egalaridan xabar oladi. Boshqa kanal orqali bog\'laning.'],
   [TelegramErrorCode.CHAT_WRITE_FORBIDDEN, 'Telegram bu chatga yozishga ruxsat bermadi. Boshqa kanal orqali bog\'laning.'],
+  [TelegramErrorCode.MESSAGE_EDIT_TIME_EXPIRED, 'Xabar yuborilganiga 48 soatdan oshgan, Telegram uni tahrirlashga ruxsat bermaydi.'],
+  [TelegramErrorCode.MESSAGE_ID_INVALID, 'Bu xabarni tahrirlab bo\'lmaydi: u Telegramda o\'chirilgan bo\'lishi mumkin.'],
+  [TelegramErrorCode.MESSAGE_HAS_FORMATTING, 'Bu xabarda qalin matn yoki havola kabi bezak bor. Uni Telegram ilovasida tahrirlang, o\'zgarish shu yerda ham ko\'rinadi.'],
 ]
 
 export interface SafeError {

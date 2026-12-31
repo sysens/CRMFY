@@ -57,7 +57,7 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   contact: 'Kontakt',
   deal: 'Bitim',
   task: 'Vazifa',
-  lead: 'Lead',
+  lead: 'Lid',
   application: 'Ariza',
   pipeline: 'Voronka',
   stage: 'Bosqich',
@@ -65,8 +65,8 @@ const ENTITY_TYPE_LABELS: Record<string, string> = {
   note: 'Eslatma',
   automation_rule: 'Avtomatlashtirish qoidasi',
   workspace_automation_settings: 'Avtomatlashtirish sozlamalari',
-  workflow_approval: 'Workflow tasdiqlashi',
-  workflow_form_request: 'Workflow formasi',
+  workflow_approval: 'Ish jarayoni tasdiqlashi',
+  workflow_form_request: 'Ish jarayoni formasi',
   custom_field_definition: "Qo'shimcha maydon",
   custom_role: 'Rol',
   custom_role_permissions: 'Rol ruxsatlari',
@@ -184,7 +184,7 @@ export default function AuditLogPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <Select value={entityType || 'all'} onValueChange={(value) => { setEntityType(value === 'all' ? '' : value); setOffset(0); }}>
-              <SelectTrigger className="w-45">
+              <SelectTrigger aria-label="Tur" className="w-45">
                 <SelectValue placeholder="Barcha turlar" />
               </SelectTrigger>
               <SelectContent>
@@ -196,7 +196,7 @@ export default function AuditLogPage() {
             </Select>
 
             <Select value={action || 'all'} onValueChange={(value) => { setAction(value === 'all' ? '' : value); setOffset(0); }}>
-              <SelectTrigger className="w-42.5">
+              <SelectTrigger aria-label="Amal" className="w-42.5">
                 <SelectValue placeholder="Barcha amallar" />
               </SelectTrigger>
               <SelectContent>

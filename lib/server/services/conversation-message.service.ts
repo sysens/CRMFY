@@ -4,11 +4,15 @@ import type { AuthenticatedContext } from "@/lib/server/api-handler"
 import { getAppUrlBaseForInternalFetch } from "@/lib/server/app-url"
 import { invalidateConversationsCache } from "@/lib/server/cache/workspace-cache"
 import { emitEvent } from "@/lib/server/events"
+import { isTelegramFileOfAccount } from "@/lib/server/inbox/attachment-url"
 import { logger } from "@/lib/server/logger"
 import { enqueueOutboundMessage } from "@/lib/server/outbound"
 import { broadcastRealtime } from "@/lib/server/realtime"
 import { assertConversationAccess } from "@/lib/server/services/conversation-access"
 import * as repository from "@/lib/server/services/conversation.repository"
+import { fillTelegramContactAvatar } from "@/lib/server/telegram/contact-avatar"
+import { requestTelegramUserStatus } from "@/lib/server/telegram/contact-status"
+import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { isZernioInboxAccount } from "@/lib/server/zernio-inbox-actions"
 import { Provider, TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -71,7 +75,7 @@ async function ensureConversationAccess(
 }
 
 export class ConversationMessageService {
-  async listMessages(auth: AuthenticatedContext, id: string, limit: number, cursor?: string) {
+  async listMessages(auth: AuthenticatedContext, id: string, limit: number, cursor?: string, mediaOnly = false) {
     const conversation = await repository.findConversationPermissionRecord(auth.workspace.id, id)
 
     if (!conversation) {
@@ -79,7 +83,13 @@ export class ConversationMessageService {
     }
     await ensureConversationAccess(auth, conversation, "inbox:view_all")
 
-    const messages = await repository.listConversationMessages(auth.workspace.id, id, limit, cursor)
+    if (!cursor && !mediaOnly && conversation.channelAccount.provider === Provider.telegram) {
+      const chat = [auth.workspace.id, conversation.channelAccount.id, conversation.externalChatId] as const
+      void requestTelegramUserStatus(...chat)
+      if (conversation.contactId) void fillTelegramContactAvatar(...chat, conversation.contactId)
+    }
+
+    const messages = await repository.listConversationMessages(auth.workspace.id, id, limit, cursor, mediaOnly)
 
     const hasMore = messages.length > limit
     const data = hasMore ? messages.slice(0, -1) : messages
@@ -106,6 +116,18 @@ export class ConversationMessageService {
     }
     if (!OUTBOUND_SUPPORTED_PROVIDERS.has(conversation.channelAccount.provider)) {
       throw new Error("Bu suhbatga xabar yuborib bo'lmaydi: unda faqat qo'ng'iroqlar tarixi saqlanadi")
+    }
+    if (
+      attachments.some(
+        (attachment) =>
+          attachment.url.startsWith("tg://") &&
+          !(
+            conversation.channelAccount.provider === Provider.telegram &&
+            isTelegramFileOfAccount(attachment, conversation.channelAccount.id)
+          )
+      )
+    ) {
+      throw new Error("Bu stiker yoki GIF'ni ushbu suhbatga yuborib bo'lmaydi")
     }
     if (attachments.length > 0 && conversation.channelAccount.provider === Provider.tiktok) {
       throw new Error("TikTok uchun media yuborish hozircha qo'llab-quvvatlanmaydi")
@@ -171,6 +193,13 @@ export class ConversationMessageService {
     await repository.updateConversationAfterSend(id, updateData)
 
     await invalidateConversationsCache(auth.workspace.id)
+
+    // Javob berilgan chat Telegram'ning o'zida ham o'qilgan bo'lsin
+    if (conversation.unreadCount > 0 && conversation.channelAccount.provider === Provider.telegram) {
+      void markTelegramChatRead(conversation.channelAccount.id, conversation.externalChatId, auth.workspace.id).catch(
+        (error: unknown) => logger.warn({ err: error, conversationId: id }, "[inbox/messages] mark-read failed")
+      )
+    }
 
     const realtimeMessageItems = createdMessages.map((createdMessage) => ({
       conversationId: id,
@@ -291,10 +320,6 @@ export class ConversationMessageService {
     })
     await enqueueOutboundMessage({ workspaceId: auth.workspace.id, conversationId: id, messageId })
     return true
-  }
-
-  async updateMessageText(messageId: string, text: string) {
-    return repository.updateMessageText(messageId, text)
   }
 
   async softDeleteMessage(messageId: string) {

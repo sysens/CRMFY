@@ -5,25 +5,33 @@ import {
   flattenProgramGroupsForCreate,
   parseDurationYears,
   parseTuitionFee,
+  programLanguageLabel,
   sanitizeFeeInput,
 } from "@/components/universities/program-group-utils"
 
 describe("parseTuitionFee", () => {
   it.each([
     ["5000", 5000],
-    ["5000.50", 5001],
-    ["5000,4", 5000],
+    ["5000.00", 5000],
     ["5.000", 5000],
     ["5,000", 5000],
     ["1.500.000", 1500000],
-    ["5,000.49", 5000],
-    ["5.000,50", 5001],
   ])("reads %j as %d", (typed, expected) => {
     expect(parseTuitionFee(sanitizeFeeInput(typed, 16))).toBe(expected)
   })
 
-  it.each(["", ",", "5.50.25"])("does not guess a fee from %j", (value) => {
+  it.each(["", ",", "5.50.25", "5000.50", "5000,4", "5,000.49", "5.000,50"])("does not guess a whole fee from %j", (value) => {
     expect(parseTuitionFee(value)).toBeNull()
+  })
+})
+
+describe("programLanguageLabel", () => {
+  it.each([
+    ["Turkish", "Turkcha"],
+    ["English, Kazakh", "Inglizcha, Qozoqcha"],
+    ["yaponcha", "Yaponcha"],
+  ])("shows %j as %j", (stored, label) => {
+    expect(programLanguageLabel(stored)).toBe(label)
   })
 })
 

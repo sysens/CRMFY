@@ -62,7 +62,7 @@ export function DashboardFilters({
   return (
     <div className="flex flex-wrap gap-3 items-center">
       <Select value={period} onValueChange={setPeriod}>
-        <SelectTrigger className={`${triggerClassName} w-35`}>
+        <SelectTrigger aria-label="Davr" className={`${triggerClassName} w-35`}>
           <SelectValue placeholder="Davr" />
         </SelectTrigger>
         <SelectContent>
@@ -92,7 +92,7 @@ export function DashboardFilters({
       )}
 
       <Select value={pipelineId} onValueChange={setPipelineId}>
-        <SelectTrigger className={`${triggerClassName} w-45`}>
+        <SelectTrigger aria-label="Voronka" className={`${triggerClassName} w-45`}>
           <SelectValue placeholder="Barcha voronkalar" />
         </SelectTrigger>
         <SelectContent>
@@ -104,7 +104,7 @@ export function DashboardFilters({
       </Select>
 
       <Select value={branchId} onValueChange={setBranchId}>
-        <SelectTrigger className={`${triggerClassName} w-45`}>
+        <SelectTrigger aria-label="Filial" className={`${triggerClassName} w-45`}>
           <SelectValue placeholder="Barcha filiallar" />
         </SelectTrigger>
         <SelectContent>

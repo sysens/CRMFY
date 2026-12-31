@@ -95,6 +95,41 @@ export function normalizeProgramLanguageValue(value: string | null | undefined):
   return joinProgramLanguages(splitProgramLanguages(value))
 }
 
+function singleLanguageLabel(language: string): string {
+  switch (normalizeProgramLanguageKey(language)) {
+    case 'tr':
+    case 'turkish':
+    case 'turkce':
+      return 'Turkcha'
+    case 'en':
+    case 'english':
+      return 'Inglizcha'
+    case 'ru':
+    case 'russian':
+      return 'Ruscha'
+    case 'uz':
+    case 'uzbek':
+      return "O'zbekcha"
+    case 'kazakh':
+      return 'Qozoqcha'
+    case 'arabic':
+      return 'Arabcha'
+    case 'de':
+    case 'german':
+      return 'Nemischa'
+    case 'fr':
+    case 'french':
+      return 'Fransuzcha'
+    default:
+      return language.charAt(0).toUpperCase() + language.slice(1)
+  }
+}
+
+/** Bazada til inglizcha saqlanadi ("English, Turkish"), ekranda o'zbekcha ko'rsatiladi */
+export function programLanguageLabel(value: string): string {
+  return splitProgramLanguages(value).map(singleLanguageLabel).join(', ')
+}
+
 export function sanitizeDurationInput(value: string, maxLength: number): string {
   const sanitized = value.replace(/[^\d.,]/g, '')
   const normalizedMatch = sanitized.match(/^\d*(?:[.,]\d*)?/)
@@ -113,7 +148,7 @@ export function parseDurationYears(value: string): number | null {
 
 /**
  * Nuqta yoki verguldan keyin uch xona — minglik, oxirgi 1-2 xona — kasr. Bazada butun son saqlanadi, shuning uchun
- * yaxlitlanadi. Bo'sh yoki tushunarsiz qiymat uchun null.
+ * kasrli, bo'sh yoki tushunarsiz qiymat uchun null: forma xato ko'rsatadi, qiymatni o'zgartirmaydi.
  */
 export function parseTuitionFee(value: string): number | null {
   if (!value.trim()) {
@@ -121,7 +156,7 @@ export function parseTuitionFee(value: string): number | null {
   }
 
   const cents = parseMoneyInputToCents(value.replace(/[.,](?=\d{3}(?!\d))/g, ''))
-  return cents === null ? null : Math.round(cents / 100)
+  return cents === null || cents % 100 !== 0 ? null : cents / 100
 }
 
 export function createEmptyProgramGroup(fallbackDegreeName: string): ProgramGroupDraft {

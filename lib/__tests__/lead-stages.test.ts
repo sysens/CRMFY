@@ -348,6 +348,22 @@ describe("lead-stages", () => {
     expect(leadUpdateManyMock).not.toHaveBeenCalled()
   })
 
+  it("yagona konvertatsiya bosqichi o'chirilmaydi: bitimga o'tgan lidlar unda turadi", async () => {
+    pipelineFindFirstMock.mockResolvedValue({ id: "pipeline-call-center", entityType: "leads" })
+    stageFindFirstMock.mockResolvedValue({ id: "stage_won", stageType: "won" })
+    stageFindManyMock.mockResolvedValue([{ id: "stage_new", stageType: "normal" }])
+    leadUpdateManyMock.mockReset().mockResolvedValue({ count: 0 })
+    const { deleteLeadStage } = await import("@/lib/server/lead-stages")
+    const remove = () => deleteLeadStage({ workspaceId: "ws-1", stageId: "stage_won", pipelineId: "pipeline-call-center" })
+
+    stageCountMock.mockResolvedValueOnce(0)
+    await expect(remove()).rejects.toThrow("lead_stage_conversion_locked")
+    expect(stageUpdateMock).not.toHaveBeenCalled()
+
+    stageCountMock.mockResolvedValueOnce(1)
+    await expect(remove()).resolves.toMatchObject({ deletedStageId: "stage_won" })
+  })
+
   describe("reorderLeadStages", () => {
     const reorder = async (orderedIds: string[]) => {
       const { reorderLeadStages } = await import("@/lib/server/lead-stages")

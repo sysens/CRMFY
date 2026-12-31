@@ -1,4 +1,4 @@
-import { DEFAULT_CURRENCY_CODE, formatCurrencyValue, toIntlCurrencyCode } from "@/lib/currency"
+import { DEFAULT_CURRENCY_CODE, formatCurrencyValue, formatUzs, toIntlCurrencyCode } from "@/lib/currency"
 
 /** Analitika widgetlari uchun umumiy fetch xatosi (HTTP status bilan). */
 export class AnalyticsFetchError extends Error {
@@ -43,6 +43,7 @@ export function formatAnalyticsMoney(
 
   if (options.compact) {
     try {
+      if (resolvedCurrency === "UZS") return formatUzs(safeValue, { notation: "compact", maximumFractionDigits: 1 })
       return new Intl.NumberFormat("en-US", {
         style: "currency",
         currency: toIntlCurrencyCode(resolvedCurrency),

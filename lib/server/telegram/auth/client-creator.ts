@@ -39,7 +39,7 @@ export const TELEGRAM_SERVICE_DOWN =
 // A code request makes two calls, and the settings page gives up after 120 seconds.
 const AUTH_SERVICE_TIMEOUT_MS = 75_000
 
-function getTelegramServiceUrl() {
+export function getTelegramServiceUrl() {
   return process.env.TELEGRAM_SERVICE_URL || "http://127.0.0.1:3002"
 }
 

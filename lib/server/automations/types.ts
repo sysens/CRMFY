@@ -4,6 +4,9 @@ import type { AutomationTemplateVars } from "./templates"
 
 export const DELAYED_AUTOMATION_QUEUE = "automation-delay-actions"
 
+/** Robotlar ro'yxatda ko'ringan tartibda ishlaydi: avval qo'shilgani avval, keyingisi uning natijasini ko'radi */
+export const RULE_RUN_ORDER: Array<{ sortOrder: "asc" } | { createdAt: "asc" }> = [{ sortOrder: "asc" }, { createdAt: "asc" }]
+
 export interface DealContext {
   id: string
   workspaceId: string
