@@ -2,7 +2,7 @@
 
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { AnimatePresence, motion, MotionConfig } from "motion/react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { cn } from "@/lib/utils"
 
@@ -39,14 +39,20 @@ export function SaveToggle({
   const stableWidth = Math.max(cfg.idle, cfg.saved)
   const isCircle = status === "loading" || status === "success"
 
+  // Effekt taymerni o'zi tozalaydi: tugma yopilgandan keyin holat o'zgarmaydi.
+  useEffect(() => {
+    if (localStatus !== "success" && localStatus !== "saved") return
+    const [next, delay] = localStatus === "success" ? (["saved", 650] as const) : (["idle", 1550] as const)
+    const timer = window.setTimeout(() => setLocalStatus(next), delay)
+    return () => window.clearTimeout(timer)
+  }, [localStatus])
+
   const handleClick = async () => {
     if (disabled || loading || localStatus === "loading") return
     setLocalStatus("loading")
     try {
       await onClick?.()
       setLocalStatus("success")
-      window.setTimeout(() => setLocalStatus("saved"), 650)
-      window.setTimeout(() => setLocalStatus("idle"), 2200)
     } catch {
       setLocalStatus("idle")
     }
