@@ -6,7 +6,7 @@
 # Misol: docker build --build-arg RUNTIME_NODE_MODULES_STAGE=builder ...
 ARG RUNTIME_NODE_MODULES_STAGE=prod-deps
 
-FROM oven/bun:1.4.5-alpine AS build-base
+FROM oven/bun:1.5.0-alpine AS build-base
 
 # npm ishlatilmaydi (bun + node yetarli).
 RUN apk add --no-cache nodejs libc6-compat
@@ -100,7 +100,7 @@ RUN cd telegram-service && bun install --frozen-lockfile --production
 
 FROM ${RUNTIME_NODE_MODULES_STAGE} AS runtime-node-modules
 
-FROM oven/bun:1.4.5-alpine AS runtime
+FROM oven/bun:1.5.0-alpine AS runtime
 
 ARG SENTRY_RELEASE
 
