@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { fetchWithNetworkError } from "@/lib/client/error-handling"
 import { parseMoneyInputToCents } from "@/lib/currency"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 const SALES_TARGET_URL = "/api/settings/sales-target"
 const COMPANY = "company"
@@ -80,6 +81,15 @@ function emptyForm(): TargetForm {
   return { owner: COMPANY, period: "monthly", ...fitToPeriod("monthly", today, today), amount: "" }
 }
 
+const toForm = (target: SalesTarget): TargetForm => ({
+  id: target.id,
+  owner: target.userId ?? COMPANY,
+  period: target.period,
+  startDate: target.startDate,
+  endDate: target.endDate,
+  amount: String(target.targetAmount),
+})
+
 const SalesTargetSettings = () => {
   const currency = useDashboardCurrency()
   const { confirmAsync } = useConfirmDialog()
@@ -89,6 +99,8 @@ const SalesTargetSettings = () => {
 
   const members = data?.members ?? []
   const targets = data?.targets ?? []
+  const editedTarget = targets.find((target) => target.id === form.id)
+  useUnsavedChanges(JSON.stringify(form) !== JSON.stringify(editedTarget ? toForm(editedTarget) : emptyForm()))
   const ownerName = (userId: string | null) =>
     userId ? members.find((member) => member.userId === userId)?.name ?? "Sobiq xodim" : "Butun kompaniya"
 
@@ -272,16 +284,7 @@ const SalesTargetSettings = () => {
                     variant="ghost"
                     size="icon"
                     aria-label={`${ownerName(target.userId)} rejasini tahrirlash`}
-                    onClick={() =>
-                      setForm({
-                        id: target.id,
-                        owner: target.userId ?? COMPANY,
-                        period: target.period,
-                        startDate: target.startDate,
-                        endDate: target.endDate,
-                        amount: String(target.targetAmount),
-                      })
-                    }
+                    onClick={() => setForm(toForm(target))}
                   >
                     <Pencil className="h-4 w-4" />
                   </Button>

@@ -5,6 +5,7 @@ import { ExternalLink, FileText } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { siteFileUrl } from "@/lib/client/file-url"
 import { formatUzDate } from "@/lib/shared/uz-date"
 import type { CustomerProfile } from "@/lib/types/customer-profile"
 
@@ -45,7 +46,7 @@ export function CustomerDocumentsTab({ profile }: { profile: CustomerProfile }) 
                 </div>
               </div>
               <Button asChild variant="ghost" size="icon-sm">
-                <a href={file.url} target="_blank" rel="noreferrer" aria-label={`${file.fileName}ni ochish`}>
+                <a href={siteFileUrl(file.url)} target="_blank" rel="noreferrer" aria-label={`${file.fileName}ni ochish`}>
                   <ExternalLink className="h-4 w-4" />
                 </a>
               </Button>
@@ -76,7 +77,7 @@ export function CustomerDocumentsTab({ profile }: { profile: CustomerProfile }) 
               </div>
               {document.fileUrl || document.publicUrl ? (
                 <Button asChild variant="ghost" size="icon-sm">
-                  <a href={document.fileUrl || document.publicUrl || "#"} target="_blank" rel="noreferrer" aria-label={`${document.title}ni ochish`}>
+                  <a href={siteFileUrl(document.fileUrl || document.publicUrl || "#")} target="_blank" rel="noreferrer" aria-label={`${document.title}ni ochish`}>
                     <ExternalLink className="h-4 w-4" />
                   </a>
                 </Button>

@@ -16,6 +16,7 @@ import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { api } from "@/lib/client/api"
 import { formatUzDate } from "@/lib/shared/uz-date"
 import { fetchWithNetworkError } from "@/lib/client/error-handling"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 interface WebhookSubscription {
   id: string
@@ -34,6 +35,11 @@ function toggleEvent(events: string[], event: string): string[] {
   return event === "*" ? ["*"] : [...events.filter((item) => item !== "*"), event]
 }
 
+const EMPTY_SUBSCRIPTION = { url: "", events: ["*"], enabled: true }
+
+const serializeSubscription = ({ url, events, enabled }: Pick<WebhookSubscription, "url" | "events" | "enabled">) =>
+  JSON.stringify([url.trim(), [...events].sort(), enabled])
+
 const WebhookSubscriptionsSettings = () => {
   const { confirmAsync } = useConfirmDialog()
   const [subscriptions, setSubscriptions] = useState<WebhookSubscription[]>([])
@@ -45,7 +51,7 @@ const WebhookSubscriptionsSettings = () => {
   const [refreshing, setRefreshing] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [newSub, setNewSub] = useState<{ url: string; events: string[]; enabled: boolean }>({ url: "", events: ["*"], enabled: true })
+  const [newSub, setNewSub] = useState<{ url: string; events: string[]; enabled: boolean }>(EMPTY_SUBSCRIPTION)
   const [creating, setCreating] = useState(false)
 
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -53,6 +59,12 @@ const WebhookSubscriptionsSettings = () => {
   const [savingDetail, setSavingDetail] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+
+  const savedDetail = subscriptions.find((subscription) => subscription.id === detail?.id)
+  useUnsavedChanges(
+    serializeSubscription(newSub) !== serializeSubscription(EMPTY_SUBSCRIPTION) ||
+      (detail !== null && savedDetail !== undefined && serializeSubscription(detail) !== serializeSubscription(savedDetail))
+  )
 
   const selectedEvents = useMemo(() => new Set(detail?.events || []), [detail])
   const allowedEventSet = useMemo(() => new Set(allowedEvents), [allowedEvents])
@@ -102,7 +114,7 @@ const WebhookSubscriptionsSettings = () => {
       const created = body.webhookSubscription as WebhookSubscription
       setDetail(created)
       setSelectedId(created.id)
-      setNewSub({ url: "", events: ["*"], enabled: true })
+      setNewSub(EMPTY_SUBSCRIPTION)
       toast.success("Obuna yaratildi")
       await loadSubscriptions()
     } catch (err) {

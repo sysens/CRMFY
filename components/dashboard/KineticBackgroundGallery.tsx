@@ -13,6 +13,7 @@ import {
 import { useRef } from "react"
 
 import { Button } from "@/components/ui/button"
+import { siteFileUrl } from "@/lib/client/file-url"
 import { cn } from "@/lib/utils"
 import type { DashboardBackgroundImage } from "@/lib/types/api"
 
@@ -66,7 +67,7 @@ function KineticGridItem({
         aria-label={`${image.name} rasmini dashboard foni qilish`}
       >
         <Image
-          src={image.url}
+          src={siteFileUrl(image.url)}
           alt={image.name}
           fill
           sizes="(min-width: 1024px) 30vw, (min-width: 640px) 45vw, 90vw"

@@ -12,6 +12,7 @@ import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { parseMoneyInputToCents } from "@/lib/currency"
 import { toast } from "sonner"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 interface PenaltyRule {
   id: string
@@ -25,13 +26,17 @@ interface PenaltyRule {
 }
 
 const getAmountText = (rule: PenaltyRule) => rule.amountText ?? String(rule.amountCents / 100)
+const serializeRules = (rules: PenaltyRule[]) =>
+  JSON.stringify(rules.map((rule) => [rule.label, getAmountText(rule), rule.thresholdMinutes, rule.enabled]))
 
 const PenaltyRulesSettings = () => {
   const [rules, setRules] = useState<PenaltyRule[]>([])
+  const [savedRules, setSavedRules] = useState<PenaltyRule[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [savingId, setSavingId] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  useUnsavedChanges(serializeRules(rules) !== serializeRules(savedRules))
 
   useEffect(() => {
     const loadRules = async () => {
@@ -40,6 +45,7 @@ const PenaltyRulesSettings = () => {
         const body = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(body.error || "Shtraf qoidalarini yuklab bo'lmadi")
         setRules(body.rules || [])
+        setSavedRules(body.rules || [])
         setLoadError(null)
       } catch (err) {
         setLoadError(resolveErrorToastMessage(err, "Shtraf qoidalarini yuklab bo'lmadi. Internet aloqasini tekshiring."))
@@ -83,6 +89,7 @@ const PenaltyRulesSettings = () => {
       })
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Saqlashda xatolik")
+      setSavedRules((prev) => prev.map((saved) => (saved.id === rule.id ? rule : saved)))
       toast.success(`${rule.label} saqlandi`)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Saqlashda xatolik")

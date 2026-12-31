@@ -17,6 +17,8 @@ const shouldUploadSentrySourceMaps =
   Boolean(process.env.SENTRY_PROJECT);
 
 const nextConfig: NextConfig = {
+  // The browser compares file addresses with it (lib/client/file-url.ts)
+  env: { NEXT_PUBLIC_FILES_ORIGIN: process.env.R2_PUBLIC_DOMAIN?.trim().replace(/\/+$/, "") ?? "" },
   ...(distDir ? { distDir } : {}),
   compress: true,
   images: {
@@ -70,7 +72,8 @@ const nextConfig: NextConfig = {
       ],
     },
     {
-      source: '/api/(.*)',
+      // Stored files set their own Cache-Control: with this one the browser would load every photo again
+      source: '/api/((?!media/storage).*)',
       headers: [
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, proxy-revalidate' },

@@ -40,6 +40,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useUnsavedChanges } from './unsaved-changes'
 
 const ALL_ENTITY_TYPES = [
   { value: 'contact', label: 'Kontakt' },
@@ -235,6 +236,17 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [savingOrderGroupKey, setSavingOrderGroupKey] = useState<string | null>(null)
+  useUnsavedChanges(
+    Boolean(newServiceTypeName.trim()) ||
+      JSON.stringify(newField) !== JSON.stringify(defaultNewField(newField.serviceTypeId)) ||
+      definitions.some((definition) => {
+        const draft = edits[definition.id]
+        return (
+          draft &&
+          JSON.stringify({ ...draft, label: draft.label.trim() }) !== JSON.stringify(buildEditState(definition))
+        )
+      })
+  )
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
