@@ -113,6 +113,7 @@ describe("analytics widgets", () => {
     expect(await screen.findByText(formatAnalyticsMoney(1500, "EUR", { compact: true }))).toBeInTheDocument()
     expect(screen.getByText("Boshqa valyutadagi bitimlar summaga qo'shilmagan (1 ta)")).toBeInTheDocument()
     expect(screen.getByText("So'nggi 30 kunda yaratilgan bitimlar")).toBeInTheDocument()
+    expect(screen.getByText("jamidan 100%")).toBeInTheDocument()
   })
 
   it("keeps the pipeline selector when the chosen pipeline is gone and only one is left", async () => {
@@ -126,10 +127,11 @@ describe("analytics widgets", () => {
     expect(screen.getByRole("combobox", { name: "Voronka" })).toBeInTheDocument()
   })
 
-  it("does not present ROI, ROAS and CAC as results when no spend was entered", () => {
+  it("does not present ROAS and CAC as results when no spend was entered", () => {
     render(
       <RoiMetrics
         currency="USD"
+        onRetry={vi.fn()}
         metrics={{
           totalRevenue: 200,
           totalSpend: 0,
@@ -145,14 +147,15 @@ describe("analytics widgets", () => {
       />
     )
 
-    expect(screen.getAllByText("Hisoblanmadi")).toHaveLength(3)
-    expect(screen.queryByText("0.0%")).not.toBeInTheDocument()
+    expect(screen.getAllByText("Hisoblanmadi")).toHaveLength(2)
+    expect(screen.queryByText("0.00x")).not.toBeInTheDocument()
   })
 
   it("hides spend-based ROI metrics when spend is not visible", () => {
     render(
       <RoiMetrics
         currency="USD"
+        onRetry={vi.fn()}
         spendVisible={false}
         metrics={{
           totalRevenue: 200,
@@ -169,7 +172,30 @@ describe("analytics widgets", () => {
       />
     )
 
-    expect(screen.getAllByText("—")).toHaveLength(3)
+    expect(screen.getAllByText("—")).toHaveLength(4)
     expect(screen.getByText("25%")).toBeInTheDocument()
+  })
+  it("shows a dash for conversion and LTV when there is nothing to calculate from", () => {
+    render(
+      <RoiMetrics
+        currency="USD"
+        onRetry={vi.fn()}
+        metrics={{
+          totalRevenue: 0,
+          totalSpend: 100,
+          totalProfit: -100,
+          overallRoi: -100,
+          roas: 0,
+          cac: 0,
+          ltv: 0,
+          newCustomers: 0,
+          totalLeads: 0,
+          conversionRate: 0,
+        }}
+      />
+    )
+
+    expect(screen.getAllByText("—")).toHaveLength(2)
+    expect(screen.queryByText("0%")).not.toBeInTheDocument()
   })
 })

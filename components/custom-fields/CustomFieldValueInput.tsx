@@ -17,6 +17,7 @@ import { downloadFile, printFile } from '@/lib/client/file-actions'
 import { cn } from '@/lib/utils'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import type { CustomFieldFormValue } from '@/lib/client/custom-fields'
+import { siteFileUrl } from '@/lib/client/file-url'
 import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
 
 export interface CustomFieldValueInputDefinition {
@@ -106,7 +107,9 @@ export function CustomFieldValueInput({
     return (
       <Input
         id={id}
-        type="number"
+        // type="number" emas: brauzer vergulni indamay tashlab, 12,5 ni 125 qiladi. Sonni server o'qiydi
+        type="text"
+        inputMode="decimal"
         aria-label={field.label}
         value={stringValue}
         onChange={(event) => onChange(event.target.value)}
@@ -222,7 +225,7 @@ export function CustomFieldValueInput({
           <div className="rounded-lg border border-border bg-neutral-200 dark:bg-neutral-800 p-2">
             <div className="flex items-start justify-between gap-2">
               <a
-                href={fileValue.url}
+                href={siteFileUrl(fileValue.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="truncate text-sm text-primary hover:underline"

@@ -6,7 +6,13 @@ import { withAuth, AuthenticatedContext } from "@/lib/server/api-handler"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
-import { findTaskLinkError, taskDateTimeSchema } from "@/lib/server/services/task/task-input"
+import {
+  findTaskLinkError,
+  taskDateTimeSchema,
+  taskDescriptionSchema,
+  taskInputErrorMessage,
+  taskTitleSchema,
+} from "@/lib/server/services/task/task-input"
 import { taskService } from "@/lib/server/services/task/task.service"
 import { badRequest, notFound, forbidden, jsonSuccess } from "@/lib/server/responses"
 
@@ -14,8 +20,8 @@ type TaskPreset = "overdue" | "today" | "tomorrow" | "next_week" | "later" | "al
 
 const createSchema = z.object({
   type: z.nativeEnum(TaskType),
-  title: z.string().trim().min(1).optional(),
-  description: z.string().trim().optional(),
+  title: taskTitleSchema.optional(),
+  description: taskDescriptionSchema.optional(),
   dueAt: taskDateTimeSchema,
   contactId: z.string().trim().optional(),
   dealId: z.string().trim().optional(),
@@ -121,7 +127,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return badRequest("So'rov ma'lumotlari noto'g'ri", parsed.error.flatten() as Record<string, unknown>)
+    return badRequest(taskInputErrorMessage(parsed.error), parsed.error.flatten() as Record<string, unknown>)
   }
 
   const body = parsed.data

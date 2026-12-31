@@ -37,6 +37,7 @@ vi.mock('@/components/inbox', () => ({
     <div>
       <input aria-label="qidiruv" value={props.searchQuery} onChange={(event) => props.onSearchChange(event.target.value)} />
       <button onClick={props.onShowBlocked}>bloklanganlar</button>
+      {props.failed && <button onClick={props.onRefresh}>{"ro'yxatni qayta yuklash"}</button>}
       <button aria-pressed={props.unreadOnly} onClick={props.onShowUnread}>{"o'qilmaganlar"}</button>
       <button onClick={() => props.onSourceFilterChange('telegram')}>{`manba ${props.sourceFilter}`}</button>
       {props.conversations.map((item) => (
@@ -54,14 +55,16 @@ vi.mock('@/components/inbox', () => ({
   ChatArea: (props: ComponentProps<typeof ChatAreaType>) => (
     <div>
       <textarea aria-label="javob" value={props.replyText} onChange={(event) => props.onReplyChange(event.target.value)} />
-      <button onClick={props.onSend}>yuborish</button>
+      {props.canSend && <button onClick={props.onSend}>yuborish</button>}
       <button onClick={props.onBack}>{"ro'yxatga"}</button>
+      {props.onMarkAsRead && <button onClick={props.onMarkAsRead}>{"o'qildi"}</button>}
       {props.conversation &&<h2>{props.conversation.contact?.name}</h2>}
       {props.onLinkClick && <button onClick={props.onLinkClick}>{"bog'lash"}</button>}
       <input aria-label="fayl" type="file" onChange={(event) => props.onAddAttachments(event.target.files)} />
       {props.templates.map((template) => (
         <button key={template.id} onClick={() => props.onTemplateSelect(template)}>{template.name}</button>
       ))}
+      {props.onEdit && <button onClick={() => void props.onEdit?.('m-a', 'qancha')}>tahrirlash</button>}
       <ul>{props.messages.map((message) => <li key={message.id}>{message.text}</li>)}</ul>
       {props.messagesFailed && <button onClick={props.onRetryMessages}>qayta yuklash</button>}
     </div>
@@ -90,6 +93,7 @@ let conversations: ReturnType<typeof conversation>[]
 let messages: Record<string, ReturnType<typeof message>[]>
 let requests: URL[]
 let failingChat: string | null
+let failingList: boolean
 let permissions: Record<string, Record<string, boolean>>
 let unlisted: ReturnType<typeof conversation> | null
 
@@ -125,6 +129,7 @@ describe('InboxPage', () => {
     messages = { a: [message('m-a', 'salom a')], b: [message('m-b', 'salom b')] }
     requests = []
     failingChat = null
+    failingList = false
     permissions = {}
     unlisted = null
     mocks.search.value = new URLSearchParams()
@@ -137,6 +142,7 @@ describe('InboxPage', () => {
       if (chatId === failingChat) return json({ error: 'xato' }, 500)
       if (chatId) return json({ messages: messages[chatId], nextCursor: null })
       if (url.pathname === '/api/inbox/conversations') {
+        if (failingList) return json({ error: 'xato' }, 500)
         return json({
           conversations, nextCursor: null, availableProviders: ['telegram'],
           totalCount: conversations.length, unreadConversationCount: 0,
@@ -158,6 +164,37 @@ describe('InboxPage', () => {
     clearInboxMessageCache()
     vi.useRealTimers()
     vi.unstubAllGlobals()
+  })
+
+  it('shows an edited message only after the channel accepted it', async () => {
+    renderInbox()
+    await open('a')
+    await screen.findByText('salom a')
+
+    mocks.fetchWithCsrf.mockImplementation(async () => json({ error: '48 soatdan oshgan' }, 400))
+    fireEvent.click(screen.getByText('tahrirlash'))
+    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith('48 soatdan oshgan'))
+    expect(screen.getByText('salom a')).toBeTruthy()
+
+    mocks.fetchWithCsrf.mockImplementation(async () => json({ success: true }))
+    fireEvent.click(screen.getByText('tahrirlash'))
+    expect(await screen.findByText('qancha')).toBeTruthy()
+    expect(mocks.fetchWithCsrf).toHaveBeenLastCalledWith(
+      '/api/inbox/conversations/a/messages/m-a',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ text: 'qancha' }) })
+    )
+  })
+
+  it('says that the list failed to load and loads it on retry', async () => {
+    failingList = true
+    renderInbox()
+    const retry = await screen.findByText("ro'yxatni qayta yuklash")
+
+    failingList = false
+    fireEvent.click(retry)
+
+    expect(await screen.findByText('ochish a')).toBeTruthy()
+    expect(screen.queryByText("ro'yxatni qayta yuklash")).toBeNull()
   })
 
   it('keeps a separate draft for every chat', async () => {
@@ -336,8 +373,36 @@ describe('InboxPage', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(7000) })
 
     expect(await screen.findByText('yangi xabar')).toBeTruthy()
-    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(screen.getByText("o'qilmagan a: 1")).toBeTruthy()
+  })
+
+  it('keeps an opened chat unread until the operator marks it as read', async () => {
+    conversations = [conversation('a', 'm-a', 2), conversation('b', 'm-b')]
+    renderInbox()
+    await open('b')
+    await screen.findByText('salom b')
+    expect(screen.queryByText("o'qildi")).toBeNull()
+
+    await open('a')
+    await screen.findByText('salom a')
+    await receive('a', message('m-a2', 'yangi xabar'))
+    expect(await screen.findByText("o'qilmagan a: 3")).toBeTruthy()
+    expect(mocks.fetchWithCsrf).not.toHaveBeenCalled()
+
+    conversations = [conversation('a', 'm-a2'), conversation('b', 'm-b')]
+    fireEvent.click(screen.getByText("o'qildi"))
+    expect(await screen.findByText("o'qilmagan a: 0")).toBeTruthy()
     expect(mocks.fetchWithCsrf).toHaveBeenCalledWith('/api/inbox/conversations/a/read', expect.anything())
+    expect(screen.queryByText("o'qildi")).toBeNull()
+  })
+
+  it('does not offer to mark a chat as read without the right to edit', async () => {
+    conversations = [conversation('a', 'm-a', 2)]
+    permissions = { inbox: { edit: false } }
+    renderInbox()
+    await open('a')
+    await screen.findByText('salom a')
+    await waitFor(() => expect(screen.queryByText("o'qildi")).toBeNull())
   })
 
   it('shows the client message that arrived between two polls just before the operator replied', async () => {
@@ -384,9 +449,11 @@ describe('InboxPage', () => {
     expect(await screen.findByText('salom uzoq')).toBeTruthy()
     expect(await screen.findByText('Mijoz uzoq', { selector: 'h2' })).toBeTruthy()
     expect(mocks.router.replace).toHaveBeenCalledWith('/inbox')
-    await waitFor(() =>
-      expect(mocks.fetchWithCsrf).toHaveBeenCalledWith('/api/inbox/conversations/uzoq/read', expect.anything())
-    )
+
+    // The chat is not in the list, so only the open copy can show that it was read.
+    fireEvent.click(screen.getByText("o'qildi"))
+    await waitFor(() => expect(screen.queryByText("o'qildi")).toBeNull())
+    expect(mocks.fetchWithCsrf).toHaveBeenCalledWith('/api/inbox/conversations/uzoq/read', expect.anything())
   })
 
   it('says so when the linked chat does not exist or is not allowed', async () => {
@@ -398,7 +465,7 @@ describe('InboxPage', () => {
     expect(await screen.findByText('ochish a')).toBeTruthy()
   })
 
-  it('notifies about the open chat while the tab is hidden and marks it read only when the tab is back', async () => {
+  it('notifies about the open chat while the tab is hidden and keeps it unread when the tab is back', async () => {
     renderInbox()
     await open('a')
     await screen.findByText('salom a')
@@ -408,13 +475,11 @@ describe('InboxPage', () => {
     await receive('a', message('m-a2', 'yangi xabar'))
     await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
     expect(mocks.sound.showBrowserNotification).toHaveBeenCalledWith('Mijoz a', 'yangi xabar', expect.any(Function), 'a')
-    expect(screen.getByText("o'qilmagan a: 1")).toBeTruthy()
-    expect(mocks.fetchWithCsrf).not.toHaveBeenCalledWith('/api/inbox/conversations/a/read', expect.anything())
 
     setTabHidden(false)
     await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
-    expect(mocks.fetchWithCsrf).toHaveBeenCalledWith('/api/inbox/conversations/a/read', expect.anything())
-    expect(await screen.findByText("o'qilmagan a: 0")).toBeTruthy()
+    expect(screen.getByText("o'qilmagan a: 1")).toBeTruthy()
+    expect(mocks.fetchWithCsrf).not.toHaveBeenCalledWith('/api/inbox/conversations/a/read', expect.anything())
   })
 
   it('stays silent about a message in a blocked chat', async () => {
@@ -429,13 +494,14 @@ describe('InboxPage', () => {
   })
 
   it('hides what the role may not do with a chat', async () => {
-    permissions = { inbox: { edit: false, delete: false } }
+    permissions = { inbox: { create: false, edit: false, delete: false } }
     renderInbox()
     await open('a')
     await screen.findByText('salom a')
 
     await waitFor(() => expect(screen.queryByText("o'chirish a")).toBeNull())
     expect(screen.queryByText("bog'lash")).toBeNull()
+    expect(screen.queryByText('yuborish')).toBeNull()
   })
 
   it('shows why a chat could not be deleted', async () => {

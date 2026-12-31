@@ -41,6 +41,9 @@ describe("automation v1 catalog", () => {
       "crm_form_submitted",
       "customer_meeting_recorded",
       "returning_customer",
+      "invoice_payment_paid",
+      "order_payment_paid",
+      "payment_link_paid",
     ]
     const withoutScreen = [
       "process_auto_payment",
@@ -57,6 +60,15 @@ describe("automation v1 catalog", () => {
     for (const item of automationCatalogItems) {
       expect(JSON.stringify(item.defaultActionConfig ?? {}), item.id).not.toMatch(/[^{]\{[A-Za-z]+\}[^}]|"currency"/)
       expect(item.actionType, item.id).not.toBe("wait_delay")
+    }
+  })
+
+  it("has no empty group and puts no internal ID into a name the customer or an employee reads", () => {
+    for (const group of automationCatalogGroups) {
+      expect(automationCatalogItems.some((item) => item.groupKey === group.key), group.key).toBe(true)
+    }
+    for (const { id, defaultActionConfig = {} } of automationCatalogItems) {
+      expect(`${defaultActionConfig.titleTemplate} ${defaultActionConfig.labelTemplate}`, id).not.toContain("{{deal.id}}")
     }
   })
 

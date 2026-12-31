@@ -3,6 +3,7 @@ import { z } from "zod"
 import { automationCatalogGroups } from "@/lib/server/automations/catalog"
 import { actionConfigSchemas, triggerConfigSchemas } from "@/lib/server/automations/schemas"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import { isValidPhoneInput } from "@/lib/shared/phone"
 import type { ActionType, AutomationCatalogGroupKey, AutomationRuleKind, TriggerType } from "@/lib/types/automation"
 
 const actionTypes = Object.keys(actionConfigSchemas) as ActionType[]
@@ -50,6 +51,11 @@ const automationActionPayloadSchema = z
           message: issue.message,
         })
       }
+    }
+    // Faqat saqlashda: eski qoidadagi xato raqam ishga tushganda tarixda sababi bilan ko'rinishi kerak
+    const { phone } = action.configJson
+    if (action.type === "send_sms" && typeof phone === "string" && phone.trim() && !phone.includes("{{") && !isValidPhoneInput(phone)) {
+      ctx.addIssue({ code: "custom", path: ["configJson", "phone"], message: "Telefon raqami noto'g'ri" })
     }
   })
 

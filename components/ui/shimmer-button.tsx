@@ -91,8 +91,7 @@ export function TimedUndoAction({
     setIsDeleting(true);
   };
 
-  const handleImmediateDelete = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleImmediateDelete = () => {
     if (disabled) return;
     setIsDeleting(false);
     setCountDown(initialSeconds);
@@ -101,30 +100,46 @@ export function TimedUndoAction({
 
   return (
     <MotionConfig transition={{ type: "spring", stiffness: 260, damping: 23 }}>
-      <motion.button
-        type="button"
-        onClick={handleClick}
-        disabled={disabled}
+      <motion.div
         className={cn(
-          "inline-flex items-center justify-center overflow-hidden rounded-full bg-red-500 text-neutral-50 shadow-sm disabled:cursor-not-allowed disabled:opacity-60",
-          isDeleting && "bg-red-500/10 text-red-500 dark:bg-red-500/20",
+          "inline-flex items-center justify-center overflow-hidden rounded-full bg-red-600 text-neutral-50 shadow-sm",
+          isDeleting && "bg-red-500/10 text-red-600 dark:bg-red-500/20 dark:text-red-400",
+          disabled && "opacity-60",
           className
         )}
         animate={{ width: isDeleting ? 188 : 132 }}
       >
-        <span className={cn("flex h-10 items-center justify-center gap-2 px-4 text-sm font-semibold", isDeleting && "px-2")}>
+        {isDeleting && onImmediateDelete ? (
+          <button
+            type="button"
+            className="shrink-0 rounded-full bg-red-600 p-1.5 text-neutral-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-neutral-50"
+            onClick={handleImmediateDelete}
+            disabled={disabled}
+            aria-label="Darhol o'chirish"
+            title="Darhol o'chirish"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        ) : null}
+        <button
+          type="button"
+          onClick={handleClick}
+          disabled={disabled}
+          className={cn(
+            "flex h-10 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-current disabled:cursor-not-allowed",
+            isDeleting ? "px-2" : "w-full"
+          )}
+        >
           <AnimatePresence mode="popLayout">
-            {isDeleting ? (
+            {isDeleting && !onImmediateDelete ? (
               <motion.span
                 key="undo"
-                className="rounded-full bg-red-500 p-1.5 text-neutral-50 cursor-pointer"
+                className="rounded-full bg-red-600 p-1.5 text-neutral-50"
                 initial={{ opacity: 0, filter: "blur(3px)" }}
                 animate={{ opacity: 1, filter: "blur(0px)" }}
                 exit={{ opacity: 0, filter: "blur(3px)" }}
-                onClick={onImmediateDelete ? handleImmediateDelete : undefined}
-                title={onImmediateDelete ? "Darhol o'chirish" : undefined}
               >
-                {onImmediateDelete ? <Trash2 className="h-4 w-4" /> : (icon ?? <Undo2 className="h-4 w-4" />)}
+                {icon ?? <Undo2 className="h-4 w-4" />}
               </motion.span>
             ) : null}
           </AnimatePresence>
@@ -133,7 +148,7 @@ export function TimedUndoAction({
             {isDeleting ? (
               <motion.span
                 key="counter"
-                className="rounded-full bg-red-500 px-2 py-0.5 text-sm font-bold tabular-nums text-neutral-50"
+                className="rounded-full bg-red-600 px-2 py-0.5 text-sm font-bold tabular-nums text-neutral-50"
                 initial={{ opacity: 0, y: -8, filter: "blur(2px)" }}
                 animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
                 exit={{ opacity: 0, y: 8, filter: "blur(2px)" }}
@@ -142,8 +157,8 @@ export function TimedUndoAction({
               </motion.span>
             ) : null}
           </AnimatePresence>
-        </span>
-      </motion.button>
+        </button>
+      </motion.div>
     </MotionConfig>
   );
 }

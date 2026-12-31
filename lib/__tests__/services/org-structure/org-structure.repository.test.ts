@@ -21,7 +21,7 @@ const tx = vi.hoisted(() => ({
     updateMany: vi.fn(),
     delete: vi.fn(),
   },
-  workspaceMember: { count: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+  workspaceMember: { count: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   pipeline: { count: vi.fn() },
 }))
 
@@ -29,7 +29,7 @@ vi.mock("@/lib/server/db", () => ({
   prisma: { ...tx, $transaction: (callback: (client: typeof tx) => unknown) => callback(tx) },
 }))
 
-import { deleteOrgUnit, ensureCompatibilityBackfill } from "@/lib/server/services/org-structure/org-structure.repository"
+import { deleteOrgUnit, ensureCompatibilityBackfill, updateOrgUnit } from "@/lib/server/services/org-structure/org-structure.repository"
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -99,6 +99,22 @@ describe("ensureCompatibilityBackfill", () => {
     expect(tx.workspaceMember.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: "ws-1", orgUnitId: null } })
     )
+  })
+})
+
+describe("updateOrgUnit", () => {
+  it("moves the members of a department to the branch the department was moved to", async () => {
+    tx.orgUnit.findFirst.mockResolvedValue({ id: "org-1", type: "DEPARTMENT", branchCompat: [], departmentCompat: [] })
+
+    await updateOrgUnit("ws-1", "org-1", { parentId: "org-branch-2", branchId: "branch-2" })
+    expect(tx.workspaceMember.updateMany).toHaveBeenCalledWith({
+      where: { workspaceId: "ws-1", OR: [{ orgUnitId: "org-1" }, { department: { orgUnitId: "org-1" } }] },
+      data: { branchId: "branch-2" },
+    })
+
+    tx.workspaceMember.updateMany.mockClear()
+    await updateOrgUnit("ws-1", "org-1", { name: "Yangi nom" })
+    expect(tx.workspaceMember.updateMany).not.toHaveBeenCalled()
   })
 })
 

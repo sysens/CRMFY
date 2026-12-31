@@ -28,8 +28,8 @@ interface ListWithMetadataResponse {
   metadata?: ContactsMetadata
 }
 
-const CONTACTS_LOAD_ERROR_MESSAGE = 'Kontaktlarni yuklashda xatolik yuz berdi'
-const CONTACTS_FORBIDDEN_MESSAGE = "Kontaktlarni ko'rish uchun ruxsat yo'q"
+const CONTACTS_LOAD_ERROR_MESSAGE = 'Mijozlarni yuklashda xatolik yuz berdi'
+const CONTACTS_FORBIDDEN_MESSAGE = "Mijozlarni ko'rish uchun ruxsat yo'q"
 const CONTACTS_LOAD_ERROR_TOAST_ID = 'contacts-load-error'
 const CONTACTS_MAX_ERROR_RETRIES = 3
 const CONTACTS_ERROR_RETRY_INTERVAL_MS = 5000

@@ -263,6 +263,7 @@ function PerformerRow({
           <p className="truncate text-xs font-semibold text-neutral-950 dark:text-neutral-50">{performer.name}</p>
           <p className="truncate text-[9px] font-bold uppercase tracking-widest text-neutral-500 dark:text-neutral-400">
             {performer.roleLabel}
+            {performer.targetPeriod ? ` · reja: ${TARGET_PERIOD_LABELS[performer.targetPeriod] ?? performer.targetPeriod}` : ''}
           </p>
         </div>
       </div>

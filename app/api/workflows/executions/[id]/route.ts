@@ -13,7 +13,7 @@ export const GET = withAuth<{ id: string }>(
 
     const execution = await workflowService.getExecution(auth.workspace.id, params.id)
     if (!execution) {
-      return notFound("Workflow execution topilmadi")
+      return notFound("Jarayon ishga tushishi topilmadi")
     }
 
     return jsonSuccess({ execution })

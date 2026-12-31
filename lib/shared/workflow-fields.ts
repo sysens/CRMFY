@@ -26,7 +26,7 @@ const CONDITION_FIELDS: Readonly<Record<string, WorkflowFields>> = {
     currency: "Valyuta (UZS, USD)",
     tags: "Teglar",
     priority: "Muhimlik",
-    leadSource: "Manba (slug)",
+    leadSource: "Manba kodi (masalan, instagram)",
     email: "Mijoz emaili",
     stageId: "Bosqich ID",
     pipelineId: "Voronka ID",
@@ -39,7 +39,7 @@ const CONDITION_FIELDS: Readonly<Record<string, WorkflowFields>> = {
     lastName: "Familiya",
     phone: "Telefon",
     email: "Email",
-    leadSource: "Manba (slug)",
+    leadSource: "Manba kodi (masalan, instagram)",
     leadSourceId: "Manba ID",
   },
   application: { status: "Status", visaStatus: "Viza statusi", email: "Mijoz emaili" },
@@ -48,7 +48,7 @@ const CONDITION_FIELDS: Readonly<Record<string, WorkflowFields>> = {
     title: "Nomi",
     type: "Turi",
     dueDate: "Muddat sanasi",
-    isCompleted: "Bajarilgan (true / false)",
+    isCompleted: "Bajarilgan",
     email: "Mijoz emaili",
   },
 }
@@ -60,8 +60,8 @@ const SETTABLE_FIELDS: Readonly<Record<string, WorkflowFields>> = {
     title: "Nomi",
     priority: "Muhimlik",
     leadSource: "Manba",
-    utmSource: "UTM source",
-    utmCampaign: "UTM campaign",
+    utmSource: "UTM manba",
+    utmCampaign: "UTM kampaniya",
   },
   lead: { status: "Status", title: "Sarlavha", name: "To'liq ism", phone: "Telefon", email: "Email" },
   application: { status: "Status" },
@@ -72,6 +72,11 @@ const SETTABLE_FIELDS: Readonly<Record<string, WorkflowFields>> = {
 /** `form.comment` → `form.`: qiymat yozuvda emas, hodisa yoki forma javobida turadi va nomi oldindan ma'lum emas. */
 export function getDynamicFieldPrefix(field: string): string | null {
   return ["payload.", "form."].find((prefix) => field.startsWith(prefix)) ?? null
+}
+
+/** Bitim yoki lid tarixida ko'rinadigan maydon nomi. */
+export function getWorkflowFieldLabel(entityType: string, field: string): string {
+  return SETTABLE_FIELDS[entityType]?.[field] ?? field
 }
 
 /** Trigger yozuvi uchun qadamda ishlatsa bo'ladigan maydonlar (nom → yorliq). */

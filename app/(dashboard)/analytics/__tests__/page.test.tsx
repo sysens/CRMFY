@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import "@testing-library/jest-dom"
+import { cloneElement, type ReactElement } from "react"
 import { SWRConfig } from "swr"
 import { toast } from "sonner"
 
@@ -12,6 +13,12 @@ vi.mock("@/lib/client/hooks/use-workspace-settings", () => ({
 }))
 vi.mock("@/components/ui/confirm-dialog", () => ({
   useConfirmDialog: () => ({ confirmAsync: vi.fn(async () => true) }),
+}))
+// jsdom'da o'lcham yo'q: diagramma chizilishi uchun kenglik va balandlik beriladi
+vi.mock("recharts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("recharts")>()),
+  ResponsiveContainer: ({ children }: { children: ReactElement<{ width?: number; height?: number }> }) =>
+    cloneElement(children, { width: 600, height: 300 }),
 }))
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn() } }))
 
@@ -28,14 +35,16 @@ const spend = {
 describe("analytics page", () => {
   let permissions: Record<string, Record<string, boolean>>
   let roiFails: boolean
+  let roi: Record<string, unknown>
+  let velocity: Record<string, unknown>
   const fetchMock = vi.fn(async (url: string) => {
     if (url === "/api/me/permissions") return Response.json({ permissions })
     if (url === "/api/analytics/roi") {
       return roiFails
         ? Response.json({ error: "Server xatosi" }, { status: 500 })
-        : Response.json({ roiData: [], leadSourceData: [], leadSourceMode: "lead", currency: "USD" })
+        : Response.json(roi)
     }
-    if (url === "/api/analytics/sales-velocity") return Response.json({ averageVelocityDays: 3, stageStats: [] })
+    if (url === "/api/analytics/sales-velocity") return Response.json(velocity)
     if (url === "/api/analytics/activity-heatmap") return Response.json([])
     if (url.startsWith("/api/analytics/calls")) return Response.json({ summary: calls, employees: [] })
     if (url.startsWith("/api/analytics/funnel")) return Response.json({ funnel: [], pipelines: [], totalDeals: 0 })
@@ -47,6 +56,9 @@ describe("analytics page", () => {
   beforeEach(() => {
     permissions = { analytics: { view: true, export: true }, settings: { edit: true } }
     roiFails = false
+    spend.amountCents = 5_000
+    roi = { roiData: [], leadSourceData: [], leadSourceMode: "lead", currency: "USD" }
+    velocity = { averageVelocityDays: 3, stageStats: [] }
     vi.stubGlobal("fetch", fetchMock)
     vi.stubGlobal("ResizeObserver", class {
       observe() {}
@@ -85,6 +97,7 @@ describe("analytics page", () => {
       expect(requestCount("/api/analytics/roi")).toBe(2)
       expect(requestCount("/api/analytics/funnel")).toBe(2)
       expect(requestCount("/api/analytics/calls")).toBe(2)
+      expect(requestCount("/api/marketing-spend")).toBe(2)
     })
     expect(requestCount("/api/me/permissions")).toBe(1)
   })
@@ -97,6 +110,55 @@ describe("analytics page", () => {
 
     expect(screen.queryByRole("button", { name: "Eksport" })).not.toBeInTheDocument()
     expect(screen.queryByText("Marketing xarajatlari")).not.toBeInTheDocument()
+  })
+
+  it("says there is no data instead of showing zeros and empty axes", async () => {
+    velocity = { averageVelocityDays: null, stageStats: [] }
+    renderPage()
+
+    expect(await screen.findByText("So'nggi 12 oyda yutilgan bitim yo'q")).toBeInTheDocument()
+    expect(await screen.findByText("Manbalar bo'yicha ma'lumot yo'q")).toBeInTheDocument()
+    expect(screen.getByText("Ochiq bitimlar yo'q")).toBeInTheDocument()
+    expect(screen.queryByText("0.0 kun")).not.toBeInTheDocument()
+  })
+
+  it("names every chart with its values and lists all stages", async () => {
+    const stage = { avgDaysInStage: 2, dealCount: 1, deals: [] }
+    const names = Array.from({ length: 9 }, (_, index) => `Savdo/Bosqich${index}`)
+    velocity = { averageVelocityDays: 3, stageStats: names.map((stageName) => ({ ...stage, stageId: stageName, stageName })) }
+    roi = {
+      ...roi,
+      roiData: [{ source: "Instagram", revenue: 300, spend: 100, profit: 200, roi: 200, dealCount: 1 }],
+      leadSourceData: [{ source: "Instagram", leadCount: 4, dealCount: 1, percentage: 100 }],
+    }
+    renderPage()
+
+    expect(await screen.findByRole("img", { name: /^Manba bo'yicha marketing ROI\. Instagram: daromad \$300, xarajat \$100/ })).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: "Lid manbalari. Instagram: 4 lid" })).toBeInTheDocument()
+    expect(screen.getByRole("img", { name: /^Faollik xaritasi/ })).toBeInTheDocument()
+    const stages = await screen.findByRole("img", { name: /^Bosqichdagi vaqt\. Savdo\/Bosqich0: 2\.0 kun/ })
+    await waitFor(() => names.forEach((name) => expect(stages).toHaveTextContent(name)))
+  })
+
+  it("retries a failed section from its own card", async () => {
+    roiFails = true
+    renderPage()
+    const [retry] = await screen.findAllByRole("button", { name: "Qayta urinish" })
+    await waitFor(() => expect(retry).toBeEnabled())
+
+    roiFails = false
+    fireEvent.click(retry!)
+
+    expect(await screen.findByText("Manbalar bo'yicha ma'lumot yo'q")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Qayta urinish" })).not.toBeInTheDocument()
+  })
+
+  it("lists spend with cents and in the common date format", async () => {
+    spend.amountCents = 120_050
+    renderPage()
+
+    expect(await screen.findByText("$1,200.50")).toBeInTheDocument()
+    expect(screen.getByText("1-dek, 2026 — 31-dek, 2026")).toBeInTheDocument()
   })
 
   it("leaves a section that failed to load out of the file and says so", async () => {

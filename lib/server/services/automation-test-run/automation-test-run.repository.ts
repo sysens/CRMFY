@@ -1,3 +1,4 @@
+import type { Provider } from "@prisma/client"
 import { prisma } from "@/lib/server/db"
 import type { JsonObject } from "@/lib/shared/json"
 import type { AutomationDryRunInput, AutomationRunListFilters } from "./automation-test-run.types"
@@ -38,6 +39,30 @@ export function findAutomationRunById(workspaceId: string, id: string) {
       },
     },
   })
+}
+
+/** Test uchun namuna: so'ralgan bitim yoki robot ustunidagi (voronkasidagi) oxirgi kirgan bitim */
+export function findSampleDeal(
+  workspaceId: string,
+  scope: { id?: string; stageId?: string | null; pipelineId?: string | null }
+) {
+  return prisma.deal.findFirst({
+    where: {
+      workspaceId,
+      deletedAt: null,
+      ...(scope.id ? { id: scope.id } : scope.stageId ? { stageId: scope.stageId } : {}),
+      ...(!scope.id && !scope.stageId && scope.pipelineId ? { pipelineId: scope.pipelineId } : {}),
+    },
+    orderBy: { stageChangedAt: "desc" },
+  })
+}
+
+export async function hasConnectedChannel(workspaceId: string, providers: Provider[]): Promise<boolean> {
+  const account = await prisma.channelAccount.findFirst({
+    where: { workspaceId, provider: { in: providers }, status: { not: "disconnected" } },
+    select: { id: true },
+  })
+  return Boolean(account)
 }
 
 export function createAutomationDryRun(

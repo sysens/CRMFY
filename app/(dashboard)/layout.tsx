@@ -3,15 +3,22 @@ import type { Metadata } from 'next'
 import { cookies, headers } from 'next/headers'
 import { Providers } from '@/components/Providers'
 import { DashboardShell } from '@/components/layout/DashboardShell'
+import { getPageTitle } from '@/components/layout/page-titles'
 import { SESSION_COOKIE_NAME, getAuthBySessionId } from '@/lib/server/auth'
 import { extractRequestContext } from '@/lib/server/auth/request-context'
 import { redirectToLogin } from './_lib/dashboard-permissions'
 
-export const metadata: Metadata = {
-  robots: {
-    index: false,
-    follow: false,
-  },
+export async function generateMetadata(): Promise<Metadata> {
+  // proxy.ts bu sarlavhani har so'rovga qo'yadi: menyu orqali o'tilganda ham yorliq nomi yangilanadi
+  const [path] = ((await headers()).get('x-return-url') ?? '').split('?')
+
+  return {
+    title: getPageTitle(path),
+    robots: {
+      index: false,
+      follow: false,
+    },
+  }
 }
 
 async function getAuthData() {

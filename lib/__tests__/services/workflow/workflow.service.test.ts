@@ -40,6 +40,9 @@ const createWorkflowNotification = vi.fn()
 const createDecisionNotifications = vi.fn()
 const listPendingRequests = vi.fn()
 const getUserEmail = vi.fn()
+const getUserName = vi.fn()
+const getLeadStageName = vi.fn()
+const getLeadColumnId = vi.fn()
 const createTaskForEntity = vi.fn()
 const updateEntityOwner = vi.fn()
 const updateEntityStatus = vi.fn()
@@ -52,6 +55,7 @@ const sendWorkspaceEmail = vi.fn()
 const enqueueWebhookDelivery = vi.fn()
 const validateWebhookTargetUrl = vi.fn()
 const emitEvent = vi.fn()
+const recordTimelineEvent = vi.fn()
 const resolveManagerUserId = vi.fn()
 const resolveMembershipOrgUnitId = vi.fn()
 const isWorkspaceModuleEnabled = vi.fn()
@@ -90,6 +94,9 @@ vi.mock("@/lib/server/services/workflow/workflow.repository", () => ({
   createDecisionNotifications,
   listPendingRequests,
   getUserEmail,
+  getUserName,
+  getLeadStageName,
+  getLeadColumnId,
   createTaskForEntity,
   updateEntityOwner,
   updateEntityStatus,
@@ -113,6 +120,7 @@ vi.mock("@/lib/server/webhooks", () => ({
 
 vi.mock("@/lib/server/events", () => ({
   emitEvent,
+  recordTimelineEvent,
   AUTOMATION_MAX_DEPTH: 3,
   getAutomationDepth: (event: { payload?: Record<string, unknown> } | null | undefined) => {
     const raw = event?.payload?.automationDepth
@@ -203,6 +211,7 @@ function createSnapshot(overrides: Partial<WorkflowEntitySnapshot>): WorkflowEnt
     branchId: overrides.branchId ?? null,
     departmentId: overrides.departmentId ?? null,
     orgUnitId: overrides.orgUnitId ?? null,
+    dealId: overrides.dealId,
     values: overrides.values ?? {
       id: "deal-1",
       status: "open",
@@ -1051,7 +1060,7 @@ describe("WorkflowService runtime", () => {
 
       await expect(service.update("ws-1", "wf-1", { nodes: [brokenForm] })).rejects.toMatchObject({
         status: 400,
-        message: expect.stringContaining("Forma sxemasi"),
+        message: expect.stringContaining("Forma maydonlari"),
       })
       expect(updateWorkflow).not.toHaveBeenCalled()
 
@@ -1432,6 +1441,70 @@ describe("WorkflowService runtime", () => {
       expect(createWorkflowNotification).toHaveBeenCalledTimes(expected ? 1 : 0)
     })
 
+    it.each([
+      ["title", "contains", "SHART", true],
+      ["title", "equals", "wf shart: o‘qish", true],
+      ["title", "not_equals", "WF SHART: O'QISH", false],
+      ["tags", "contains", "VIP", true],
+    ])("ignores the case and the kind of apostrophe in text (%s %s %s)", async (field, operator, value, expected) => {
+      resolveEntitySnapshot.mockResolvedValue(createSnapshot({ values: { title: "WF shart: o'qish", tags: ["vip"] } }))
+
+      await runWorkflow([
+        createNode({
+          id: "condition",
+          type: "condition",
+          config: { field, operator, value, trueNodeId: "yes" },
+          nextNodes: ["yes"],
+        }),
+        createNode({ id: "yes", type: "send_notification", config: { title: "T", message: "M" } }),
+      ])
+
+      expect(createWorkflowNotification).toHaveBeenCalledTimes(expected ? 1 : 0)
+    })
+
+    it("compares the status of a lead by the board column it stands in", async () => {
+      resolveEntitySnapshot.mockResolvedValue(createSnapshot({ type: "lead", id: "lead-1", values: { status: "NEW" } }))
+      getLeadColumnId.mockResolvedValue("custom-new")
+
+      await runWorkflow([
+        createNode({
+          id: "condition",
+          type: "condition",
+          config: { field: "status", operator: "equals", value: "custom-new", trueNodeId: "yes" },
+          nextNodes: ["yes"],
+        }),
+        createNode({ id: "yes", type: "send_notification", config: { title: "T", message: "M" } }),
+      ])
+
+      expect(getLeadColumnId).toHaveBeenCalledWith("ws-1", "NEW", "custom-new")
+      expect(createWorkflowNotification).toHaveBeenCalledTimes(1)
+    })
+
+    it("writes one history entry for every value it really changed", async () => {
+      getUserName.mockResolvedValue("Aziza")
+      updateEntityOwner.mockResolvedValue({ dealId: "deal-1", previousOwnerId: "owner-1" })
+      const deal = { dealId: "deal-1", values: { status: "open", priority: "low", title: "Eski" } }
+      resolveEntitySnapshot
+        .mockResolvedValueOnce(createSnapshot(deal))
+        .mockResolvedValueOnce(createSnapshot(deal))
+        .mockResolvedValueOnce(createSnapshot({ ...deal, ownerId: "user-2" }))
+        .mockResolvedValueOnce(createSnapshot({ ...deal, values: { ...deal.values, status: "won", priority: "high" } }))
+        .mockResolvedValue(createSnapshot({ ...deal, values: { ...deal.values, status: "won", priority: "high" } }))
+
+      await runWorkflow([
+        createNode({ id: "assign", type: "assign_user", config: { userId: "user-2" }, nextNodes: ["status"] }),
+        createNode({ id: "status", type: "update_status", config: { status: "won" }, nextNodes: ["priority"] }),
+        createNode({ id: "priority", type: "set_field", config: { field: "priority", value: "high" }, nextNodes: ["same"] }),
+        createNode({ id: "same", type: "set_field", config: { field: "title", value: "Eski" } }),
+      ])
+
+      expect(recordTimelineEvent.mock.calls.map(([entry]) => [entry.entityType, entry.entityId, entry.type, entry.payload.change])).toEqual([
+        ["deal", "deal-1", "automation.workflow_changed", "Mas'ul: Aziza"],
+        ["deal", "deal-1", "automation.workflow_changed", "Status: Yutilgan"],
+        ["deal", "deal-1", "automation.workflow_changed", "Muhimlik: Yuqori"],
+      ])
+    })
+
     it("checks a later condition against the value that was really saved", async () => {
       resolveEntitySnapshot.mockResolvedValue(createSnapshot({ values: { leadSource: null } }))
       setEntityField.mockImplementationOnce(async () => {
@@ -1715,6 +1788,7 @@ describe("WorkflowService runtime", () => {
   it.each([
     ["an unknown condition field", "condition", { field: "statuss", operator: "equals", value: "x" }, "statuss"],
     ["a field the step cannot write", "set_field", { field: "valueCents", value: "1" }, "valueCents"],
+    ["an unknown priority", "set_field", { field: "priority", value: "juda shoshilinch" }, "Past, O'rta, Yuqori"],
     ["a chosen person that is missing", "create_task", { title: "T", targetType: "user" }, "Aniq xodim"],
     ["a blocked webhook address", "webhook", { url: "http://localhost" }, "Webhook qadami"],
   ] as const)("does not save an active workflow with %s", async (_title, type, config, message) => {

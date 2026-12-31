@@ -194,6 +194,14 @@ describe('bajarilgan vazifalar', () => {
     viewport.mockRestore()
   })
 
+  it("qidiruv faqat yuklangan vazifalar ichida ishlashi aytiladi", () => {
+    render(
+      <TaskDoneList tasks={[]} filtered hasMore onLoadMore={vi.fn()} loading={false} onCompleteToggle={vi.fn()} onDelete={vi.fn()} canDelete={() => true} canEdit={() => true} />
+    )
+    expect(screen.getByRole('status').textContent).toContain('faqat yuklanganlar ichida')
+    expect(screen.queryByText("Bajarilgan vazifalar yo'q")).toBeNull()
+  })
+
   it("yuklash xatosi bo'sh ro'yxat sifatida ko'rsatilmaydi", async () => {
     function DoneList() {
       const { doneTasks, loadingDone, doneError, loadDoneTasks } = useDoneTasks(0)

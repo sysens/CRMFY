@@ -63,6 +63,26 @@ describe("sales-scripts/[id] route params", () => {
     expect(mocks.salesScriptService.update).toHaveBeenCalledWith("ws-1", "script-1", { name: "Updated" })
   })
 
+  it("PATCH publishes only a script that has a start step", async () => {
+    const { PATCH } = await import("@/app/api/sales-scripts/[id]/route")
+    const step = (id: string, parentId: string | null) => ({ id, parentId, type: "question", title: "Savol", content: "Matn" })
+    const save = async (isActive: boolean, nodes: unknown[]) =>
+      (
+        await PATCH(
+          new NextRequest("http://localhost:3000/api/sales-scripts/script-1", {
+            method: "PATCH",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ isActive, nodes }),
+          }),
+          context("script-1")
+        )
+      ).status
+
+    expect(await save(true, [step("a", "b"), step("b", "a")])).toBe(400)
+    expect(await save(false, [step("a", "b"), step("b", "a")])).toBe(200)
+    expect(await save(true, [step("a", null), step("b", "a")])).toBe(200)
+  })
+
   it("DELETE is scoped to the workspace and uses the resolved id", async () => {
     const { DELETE } = await import("@/app/api/sales-scripts/[id]/route")
     const response = await DELETE(

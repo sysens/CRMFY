@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
+import { siteFileUrl } from '@/lib/client/file-url'
 import { UPLOAD_FILE_INPUT_ACCEPT } from '@/lib/shared/upload-policy'
 import {
   LABEL_UPLOADING,
@@ -117,7 +118,7 @@ export function CreateCustomFieldInput({
             {fileValue?.url ? (
               <div className="flex items-center justify-between p-2 bg-neutral-200 dark:bg-neutral-800 rounded border border-border group">
                 <a
-                  href={fileValue.url}
+                  href={siteFileUrl(fileValue.url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="text-xs text-primary hover:underline truncate min-w-37.5 font-medium"

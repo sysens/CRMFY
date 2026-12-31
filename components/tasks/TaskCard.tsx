@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Bell, CheckSquare, Mail, MessageSquare, Pencil, Phone, Square, X } from "lucide-react"
+import { Bell, CalendarDays, CheckSquare, Mail, MessageSquare, Pencil, Phone, Square, X } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -16,9 +16,7 @@ function formatDateParts(dueAt: string) {
   const date = new Date(dueAt)
   const dateLabel = Number.isNaN(date.getTime()) ? "Sana yo'q" : formatUzDate(date)
   const timeLabel = Number.isNaN(date.getTime()) ? "Vaqt yo'q" : date.toLocaleTimeString("uz-UZ", { hour: "2-digit", minute: "2-digit" })
-  const startOfToday = new Date()
-  startOfToday.setHours(0, 0, 0, 0)
-  return { dateLabel, isOverdue: date < startOfToday, timeLabel }
+  return { dateLabel, isOverdue: date < new Date(), timeLabel }
 }
 
 function taskTypeLabel(type: Task["type"]): string {
@@ -39,7 +37,8 @@ function taskTypeTone(type: Task["type"]): string {
 function TaskTypeIcon({ type }: { type: Task["type"] }) {
   if (type === "call") return <Phone className="h-3 w-3" />
   if (type === "email") return <Mail className="h-3 w-3" />
-  return <MessageSquare className="h-3 w-3" />
+  if (type === "message") return <MessageSquare className="h-3 w-3" />
+  return <CalendarDays className="h-3 w-3" />
 }
 
 export function TaskCard({
@@ -80,7 +79,8 @@ export function TaskCard({
           isHighlighted && "border-primary ring-2 ring-primary/20"
         )}
         corner={
-          <div className="flex items-center gap-1" {...stopCardDrag}>
+          // Barmoq uchun 32px, manfiy chet esa kartani kattalashtirmaydi
+          <div className="-m-2 flex items-center" {...stopCardDrag}>
             {onSelectToggle ? (
               <button
                 type="button"
@@ -88,8 +88,9 @@ export function TaskCard({
                   event.stopPropagation()
                   onSelectToggle(task.id)
                 }}
-                className={cn("text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50", isSelected && "text-primary dark:text-primary")}
+                className={cn("p-2 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50", isSelected && "text-primary dark:text-primary")}
                 aria-label="Vazifani tanlash"
+                aria-pressed={Boolean(isSelected)}
               >
                 {isSelected ? <CheckSquare className="h-4 w-4" /> : <Square className="h-4 w-4" />}
               </button>
@@ -101,7 +102,7 @@ export function TaskCard({
                   event.stopPropagation()
                   setEditing((value) => !value)
                 }}
-                className="text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50"
+                className="p-2 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50"
                 aria-label="Vazifani tahrirlash"
               >
                 {editing ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}

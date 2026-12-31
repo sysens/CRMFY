@@ -12,6 +12,7 @@ import { handleVerifyCode } from "@/lib/server/telegram/auth/handlers/verify-cod
 import { handleVerify2FA } from "@/lib/server/telegram/auth/handlers/verify-2fa"
 import { abandonPendingTelegramLogin } from "@/lib/server/telegram/auth/handlers/utils"
 import { findTelegramAccountByIdForUser } from "@/lib/server/telegram-accounts"
+import { getPersonalConnectBlockReason } from "../../_lib/personal-connect"
 
 const INVALID_REQUEST = "So'rov ma'lumotlari noto'g'ri"
 const INVALID_PHONE = "Telefon raqam noto'g'ri. Masalan: +998901234567"
@@ -71,6 +72,11 @@ export async function POST(req: NextRequest) {
   }
 
   const workspaceId = auth.workspace.id
+
+  if (parsed.data.step !== "cancel") {
+    const blockReason = await getPersonalConnectBlockReason(auth)
+    if (blockReason) return NextResponse.json({ error: blockReason }, { status: 403 })
+  }
 
   if (parsed.data.step === "send_code") {
     const result = await handleSendCode({

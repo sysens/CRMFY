@@ -4,6 +4,9 @@ import { type StageType } from "@/lib/shared/prisma-enums"
 export const PIPELINE_ENTITY_TYPES = ["deals", "leads", "applications"] as const
 export type PipelineEntityType = (typeof PIPELINE_ENTITY_TYPES)[number]
 
+export const PIPELINE_NAME_MAX_LENGTH = 100
+export const PIPELINE_NAME_TOO_LONG_MESSAGE = `Voronka nomi ${PIPELINE_NAME_MAX_LENGTH} belgidan oshmasligi kerak`
+
 export function isPipelineEntityType(value: unknown): value is PipelineEntityType {
   return typeof value === "string" && (PIPELINE_ENTITY_TYPES as readonly string[]).includes(value)
 }

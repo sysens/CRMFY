@@ -32,7 +32,7 @@ describe("UniversityPdfPreviewDialog", () => {
 
     const { unmount } = render(<UniversityPdfPreviewDialog university={university} onOpenChange={vi.fn()} />)
 
-    expect(await screen.findByTitle("Istanbul University PDF preview")).toHaveAttribute("src", "blob:preview")
+    expect(await screen.findByTitle("Istanbul University PDF fayli")).toHaveAttribute("src", "blob:preview")
     expect(fetchMock).toHaveBeenCalledWith("/api/universities/uni-1/brochure?disposition=inline", expect.anything())
 
     unmount()

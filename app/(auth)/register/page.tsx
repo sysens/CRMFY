@@ -114,6 +114,7 @@ export default function RegisterPage() {
               value={formData.name}
               onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
               placeholder="Isfandiyor"
+              maxLength={120}
               required
             />
           </div>
@@ -157,6 +158,7 @@ export default function RegisterPage() {
                 value={formData.workspaceName}
                 onChange={(e) => setFormData((prev) => ({ ...prev, workspaceName: e.target.value }))}
                 placeholder="Masalan: Alfa Savdo"
+                maxLength={120}
                 required
               />
             </div>
@@ -167,7 +169,7 @@ export default function RegisterPage() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="register-timezone">Vaqt mintaqasi (timezone)</Label>
+            <Label htmlFor="register-timezone">Vaqt mintaqasi</Label>
             <TimeZoneSelect
               id="register-timezone"
               value={timezone}

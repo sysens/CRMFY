@@ -5,7 +5,7 @@
  */
 
 import { CENTS_TO_CURRENCY_DIVISOR, DEFAULT_CURRENCY, LOCALE_EN } from '../constants'
-import { formatCurrencyValue, normalizeCurrencyForStorage } from '@/lib/currency'
+import { formatCurrencyValue, formatUzs, normalizeCurrencyForStorage, UZ_NUMBER_LOCALE } from '@/lib/currency'
 import { formatUzDate } from '@/lib/shared/uz-date'
 
 /**
@@ -62,14 +62,19 @@ export function sumDealValuesByCurrency(
   return target
 }
 
-const totalsAmountFormatter = new Intl.NumberFormat('uz-UZ', {
+const totalsAmountFormatter = new Intl.NumberFormat(UZ_NUMBER_LOCALE, {
   minimumFractionDigits: 0,
   maximumFractionDigits: 0,
 })
 
+function formatTotal(cents: number, code: string): string {
+  const amount = cents / CENTS_TO_CURRENCY_DIVISOR
+  return code === 'UZS' ? formatUzs(amount, { maximumFractionDigits: 0 }) : `${totalsAmountFormatter.format(amount)} ${code}`
+}
+
 /**
  * Valyuta bo'yicha jami summalarni formatlash.
- * Masalan: "12 500 USD · 3 000 000 UZS". Bitta valyuta bo'lsa — bitta summa.
+ * Masalan: "12 500 USD · 3 000 000 so'm". Bitta valyuta bo'lsa — bitta summa.
  * Summalar bo'lmasa — asosiy (workspace) valyutada 0 ko'rsatiladi.
  */
 export function formatCurrencyTotals(
@@ -82,7 +87,7 @@ export function formatCurrencyTotals(
   )
 
   if (entries.length === 0) {
-    return `${totalsAmountFormatter.format(0)} ${primary}`
+    return formatTotal(0, primary)
   }
 
   entries.sort(([codeA], [codeB]) => {
@@ -92,7 +97,7 @@ export function formatCurrencyTotals(
   })
 
   return entries
-    .map(([code, cents]) => `${totalsAmountFormatter.format(cents / CENTS_TO_CURRENCY_DIVISOR)} ${code}`)
+    .map(([code, cents]) => formatTotal(cents, code))
     .join(' · ')
 }
 

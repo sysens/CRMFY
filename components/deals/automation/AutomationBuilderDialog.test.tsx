@@ -5,17 +5,19 @@ import {
   createAutomationRule,
   deleteAutomationRule,
   fetchAutomationRules,
+  fetchAutomationTestRuns,
   runAutomationDryTest,
   updateAutomationRule,
 } from './api'
 import { AutomationBuilderDialog } from './AutomationBuilderDialog'
 
-const { confirmAsync, toastError, toastSuccess } = vi.hoisted(() => ({
+const { confirmAsync, toastError, toastSuccess, toastWarning } = vi.hoisted(() => ({
   confirmAsync: vi.fn(),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
+  toastWarning: vi.fn(),
 }))
-vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess } }))
+vi.mock('sonner', () => ({ toast: { error: toastError, success: toastSuccess, warning: toastWarning } }))
 vi.mock('@/components/ui/confirm-dialog', () => ({ useConfirmDialog: () => ({ confirmAsync }) }))
 vi.mock('./api', () => ({
   updateAutomationRule: vi.fn(async () => ({})),
@@ -45,14 +47,16 @@ vi.mock('./AutomationCatalogPanel', () => ({
   ),
 }))
 vi.mock('./AutomationRuleForm', () => ({
-  AutomationRuleForm: ({ hiddenActionCount, stage, onDraftChange, onSave }: {
+  AutomationRuleForm: ({ hiddenActionCount, stage, onCancel, onDraftChange, onSave }: {
     hiddenActionCount: number
     stage: { name: string }
+    onCancel: () => void
     onDraftChange: (update: (draft: Record<string, unknown>) => Record<string, unknown>) => void
     onSave: () => void
   }) => (
     <>
       <button onClick={() => onDraftChange((draft) => ({ ...draft, name: 'Yangi nom' }))}>Nomini o‘zgartirish</button>
+      <button onClick={onCancel}>Bekor qilish</button>
       <button onClick={onSave}>Saqlash: {stage.name}</button>
       <p>Yashirin: {hiddenActionCount}</p>
     </>
@@ -123,6 +127,30 @@ describe('AutomationBuilderDialog', () => {
       })
     )
     expect(createAutomationRule).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['Escape', () => fireEvent.keyDown(screen.getByText('Bekor qilish'), { key: 'Escape' })],
+    ['the cancel button', () => fireEvent.click(screen.getByText('Bekor qilish'))],
+  ])('asks before %s throws away the changes of a robot', async (_way, close) => {
+    vi.mocked(fetchAutomationRules).mockResolvedValueOnce([rule] as never)
+    render(dialog())
+    fireEvent.click(await screen.findByLabelText('Tahrirlash'))
+    await screen.findByText('Saqlash: Shartnoma')
+    close()
+    await waitFor(() => expect(screen.queryByText('Saqlash: Shartnoma')).toBeNull())
+    expect(confirmAsync).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByLabelText('Tahrirlash'))
+    fireEvent.click(await screen.findByText('Nomini o‘zgartirish'))
+    confirmAsync.mockResolvedValueOnce(false)
+    close()
+    await waitFor(() => expect(confirmAsync).toHaveBeenCalledTimes(1))
+    expect(screen.getByText('Saqlash: Shartnoma')).toBeTruthy()
+
+    confirmAsync.mockResolvedValueOnce(true)
+    close()
+    await waitFor(() => expect(screen.queryByText('Saqlash: Shartnoma')).toBeNull())
   })
 
   it('keeps every action of a trigger rule, whose form shows none of them', async () => {
@@ -223,6 +251,41 @@ describe('AutomationBuilderDialog', () => {
     fireEvent.click(await screen.findByLabelText('Test rejimi'))
     await waitFor(() => expect(toastError).toHaveBeenCalled())
     expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('tells why a robot would not work now', async () => {
+    vi.mocked(fetchAutomationRules).mockResolvedValueOnce([rule] as never)
+    vi.mocked(runAutomationDryTest).mockResolvedValueOnce({
+      id: 'run-1',
+      ruleId: 'rule-1',
+      status: 'skipped',
+      steps: [{ id: 's1', actionType: 'send_sms', status: 'skipped', error: 'SMS provayder ulanmagan' }],
+    } as never)
+    render(dialog())
+    fireEvent.click(await screen.findByLabelText('Test rejimi'))
+    await waitFor(() => expect(toastWarning).toHaveBeenCalledWith(expect.stringContaining('SMS provayder ulanmagan')))
+    expect(toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('lists the robots in the order they run and logs only the tests of this pipeline', async () => {
+    vi.mocked(fetchAutomationRules).mockResolvedValueOnce([
+      { ...rule, id: 'rule-2', name: 'Keyingi robot', sortOrder: 0, createdAt: '2026-05-02T10:00:00.000Z' },
+      { ...rule, sortOrder: 0, createdAt: '2026-05-01T10:00:00.000Z' },
+    ] as never)
+    const run = { mode: 'dry_run', status: 'completed', startedAt: '2026-05-03T10:00:00.000Z', steps: [] }
+    vi.mocked(fetchAutomationTestRuns).mockResolvedValueOnce([
+      { ...run, id: 'run-1', ruleId: 'rule-1' },
+      { ...run, id: 'run-2', ruleId: 'other-pipeline-rule' },
+    ] as never)
+    render(dialog())
+
+    expect((await screen.findAllByRole('switch')).map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Faol: SMS robot',
+      'Faol: Keyingi robot',
+    ])
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Test loglar' }), { button: 0 })
+    expect(await screen.findByText('SMS robot · Shartnoma')).toBeTruthy()
+    expect(screen.getAllByText('0 ta qadam')).toHaveLength(1)
   })
 
   it('keeps the chosen stage when the board re-renders while a robot is being configured', async () => {

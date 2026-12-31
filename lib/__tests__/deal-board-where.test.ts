@@ -42,6 +42,14 @@ describe("buildDealBoardWhere", () => {
     expect(where.AND).toBeUndefined()
   })
 
+  it("qidiruvdagi % va _ andoza emas, oddiy belgi", async () => {
+    const { buildDealBoardWhere } = await import("@/lib/server/services/deal/deal.repository")
+    const where = buildDealBoardWhere({ workspaceId: "ws", showClosed: true, search: "50%_a\\" })
+    expect(where.AND).toEqual([
+      { OR: expect.arrayContaining([{ title: { contains: "50\\%\\_a\\\\", mode: "insensitive" } }]) },
+    ])
+  })
+
   it("bo'shliq bilan yozilgan telefon raqamlari bo'yicha qidiriladi", async () => {
     const { buildDealBoardWhere } = await import("@/lib/server/services/deal/deal.repository")
     const where = buildDealBoardWhere({ workspaceId: "ws", showClosed: true, search: "+998 90 123 45 02" })

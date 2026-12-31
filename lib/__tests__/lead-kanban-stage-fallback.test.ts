@@ -39,7 +39,7 @@ function makeLead(overrides: Record<string, unknown>) {
     status: "NEW",
     title: "Lead",
     name: "Test",
-    _count: { crmDocuments: 0, internalMessages: 0 },
+    _count: { crmDocuments: 0, notes: 0 },
     owner: null,
     deals: [],
     ...overrides,

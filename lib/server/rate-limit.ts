@@ -359,8 +359,16 @@ export function getRateLimitHeaders(result: RateLimitResult): Record<string, str
 // ✅ Pre-configured rate limiters
 export const mediaRateLimiter = createRateLimiter({
   windowMs: 60 * 1000, // 1 minute
-  maxRequests: 30, // 30 requests per minute
+  maxRequests: 300, // Shared by the whole company: a chat full of photos and every jump in a video count
   keyPrefix: "ratelimit:media",
+  onError: "memory-fallback",
+  allowProductionMemoryFallback: true,
+})
+
+export const mediaPickerRateLimiter = createRateLimiter({
+  windowMs: 60 * 1000, // 1 minute
+  maxRequests: 1500, // Previews of a sticker set are a few KB each, and a set has up to 120 of them
+  keyPrefix: "ratelimit:media-picker",
   onError: "memory-fallback",
   allowProductionMemoryFallback: true,
 })

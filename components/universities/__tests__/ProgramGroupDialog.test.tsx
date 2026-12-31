@@ -82,7 +82,7 @@ describe("ProgramGroupDialog", () => {
   it("shows the lira of a stored program in the currency select", () => {
     openDialog()
 
-    expect(screen.getAllByRole("combobox").some((select) => select.textContent === "TR")).toBe(true)
+    expect(screen.getAllByRole("combobox").some((select) => select.textContent === "TRY")).toBe(true)
   })
 
   it("names the degree and language pickers by their labels", () => {
@@ -103,14 +103,32 @@ describe("ProgramGroupDialog", () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it("asks again for a fee it cannot read instead of saving the program without one", async () => {
+  it.each(["5.50.25", "5000.50"])("asks again for the fee %s instead of dropping or rounding it", async (typed) => {
     const { onSubmit } = openDialog({ ...draft, tuitionFee: 5000 })
 
-    fireEvent.change(screen.getByDisplayValue("5000"), { target: { value: "5.50.25" } })
+    fireEvent.change(screen.getByDisplayValue("5000"), { target: { value: typed } })
     submit()
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("To'lovni to'g'ri kiriting")
+    expect(await screen.findByRole("alert")).toHaveTextContent("To'lovni butun son bilan kiriting")
+    expect(screen.getByDisplayValue(typed)).toBeInvalid()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it("lists languages in Uzbek, finds them by either name and stores the English one", async () => {
+    const { onSubmit } = openDialog()
+    const picker = screen.getByRole("combobox", { name: "Til" })
+    expect(picker).toHaveTextContent("Turkcha")
+
+    fireEvent.click(picker)
+    fireEvent.change(await screen.findByPlaceholderText("Til qidiring yoki yangi til yozing..."), {
+      target: { value: "inglizcha" },
+    })
+    expect(screen.queryByText(/ni qo'shish/)).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByText("Inglizcha"))
+    fireEvent.click(screen.getByText("Yangilash"))
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled())
+    expect(onSubmit.mock.calls[0][0].language).toBe("English, Turkish")
   })
 
   it("renames a degree with Enter and keeps the rest of the form", async () => {

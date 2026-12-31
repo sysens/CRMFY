@@ -125,7 +125,7 @@ export function DealProfileFormSection({
 function DealFormField({ children, label }: { children: ReactNode; label: string }) {
   return (
     <label className="space-y-2">
-      <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-500">
+      <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">
         {label}
       </span>
       {children}
@@ -173,4 +173,4 @@ const fieldClassName =
   'h-12 rounded-md border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100 shadow-none placeholder:text-neutral-600'
 
 const selectClassName =
-  'h-12 w-full rounded-md border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100 shadow-none'
+  'data-[size=default]:h-12 w-full rounded-md border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100 shadow-none'

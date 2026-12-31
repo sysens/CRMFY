@@ -78,7 +78,7 @@ export function UniversityPdfPreviewDialog({
             <div className="min-w-0 space-y-1">
               <DialogTitle className="flex items-center gap-2">
                 <FileText className="h-5 w-5 text-primary" />
-                Universitet PDF preview
+                Universitet PDF fayli
               </DialogTitle>
               <DialogDescription className="truncate">
                 {university?.universityName ?? "Universitet"} · {university?.brochurePdfFileName ?? "PDF fayl"}
@@ -99,7 +99,7 @@ export function UniversityPdfPreviewDialog({
           previewUrl ? (
             <iframe
               src={previewUrl}
-              title={`${university.universityName} PDF preview`}
+              title={`${university.universityName} PDF fayli`}
               className="min-h-0 flex-1 bg-neutral-200 dark:bg-neutral-800"
             />
           ) : previewError ? (

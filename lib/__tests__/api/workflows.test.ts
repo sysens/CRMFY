@@ -150,7 +150,7 @@ describe("Workflows API", () => {
       return (await response.json()).error
     }
 
-    expect(await send({ name: "a".repeat(121) })).toBe("Workflow nomi 120 belgidan oshmasligi kerak")
+    expect(await send({ name: "a".repeat(121) })).toBe("Jarayon nomi 120 belgidan oshmasligi kerak")
     expect(
       await send({
         nodes: [

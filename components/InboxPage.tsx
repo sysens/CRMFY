@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { playNotificationSound, showBrowserNotification } from '@/lib/client/sound-manager'
 
 import { getUploadFileError, MAX_MESSAGE_ATTACHMENTS } from '@/lib/shared/upload-policy'
-import type { Message, Conversation, OutgoingAttachmentPayload, Template } from '@/lib/types/inbox'
+import type { Message, Conversation, ConversationContactStatus, OutgoingAttachmentPayload, Template } from '@/lib/types/inbox'
 import type { UserStatusEvent, ConversationUpdatedEvent } from '@/lib/types/pusher'
 import { LinkModal, CreateLeadModal, ConversationsSidebar, ChatArea, SmsBroadcastModal } from '@/components/inbox'
 import type { MessageAttachmentDraft } from '@/components/inbox/ChatArea'
@@ -32,10 +32,10 @@ const PERMISSIONS_KEY = '/api/me/permissions'
 // Realtime eventlar ketma-ket kelganda unread-count'ni har biri uchun qayta so'ramaymiz.
 const UNREAD_REFRESH_DEBOUNCE_MS = 1500
 const UNREAD_REFRESH_MAX_WAIT_MS = 5000
-// Ochiq chatga yangi xabar kelganda serverda ham o'qilgan deb belgilash (debounce).
-const OPEN_CHAT_READ_DEBOUNCE_MS = 1000
 const SEARCH_DEBOUNCE_MS = 400
 const SEND_FAILED = "Xabar yuborilmadi. Birozdan keyin qayta urinib ko'ring."
+const EDIT_FAILED = "Xabar o'zgartirilmadi. Birozdan keyin qayta urinib ko'ring."
+const EDIT_FAILED_OFFLINE = "Xabar o'zgartirilmadi. Internet aloqasini tekshirib, qayta urinib ko'ring."
 const SEND_FAILED_OFFLINE = "Xabar yuborilmadi. Internet aloqasini tekshirib, qayta urinib ko'ring."
 
 interface ReplyDraft {
@@ -44,6 +44,8 @@ interface ReplyDraft {
 }
 
 const EMPTY_DRAFT: ReplyDraft = { text: '', attachments: [] }
+
+const createAttachmentId = (file: File) => `${Date.now()}-${file.name}`
 
 interface MeResponse {
   workspace?: {
@@ -98,11 +100,6 @@ async function permissionsFetcher(url: string): Promise<PermissionsResponse> {
   return res.json() as Promise<PermissionsResponse>
 }
 
-function toReadCutoffIso(value: string | undefined): string {
-  const parsed = value ? Date.parse(value) : Number.NaN
-  return Number.isFinite(parsed) ? new Date(parsed).toISOString() : new Date().toISOString()
-}
-
 function normalizeTelegramStatusKey(value: string): string {
   const trimmed = value.trim()
   if (!trimmed) return ''
@@ -150,7 +147,7 @@ export function InboxPage() {
   const [showSmsModal, setShowSmsModal] = useState(false)
   const [showScripts, setShowScripts] = useState(false)
   const [userStatusMap, setUserStatusMap] = useState<
-    Record<string, { isOnline: boolean; lastSeenAt?: string }>
+    Record<string, ConversationContactStatus>
   >({})
   const [selectedConversationSnapshot, setSelectedConversationSnapshot] =
     useState<Conversation | null>(null)
@@ -160,8 +157,6 @@ export function InboxPage() {
   const unknownConversationRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const unreadRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const unreadRefreshFirstRequestedAtRef = useRef<number | null>(null)
-  const pendingReadRef = useRef<{ conversationId: string; lastMessageAt: string } | null>(null)
-  const pendingReadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const openChatLastMessageRef = useRef<{ conversationId: string; messageId: string | null } | null>(null)
 
   const { text: replyText, attachments } = (selectedId ? drafts[selectedId] : undefined) ?? EMPTY_DRAFT
@@ -186,6 +181,7 @@ export function InboxPage() {
   const canSubscribeWorkspaceInbox = isAdmin || Boolean(permissionsData?.permissions?.inbox?.view_all)
   const canCreateLead = permissionsData?.permissions?.leads?.create !== false
   const canCreateDeal = permissionsData?.permissions?.deals?.create !== false
+  const canSendMessage = permissionsData?.permissions?.inbox?.create !== false
   const canEditChat = permissionsData?.permissions?.inbox?.edit !== false
   const canDeleteChat = permissionsData?.permissions?.inbox?.delete !== false
   const serverProviderFilter = sourceFilter === 'all' ? undefined : sourceFilter
@@ -200,6 +196,7 @@ export function InboxPage() {
     hasMoreConversations,
     loadingMoreConversations,
     loading: conversationsLoading,
+    failed: conversationsFailed,
     loaded: conversationsLoaded,
     fetchConversations,
     loadMoreConversations,
@@ -233,7 +230,6 @@ export function InboxPage() {
   const [openChatAttempt, setOpenChatAttempt] = useState(0)
   const messagesRef = useRef(messages)
   const fetchMessagesRef = useRef(fetchMessages)
-  const updateConversationRef = useRef(updateConversation)
   const clearMessagesRef = useRef(clearMessages)
 
   const { isConnected: realtimeConnected } = useRealtimeConnection()
@@ -329,81 +325,11 @@ export function InboxPage() {
     }, delayMs)
   }, [])
 
-  const flushPendingRead = useCallback(async () => {
-    const pending = pendingReadRef.current
-    if (!pending) return
-    // Tab yashirin bo'lsa foydalanuvchi xabarni ko'rmagan — tab ko'ringanda yuboramiz.
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
-
-    pendingReadRef.current = null
-    try {
-      const res = await fetchWithCsrf(`/api/inbox/conversations/${pending.conversationId}/read`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ lastMessageAt: pending.lastMessageAt }),
-      })
-      if (res.ok) {
-        // Tab yashirin payt kelgan xabarlar ro'yxatda o'qilmagan bo'lib turadi
-        const data = (await res.json().catch(() => ({}))) as { unreadCount?: number }
-        updateConversationRef.current(pending.conversationId, { unreadCount: data.unreadCount ?? 0 })
-        requestUnreadRefresh()
-      }
-    } catch {
-      // vaqtinchalik xatolar — keyingi xabar yoki chat ochilganda qayta sinxronlanadi
-    }
-  }, [requestUnreadRefresh])
-
-  const scheduleOpenChatRead = useCallback(
-    (conversationId: string, messageCreatedAt: string | undefined) => {
-      const cutoff = toReadCutoffIso(messageCreatedAt)
-      const previous = pendingReadRef.current
-
-      if (previous && previous.conversationId !== conversationId) {
-        // Oldingi ochiq chat uchun kutilayotgan o'qishni darhol yuboramiz.
-        void flushPendingRead()
-      }
-
-      const current = pendingReadRef.current
-      const lastMessageAt =
-        current &&
-        current.conversationId === conversationId &&
-        Date.parse(current.lastMessageAt) > Date.parse(cutoff)
-          ? current.lastMessageAt
-          : cutoff
-
-      pendingReadRef.current = { conversationId, lastMessageAt }
-      if (pendingReadTimerRef.current) {
-        clearTimeout(pendingReadTimerRef.current)
-      }
-      pendingReadTimerRef.current = setTimeout(() => {
-        pendingReadTimerRef.current = null
-        void flushPendingRead()
-      }, OPEN_CHAT_READ_DEBOUNCE_MS)
-    },
-    [flushPendingRead]
-  )
-
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && pendingReadRef.current) {
-        void flushPendingRead()
-      }
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [flushPendingRead])
-
   useEffect(() => {
     return () => {
       if (unreadRefreshTimerRef.current) {
         clearTimeout(unreadRefreshTimerRef.current)
         unreadRefreshTimerRef.current = null
-      }
-      if (pendingReadTimerRef.current) {
-        clearTimeout(pendingReadTimerRef.current)
-        pendingReadTimerRef.current = null
       }
     }
   }, [])
@@ -417,17 +343,13 @@ export function InboxPage() {
   }, [fetchMessages])
 
   useEffect(() => {
-    updateConversationRef.current = updateConversation
-  }, [updateConversation])
-
-  useEffect(() => {
     clearMessagesRef.current = clearMessages
   }, [clearMessages])
 
   // Realtime ulanmaganda yangi xabarni faqat chatlar ro'yxatining polling'i ko'rsatadi, ochiq chatni ham yangilaymiz.
   useEffect(() => {
     if (!selectedConversation) return
-    const { id, lastMessage, lastMessageAt, unreadCount } = selectedConversation
+    const { id, lastMessage } = selectedConversation
     const messageId = lastMessage?.id ?? null
     const previous = openChatLastMessageRef.current
     openChatLastMessageRef.current = { conversationId: id, messageId }
@@ -437,11 +359,7 @@ export function InboxPage() {
     if (!realtimeConnected || !messagesRef.current.some((message) => message.id === messageId)) {
       void fetchMessagesRef.current(id, { silent: true })
     }
-    if (unreadCount > 0) {
-      if (!document.hidden) updateConversationRef.current(id, { unreadCount: 0 })
-      scheduleOpenChatRead(id, lastMessageAt ?? undefined)
-    }
-  }, [realtimeConnected, scheduleOpenChatRead, selectedConversation])
+  }, [realtimeConnected, selectedConversation])
 
   const handleSelectConversation = useCallback((id: string) => {
     // Realtime event kelishi state'dan oldin bo'lishi mumkin, ref'ni darhol yangilaymiz.
@@ -542,7 +460,6 @@ export function InboxPage() {
       const existsInList = applyRealtimeMessage({
         conversationId: event.conversationId,
         isIncoming,
-        selectedConversationId: isTabHidden ? null : currentSelected,
         message: event.message
           ? {
               id: event.message.id ?? event.messageId,
@@ -587,13 +504,7 @@ export function InboxPage() {
           void fetchMessages(currentSelected, { silent: true })
         }
 
-        if (!isIncoming || !isTabHidden) updateConversation(currentSelected, { unreadCount: 0 })
-        if (isIncoming) {
-          // Lokal 0 qilish yetarli emas — serverda ham o'qilgan deb belgilaymiz,
-          // aks holda unreadCount serverda o'sib boradi (sidebar/badge drift).
-          scheduleOpenChatRead(currentSelected, event.message?.createdAt)
-          if (isTabHidden && !event.muted) notifyIncoming()
-        }
+        if (isIncoming && isTabHidden && !event.muted) notifyIncoming()
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
         requestUnreadRefresh()
         return
@@ -622,9 +533,7 @@ export function InboxPage() {
       handleSelectConversation,
       messagesFailed,
       requestUnreadRefresh,
-      scheduleOpenChatRead,
       selectedId,
-      updateConversation,
     ]
   )
 
@@ -672,10 +581,14 @@ export function InboxPage() {
         void fetchConversations({ silent: true })
       }
 
+      // Qo'ng'iroq yozuvi saqlandi: ochiq chatda darhol eshitish mumkin bo'lsin
+      if (event.recordingReady && selectedIdRef.current === event.conversationId) {
+        void fetchMessagesRef.current(event.conversationId, { silent: true })
+      }
+
       const patch: Partial<Conversation> = {}
       if (typeof event.unreadCount === 'number') {
-        patch.unreadCount =
-          selectedIdRef.current === event.conversationId ? 0 : event.unreadCount
+        patch.unreadCount = event.unreadCount
       }
 
       if (Object.keys(patch).length > 0) {
@@ -725,6 +638,21 @@ export function InboxPage() {
     }
   }
 
+  const handleEditMessage = async (messageId: string, text: string): Promise<boolean> => {
+    const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedId}/messages/${messageId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    }).catch(() => null)
+    const data = (await res?.json().catch(() => null)) as { success?: boolean; error?: string } | null
+    if (res?.ok && data?.success) {
+      updateMessage(messageId, { text })
+      return true
+    }
+    toast.error(data?.error || (res ? EDIT_FAILED : EDIT_FAILED_OFFLINE))
+    return false
+  }
+
   const handleUserStatus = useCallback((event: UserStatusEvent) => {
     const lastSeenAt =
       typeof event.lastSeen === 'number'
@@ -740,6 +668,7 @@ export function InboxPage() {
         next[key] = {
           isOnline: Boolean(event.isOnline),
           lastSeenAt,
+          lastSeenPeriod: event.lastSeenPeriod,
         }
       }
       return next
@@ -775,6 +704,8 @@ export function InboxPage() {
       const unreadCount = typeof data.unreadCount === 'number' ? data.unreadCount : 0
 
       updateConversation(conv.id, { unreadCount })
+      // Havola orqali ochilgan chat ro'yxatda bo'lmasligi mumkin
+      setSelectedConversationSnapshot((prev) => (prev?.id === conv.id ? { ...prev, unreadCount } : prev))
       if (unreadCount === 0) {
         window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
         void globalMutate(INBOX_UNREAD_KEY)
@@ -865,66 +796,38 @@ export function InboxPage() {
 
   useEffect(() => {
     if (selectedId) {
-      let cancelled = false
-      const selectedConversationId = selectedId
-      const conv = conversationsRef.current.find((item) => item.id === selectedId)
-      const useCache = !!conv && (conv.unreadCount ?? 0) === 0
-      void fetchMessagesRef.current(selectedId, { useCache }).then(async (result) => {
-        // Xabarlar ko'rinmagan bo'lsa chatni o'qilgan deb belgilamaymiz.
-        if (!result.success || cancelled || selectedIdRef.current !== selectedConversationId) {
-          return
-        }
-
-        // Ro'yxatda yo'q chatning o'qilmaganlar soni noma'lum, serverga albatta xabar beramiz.
-        if (conv && (conv.unreadCount ?? 0) <= 0) {
-          updateConversationRef.current(selectedConversationId, { unreadCount: 0 })
-          window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-          void globalMutate(INBOX_UNREAD_KEY)
-          return
-        }
-
-        try {
-          const res = await fetchWithCsrf(`/api/inbox/conversations/${selectedConversationId}/read`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ lastMessageAt: conv?.lastMessageAt ?? null }),
-          })
-          if (!res.ok || cancelled || selectedIdRef.current !== selectedConversationId) return
-
-          const data = (await res.json().catch(() => ({}))) as { unreadCount?: number }
-          const unreadCount = typeof data.unreadCount === 'number' ? data.unreadCount : 0
-          updateConversationRef.current(selectedConversationId, { unreadCount })
-          setSelectedConversationSnapshot((prev) =>
-            prev?.id === selectedConversationId ? { ...prev, unreadCount } : prev
-          )
-
-          if (unreadCount === 0) {
-            window.dispatchEvent(new CustomEvent('inbox:unread-changed'))
-            void globalMutate(INBOX_UNREAD_KEY)
-          }
-        } catch {
-          // ignore transient read-sync failures
-        }
-      })
-
-      return () => {
-        cancelled = true
-      }
+      // Chatni ochish uni o'qilgan qilmaydi: buni operator tugma bilan yoki javob yozib belgilaydi.
+      void fetchMessagesRef.current(selectedId, { useCache: true })
     } else {
       clearMessagesRef.current()
     }
   }, [selectedId, openChatAttempt])
 
-  const handleSendMessage = async () => {
+  const handleSendMessage = () => {
     if (!selectedId || sending) return
-    const conversationId = selectedId
+    const textToSend = replyText.trim()
+    if (!textToSend && attachments.length === 0) return
+    updateDraft(selectedId, () => EMPTY_DRAFT)
+    void sendMessage(selectedId, textToSend, attachments)
+  }
+
+  /** Yozilayotgan matnga tegmaydi */
+  const handleSendFile = (file: File, url?: string) => {
+    if (!selectedId) return
+    const attachment = { id: createAttachmentId(file), file, uploadedUrl: url }
+    if (sending) {
+      updateDraft(selectedId, (draft) => ({ ...draft, attachments: [...draft.attachments, attachment] }))
+      return
+    }
+    void sendMessage(selectedId, '', [attachment])
+  }
+
+  const sendMessage = async (conversationId: string, textToSend: string, outgoing: MessageAttachmentDraft[]) => {
     const chatName = activeConversation?.contact?.name || activeConversation?.externalChatId
     // Yuborish tugaguncha boshqa chat ochilgan bo'lishi mumkin
     const isChatOpen = () => selectedIdRef.current === conversationId
 
-    const textToSend = replyText.trim()
-    const currentAttachments = attachments.map((attachment) => ({ ...attachment }))
-    if (!textToSend && currentAttachments.length === 0) return
+    const currentAttachments = outgoing.map((attachment) => ({ ...attachment }))
 
     const optimisticCreatedAt = new Date().toISOString()
     const optimisticMediaGroupId =
@@ -955,7 +858,6 @@ export function InboxPage() {
           }]
 
     optimisticMessages.forEach((message) => addMessage(message))
-    updateDraft(conversationId, () => EMPTY_DRAFT)
     setSending(true)
 
     const handleSendFailure = (message: string) => {
@@ -1145,11 +1047,8 @@ export function InboxPage() {
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_34%),radial-gradient(circle_at_bottom_right,color-mix(in_oklab,var(--foreground)_8%,transparent),transparent_32%)]" />
       <TooltipProvider delayDuration={0}>
-        <div className="relative flex h-full w-full">
-          <div className="relative flex min-h-0 w-full overflow-hidden rounded-2xl border border-border/70 bg-neutral-50 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-backdrop-filter:bg-neutral-50 dark:bg-neutral-900/55">
-            <div className="relative flex min-h-0 w-full min-w-0 flex-row">
+        <div className="inbox-theme relative isolate flex h-full w-full overflow-hidden rounded-2xl">
               <ConversationsSidebar
                 conversations={filteredConversations}
                 totalCount={totalCount}
@@ -1158,6 +1057,7 @@ export function InboxPage() {
                 loadingMoreConversations={loadingMoreConversations}
                 selectedId={selectedId}
                 loading={manualRefreshing || conversationsLoading}
+                failed={conversationsFailed}
                 searchQuery={searchQuery}
                 unreadOnly={unreadOnly}
                 showArchived={showArchived}
@@ -1183,7 +1083,7 @@ export function InboxPage() {
                 contactStatusByExternalId={userStatusMap}
               />
 
-              <div className={cn("min-h-0 min-w-0 flex-1 bg-neutral-50/24 dark:bg-neutral-950/24 md:flex", selectedId ? "flex" : "hidden")}>
+              <div className={cn("min-h-0 min-w-0 flex-1 md:flex", selectedId ? "flex" : "hidden")}>
                 <ChatArea
                   conversation={activeConversation}
                   messages={messages}
@@ -1198,10 +1098,16 @@ export function InboxPage() {
                   templates={templates}
                   filteredTemplates={filteredTemplates}
                   attachments={attachments}
+                  canSend={canSendMessage}
                   onReplyChange={handleReplyChange}
                   onTemplateSelect={handleTemplateSelect}
                   onSend={handleSendMessage}
                   onResend={handleResendMessages}
+                  onEdit={
+                    canEditChat && activeConversation?.channel?.provider === 'telegram'
+                      ? handleEditMessage
+                      : undefined
+                  }
                   onLoadOlderMessages={() => {
                     void loadOlderMessages()
                   }}
@@ -1238,21 +1144,24 @@ export function InboxPage() {
                       : undefined
                   }
                   contactStatusOverride={selectedConversationStatus}
-                  onMarkAsRead={handleMarkAsRead}
+                  onMarkAsRead={
+                    canEditChat && activeConversation && activeConversation.unreadCount > 0
+                      ? handleMarkAsRead
+                      : undefined
+                  }
                   onAddAttachments={handleAddAttachments}
                   onRemoveAttachment={handleRemoveAttachment}
+                  onSendFile={activeConversation?.channel?.provider === 'telegram' ? handleSendFile : undefined}
                   onBack={handleCloseConversation}
                 />
               </div>
 
               {/* Sales Script Player panel */}
               {showScripts && (
-                <div className="absolute inset-y-0 right-0 z-30 w-[280px] shrink-0 lg:static">
+                <div className="absolute inset-y-0 right-0 z-30 w-[280px] shrink-0 overflow-hidden lg:static lg:my-4 lg:mr-4 lg:rounded-3xl">
                   <ScriptPlayer onClose={() => setShowScripts(false)} />
                 </div>
               )}
-            </div>
-          </div>
         </div>
 
         {selectedId && (

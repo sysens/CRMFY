@@ -272,7 +272,7 @@ describe("telegram-service new messages", () => {
     return { publisher, handlers: addEventHandler.mock.calls }
   }
 
-  it.each(["startup", "activation"])("%s: telefonda o'qilgan chatning qolgan soni CRM'ga boradi", async (mode) => {
+  it.each(["startup", "activation"])("%s: telefonda o'qilgan chat CRM'ga boradi", async (mode) => {
     const { publisher, handlers } = await listen(mode)
     const peer = new Api.PeerUser({ userId: bigInt(42) })
     const updates = [
@@ -290,8 +290,51 @@ describe("telegram-service new messages", () => {
 
     const account = { channelAccountId: "acc-1", workspaceId: "ws-1", chatId: "42" }
     expect(publishedTo(publisher, "telegram:message")).toEqual([
-      { type: "inbox_read", ...account, maxId: 7, stillUnreadCount: 9, timestamp: expect.any(Number) },
+      { type: "inbox_read", ...account, maxId: 7, timestamp: expect.any(Number) },
       { type: "read_receipt", ...account, maxId: 8, timestamp: expect.any(Number) },
+    ])
+  })
+
+  it.each(["startup", "activation"])("%s: Telegramda tahrirlangan xabarning yangi matni CRM'ga boradi", async (mode) => {
+    const { publisher, handlers } = await listen(mode)
+    const edited = (userId: number, extra: object = {}) =>
+      new Api.UpdateEditMessage({
+        message: new Api.Message({
+          id: 7,
+          peerId: new Api.PeerUser({ userId: bigInt(userId) }),
+          date: 1_000,
+          message: "qancha",
+          entities: [new Api.MessageEntityBold({ offset: 0, length: 6 })],
+          ...extra,
+        }),
+        pts: 1,
+        ptsCount: 1,
+      })
+    const updates = [
+      edited(42),
+      edited(42, { editHide: true }),
+      edited(777000),
+      edited(42, { peerId: new Api.PeerChat({ chatId: bigInt(9) }) }),
+    ]
+
+    for (const update of updates) {
+      for (const [handler, event] of handlers) {
+        if (!(event instanceof Raw)) continue
+        await event.resolve(undefined as never)
+        if (event.filter(update as never)) await handler(update as never)
+      }
+    }
+
+    expect(publishedTo(publisher, "telegram:message")).toEqual([
+      {
+        type: "message_edited",
+        channelAccountId: "acc-1",
+        workspaceId: "ws-1",
+        chatId: "42",
+        messageId: 7,
+        text: "**qancha**",
+        sentAt: 1_000_000,
+      },
     ])
   })
 
@@ -310,9 +353,9 @@ describe("telegram-service new messages", () => {
 
     const account = { type: "user_status", channelAccountId: "acc-1", workspaceId: "ws-1", userId: "42" }
     expect(publishedTo(publisher, "telegram:message")).toEqual([
-      { ...account, isOnline: false, timestamp: expect.any(Number) },
+      { ...account, isOnline: false, lastSeenPeriod: "recently", timestamp: expect.any(Number) },
       { ...account, isOnline: false, lastSeen: 1_000, timestamp: expect.any(Number) },
-      { ...account, isOnline: true, timestamp: expect.any(Number) },
+      { ...account, isOnline: true, lastSeen: 1, timestamp: expect.any(Number) },
     ])
   })
 

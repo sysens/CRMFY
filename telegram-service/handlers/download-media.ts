@@ -1,5 +1,4 @@
-import bigInt from 'big-integer'
-import { Api } from 'telegram'
+import type bigInt from 'big-integer'
 import { logger } from '../utils/logger'
 import { activeClients } from '../state'
 import { withTelegramPrefix } from '../utils/redis'
@@ -9,6 +8,7 @@ import { trackMediaDownload } from '../utils/metrics'
 import { toByteCount } from '../utils/utils'
 import { connectClient } from '../utils/client-connection'
 import { describeIncomingDocument } from '../utils/attachment'
+import { MEDIA_CHUNK_SIZE, parseMediaLocation } from '../utils/media-location'
 import type { Redis } from 'ioredis'
 
 const MEDIA_URL_CACHE_TTL_SEC = 30 * 24 * 3600
@@ -20,7 +20,7 @@ function fileTooLargeError(sizeBytes: number | string): Error {
 
 /**
  * Aborts a GramJS download as soon as more than MAX_FILE_SIZE bytes arrived, so an oversized
- * file is never buffered completely in memory (the fileId carries no size information).
+ * file is never buffered completely in memory (older fileIds carry no size information).
  */
 function abortWhenTooLarge(downloaded: bigInt.BigInteger): void {
   if (downloaded.greater(MAX_FILE_SIZE)) {
@@ -95,76 +95,23 @@ export async function handleDownloadMedia(publisher: Redis | null, data: Downloa
         await connectClient(client)
       }
 
-      let buffer: Buffer
-      let fileName: string
-      let mimeType: string
-      let contentDisposition: string | undefined
-
-      const isPhoto = fileId.startsWith('photo_')
-      const cleanFileId = isPhoto ? fileId.replace('photo_', '') : fileId
-      const parts = cleanFileId.split('_')
-
-      if (parts.length < 3) {
-        throw new Error(`Invalid fileId format: ${fileId}`)
+      const file = parseMediaLocation(fileId)
+      if (file.size !== undefined && file.size > MAX_FILE_SIZE) {
+        throw fileTooLargeError(file.size)
       }
 
-      // Photos saved before the size was part of the id are asked for in the usual one.
-      const [idStr, accessHashStr, fileRefBase64, photoSizeType = 'y'] = parts
-
-      let id: bigInt.BigInteger
-      let accessHash: bigInt.BigInteger
-      let fileReference: Buffer
-
-      try {
-        id = bigInt(idStr)
-        accessHash = bigInt(accessHashStr)
-        fileReference = Buffer.from(fileRefBase64, 'base64')
-
-        if (!id || !accessHash || fileReference.length === 0) {
-          throw new Error('Invalid BigInt conversion or empty file reference')
-        }
-      } catch (error) {
-        throw new Error(`Invalid fileId format: ${fileId} - ${error instanceof Error ? error.message : 'Unknown error'}`)
+      const buffer = (await client.downloadFile(file.location, {
+        dcId: undefined,
+        partSizeKb: MEDIA_CHUNK_SIZE / 1024,
+        progressCallback: abortWhenTooLarge,
+      })) as Buffer
+      if (buffer.length > MAX_FILE_SIZE) {
+        throw fileTooLargeError(buffer.length)
       }
 
-      if (isPhoto) {
-        buffer = (await client.downloadFile(
-          new Api.InputPhotoFileLocation({
-            id,
-            accessHash,
-            fileReference,
-            thumbSize: photoSizeType,
-          }),
-          { dcId: undefined, progressCallback: abortWhenTooLarge }
-        )) as Buffer
-
-        if (buffer.length > MAX_FILE_SIZE) {
-          throw fileTooLargeError(buffer.length)
-        }
-
-        fileName = `photo_${idStr}.jpg`
-        mimeType = 'image/jpeg'
-      } else {
-        buffer = (await client.downloadFile(
-          new Api.InputDocumentFileLocation({
-            id,
-            accessHash,
-            fileReference,
-            thumbSize: '',
-          }),
-          { dcId: undefined, progressCallback: abortWhenTooLarge }
-        )) as Buffer
-
-        if (buffer.length > MAX_FILE_SIZE) {
-          throw fileTooLargeError(buffer.length)
-        }
-
-        ;({ fileName, mimeType, contentDisposition } = describeIncomingDocument(
-          id.toString(),
-          data.fileName,
-          data.mediaType
-        ))
-      }
+      const { fileName, mimeType, contentDisposition } = file.isPhoto
+        ? { fileName: `photo_${file.id}.jpg`, mimeType: 'image/jpeg', contentDisposition: undefined }
+        : describeIncomingDocument(file.id, data.fileName, data.mediaType)
 
       // ✅ Upload to R2 instead of storing in Redis
       const { uploadToR2 } = await import('../utils/r2-storage')

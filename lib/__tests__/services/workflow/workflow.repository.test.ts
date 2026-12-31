@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   visaUpdate: vi.fn(async () => ({})),
   stageFindFirst: vi.fn(),
   executionFindFirst: vi.fn(),
+  executionFindMany: vi.fn(),
+  emptyFindMany: vi.fn(async () => []),
   dealFindFirst: vi.fn(),
   dealUpdate: vi.fn(async () => ({})),
   leadFindFirst: vi.fn(),
@@ -29,16 +31,22 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/server/db", () => ({
   prisma: {
-    lead: { findFirst: mocks.leadFindFirst, update: mocks.leadUpdate },
-    deal: { findFirst: mocks.dealFindFirst, update: mocks.dealUpdate },
-    application: { findFirst: mocks.applicationFindFirst, update: mocks.applicationUpdate },
-    applicationDeadline: { findFirst: mocks.deadlineFindFirst },
-    visaApplication: { findFirst: mocks.visaFindFirst, update: mocks.visaUpdate },
+    lead: { findFirst: mocks.leadFindFirst, findMany: mocks.emptyFindMany, update: mocks.leadUpdate },
+    deal: {
+      findFirst: mocks.dealFindFirst,
+      findMany: vi.fn(async () => [{ id: "deal-1", title: "Kirish bitimi" }]),
+      update: mocks.dealUpdate,
+    },
+    application: { findFirst: mocks.applicationFindFirst, findMany: mocks.emptyFindMany, update: mocks.applicationUpdate },
+    applicationDeadline: { findFirst: mocks.deadlineFindFirst, findMany: mocks.emptyFindMany },
+    visaApplication: { findFirst: mocks.visaFindFirst, findMany: mocks.emptyFindMany, update: mocks.visaUpdate },
+    user: { findMany: vi.fn(async () => [{ id: "user-1", name: "Aziza", email: null }]) },
     stage: { findFirst: mocks.stageFindFirst },
-    workflowExecution: { findFirst: mocks.executionFindFirst },
+    workflowExecution: { findFirst: mocks.executionFindFirst, findMany: mocks.executionFindMany },
     workspaceMember: { findUnique: mocks.memberFindUnique },
   },
 }))
+vi.mock("@/lib/server/contacts", () => ({ getWorkspacePhoneCountry: vi.fn(async () => "UZ") }))
 vi.mock("@/lib/server/lead-sources", () => ({ ensureLeadSource: mocks.ensureLeadSource }))
 vi.mock("@/lib/server/services/lead-distribution.service", () => ({ assignLeadToUser: mocks.assignLeadToUser }))
 vi.mock("@/lib/server/services/org-structure", () => ({
@@ -59,6 +67,7 @@ import {
   createDecisionNotifications,
   createTaskForEntity,
   findExecutionRecord,
+  listExecutions,
   resolveEntitySnapshot,
   setEntityField,
   updateEntityOwner,
@@ -272,6 +281,59 @@ describe("setEntityField", () => {
     })
 
     await expect(setEntityField(snapshot("application"), "notes", "x")).rejects.toThrow("o'zgartirib bo'lmaydi")
+  })
+
+  it("checks a phone, an email and a priority like manual editing does before it writes them", async () => {
+    vi.clearAllMocks()
+    await expect(setEntityField(snapshot("lead"), "phone", "telefon emas")).rejects.toThrow("telefon raqami emas")
+    await expect(setEntityField(snapshot("lead"), "email", "aziza@")).rejects.toThrow("email manzili emas")
+    await expect(setEntityField(snapshot("deal"), "priority", "Yuqori")).rejects.toThrow("Past, O'rta, Yuqori")
+    expect(mocks.leadUpdate).not.toHaveBeenCalled()
+    expect(mocks.dealUpdate).not.toHaveBeenCalled()
+
+    await setEntityField(snapshot("lead"), "phone", "90 123-45-67")
+    expect(mocks.leadUpdate).toHaveBeenLastCalledWith({ where: { id: "entity-1" }, data: { phone: "+998901234567" } })
+  })
+})
+
+describe("listExecutions", () => {
+  it("names the record and shows what people answered, in order", async () => {
+    mocks.executionFindMany.mockResolvedValue([
+      {
+        id: "ex-1",
+        entityType: "deal",
+        entityId: "deal-1",
+        workflow: { name: "WF" },
+        approvals: [
+          {
+            id: "a-1",
+            title: "Chegirma 20%",
+            status: "approved",
+            decisionNote: "mayli",
+            decidedAt: new Date("2026-05-02T00:00:00.000Z"),
+            decidedByUserId: "user-1",
+          },
+        ],
+        formRequests: [
+          {
+            id: "f-1",
+            title: "Yopish sababi",
+            formSchema: { fields: [{ key: "note", label: "Izoh" }, { key: "sum", label: "Summa" }] },
+            submissionJson: { note: "Juda qimmat ekan", sum: "12" },
+            submittedAt: new Date("2026-05-01T00:00:00.000Z"),
+            submittedByUserId: "user-1",
+          },
+        ],
+      },
+    ])
+
+    const [execution] = await listExecutions({ workspaceId: "ws-1" })
+
+    expect(execution.entityTitle).toBe("Kirish bitimi")
+    expect(execution.answers).toMatchObject([
+      { title: "Yopish sababi", decision: null, text: "Izoh - Juda qimmat ekan, Summa - 12", userName: "Aziza" },
+      { title: "Chegirma 20%", decision: "approved", text: "mayli", userName: "Aziza" },
+    ])
   })
 })
 

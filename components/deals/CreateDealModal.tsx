@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { ContactPicker } from '@/components/ui/ContactPicker'
 import { Input } from '@/components/ui/input'
 import { MemberPicker } from '@/components/ui/MemberPicker'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -136,7 +137,11 @@ export function CreateDealModal({
         title,
         pipelineId,
         stageId: form.stageId,
-        ...(form.contactName?.trim() ? { contactName: form.contactName.trim() } : {}),
+        ...(form.contact?.id
+          ? { contactId: form.contact.id }
+          : form.contact?.name?.trim()
+            ? { contactName: form.contact.name.trim() }
+            : {}),
         ...(form.ownerId ? { ownerId: form.ownerId } : {}),
         valueCents,
         currency: form.currency,
@@ -187,7 +192,10 @@ export function CreateDealModal({
           <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <label htmlFor="deal-title" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_DEAL_NAME}</label>
+              <label htmlFor="deal-title" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">
+                {LABEL_DEAL_NAME}
+                <span className="ml-1 text-destructive">*</span>
+              </label>
               <Input
                 id="deal-title"
                 aria-required="true"
@@ -199,12 +207,20 @@ export function CreateDealModal({
             </div>
             <div className="space-y-2">
               <label htmlFor="deal-contact-name" className="text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase">{LABEL_CONTACT_NAME}</label>
-              <Input
+              <ContactPicker
                 id="deal-contact-name"
+                allowNew
                 placeholder={PLACEHOLDER_CONTACT_NAME}
-                value={form.contactName}
-                onChange={(e) => form.setContactName(e.target.value)}
+                value={form.contact}
+                onChange={form.setContact}
               />
+              <p aria-live="polite" className="text-xs text-neutral-500 dark:text-neutral-400">
+                {form.contact
+                  ? form.contact.id
+                    ? 'Bazadagi mijoz tanlandi.'
+                    : "Yangi mijoz yaratiladi. Bazada bo'lsa, ro'yxatdan tanlang."
+                  : null}
+              </p>
             </div>
           </div>
 
@@ -229,17 +245,17 @@ export function CreateDealModal({
               <div className="flex">
                 <Input
                   id="deal-value"
-                  type="number"
-                  step="0.01"
-                  min="0"
+                  // type="number" emas: brauzer vergulni indamay tashlab, 1000,50 ni 100050 qilib yuboradi
+                  type="text"
+                  inputMode="decimal"
                   aria-label={LABEL_VALUE}
                   placeholder="0.00"
                   value={form.value}
                   onChange={(e) => form.setValue(e.target.value)}
-                  className="rounded-r-none border-r-0"
+                  className="h-9 rounded-r-none border-r-0"
                 />
                 <Select value={form.currency} onValueChange={form.setCurrency}>
-                  <SelectTrigger className="h-10 w-28 shrink-0 rounded-l-none" aria-label={LABEL_CURRENCY}>
+                  <SelectTrigger className="w-28 shrink-0 rounded-l-none" aria-label={LABEL_CURRENCY}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -377,7 +393,10 @@ export function CreateDealModal({
               <div className="grid grid-cols-2 gap-3">
                 {form.customFields.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label htmlFor={`custom-field-${field.id}`} className="text-xs text-neutral-500 dark:text-neutral-400">{field.label}</label>
+                    <label htmlFor={`custom-field-${field.id}`} className="text-xs text-neutral-500 dark:text-neutral-400">
+                      {field.label}
+                      {field.required ? <span className="ml-1 text-destructive">*</span> : null}
+                    </label>
                     <CustomFieldInput
                       id={`custom-field-${field.id}`}
                       field={field}

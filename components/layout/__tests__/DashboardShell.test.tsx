@@ -1,12 +1,17 @@
 import { expect, it, vi } from "vitest"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import "@testing-library/jest-dom"
 
 const passThrough = vi.hoisted(() => ({ children }: { children?: React.ReactNode }) => children ?? null)
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/contacts" }))
+const push = vi.hoisted(() => vi.fn())
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/contacts" }))
 vi.mock("swr", () => ({ default: () => ({ data: undefined, mutate: vi.fn() }) }))
-vi.mock("@/components/layout/Sidebar", () => ({ Sidebar: () => null, useInboxUnread: () => 0 }))
+vi.mock("@/components/layout/Sidebar", () => ({
+  Sidebar: ({ onNavigate }: { onNavigate: (view: string) => void }) => <button onClick={() => onNavigate("tasks")}>Vazifalar</button>,
+  useInboxUnread: () => 0,
+}))
 vi.mock("@/components/theme-toggle", () => ({ ThemeToggle: () => null }))
 vi.mock("@/components/layout/PresenceToggle", () => ({ PresenceToggle: () => null }))
 vi.mock("@/components/layout/NotificationPopover", () => ({ NotificationPopover: () => null }))
@@ -62,4 +67,35 @@ it("shows the saved profile name until the server sends a newer user", async () 
   rerender(shell("Karim"))
   expect(screen.getByLabelText("Hisob: Karim")).toBeInTheDocument()
   vi.unstubAllGlobals()
+})
+
+it("says that the internet is gone and keeps the open page until it is back", async () => {
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false)
+  const ping = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null))
+  render(
+    <DashboardShell
+      user={{ id: "u1", email: "a@crmfy.test", name: null }}
+      workspace={{ id: "ws1", name: "Markaz" }}
+      defaultSidebarOpen={false}
+    >
+      <p>Sahifa</p>
+    </DashboardShell>
+  )
+
+  // Sayt internetsiz ham javob beradi (shu kompyuterda ishlayapti)
+  await act(async () => void window.dispatchEvent(new Event("offline")))
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+  ping.mockRejectedValue(new TypeError("Failed to fetch"))
+  await act(async () => void window.dispatchEvent(new Event("offline")))
+  expect(screen.getByRole("alert")).toHaveTextContent("Internet aloqasi yo'q")
+  fireEvent.click(screen.getByText("Vazifalar"))
+  expect(push).not.toHaveBeenCalled()
+
+  act(() => void window.dispatchEvent(new Event("online")))
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  fireEvent.click(screen.getByText("Vazifalar"))
+  expect(push).toHaveBeenCalledWith("/tasks")
+  cleanup()
+  vi.restoreAllMocks()
 })

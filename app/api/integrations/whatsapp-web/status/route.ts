@@ -6,6 +6,7 @@ import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 import { checkWhatsAppServiceHealth, isWhatsAppServiceConfigured } from "@/lib/server/whatsapp-service"
 import { getWhatsAppPhoneFromJid } from "@/lib/server/whatsapp/jid"
 import { Role } from "@/lib/shared/workspace-role"
+import { getPersonalConnectBlockReason } from "../../_lib/personal-connect"
 
 export async function GET(req: NextRequest) {
   const auth = await getAuth(req)
@@ -15,6 +16,7 @@ export async function GET(req: NextRequest) {
   }
 
   const workspaceId = auth.workspace.id
+  const connectBlockReason = await getPersonalConnectBlockReason(auth)
 
   const account = await findWhatsAppWebAccountForUser(workspaceId, auth.user.id, {
     claimLegacyForUserId: auth.membership.role === Role.admin ? auth.user.id : undefined,
@@ -25,6 +27,7 @@ export async function GET(req: NextRequest) {
       account: null,
       status: "not_configured",
       qrCode: null,
+      connectBlockReason,
     })
   }
 
@@ -59,5 +62,6 @@ export async function GET(req: NextRequest) {
     connected,
     status,
     qrCode: status === "qr_ready" ? session?.qrCode || null : null,
+    connectBlockReason,
   })
 }

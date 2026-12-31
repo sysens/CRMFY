@@ -16,10 +16,7 @@ afterEach(() => {
 it("shows a ready-to-paste Sipuni webhook URL with the saved account ID and secret", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(
-      async (url: string) =>
-        new Response(JSON.stringify(url === "/api/me" ? { membership: { role: "admin" } } : { accounts: [] }))
-    )
+    vi.fn(async () => new Response(JSON.stringify({ accounts: [] })))
   )
   vi.mocked(fetchWithCsrf).mockResolvedValue(new Response(JSON.stringify({ account: { id: "acc-1" } })))
 
@@ -44,10 +41,7 @@ it("shows a ready-to-paste Sipuni webhook URL with the saved account ID and secr
 })
 
 it("loads the status once and never leaves the webhook secret empty in the open form", async () => {
-  const fetchMock = vi.fn(
-    async (url: string) =>
-      new Response(JSON.stringify(url === "/api/me" ? { membership: { role: "admin" } } : { accounts: [] }))
-  )
+  const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify({ accounts: [] })))
   vi.stubGlobal("fetch", fetchMock)
 
   render(<SipTelephonySettings />)
@@ -56,16 +50,13 @@ it("loads the status once and never leaves the webhook secret empty in the open 
   expect(secret.value).toMatch(/^[0-9a-f]{48}$/)
   fireEvent.change(secret, { target: { value: "" } })
   expect(secret.value).toMatch(/^[0-9a-f]{48}$/)
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/me", "/api/integrations/sip/status"])
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["/api/integrations/sip/status"])
 })
 
 it("explains a rejected connection inside the open form", async () => {
   vi.stubGlobal(
     "fetch",
-    vi.fn(
-      async (url: string) =>
-        new Response(JSON.stringify(url === "/api/me" ? { membership: { role: "admin" } } : { accounts: [] }))
-    )
+    vi.fn(async () => new Response(JSON.stringify({ accounts: [] })))
   )
   let respond!: (response: Response) => void
   vi.mocked(fetchWithCsrf).mockReturnValue(new Promise((resolve) => (respond = resolve)))

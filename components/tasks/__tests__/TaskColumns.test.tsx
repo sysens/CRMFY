@@ -252,6 +252,12 @@ describe('TaskColumns', () => {
     fireEvent.click(screen.getByRole('button', { name: /ustun today/ }))
     fireEvent.change(await screen.findByDisplayValue('ustun today'), { target: { value: 'Bugun' } })
     fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }))
+    // Rang tanlanmadi: faqat nom o'zgaradi
+    expect(applyColumnPrefs(freshColumns()).map(({ title, accentColor }) => [title, accentColor])[0]).toEqual(['Bugun', ''])
+
+    fireEvent.click(screen.getByRole('button', { name: /^Bugun/ }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Rang #3B82F6' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }))
     await drop(workflowColumnSortableId('later'), workflowColumnSortableId('today'))
 
     expect(applyColumnPrefs(freshColumns()).map(({ id, title }) => [id, title])).toEqual([
@@ -259,7 +265,7 @@ describe('TaskColumns', () => {
       ['today', 'Bugun'],
       ['date-2027-01-15', 'ustun date-2027-01-15'],
     ])
-    expect(applyColumnPrefs(freshColumns())[1].accentColor).toMatch(/^#/)
+    expect(applyColumnPrefs(freshColumns())[1].accentColor).toBe('#3B82F6')
     expect(onRenameCustomStage).not.toHaveBeenCalled()
 
     // Custom bosqich nomi bosqichlar ro'yxatida saqlanadi

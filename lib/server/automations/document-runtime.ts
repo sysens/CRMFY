@@ -2,7 +2,9 @@ import { randomUUID } from "crypto"
 
 import type { InputJsonValue, JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import { prisma } from "../db"
+import { logger } from "../logger"
 import { sendWorkspaceEmail } from "../workspace-email"
+import { toTimelineReason } from "./action-errors"
 import { renderDealDetailsTemplate } from "./templates"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import type { DealContext } from "./types"
@@ -166,7 +168,13 @@ export async function deliverSignatureLink(input: {
       html: `<p>${message}</p>`,
     })
     if (result.success) return { method: "email", delivered: true, accountId: result.accountId }
-    emailFailure = { method: "email", delivered: false, reason: result.error, accountId: result.accountId }
+    logger.warn({ documentId: input.documentId, error: result.error }, "[automation] document email failed")
+    emailFailure = {
+      method: "email",
+      delivered: false,
+      reason: toTimelineReason(result.error, "email_send_failed"),
+      accountId: result.accountId,
+    }
   }
 
   if ((method === "auto" || method === "sms") && recipientPhone) {
@@ -178,10 +186,12 @@ export async function deliverSignatureLink(input: {
       requestId: `automation-document-${input.documentId}`,
     })
     if (result.success) return { method: "sms", delivered: true }
+    logger.warn({ documentId: input.documentId, error: result.error }, "[automation] document SMS failed")
+    const smsReason = toTimelineReason(result.error, "sms_send_failed")
     return {
       method: "sms",
       delivered: false,
-      reason: emailFailure ? `email: ${emailFailure.reason}; sms: ${result.error}` : result.error,
+      reason: emailFailure ? `email: ${emailFailure.reason}; sms: ${smsReason}` : smsReason,
     }
   }
 

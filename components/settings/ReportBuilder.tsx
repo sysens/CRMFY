@@ -213,6 +213,19 @@ function getNestedValue(row: ReportTableRow, path: string): ReportCellValue {
   return current
 }
 
+/** Bir nechta voronka bo'lsa bosqich "voronka / bosqich" deb yoziladi: nomdosh bosqichlar ajralib turadi */
+export function labelStagesWithPipeline(rows: ReportTableRow[]): ReportTableRow[] {
+  const pipelineIds = new Set(rows.map((row) => getNestedValue(row, 'stage.pipeline.id')).filter(Boolean))
+  if (pipelineIds.size < 2) return rows
+
+  return rows.map((row) => {
+    const { stage } = row
+    const pipelineName = getNestedValue(row, 'stage.pipeline.name')
+    if (!stage || typeof stage !== 'object' || Array.isArray(stage) || !pipelineName) return row
+    return { ...row, stage: { ...stage, name: `${pipelineName} / ${stage.name}` } }
+  })
+}
+
 const ISO_TIMESTAMP_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/
 
 function formatCellValue(value: ReportCellValue, timeZone: string): string {
@@ -442,6 +455,9 @@ export default function ReportBuilder() {
     membership?: { role?: string } | null
   }>(ME_SWR_KEY, fetcher, { revalidateOnFocus: false })
   const reportPermissions = permissionsData?.permissions?.reports
+  // Server ko'rish huquqi yo'q manbadan tuzilgan hisobotni saqlamaydi
+  const entityOptions = ENTITY_OPTIONS.filter(({ value }) => permissionsData?.permissions?.[value]?.view !== false)
+  const canCreate = Boolean(reportPermissions?.create) && entityOptions.length > 0
   const canExport = Boolean(reportPermissions?.export)
   const isWorkspaceAdmin = Boolean(me?.user?.isAdmin || me?.membership?.role === 'admin')
   const canManage = (report: SavedReport) => isWorkspaceAdmin || report.creatorId === me?.user?.id
@@ -481,7 +497,7 @@ export default function ReportBuilder() {
 
   // Har ochilganda tiklanadi: aks holda bekor qilingan yoki saqlangan forma qiymatlari qolib ketadi
   const openDialog = (report: SavedReport | null) => {
-    const entity = report?.config.entity ?? 'deals'
+    const entity = report?.config.entity ?? entityOptions[0]?.value ?? 'deals'
     setEditingReport(report)
     setForm({
       name: report?.name ?? '',
@@ -624,7 +640,7 @@ export default function ReportBuilder() {
       })
       if (result.data && result.report) {
         setRunResult({
-          data: result.data,
+          data: labelStagesWithPipeline(result.data),
           total: result.total ?? result.data.length,
           report: result.report,
         })
@@ -703,7 +719,7 @@ export default function ReportBuilder() {
               </Badge>
             </div>
           </div>
-          {reportPermissions?.create ? (
+          {canCreate ? (
             <Button
               className="rounded-2xl"
               onClick={() => openDialog(null)}
@@ -711,6 +727,10 @@ export default function ReportBuilder() {
               <Plus className="w-4 h-4 mr-2" />
               Yangi hisobot
             </Button>
+          ) : reportPermissions?.create ? (
+            <p className="text-sm text-neutral-500 dark:text-neutral-400">
+              Hisobot tuzish uchun bitimlar yoki mijozlarni ko&apos;rish huquqi kerak.
+            </p>
           ) : null}
         </CardHeader>
         <CardContent className="pt-6">
@@ -741,14 +761,14 @@ export default function ReportBuilder() {
             <div className="rounded-3xl border border-dashed border-border/80 bg-neutral-200/20 dark:bg-neutral-800/20 px-6 py-16 text-center text-neutral-500 dark:text-neutral-400">
               <BarChart3 className="mx-auto mb-4 h-12 w-12 opacity-20" />
               <p className="text-base font-medium text-neutral-950 dark:text-neutral-50">Hisobotlar topilmadi</p>
-              {reportPermissions?.create ? (
+              {canCreate ? (
                 <p className="mt-1 text-sm">
                   Yangi hisobot yaratib, ma&apos;lumotlarni tahlil qilishni boshlang.
                 </p>
               ) : null}
             </div>
           ) : (
-            <div className="grid gap-4 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               {reports.map((report) => {
                 const TypeIcon = REPORT_TYPES.find((item) => item.value === report.type)?.icon || Table
                 return (
@@ -758,25 +778,25 @@ export default function ReportBuilder() {
                   >
                     <div className="flex flex-col gap-4">
                       <div className="flex items-start justify-between gap-4">
-                        <div className="flex items-start gap-4">
+                        <div className="flex min-w-0 flex-1 items-start gap-4">
                           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                             <TypeIcon className="h-5 w-5" />
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-base font-semibold text-neutral-950 dark:text-neutral-50">{report.name}</p>
+                              <p title={report.name} className="max-w-full truncate text-base font-semibold text-neutral-950 dark:text-neutral-50">{report.name}</p>
                               {report.isPublic ? (
                                 <Badge variant="secondary" className="rounded-full px-2.5 py-0.5">
                                   Ochiq
                                 </Badge>
                               ) : null}
                             </div>
-                            <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                            <p className="mt-1 text-sm wrap-anywhere text-neutral-500 dark:text-neutral-400">
                               {report.description || "Tavsif qo'shilmagan"}
                             </p>
                           </div>
                         </div>
-                        <Badge variant="outline" className="rounded-full px-2.5 py-1 text-[11px]">
+                        <Badge variant="outline" className="shrink-0 rounded-full px-2.5 py-1 text-[11px]">
                           {REPORT_TYPES.find((item) => item.value === report.type)?.label}
                         </Badge>
                       </div>
@@ -907,7 +927,7 @@ export default function ReportBuilder() {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {ENTITY_OPTIONS.map((entity) => (
+                      {entityOptions.map((entity) => (
                         <SelectItem key={entity.value} value={entity.value}>
                           <div className="flex items-center gap-2">
                             <entity.icon className="w-4 h-4" />

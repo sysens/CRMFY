@@ -82,12 +82,34 @@ export function getLargestPhotoSize(photo: Api.Photo): { type: string; bytes: nu
   return largest
 }
 
+/** Rounded to 10 cm: Telegram gives 41.311081 back as 41.31108099999999, and the CRM compares the texts. */
 function mapUrl(point: Api.TypeGeoPoint): string {
-  return point instanceof Api.GeoPoint ? `https://www.google.com/maps?q=${point.lat},${point.long}` : ''
+  if (!(point instanceof Api.GeoPoint)) return ''
+  return `https://www.google.com/maps?q=${Number(point.lat.toFixed(6))},${Number(point.long.toFixed(6))}`
 }
 
+/** A live location ends `period` seconds after it was sent; Telegram's largest number means "until turned off". */
+const LIVE_LOCATION_FOREVER = 0x7fffffff
+
+/** The CRM reads the end and the last move of a live location from the link (components/inbox/location.ts). */
+function describeLiveLocation(
+  { geo, period, heading }: Api.MessageMediaGeoLive,
+  { date, editDate }: Pick<Api.Message, 'date' | 'editDate'>
+): string {
+  const url = mapUrl(geo)
+  if (!url) return 'Jonli joylashuv'
+  const details = new URLSearchParams({
+    live: period === LIVE_LOCATION_FOREVER ? 'forever' : String(date + period),
+    at: String(editDate ?? date),
+    ...(heading ? { heading: String(heading) } : {}),
+  })
+  return `Jonli joylashuv: ${url}#${details}`
+}
+
+type TextSource = Pick<Api.Message, 'message' | 'media' | 'date' | 'editDate'>
+
 /** Readable text for media that has no file: shared contacts, locations and polls. */
-function describeMediaAsText(media: Api.TypeMessageMedia | undefined): string {
+function describeMediaAsText({ media, ...message }: TextSource): string {
   if (media instanceof Api.MessageMediaContact) {
     // Telegram sends the number without a plus; other countries are left as they arrive.
     const phone = /^998\d{9}$/.test(media.phoneNumber) ? `+${media.phoneNumber}` : media.phoneNumber
@@ -97,7 +119,8 @@ function describeMediaAsText(media: Api.TypeMessageMedia | undefined): string {
     const place = [media.title, media.address].filter(Boolean).join(', ')
     return `Joylashuv: ${[place, mapUrl(media.geo)].filter(Boolean).join('\n')}`
   }
-  if (media instanceof Api.MessageMediaGeo || media instanceof Api.MessageMediaGeoLive) {
+  if (media instanceof Api.MessageMediaGeoLive) return describeLiveLocation(media, message)
+  if (media instanceof Api.MessageMediaGeo) {
     return `Joylashuv: ${mapUrl(media.geo)}`.trim()
   }
   if (media instanceof Api.MessageMediaPoll) {
@@ -106,8 +129,24 @@ function describeMediaAsText(media: Api.TypeMessageMedia | undefined): string {
   return ''
 }
 
-export function getMessageText(message: Pick<Api.Message, 'message' | 'media'>): string {
-  return message.message || describeMediaAsText(message.media)
+export function getMessageText(message: TextSource): string {
+  return message.message || describeMediaAsText(message)
+}
+
+/** The id parseMediaLocation() reads. A video can only be rewound while it loads when its size is known. */
+export function getDocumentFileId(doc: Api.Document): string {
+  const fileSize = toByteCount(doc.size)
+  const fileId = `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`
+  return fileSize ? `${fileId}_${fileSize}` : fileId
+}
+
+/** A GIF is a silent mp4 and a moving sticker may be a webm: by MIME type alone both are ordinary videos. */
+export function getDocumentMediaType(doc: Api.Document): string {
+  const has = (type: new (...args: never[]) => Api.TypeDocumentAttribute) =>
+    doc.attributes?.some((attribute) => attribute instanceof type)
+  if (doc.mimeType === 'video/webm' && has(Api.DocumentAttributeSticker)) return 'video_sticker'
+  if (doc.mimeType === 'video/mp4' && has(Api.DocumentAttributeAnimated)) return 'animation'
+  return doc.mimeType
 }
 
 export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
@@ -122,12 +161,11 @@ export function extractMediaInfo(message: Api.Message): MediaInfo | undefined {
       const videoAttr = doc.attributes?.find((attr): attr is Api.DocumentAttributeVideo =>
         attr instanceof Api.DocumentAttributeVideo
       )
-      const isVideoNote = Boolean(videoAttr?.roundMessage)
       return {
-        fileId: `${doc.id.toString()}_${doc.accessHash.toString()}_${doc.fileReference.toString('base64')}`,
-        mimeType: doc.mimeType,
+        fileId: getDocumentFileId(doc),
+        mimeType: getDocumentMediaType(doc),
         fileName: fileName || `document_${doc.id.toString()}`,
-        isVideoNote,
+        isVideoNote: Boolean(videoAttr?.roundMessage),
         fileSize: toByteCount(doc.size),
       }
     }

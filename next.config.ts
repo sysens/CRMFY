@@ -3,15 +3,12 @@ import path from "path";
 import { withSentryConfig } from "@sentry/nextjs/config";
 import { getDevelopmentOrigins } from "./lib/shared/dev-origins";
 
-const r2PublicDomain = process.env.R2_PUBLIC_DOMAIN;
-const r2Hostname = r2PublicDomain?.replace(/^https?:\/\//, "").replace(/\/$/, "") as string;
 const distDir = process.env.NEXT_DIST_DIR?.trim() || undefined;
 const disableSentryBuild = process.env.DISABLE_SENTRY_BUILD === "1";
 
-const imageHost =
-  process.env.NEXT_PUBLIC_API_URL
-    ? new URL(process.env.NEXT_PUBLIC_API_URL).hostname
-    : null;
+// Photos in the inbox live on the storage domain: without it here, next/image refuses every one of them.
+const imageUrls = [process.env.R2_PUBLIC_DOMAIN, process.env.NEXT_PUBLIC_API_URL]
+  .filter((url): url is string => Boolean(url && URL.canParse(url)));
 
 const shouldUploadSentrySourceMaps =
   process.env.SENTRY_UPLOAD_SOURCEMAPS === "true" &&
@@ -20,16 +17,16 @@ const shouldUploadSentrySourceMaps =
   Boolean(process.env.SENTRY_PROJECT);
 
 const nextConfig: NextConfig = {
+  // The browser compares file addresses with it (lib/client/file-url.ts)
+  env: { NEXT_PUBLIC_FILES_ORIGIN: process.env.R2_PUBLIC_DOMAIN?.trim().replace(/\/+$/, "") ?? "" },
   ...(distDir ? { distDir } : {}),
   compress: true,
   images: {
     qualities: [75, 100],
-    remotePatterns: imageHost ? [
-      {
-        protocol: "https",
-        hostname: imageHost,
-      }
-    ] : [],
+    remotePatterns: imageUrls.map((url) => ({
+      protocol: "https" as const,
+      hostname: new URL(url).hostname,
+    })),
     
     localPatterns: [
         // API routes that return images
@@ -75,7 +72,8 @@ const nextConfig: NextConfig = {
       ],
     },
     {
-      source: '/api/(.*)',
+      // Stored files set their own Cache-Control: with this one the browser would load every photo again
+      source: '/api/((?!media/storage).*)',
       headers: [
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, proxy-revalidate' },

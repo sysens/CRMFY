@@ -7,8 +7,6 @@ import {
   CartesianGrid,
   Cell,
   Legend,
-  Line,
-  LineChart,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -29,7 +27,8 @@ import { escapeCsvCell } from "@/lib/shared/csv"
 import { RoiMetrics, type RoiMetricsSummary } from "@/components/analytics/RoiMetrics"
 import { CallAnalytics } from "@/components/analytics/CallAnalytics"
 import { SalesFunnel } from "@/components/analytics/SalesFunnel"
-import { MarketingSpendCard } from "@/components/analytics/MarketingSpendCard"
+import { LoadError } from "@/components/analytics/LoadError"
+import { MarketingSpendCard, SPEND_URL } from "@/components/analytics/MarketingSpendCard"
 import {
   AnalyticsFetchError,
   fetchAnalyticsJson,
@@ -63,7 +62,8 @@ interface StageStats {
 }
 
 interface VelocityData {
-  averageVelocityDays: number
+  /** null — davrda yutilgan bitim yo'q */
+  averageVelocityDays: number | null
   stageStats: StageStats[]
 }
 
@@ -109,6 +109,9 @@ const CHART_TOOLTIP_STYLE = {
   color: "var(--popover-foreground)",
   boxShadow: "0 4px 12px rgba(0,0,0,0.1)",
 }
+/** Recharts standarti (#666) qorong'i mavzuda o'qilmaydi */
+const AXIS_TICK = { fill: "var(--muted-foreground)", fontSize: 12 }
+const CHART_ERROR_CLASS = "flex h-full flex-col items-center justify-center text-center"
 const EMPTY_HEATMAP_DATA: HeatmapDataItem[] = []
 const EMPTY_STAGE_STATS: StageStats[] = []
 
@@ -137,7 +140,7 @@ function StageTooltip({
   return (
     <div className="rounded-lg border bg-neutral-50/90 dark:bg-neutral-950/90 p-3 shadow-lg max-w-xs">
       <p className="font-semibold text-sm">{label}</p>
-      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">O'rtacha vaqt: {row.avgDaysInStage.toFixed(1)} kun</p>
+      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">O'rtacha vaqt: {row.dealCount > 0 ? `${row.avgDaysInStage.toFixed(1)} kun` : '—'}</p>
       <p className="text-xs text-neutral-500 dark:text-neutral-400">Bitimlar soni: {row.dealCount}</p>
       {topDeals.length > 0 ? (
         <div className="mt-2 space-y-1">
@@ -197,12 +200,15 @@ export default function AnalyticsPage() {
   )
   const leadSourceMode = roiResponse?.leadSourceMode ?? "lead"
   const leadValueKey: "leadCount" | "dealCount" = leadSourceMode === "lead" ? "leadCount" : "dealCount"
+  const leadUnit = leadSourceMode === "lead" ? "lid" : "bitim"
 
   // Server summalarni workspace asosiy valyutasida jamlaydi — formatlash ham shu valyutada.
   const currency = roiResponse?.currency ?? settings?.defaultCurrency ?? "USD"
   const spendVisible = roiResponse?.spendVisible !== false
   const formatMoney = useCallback((value: number) => formatAnalyticsMoney(value, currency), [currency])
   const revenueCurrencyNote = otherCurrencyNote(roiResponse?.otherCurrencyDealCount)
+
+  const stageStats = velocityData?.stageStats ?? EMPTY_STAGE_STATS
 
   const totalRevenue = useMemo(() => roiData.reduce((acc, curr) => acc + curr.revenue, 0), [roiData])
   const totalSpend = useMemo(() => roiData.reduce((acc, curr) => acc + curr.spend, 0), [roiData])
@@ -232,8 +238,11 @@ export default function AnalyticsPage() {
   const showHeatmapError = Boolean(heatmapError && heatmapData.length === 0)
 
   // Voronka va qo'ng'iroqlar kartasi o'z so'rovini yuboradi — ular ham shu kalit bo'yicha yangilanadi.
-  const refreshAll = async () => {
+  const refreshMetrics = async () => {
     await mutateKeys(isAnalyticsKey)
+  }
+  const refreshAll = async () => {
+    await Promise.all([refreshMetrics(), mutateKeys(SPEND_URL)])
   }
 
   const handleExport = useCallback(() => {
@@ -348,7 +357,7 @@ export default function AnalyticsPage() {
           <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <CardTitle className="text-lg tracking-tight">Analitika va Hisobotlar</CardTitle>
+                <CardTitle className="text-lg tracking-tight"><h1>Analitika va Hisobotlar</h1></CardTitle>
                 <Badge variant="secondary">
                   Jonli hisobot
                 </Badge>
@@ -377,14 +386,16 @@ export default function AnalyticsPage() {
               <TrendingUp className="h-4 w-4 text-orange-500" /> Savdo tezligi
             </CardDescription>
             <CardTitle className="text-2xl">
-              {showVelocityError ? '—' : `${velocityData?.averageVelocityDays?.toFixed(1) || 0} kun`}
+              {velocityData?.averageVelocityDays == null ? '—' : `${velocityData.averageVelocityDays.toFixed(1)} kun`}
             </CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
               {showVelocityError
                 ? "Savdo tezligi ma'lumoti yuklanmadi"
-                : "Bitimni yopish uchun o'rtacha vaqt (so'nggi 12 oy)"}
+                : velocityData?.averageVelocityDays === null
+                  ? "So'nggi 12 oyda yutilgan bitim yo'q"
+                  : "Bitimni yopish uchun o'rtacha vaqt (so'nggi 12 oy)"}
             </p>
           </CardContent>
         </Card>
@@ -431,13 +442,13 @@ export default function AnalyticsPage() {
         <Card className="rounded-2xl border-border/70 shadow-sm">
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-2">
-              <Activity className="h-4 w-4 text-purple-500" /> Konversiya
+              <Activity className="h-4 w-4 text-purple-500" /> Yutilgan bitimlar
             </CardDescription>
-            <CardTitle className="text-2xl">{showRoiError ? '—' : `${totalWonDeals} ta yutilgan`}</CardTitle>
+            <CardTitle className="text-2xl">{showRoiError ? '—' : `${totalWonDeals} ta`}</CardTitle>
           </CardHeader>
           <CardContent>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              {showRoiError ? "Konversiya ma'lumoti yuklanmadi" : "Muvaffaqiyatli konversiyalar"}
+              {showRoiError ? "Yutilgan bitimlar soni yuklanmadi" : "So'nggi 12 oyda yutilgan"}
             </p>
           </CardContent>
         </Card>
@@ -452,9 +463,10 @@ export default function AnalyticsPage() {
         spendVisible={spendVisible}
         isLoading={roiLoading}
         errorMessage={roiError?.message ?? null}
+        onRetry={refreshAll}
       />
 
-      {canEditSpend ? <MarketingSpendCard currency={currency} onChanged={refreshAll} /> : null}
+      {canEditSpend ? <MarketingSpendCard currency={currency} onChanged={refreshMetrics} /> : null}
 
       {/* Call Analytics & Sales Funnel */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -465,7 +477,7 @@ export default function AnalyticsPage() {
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-2">
         <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
-            <CardTitle>Manba bo'yicha marketing ROI</CardTitle>
+            <CardTitle><h2>Manba bo'yicha marketing ROI</h2></CardTitle>
             <CardDescription>
               {spendVisible
                 ? "Formula: ROI = (daromad - xarajat) / xarajat x 100. Agar manba topilmasa u \"To'g'ridan-to'g'ri\" deb belgilanadi."
@@ -474,15 +486,23 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-87.5">
             {showRoiError ? (
+              <LoadError message="ROI ma'lumoti yuklanmadi." onRetry={refreshAll} isRetrying={isRefreshing} className={CHART_ERROR_CLASS} />
+            ) : roiResponse && roiData.length === 0 ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
-                ROI ma&apos;lumoti yuklanmadi.
+                Manbalar bo&apos;yicha ma&apos;lumot yo&apos;q
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                <BarChart data={roiData}>
+                <BarChart
+                  data={roiData}
+                  role="img"
+                  aria-label={`Manba bo'yicha marketing ROI. ${roiData
+                    .map((item) => `${item.source}: daromad ${formatMoney(item.revenue)}${spendVisible ? `, xarajat ${formatMoney(item.spend)}` : ""}`)
+                    .join("; ")}`}
+                >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="source" />
-                  <YAxis />
+                  <XAxis dataKey="source" tick={AXIS_TICK} />
+                  <YAxis tick={AXIS_TICK} />
                   <Tooltip
                     formatter={(
                       value: number | string | ReadonlyArray<number | string> | undefined,
@@ -504,32 +524,34 @@ export default function AnalyticsPage() {
 
         <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
-            <CardTitle>Bosqichdagi vaqt</CardTitle>
-            <CardDescription>Bitimlar har bir bosqichda o&apos;rtacha qancha vaqt turadi</CardDescription>
+            <CardTitle><h2>Bosqichdagi vaqt</h2></CardTitle>
+            <CardDescription>Ochiq bitimlar hozirgi bosqichida o&apos;rtacha necha kundan beri turibdi</CardDescription>
           </CardHeader>
-          <CardContent className="h-87.5">
+          <CardContent className="h-87.5 overflow-y-auto">
             {showVelocityError ? (
+              <LoadError message="Bosqich statistikasi yuklanmadi." onRetry={refreshAll} isRetrying={isRefreshing} className={CHART_ERROR_CLASS} />
+            ) : velocityData && stageStats.every((stage) => stage.dealCount === 0) ? (
               <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
-                Bosqich statistikasi yuklanmadi.
+                Ochiq bitimlar yo&apos;q
               </div>
             ) : (
-              <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                  <LineChart data={velocityData?.stageStats ?? EMPTY_STAGE_STATS}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="stageName" />
-                  <YAxis />
-                  <Tooltip content={<StageTooltip />} />
-                  <Legend />
-                  <Line
-                    type="monotone"
-                    dataKey="avgDaysInStage"
-                    name="O'rtacha kun"
-                    stroke="#8b5cf6"
-                    strokeWidth={2}
-                    dot={{ r: 4 }}
-                    activeDot={{ r: 6 }}
-                  />
-                </LineChart>
+              // Balandlik bosqichlar soniga qarab o'sadi: aks holda nomlarning bir qismi ko'rinmaydi
+              <ResponsiveContainer width="100%" height={Math.max(stageStats.length * 44 + 40, 310)} minWidth={1}>
+                <BarChart
+                  layout="vertical"
+                  data={stageStats}
+                  margin={{ right: 24 }}
+                  role="img"
+                  aria-label={`Bosqichdagi vaqt. ${stageStats
+                    .map((stage) => `${stage.stageName}: ${stage.dealCount > 0 ? `${stage.avgDaysInStage.toFixed(1)} kun` : "bitim yo'q"}`)
+                    .join("; ")}`}
+                >
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border)" />
+                  <XAxis type="number" unit=" kun" tick={AXIS_TICK} />
+                  <YAxis type="category" dataKey="stageName" width={130} interval={0} tick={AXIS_TICK} />
+                  <Tooltip content={<StageTooltip />} cursor={{ fill: "var(--muted)" }} />
+                  <Bar dataKey="avgDaysInStage" name="O'rtacha kun" fill="#8b5cf6" radius={[0, 4, 4, 0]} maxBarSize={28} />
+                </BarChart>
               </ResponsiveContainer>
             )}
           </CardContent>
@@ -537,7 +559,7 @@ export default function AnalyticsPage() {
 
         <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
-            <CardTitle>Lid manbalari</CardTitle>
+            <CardTitle><h2>Lid manbalari</h2></CardTitle>
             <CardDescription>
               {leadSourceMode === "lead"
                 ? "Lidlar soni bo'yicha manbalar taqsimoti"
@@ -546,12 +568,17 @@ export default function AnalyticsPage() {
           </CardHeader>
           <CardContent className="h-87.5 flex items-center justify-center">
             {showRoiError ? (
-              <div className="text-sm text-neutral-500 dark:text-neutral-400">Lid manbalari ma&apos;lumoti yuklanmadi</div>
+              <LoadError message="Lid manbalari ma'lumoti yuklanmadi." onRetry={refreshAll} isRetrying={isRefreshing} className={CHART_ERROR_CLASS} />
             ) : leadSourceData.length === 0 ? (
               <div className="text-sm text-neutral-500 dark:text-neutral-400">Lid manbalari bo'yicha ma'lumot yo'q</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
-                <PieChart>
+                <PieChart
+                  role="img"
+                  aria-label={`Lid manbalari. ${leadSourceData
+                    .map((item) => `${item.source}: ${item[leadValueKey]} ${leadUnit}`)
+                    .join("; ")}`}
+                >
                   <Pie
                     data={leadSourceData}
                     dataKey={leadValueKey}
@@ -572,8 +599,7 @@ export default function AnalyticsPage() {
                       name: number | string | undefined
                     ) => {
                       const numeric = toNumericValue(value)
-                      const unit = leadSourceMode === "lead" ? "lid" : "bitim"
-                      return [`${numeric} ${unit}`, name ?? ""]
+                      return [`${numeric} ${leadUnit}`, name ?? ""]
                     }}
                   />
                   <Legend />
@@ -585,18 +611,21 @@ export default function AnalyticsPage() {
 
         <Card className="col-span-1 rounded-2xl border-border/70 shadow-sm">
           <CardHeader>
-            <CardTitle>Faollik xaritasi</CardTitle>
+            <CardTitle><h2>Faollik xaritasi</h2></CardTitle>
             <CardDescription>Xabarlar va bitim faolligi uchun eng band vaqtlar (So'nggi 30 kun)</CardDescription>
           </CardHeader>
           <CardContent className="h-87.5">
             {showHeatmapError ? (
-              <div className="flex h-full items-center justify-center text-sm text-neutral-500 dark:text-neutral-400">
-                Faollik ma&apos;lumoti yuklanmadi.
-              </div>
+              <LoadError message="Faollik ma'lumoti yuklanmadi." onRetry={refreshAll} isRetrying={isRefreshing} className={CHART_ERROR_CLASS} />
             ) : (() => {
-              const maxCount = Math.max(...heatmapData.map((d) => d.count), 1)
+              const peak = heatmapData.reduce<HeatmapDataItem | null>((top, cell) => (cell.count > (top?.count ?? 0) ? cell : top), null)
+              const maxCount = peak?.count ?? 1
               return (
-                <div className="flex flex-col h-full">
+                <div
+                  className="flex flex-col h-full"
+                  role="img"
+                  aria-label={`Faollik xaritasi, so'nggi 30 kun. ${peak ? `Eng faol vaqt: ${WEEKDAYS[peak.day]}, ${peak.hour}:00 - ${peak.count} faollik` : "Faollik yo'q"}`}
+                >
                   <div className="flex-1 grid grid-rows-[repeat(24,1fr)] gap-0.5">
                     {Array.from({ length: 24 }).map((_, hour) => (
                       <div key={hour} className="grid grid-cols-[2rem_repeat(7,minmax(0,1fr))] gap-0.5">

@@ -2,13 +2,25 @@
 
 import { toast } from "sonner"
 
+import { siteFileUrl } from "@/lib/client/file-url"
+
+/** Yuklangan fayllar CDN domenida turadi, brauzer uni u yerdan yuklab ham, chop ham eta olmaydi: o'z serverimiz orqali o'qiladi */
+function resolveFileUrl(url: string): URL {
+  const target = new URL(siteFileUrl(url), window.location.origin)
+  if (!target.pathname.startsWith("/uploads/")) return target
+  const key = encodeURIComponent(target.pathname.slice(1))
+  return new URL(`/api/media/storage?key=${key}`, window.location.origin)
+}
+
 export function downloadFile(url: string, fileName?: string): void {
+  const target = resolveFileUrl(url)
   const anchor = document.createElement("a")
-  anchor.href = url
-  anchor.target = "_blank"
-  anchor.rel = "noopener noreferrer"
-  if (fileName) {
-    anchor.download = fileName
+  anchor.href = target.href
+  anchor.download = fileName || new URL(url, window.location.origin).pathname.split("/").pop() || ""
+  if (target.origin !== window.location.origin) {
+    // Boshqa domendagi faylni brauzer yuklab olmaydi, ochadi: sahifamiz o'rniga emas, yangi oynada
+    anchor.target = "_blank"
+    anchor.rel = "noopener noreferrer"
   }
 
   document.body.appendChild(anchor)
@@ -22,12 +34,7 @@ let removePreviousPrintFrame: (() => void) | null = null
 
 /** PDF va rasmlarni chop etish oynasini ochadi; boshqa turdagi fayllarni brauzer chop eta olmaydi. */
 export async function printFile(url: string, title = "Fayl"): Promise<void> {
-  let target = new URL(url, window.location.origin)
-  if (target.pathname.startsWith("/uploads/")) {
-    // Yuklangan fayllar CDN domenida turadi, brauzer uni u yerdan chop eta olmaydi: o'z serverimiz orqali o'qiladi
-    const key = encodeURIComponent(target.pathname.slice(1))
-    target = new URL(`/api/media/storage?key=${key}`, window.location.origin)
-  }
+  const target = resolveFileUrl(url)
   if (target.origin !== window.location.origin) {
     // Boshqa domendagi faylni o'qib bo'lmaydi: yangi oynada ochiladi, u yerdan Ctrl+P bilan chop etiladi
     if (target.protocol === "https:" || target.protocol === "http:") {

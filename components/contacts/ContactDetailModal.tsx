@@ -41,6 +41,7 @@ import { Notes } from '@/components/Notes';
 import { cn } from '@/lib/utils';
 import { Timeline } from '@/components/Timeline';
 import { downloadFile, printFile } from '@/lib/client/file-actions';
+import { siteFileUrl } from '@/lib/client/file-url';
 import { formatUzDate } from '@/lib/shared/uz-date';
 import { SipCallButton } from '@/components/telephony/SipCallButton';
 import { getContactIdentityDisplayValue } from '@/components/contacts/hooks/useContacts';
@@ -205,7 +206,7 @@ export function ContactDetailModal({
             <div className="min-w-0 space-y-6 p-6">
               {isArchived ? (
                 <div className="rounded-2xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-                  Bu kontakt arxivlangan
+                  Bu mijoz arxivlangan
                 </div>
               ) : null}
 
@@ -213,7 +214,7 @@ export function ContactDetailModal({
                 <div className="space-y-6">
                   <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                     <CardHeader className="border-b border-border/60">
-                      <CardTitle className="text-base">Kontakt ma&apos;lumotlari</CardTitle>
+                      <CardTitle className="text-base">Mijoz ma&apos;lumotlari</CardTitle>
                       <CardDescription>Asosiy aloqa kanallari va bog&apos;liq kontekst.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-5 pt-6">
@@ -372,7 +373,7 @@ export function ContactDetailModal({
                   <Card className="gap-0 rounded-2xl border-border/70 shadow-sm">
                     <CardHeader className="border-b border-border/60">
                       <CardTitle className="text-base">Maxsus maydonlar</CardTitle>
-                      <CardDescription>Kontaktga biriktirilgan qo&apos;shimcha qiymatlar.</CardDescription>
+                      <CardDescription>Mijozga biriktirilgan qo&apos;shimcha qiymatlar.</CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-3 pt-6">
                       {visibleFieldDefinitions.length === 0 ? (
@@ -388,7 +389,7 @@ export function ContactDetailModal({
                                   typeof value === 'object' && value !== null && 'url' in value ? (
                                     <div className="space-y-2">
                                       <a
-                                        href={(value as { url: string }).url}
+                                        href={siteFileUrl((value as { url: string }).url)}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="flex min-w-0 items-center gap-2 text-primary hover:underline"

@@ -72,7 +72,7 @@ export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
     const isForbidden = error?.status === 401 || error?.status === 403
     return (
       <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
-        <h3 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h3>
+        <h2 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h2>
         <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
           {isForbidden
             ? "Qo'ng'iroqlar statistikasini ko'rish huquqi yo'q."
@@ -101,7 +101,7 @@ export function CallAnalytics({ from, to }: { from?: string; to?: string }) {
     <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-5">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h3 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h3>
+          <h2 className="text-sm font-semibold">Qo'ng'iroqlar statistikasi</h2>
           {from || to ? null : (
             <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">Butun davr uchun</p>
           )}

@@ -25,7 +25,7 @@ interface CustomFieldsSectionProps {
   readOnly?: boolean
   loadFailed?: boolean
   onRetry?: () => void
-  onValueChange: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue, isInvalid?: boolean) => void
+  onValueChange: (fieldId: string, fieldType: CustomFieldType, value: EditableCustomFieldValue) => void
   onSave: (fieldId: string) => void
 }
 
@@ -47,7 +47,7 @@ export function CustomFieldsSection({
 
       return (
         <div key={field.id} className="rounded-md border border-neutral-800 bg-neutral-950 p-4">
-          <label htmlFor={`custom-field-${field.id}`} className="mb-2 block text-[10px] font-bold uppercase text-neutral-500">
+          <label htmlFor={`custom-field-${field.id}`} className="mb-2 block text-[10px] font-bold uppercase text-neutral-400">
             {field.label}
           </label>
           <CustomFieldInput
@@ -55,7 +55,7 @@ export function CustomFieldsSection({
             field={field}
             value={currentValue}
             disabled={readOnly || isSaving}
-            onChange={(value, isInvalid) => onValueChange(field.id, field.type, value, isInvalid)}
+            onChange={(value) => onValueChange(field.id, field.type, value)}
             onSave={() => onSave(field.id)}
           />
         </div>
@@ -67,7 +67,7 @@ export function CustomFieldsSection({
     <Card className="gap-0 rounded-md border-neutral-800 bg-neutral-900 text-neutral-100 shadow-sm">
       <CardHeader className="border-b border-neutral-800 px-4 py-3">
         <CardTitle className="text-xs font-bold uppercase tracking-wide text-neutral-200">{LABEL_CUSTOM_FIELDS}</CardTitle>
-        <CardDescription className="text-[11px] text-neutral-500">Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
+        <CardDescription className="text-[11px] text-neutral-400">Bitimga bog&apos;langan qo&apos;shimcha maydonlar.</CardDescription>
       </CardHeader>
       <CardContent className="p-4">
         {customFields.length === 0 && loadFailed ? (
@@ -84,7 +84,7 @@ export function CustomFieldsSection({
             </Button>
           </div>
         ) : customFields.length === 0 ? (
-            <p className="text-sm italic text-neutral-500">
+          <p className="text-sm italic text-neutral-400">
             {PLACEHOLDER_NO_CUSTOM_FIELDS}
           </p>
         ) : (

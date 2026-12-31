@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { Loader2, Plus, RefreshCw, Save, Trash } from "lucide-react"
+import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,6 +14,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirmDialog } from "@/components/ui/confirm-dialog"
 import { resolveErrorToastMessage } from "@/lib/client/error-handling"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
+import { INBOX_TEMPLATE_LIMITS } from "@/lib/shared/inbox-template"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 interface InboxTemplate {
   id: string
@@ -28,6 +31,11 @@ type Draft = {
 }
 
 const defaultDraft: Draft = { name: "", body: "", shortcut: "" }
+const toDraft = (template: InboxTemplate): Draft => ({
+  name: template.name,
+  body: template.body,
+  shortcut: template.shortcut || "",
+})
 
 interface SavedRepliesSettingsProps {
   canCreate?: boolean
@@ -51,6 +59,12 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
   const [savingId, setSavingId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
 
+  const editedTemplate = templates.find((template) => template.id === editingId)
+  useUnsavedChanges(
+    JSON.stringify(draft) !== JSON.stringify(defaultDraft) ||
+      (editedTemplate !== undefined && JSON.stringify(edits[editedTemplate.id]) !== JSON.stringify(toDraft(editedTemplate)))
+  )
+
   const fetchTemplates = () =>
     fetch("/api/inbox-templates").then(async (res) => {
       const body = await res.json().catch(() => ({}))
@@ -58,7 +72,7 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
       setTemplates(body.templates || [])
       const next: Record<string, Draft> = {};
       (body.templates || []).forEach((t: InboxTemplate) => {
-        next[t.id] = { name: t.name, body: t.body, shortcut: t.shortcut || "" }
+        next[t.id] = toDraft(t)
       })
       setEdits(next)
     }).catch((err: unknown) => {
@@ -128,6 +142,7 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
       const body = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(body.error || "Shablonni yangilashda xatolik")
       setEditingId(null)
+      toast.success("Shablon saqlandi")
       await loadTemplates()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Shablonni yangilashda xatolik")
@@ -181,10 +196,10 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
         )}
         {!canCreate && !canEdit && !canDelete ? (
           <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
-            Shablonlarni ko'rish mumkin, lekin o'zgartirish uchun `inbox:edit` huquqi kerak.
+            Shablonlarni ko'rish mumkin, lekin o'zgartirish uchun &quot;Xabarlarni tahrirlash&quot; huquqi kerak.
           </div>
         ) : null}
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
               <div className="flex items-center justify-between">
@@ -192,7 +207,14 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                   <CardTitle className="text-base">Yangi javob</CardTitle>
                   <CardDescription>Ixtiyoriy qisqartma bilan qayta ishlatiladigan shablon yarating.</CardDescription>
               </div>
-              <Button variant="outline" size="sm" onClick={() => setDraft(defaultDraft)}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setDraft(defaultDraft)
+                  setError(null)
+                }}
+              >
                 Tozalash
               </Button>
               </div>
@@ -200,12 +222,18 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
             <CardContent className="space-y-4">
               <div className="space-y-1">
                 <Label htmlFor="saved-reply-name">Nomi</Label>
-                <Input id="saved-reply-name" value={draft.name} onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))} />
+                <Input
+                  id="saved-reply-name"
+                  maxLength={INBOX_TEMPLATE_LIMITS.name}
+                  value={draft.name}
+                  onChange={(e) => setDraft((p) => ({ ...p, name: e.target.value }))}
+                />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="saved-reply-shortcut">Qisqartma (ixtiyoriy)</Label>
                 <Input
                   id="saved-reply-shortcut"
+                  maxLength={INBOX_TEMPLATE_LIMITS.shortcut}
                   value={draft.shortcut}
                   onChange={(e) => setDraft((p) => ({ ...p, shortcut: e.target.value }))}
                   placeholder="/salom"
@@ -215,6 +243,7 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                 <Label htmlFor="saved-reply-body">Matn</Label>
                 <Textarea
                   id="saved-reply-body"
+                  maxLength={INBOX_TEMPLATE_LIMITS.body}
                   rows={5}
                   value={draft.body}
                   onChange={(e) => setDraft((p) => ({ ...p, body: e.target.value }))}
@@ -261,9 +290,11 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                   ) : (
                     templates.map((tpl) => (
                       <TableRow key={tpl.id}>
-                        <TableCell className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
+                        <TableCell className="min-w-32 whitespace-normal wrap-anywhere text-sm font-medium text-neutral-950 dark:text-neutral-50">
                           {editingId === tpl.id ? (
                             <Input
+                              aria-label="Nomi"
+                              maxLength={INBOX_TEMPLATE_LIMITS.name}
                               value={edits[tpl.id]?.name || ""}
                               onChange={(e) =>
                                 setEdits((prev) => ({ ...prev, [tpl.id]: { ...(prev[tpl.id] || defaultDraft), name: e.target.value } }))
@@ -273,9 +304,11 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                             tpl.name
                           )}
                         </TableCell>
-                        <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
+                        <TableCell className="min-w-24 whitespace-normal wrap-anywhere text-sm text-neutral-500 dark:text-neutral-400">
                           {editingId === tpl.id ? (
                             <Input
+                              aria-label="Qisqartma"
+                              maxLength={INBOX_TEMPLATE_LIMITS.shortcut}
                               value={edits[tpl.id]?.shortcut || ""}
                               onChange={(e) =>
                                 setEdits((prev) => ({ ...prev, [tpl.id]: { ...(prev[tpl.id] || defaultDraft), shortcut: e.target.value } }))
@@ -322,7 +355,7 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                                     // Oldin bekor qilingan qoralama emas, saqlangan matn ochiladi
                                     setEdits((prev) => ({
                                       ...prev,
-                                      [tpl.id]: { name: tpl.name, body: tpl.body, shortcut: tpl.shortcut || "" },
+                                      [tpl.id]: toDraft(tpl),
                                     }))
                                     setEditingId(tpl.id)
                                   }}
@@ -361,6 +394,8 @@ const SavedRepliesSettings = ({ canCreate = true, canEdit = true, canDelete = tr
                 </CardHeader>
                 <CardContent>
                 <Textarea
+                  aria-label="Matn"
+                  maxLength={INBOX_TEMPLATE_LIMITS.body}
                   rows={6}
                   value={edits[editingId]?.body || ""}
                   onChange={(e) =>

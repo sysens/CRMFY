@@ -27,4 +27,4 @@ export type {
 export type { UniversityTableRow, ApplicationTableRow, UniversityPdfPreviewTarget } from './table-types'
 export type { UniversityFilters, TuitionRange } from './university-filter-utils'
 export type { UniversityDirectoryMode, UniversityDirectoryRow } from './university-directory-utils'
-export { DEGREE_OPTIONS, CURRENCY_OPTIONS } from './constants'
+export { DEGREE_OPTIONS } from './constants'

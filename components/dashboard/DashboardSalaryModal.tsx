@@ -2,6 +2,7 @@
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ArrowDown, ArrowUp, Loader2 } from 'lucide-react'
+import { formatUzs } from '@/lib/currency'
 import { formatUzDate } from '@/lib/shared/uz-date'
 
 export interface SalaryAdjustmentPayload {
@@ -38,7 +39,7 @@ interface DashboardSalaryModalProps {
 function formatCurrency(cents: number, currency: string): string {
   const value = cents / 100
   if (currency === 'UZS') {
-    return `${value.toLocaleString('uz-UZ', { maximumFractionDigits: 0 })} so'm`
+    return formatUzs(value, { maximumFractionDigits: 0 })
   }
   return new Intl.NumberFormat('en-US', {
     style: 'currency',

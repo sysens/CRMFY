@@ -236,8 +236,8 @@ Barcha xatolar quyidagi formatda qaytariladi. \`code\` va \`issues\` har doim ha
         type: 'object',
         required: ['type', 'dueAt'],
         properties: {
-          title: { type: 'string', minLength: 1 },
-          description: { type: 'string' },
+          title: { type: 'string', minLength: 3, maxLength: 200 },
+          description: { type: 'string', maxLength: 1000 },
           type: { type: 'string', enum: ['call', 'meet', 'message', 'email'] },
           dueAt: { type: 'string', format: 'date-time' },
           reminderAt: { type: 'string', format: 'date-time', nullable: true },

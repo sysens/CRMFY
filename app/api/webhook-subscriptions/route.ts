@@ -13,6 +13,7 @@ import {
   isSupportedWebhookEventPattern,
   validateWebhookTargetUrl,
   webhookLastFailureKey,
+  webhookRetryingFailureKey,
   type WebhookLastFailure,
 } from "@/lib/server/webhooks"
 
@@ -70,7 +71,9 @@ export async function GET(req: NextRequest) {
       events: toEventList(s.eventsJson),
       enabled: s.enabled,
       createdAt: s.createdAt,
-      lastFailure: await getCached<WebhookLastFailure>(webhookLastFailureKey(s.id)),
+      lastFailure:
+        (await getCached<WebhookLastFailure>(webhookRetryingFailureKey(s.id))) ??
+        (await getCached<WebhookLastFailure>(webhookLastFailureKey(s.id))),
     }))
   )
 

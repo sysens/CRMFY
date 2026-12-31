@@ -96,6 +96,8 @@ interface LeadStageValidationOptions {
 interface ExistingLeadDetails {
   id: string
   status: string
+  firstName: string | null
+  lastName: string | null
   phone: string | null
   contactId: string | null
   ownerId: string | null
@@ -184,7 +186,7 @@ async function bumpDashboardCacheSafe(workspaceId: string) {
   }
 }
 
-async function broadcastLeadUpdated(
+export async function broadcastLeadUpdated(
   workspaceId: string,
   payload: {
     leadId: string
@@ -463,9 +465,13 @@ export class LeadManagementService {
     const sanitizedFirstName = input.firstName !== undefined ? cleanOptionalText(input.firstName) : undefined
     const sanitizedLastName = input.lastName !== undefined ? cleanOptionalText(input.lastName) : undefined
     const sanitizedName = input.name !== undefined ? sanitizePlainText(input.name, 255) : undefined
+    // Faqat bittasi yuborilsa, ikkinchisi saqlangan qiymatidan olinadi (null — ikkalasi ham bo'sh)
     const derivedName =
       input.firstName !== undefined || input.lastName !== undefined
-        ? ([sanitizedFirstName, sanitizedLastName].filter(Boolean).join(" ").trim() || null)
+        ? ([
+            sanitizedFirstName === undefined ? existingLead.firstName : sanitizedFirstName,
+            sanitizedLastName === undefined ? existingLead.lastName : sanitizedLastName,
+          ].filter(Boolean).join(" ").trim() || null)
         : undefined
     // O'zgarmagan telefon tekshirilmaydi: eski noto'g'ri raqam qolgan maydonlarni tahrirlashga xalaqit bermasin
     const sanitizedPhone =
@@ -557,7 +563,7 @@ export class LeadManagementService {
       title: sanitizedTitle,
       firstName: sanitizedFirstName,
       lastName: sanitizedLastName,
-      name: derivedName ?? sanitizedName,
+      name: derivedName === null ? sanitizedName || null : derivedName ?? sanitizedName,
       phone: sanitizedPhone,
       email: sanitizedEmail,
       boardOrder: input.boardOrder,

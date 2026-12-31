@@ -9,7 +9,6 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react'
 import {
-  BarChart3,
   BriefcaseBusiness,
   CheckCircle2,
   Edit3,
@@ -67,7 +66,7 @@ export function DealDetailModal({
   const isDeletePendingRef = useRef(false)
 
   // Fetch deal data
-  const { deal, stages, customFields, customFieldsFailed, loading, error, fetchDeal } = useDealData({ dealId })
+  const { deal, stages, customFields, customFieldsFailed, loading, error, canRetry, fetchDeal } = useDealData({ dealId })
 
   // Deal edit logic
   const {
@@ -172,7 +171,12 @@ export function DealDetailModal({
 
   // Loading skeleton
   if (loading && !deal) {
-    return <DealDetailSkeleton onClose={onClose} />
+    // Uchala holatda ham bitta Dialog qoladi: u oynani ochgan kartani eslab, yopilganda fokusni qaytaradi
+    return (
+      <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+        <DealDetailSkeleton />
+      </Dialog>
+    )
   }
 
   // Yuklab bo'lmadi: sababi va qayta urinish ko'rsatiladi
@@ -188,9 +192,11 @@ export function DealDetailModal({
             <Button type="button" variant="outline" onClick={onClose}>
               {LABEL_CLOSE}
             </Button>
-            <Button type="button" onClick={() => void fetchDeal()}>
-              Qayta urinish
-            </Button>
+            {canRetry ? (
+              <Button type="button" onClick={() => void fetchDeal()}>
+                Qayta urinish
+              </Button>
+            ) : null}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -229,29 +235,6 @@ export function DealDetailModal({
         </DialogDescription>
         <RecordProfileModalShell<DealDetailTab>
           activeTab={activeTab}
-          actions={[
-            {
-              icon: <BarChart3 aria-hidden="true" />,
-              label: 'Statistika',
-              onClick: () => setActiveTab('timeline'),
-            },
-            {
-              icon: <ListTodo aria-hidden="true" />,
-              label: 'Vazifalar',
-              onClick: () => setActiveTab('tasks'),
-            },
-            ...(canEditDeal
-              ? [
-                  {
-                    disabled: saving,
-                    icon: isEditing ? <Save aria-hidden="true" /> : <Edit3 aria-hidden="true" />,
-                    label: isEditing ? 'Saqlash' : 'Tahrirlash',
-                    onClick: isEditing ? () => void handleSave() : () => setIsEditing(true),
-                    tone: isEditing ? ('primary' as const) : ('secondary' as const),
-                  },
-                ]
-              : []),
-          ]}
           avatarFallback={getInitials(contactName, 'D')}
           avatarImageUrl={deal.contact?.avatarUrl || null}
           chips={[statusLabel]}
@@ -280,7 +263,6 @@ export function DealDetailModal({
             { value: 'tasks', label: 'Vazifalar', icon: <ListTodo aria-hidden="true" /> },
           ]}
           title={deal.title}
-          verified={deal.stage?.stageType === 'won'}
           footer={
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
@@ -385,7 +367,7 @@ export function DealDetailModal({
               id="tab-panel-notes"
               aria-labelledby="tab-notes"
             >
-              <Notes entityType={ENTITY_TYPE_DEAL} entityId={deal.id} canAdd={canEditDeal} />
+              <Notes entityType={ENTITY_TYPE_DEAL} entityId={deal.id} canAdd={canEditDeal} onAdded={onUpdated} />
             </div>
           )}
 

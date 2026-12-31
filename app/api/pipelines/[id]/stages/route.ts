@@ -10,7 +10,7 @@ import { validateCsrfToken } from "@/lib/server/csrf"
 import { pipelineService, stageService } from "@/lib/server/services"
 import { ensurePipelineScope } from "@/lib/server/pipeline-scope"
 import { ensureLeadPipelineStages } from "@/lib/server/lead-stages"
-import { APPLICATION_STAGES_LOCKED_MESSAGE } from "@/lib/server/services/stage/stage.service"
+import { APPLICATION_STAGES_LOCKED_MESSAGE, StageNameTakenError } from "@/lib/server/services/stage/stage.service"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -86,6 +86,15 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   }
   if (pipeline.entityType === "leads") {
     await ensureLeadPipelineStages(auth.workspace.id, pipeline.id, auth.user.id)
+  }
+
+  try {
+    await stageService.assertNameIsFree(auth.workspace.id, pipeline.id, parsed.data.name)
+  } catch (error) {
+    if (error instanceof StageNameTakenError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: 409 })
+    }
+    throw error
   }
 
   const nextOrder =

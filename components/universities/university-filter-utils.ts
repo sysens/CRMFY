@@ -1,6 +1,6 @@
 import { DEFAULT_CURRENCY_CODE, normalizeCurrencyForStorage } from "@/lib/currency"
 
-import { splitProgramLanguages } from "./program-group-utils"
+import { programLanguageLabel, splitProgramLanguages } from "./program-group-utils"
 import type { Program, University } from "./types"
 import type { UniversityTableRow } from "./table-types"
 
@@ -251,7 +251,10 @@ export function buildUniversityFilterOptions(
     universities: universities.map((university) => ({ value: university.id, label: university.name })),
     faculties: buildOptions(facultyNames),
     degrees: buildOptions(programs.map((program) => program.degree)),
-    languages: buildOptions(programs.flatMap((program) => splitProgramLanguages(program.language))),
+    languages: buildOptions(
+      programs.flatMap((program) => splitProgramLanguages(program.language)),
+      programLanguageLabel
+    ),
     durations: buildOptions(programs.map((program) => String(program.durationYears)), formatDurationLabel),
     matchedProgramCount,
   }

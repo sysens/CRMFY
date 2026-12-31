@@ -109,6 +109,19 @@ export interface WorkflowExecutionRecord {
   startedAt: Date
   completedAt: Date | null
   error: string | null
+  /** Faqat ro'yxatda: qaysi bitim yoki lid ustida ishlagani va so'rovlariga kim nima deb javob bergani */
+  entityTitle?: string | null
+  answers?: WorkflowExecutionAnswer[]
+}
+
+export interface WorkflowExecutionAnswer {
+  id: string
+  title: string | null
+  /** Tasdiqlashda "approved" yoki "rejected", formada null */
+  decision: string | null
+  text: string | null
+  userName: string | null
+  answeredAt: Date | null
 }
 
 export interface WorkflowExecutionDetails extends WorkflowExecutionRecord {

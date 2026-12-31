@@ -10,7 +10,7 @@ import { decryptSecret, encryptSecret } from "./crypto"
 import { uploadRemoteMediaToR2 } from "./media-storage"
 import { startConversationSla, stopConversationSla } from "./inbox/conversation-sla"
 import { resetConversationUnreadCountByConversationId } from "./inbox/read-state"
-import { restoreContactOnInbound } from "./services/contact/contact.repository"
+import { findLinkedContactId, restoreContactOnInbound } from "./services/contact/contact.repository"
 import { ensureLeadForConversation } from "./services/inbox-lead-bridge"
 import { readZernioCredentials } from "./zernio-inbox-config"
 
@@ -500,7 +500,11 @@ export async function processTikTokWebhook(
       },
     })
 
-    let contactId = existingIdentity?.contactId
+    const linkedContactId = await findLinkedContactId(
+      { workspaceId, channelAccountId, externalChatId: conversationExternalId },
+      tx
+    )
+    let contactId = linkedContactId ?? existingIdentity?.contactId
     if (!contactId) {
       const leadSource = await ensureLeadSource(workspaceId, "tiktok", "TikTok")
       const contact = await tx.contact.create({
@@ -521,7 +525,11 @@ export async function processTikTokWebhook(
           firstName: profileName,
         },
       })
-    } else if (profileName && isGenericTikTokContactName(existingIdentity?.contact?.name)) {
+    } else if (
+      profileName &&
+      contactId === existingIdentity?.contactId &&
+      isGenericTikTokContactName(existingIdentity.contact?.name)
+    ) {
       await tx.contact.update({
         where: { id: contactId },
         data: { name: profileName },

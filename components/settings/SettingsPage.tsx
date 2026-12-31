@@ -3,9 +3,9 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import {
+  Bot,
   Building2,
   GitFork,
-  Bell,
   MapPin,
   Layers,
   Users,
@@ -60,6 +60,8 @@ import {
   isOperatorRoleName,
   isSellerRoleName,
 } from '@/lib/shared/business-rules'
+import { useConfirmDialog } from '@/components/ui/confirm-dialog'
+import { hasUnsavedChanges } from './unsaved-changes'
 
 type BootstrapWorkspaceResponse = {
   workspace?: {
@@ -69,6 +71,11 @@ type BootstrapWorkspaceResponse = {
 }
 
 type BootstrapMeResponse = {
+  user?: {
+    name?: string | null
+    email?: string | null
+    isAdmin?: boolean
+  }
   membership?: {
     displayRole?: string | null
     customRoleName?: string | null
@@ -92,7 +99,17 @@ async function fetchBootstrapJson<T>(url: string): Promise<T> {
   return body
 }
 
-function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
+function IntegrationSettingsContent({
+  workspaceId,
+  isAdmin,
+  isPlatformAdmin,
+  adminName,
+}: {
+  workspaceId?: string
+  isAdmin: boolean
+  isPlatformAdmin: boolean
+  adminName: string
+}) {
   return (
     <div className="space-y-8">
       <section>
@@ -106,10 +123,15 @@ function IntegrationSettingsContent({ workspaceId }: { workspaceId?: string }) {
           <InstagramSettings />
           <FacebookSettings />
           <TikTokSettings />
-          <HttpsmsSettings />
-          <EmailSmtpSettings />
-          <SipTelephonySettings />
-          <UtelSettings />
+          {isAdmin || isPlatformAdmin ? <HttpsmsSettings adminName={adminName} /> : null}
+          {/* Bu kanallarni server faqat ish maydoni administratoriga ochadi */}
+          {isAdmin ? (
+            <>
+              <EmailSmtpSettings adminName={adminName} />
+              <SipTelephonySettings adminName={adminName} />
+              <UtelSettings />
+            </>
+          ) : null}
         </div>
       </section>
     </div>
@@ -168,16 +190,34 @@ const SettingsPage = () => {
   const router = useRouter()
   const pathname = usePathname() ?? '/settings'
   const searchParams = useSearchParams()
-  const [activeTab, setActiveTab] = useState<TabType>('workspace')
+  const { confirmAsync } = useConfirmDialog()
   const [structureMode, setStructureMode] = useState<WorkspaceStructureMode>('FLAT')
   const [userRole, setUserRole] = useState<string | null>(null)
   const [systemRole, setSystemRole] = useState<string | null>(null)
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
+  const [adminName, setAdminName] = useState('')
   const [workspaceId, setWorkspaceId] = useState<string | undefined>(undefined)
   const [permissions, setPermissions] = useState<PermissionMatrix>({})
   const [loading, setLoading] = useState(true)
   const [bootstrapError, setBootstrapError] = useState<string | null>(null)
   const [permissionsError, setPermissionsError] = useState<string | null>(null)
   const { isEnabled: isWorkspaceModuleEnabled, isLoading: workspaceSettingsLoading } = useWorkspaceSettings()
+
+  const openTab = async (tab: string) => {
+    if (hasUnsavedChanges()) {
+      const confirmed = await confirmAsync({
+        title: "Saqlanmagan o'zgarishlar",
+        message: "Kiritilgan ma'lumotlar saqlanmagan. Boshqa bo'limga o'tsangiz, ular yo'qoladi.",
+        confirmLabel: "O'tish",
+        cancelLabel: 'Qolish',
+        variant: 'destructive',
+      })
+      if (!confirmed) return
+    }
+    const params = new URLSearchParams(searchParams?.toString() ?? '')
+    params.set('tab', tab)
+    router.push(`${pathname}?${params.toString()}`, { scroll: false })
+  }
 
   const loadBootstrap = useCallback(async () => {
     setLoading(true)
@@ -217,6 +257,8 @@ const SettingsPage = () => {
         (nextSystemRole === 'admin' ? 'admin' : null)
     )
     setSystemRole(nextSystemRole)
+    setIsPlatformAdmin(Boolean(meData.user?.isAdmin))
+    setAdminName((meData.user?.name || meData.user?.email || '').trim())
     setWorkspaceId(meData.membership?.workspaceId || undefined)
 
     if (permissionsResult.status === 'fulfilled') {
@@ -241,8 +283,8 @@ const SettingsPage = () => {
     }
   }, [loadBootstrap])
 
-  const requestedTab = resolveTab(searchParams?.get('tab'))
-  const selectedTab = requestedTab ?? activeTab
+  // Bo'lim faqat manzildan olinadi: brauzerning orqaga/oldinga tugmalari shu bilan ishlaydi
+  const selectedTab = resolveTab(searchParams?.get('tab')) ?? 'workspace'
 
   const isAdmin = systemRole === 'admin'
   const can = useCallback(
@@ -268,7 +310,7 @@ const SettingsPage = () => {
     { id: 'workspace', label: 'Ish maydoni', icon: Building2, visible: canOpenWorkspaceTab },
     { id: 'modules', label: 'Modullar va lokalizatsiya', icon: Puzzle, visible: canOpenSettingsAdminTabs },
     { id: 'pipelines', label: 'Voronkalar', icon: GitFork, visible: can('pipelines', 'view') },
-    { id: 'reminders', label: 'Eslatmalar', icon: Bell, visible: can('automations', 'view') },
+    { id: 'reminders', label: 'Avtomatizatsiya', icon: Bot, visible: can('automations', 'view') },
     ...(shouldShowBranchTab ? [
       { id: 'branches', label: 'Filiallar', icon: MapPin, visible: canOpenSettingsAdminTabs },
     ] : []),
@@ -279,7 +321,7 @@ const SettingsPage = () => {
     { id: 'roles', label: 'Rollar', icon: Shield, visible: canOpenSettingsAdminTabs },
     { id: 'ozpermit', label: 'Ozpermit', icon: KeyRound, visible: canOpenOzpermitTab },
     { id: 'integrations', label: 'Messengerlar', icon: MessageSquare, visible: canOpenIntegrationsTab },
-    { id: 'workflows', label: 'Workflow', icon: Zap, visible: can('workflows', 'view') },
+    { id: 'workflows', label: 'Jarayonlar', icon: Zap, visible: can('workflows', 'view') },
     { id: 'reports', label: 'Hisobotlar', icon: BarChart3, visible: can('reports', 'view') },
     { id: 'others', label: 'Boshqalar', icon: SettingsIcon, visible: canOpenSettingsAdminTabs },
   ] as const, [can, canOpenIntegrationsTab, canOpenOzpermitTab, canOpenSettingsAdminTabs, canOpenWorkspaceTab, shouldShowBranchTab, shouldShowDepartmentTab])
@@ -378,13 +420,13 @@ const SettingsPage = () => {
       case 'integrations':
         return (
           <Suspense fallback={<div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">{Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-44 w-full rounded-xl" />)}</div>}>
-            <IntegrationSettingsContent workspaceId={workspaceId} />
+            <IntegrationSettingsContent workspaceId={workspaceId} isAdmin={isAdmin} isPlatformAdmin={isPlatformAdmin} adminName={adminName} />
           </Suspense>
         )
         case 'roles':
           return <RolesSettings canEdit={can('settings', 'edit')} />
         case 'ozpermit':
-          return <CustomerPortalAccessSettings />
+          return <CustomerPortalAccessSettings canEdit={can('settings', 'edit')} />
         case 'workflows':
           return (
             <WorkflowBuilder
@@ -414,7 +456,7 @@ const SettingsPage = () => {
                 <CardHeader>
                   <CardTitle className="text-base">Webhook obunalari</CardTitle>
                   <CardDescription>
-                    Bu bo&apos;limni boshqarish uchun `settings:edit` huquqi kerak.
+                    Bu bo&apos;limni boshqarish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
                   </CardDescription>
                 </CardHeader>
               </Card>
@@ -471,13 +513,10 @@ const SettingsPage = () => {
               return (
                 <button
                   key={tab.id}
+                  type="button"
+                  aria-current={isActive ? 'page' : undefined}
                   onClick={() => {
-                    const nextTab = tab.id as TabType
-                    setActiveTab(nextTab)
-                    const params = new URLSearchParams(searchParams?.toString() ?? '')
-                    params.set('tab', nextTab)
-                    const query = params.toString()
-                    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false })
+                    if (!isActive) void openTab(tab.id)
                   }}
                   className={cn(
                     "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-all",

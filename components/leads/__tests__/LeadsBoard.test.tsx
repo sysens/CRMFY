@@ -62,9 +62,9 @@ vi.mock('@/components/ui/split-action-button', () => ({
 vi.mock('../LeadDetailModal', async () => {
   const { useState } = await import('react')
   return {
-    LeadDetailModal: ({ leadId, onClose }: { leadId: string; onClose: () => void }) => {
+    LeadDetailModal: ({ leadId, onClose, changeCount }: { leadId: string; onClose: () => void; changeCount: number }) => {
       const [mountedFor] = useState(leadId)
-      return <p onClick={onClose}>Ochiq lid: {mountedFor}</p>
+      return <p onClick={onClose} data-changes={changeCount}>Ochiq lid: {mountedFor}</p>
     },
   }
 })
@@ -268,6 +268,34 @@ describe('LeadsBoard', () => {
     expect(card?.style.touchAction).toBe('manipulation')
   })
 
+  it('tells the open lead window only about changes of that lead', () => {
+    fireEvent.click(screen.getByText('Birinchi'))
+    const change = (leadId: string) => {
+      const onLeadUpdate = vi.mocked(usePusher).mock.lastCall?.[0].onLeadUpdate
+      act(() => onLeadUpdate?.({ leadId }))
+      return screen.getByText('Ochiq lid: l1').dataset.changes
+    }
+    expect([change('l2'), change('l1')]).toEqual(['0', '1'])
+  })
+
+  it('offers to retry when the board cannot be loaded, and loads it on request', async () => {
+    cleanup()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const board = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 500 }))
+    render(
+      <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+        <LeadsBoard />
+      </SWRConfig>
+    )
+    const retry = await screen.findByText('Qayta urinish')
+
+    vi.mocked(fetch).mockImplementation(board)
+    fireEvent.click(retry)
+    expect(await screen.findByText('Ikkinchi')).toBeTruthy()
+    expect(screen.queryByText('Qayta urinish')).toBeNull()
+  })
+
   it('opens a lead with Enter and starts a new dialog for another lead', () => {
     const open = (title: string) =>
       fireEvent.keyDown(screen.getByText(title).closest<HTMLElement>('[aria-roledescription="sortable"]')!, { key: 'Enter', code: 'Enter' })
@@ -356,6 +384,7 @@ describe('LeadsBoard', () => {
       for (const title of ['Birinchi', 'Ikkinchi', 'Олим Каримов']) expect(csv).toContain(title)
       // Lidning o'zida ism va telefon bo'lmasa, mijozniki yoziladi
       for (const value of ['Vali Aliyev', '998901112233']) expect(csv).toContain(value)
+      expect(csv).toMatch(/"2026-01-01 \d\d:00"|"2025-12-31 \d\d:00"/)
     })
 
     it('writes no file when a page cannot be loaded', async () => {

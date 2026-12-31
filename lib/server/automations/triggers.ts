@@ -42,6 +42,7 @@ import type {
 import type { ActionType, TriggerType } from "@/lib/types/automation"
 import type { JsonValue } from "@/lib/shared/json"
 import type { AutomationRuleRecord } from "./types"
+import { RULE_RUN_ORDER } from "./types"
 import { emitEvent, LEAD_STATUS_CHANGED_EVENT, recordTimelineEvent } from "../events"
 import type { z } from "zod"
 import { logger } from "../logger"
@@ -475,8 +476,7 @@ async function runStageEntryAutomations(ctx: StageEntryContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "stage_entry" },
     include: { actions: { orderBy: { order: "asc" } } },
-    // Avval qo'shilgan robot avval ishlaydi: keyingisi uning {{var.*}} natijasini ishlatishi mumkin.
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -504,6 +504,7 @@ async function runLeadCreatedAutomations(ctx: LeadCreatedContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "lead_created" },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -566,6 +567,7 @@ async function runItemFieldChangedAutomations(ctx: DealEventContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "item_field_changed" },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -598,6 +600,7 @@ async function runResponsiblePersonChangedAutomations(ctx: DealEventContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "responsible_person_changed" },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -633,6 +636,7 @@ async function runDealEventAutomations(input: {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   const ctx: DealEventContext = {
@@ -746,6 +750,7 @@ async function runMessageReceivedAutomations(ctx: MessageReceivedContext) {
       triggerType: { in: ["message_received", "first_message_received", "customer_message_keyword"] },
     },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   const messageText = await resolveMessageText(ctx)
@@ -820,6 +825,7 @@ async function runChatAcceptedAutomations(input: MessageReceivedContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: "chat_accepted" },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -896,6 +902,7 @@ async function runEmailConversationAutomations(input: {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -938,6 +945,7 @@ async function runCallAutomations(ctx: MessageReceivedContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -1024,6 +1032,7 @@ async function runTaskStatusChangedAutomations(ctx: TaskStatusChangedContext) {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: ctx.workspaceId, enabled: true, triggerType: "task_status_changed" },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   for (const rule of rules) {
@@ -1095,6 +1104,7 @@ async function runDocumentAutomations(input: {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   const ctx: DealEventContext = {
@@ -1181,6 +1191,7 @@ async function runPaymentAutomations(input: {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   const ctx: DealEventContext = {
@@ -1244,6 +1255,7 @@ async function runDeliveryAutomations(input: {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   const ctx: DealEventContext = {
@@ -1291,6 +1303,7 @@ async function runOtherSignalAutomations(input: {
   const rules = await prisma.automationRule.findMany({
     where: { workspaceId: input.workspaceId, enabled: true, triggerType: input.triggerType },
     include: { actions: { orderBy: { order: "asc" } } },
+    orderBy: RULE_RUN_ORDER,
   })
 
   const ctx: DealEventContext = {

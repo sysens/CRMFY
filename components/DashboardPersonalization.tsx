@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   DndContext, 
   closestCenter,
@@ -28,6 +28,7 @@ import {
   DialogTrigger,
   DialogFooter,
 } from "@/components/ui/dialog";
+import { buildWidgetDragAccessibility } from './dashboard/widget-drag-accessibility';
 
 export interface DashboardWidgetConfig {
   id: string;
@@ -91,6 +92,7 @@ export function DashboardPersonalization({ config, onSave }: Props) {
       coordinateGetter: sortableKeyboardCoordinates,
     })
   );
+  const dragAccessibility = useMemo(() => buildWidgetDragAccessibility(items), [items]);
 
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -133,13 +135,14 @@ export function DashboardPersonalization({ config, onSave }: Props) {
       </DialogTrigger>
       <DialogContent className="max-w-md max-h-[80vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle className="font-black text-xl tracking-tight">Dashboardni moslashtirish</DialogTitle>
+          <DialogTitle className="font-black text-xl tracking-tight">Ish stolini moslashtirish</DialogTitle>
         </DialogHeader>
         
         <div className="flex-1 overflow-y-auto pr-2 py-4">
           <DndContext 
             sensors={sensors}
             collisionDetection={closestCenter}
+            accessibility={dragAccessibility}
             onDragEnd={handleDragEnd}
           >
             <SortableContext 

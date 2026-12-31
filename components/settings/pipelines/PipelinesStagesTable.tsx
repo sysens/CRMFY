@@ -21,9 +21,13 @@ import { StageTypeBadge } from './StageTypeBadge'
 import { DEFAULT_STAGE_COLOR } from './types'
 import type { Stage } from './types'
 
+const ROWS_PER_PAGE_OPTIONS = [10, 20, 50]
+
 interface PipelinesStagesTableProps {
   stages: Stage[]
   totalCount: number
+  /** Voronkada bosqich bor: ro'yxat bo'sh bo'lsa, sababi qidiruv yoki filtr */
+  pipelineHasStages: boolean
   /** Berilmasa — bosqichlarni tahrirlashga ruxsat yo'q */
   onEditStage?: (stage: Stage) => void
   /** Berilmasa — bu voronka bosqichlarini o'chirib bo'lmaydi */
@@ -39,6 +43,7 @@ interface PipelinesStagesTableProps {
 export function PipelinesStagesTable({
   stages,
   totalCount,
+  pipelineHasStages,
   onEditStage,
   onDeleteStage,
   deletingStageId,
@@ -49,7 +54,8 @@ export function PipelinesStagesTable({
   onPageChange,
 }: PipelinesStagesTableProps) {
   const hasStages = stages.length > 0
-  const showPagination = hasStages && totalCount > rowsPerPage
+  // Eng kichik sahifa hajmi bilan solishtiriladi: 50 tanlangach ham uni qaytarib kichraytirish mumkin
+  const showPagination = totalCount > ROWS_PER_PAGE_OPTIONS[0]
 
   return (
     <div className="space-y-4">
@@ -68,7 +74,9 @@ export function PipelinesStagesTable({
             {!hasStages ? (
               <TableRow>
                 <TableCell colSpan={5} className="text-center text-neutral-500 dark:text-neutral-400 text-sm py-8">
-                  Bosqichlar yo'q. &quot;Yangi bosqich&quot; orqali qo'shing.
+                  {pipelineHasStages
+                    ? "Qidiruv yoki filtr bo'yicha bosqich topilmadi."
+                    : "Bosqichlar yo'q. \"Yangi bosqich\" orqali qo'shing."}
                 </TableCell>
               </TableRow>
             ) : (
@@ -147,9 +155,11 @@ export function PipelinesStagesTable({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="10">10</SelectItem>
-                  <SelectItem value="20">20</SelectItem>
-                  <SelectItem value="50">50</SelectItem>
+                  {ROWS_PER_PAGE_OPTIONS.map((count) => (
+                    <SelectItem key={count} value={String(count)}>
+                      {count}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -157,13 +167,14 @@ export function PipelinesStagesTable({
               {stagePage + 1} / {totalPages}
             </span>
             <div className="flex items-center gap-1">
-              <Button variant="outline" size="icon" className="h-8 w-8" onClick={() => onPageChange(0)} disabled={stagePage === 0}>
+              <Button variant="outline" size="icon" className="h-8 w-8" aria-label="Birinchi sahifa" onClick={() => onPageChange(0)} disabled={stagePage === 0}>
                 <ChevronsLeft className="h-4 w-4" />
               </Button>
               <Button
                 variant="outline"
                 size="icon"
                 className="h-8 w-8"
+                aria-label="Oldingi sahifa"
                 onClick={() => onPageChange(Math.max(0, stagePage - 1))}
                 disabled={stagePage === 0}
               >
@@ -173,6 +184,7 @@ export function PipelinesStagesTable({
                 variant="outline"
                 size="icon"
                 className="h-8 w-8"
+                aria-label="Keyingi sahifa"
                 onClick={() => onPageChange(Math.min(totalPages - 1, stagePage + 1))}
                 disabled={stagePage >= totalPages - 1}
               >
@@ -182,6 +194,7 @@ export function PipelinesStagesTable({
                 variant="outline"
                 size="icon"
                 className="h-8 w-8"
+                aria-label="Oxirgi sahifa"
                 onClick={() => onPageChange(totalPages - 1)}
                 disabled={stagePage >= totalPages - 1}
               >

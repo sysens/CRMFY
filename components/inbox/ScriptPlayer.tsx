@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { cn } from '@/lib/utils'
+import { findScriptStart } from '@/lib/shared/sales-script'
 
 interface ScriptOption {
   label: string
@@ -47,13 +48,6 @@ const TYPE_LABELS: Record<string, string> = {
   close: 'Yopish',
 }
 
-/** Oldingisi o'chirilgan qadam ham boshlanish hisoblanadi: eski skriptlar bo'sh ochilmasin */
-function findFirstNodeId(nodes: ScriptNode[]): string | null {
-  const ids = new Set(nodes.map(n => n.id))
-  const roots = nodes.filter(n => !n.parentId || !ids.has(n.parentId)).sort((a, b) => a.order - b.order)
-  return roots[0]?.id ?? null
-}
-
 export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
   const [scripts, setScripts] = useState<SalesScript[]>([])
   const [activeScript, setActiveScript] = useState<SalesScript | null>(null)
@@ -80,7 +74,7 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
 
   const startScript = useCallback((script: SalesScript) => {
     setActiveScript(script)
-    setCurrentNodeId(findFirstNodeId(script.nodes))
+    setCurrentNodeId(findScriptStart(script.nodes)?.id ?? null)
     setHistory([])
   }, [])
 
@@ -99,7 +93,7 @@ export function ScriptPlayer({ onClose }: ScriptPlayerProps) {
 
   const reset = useCallback(() => {
     if (!activeScript) return
-    setCurrentNodeId(findFirstNodeId(activeScript.nodes))
+    setCurrentNodeId(findScriptStart(activeScript.nodes)?.id ?? null)
     setHistory([])
   }, [activeScript])
 

@@ -4,7 +4,6 @@ import { useState } from 'react'
 import useSWR from 'swr'
 import { RefreshCcw } from 'lucide-react'
 
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -76,7 +75,7 @@ export function SalesFunnel({ period = '30d' }: { period?: keyof typeof PERIOD_L
     const isForbidden = error?.status === 401 || error?.status === 403
     return (
       <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-6">
-        <h3 className="text-sm font-semibold">Sotuv voronkasi</h3>
+        <h2 className="text-sm font-semibold">Sotuv voronkasi</h2>
         <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
           {isForbidden
             ? "Sotuv voronkasini ko'rish huquqi yo'q."
@@ -96,7 +95,7 @@ export function SalesFunnel({ period = '30d' }: { period?: keyof typeof PERIOD_L
   const header = (
     <div className="flex items-center justify-between mb-4">
       <div>
-        <h3 className="text-sm font-semibold">Sotuv voronkasi</h3>
+        <h2 className="text-sm font-semibold">Sotuv voronkasi</h2>
         <p className="mt-0.5 text-[11px] text-neutral-500 dark:text-neutral-400">{PERIOD_LABELS[period]}</p>
       </div>
       {data.pipelines.some(p => p.id !== data.pipeline?.id) && (
@@ -136,48 +135,26 @@ export function SalesFunnel({ period = '30d' }: { period?: keyof typeof PERIOD_L
     <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-5">
       {header}
 
-      <div className="space-y-2">
-        {data.funnel.map((stage, i) => {
-          const widthPct = Math.max((stage.count / maxCount) * 100, 8)
-          return (
-            <div key={stage.stageId} className="group">
-              <div className="flex items-center gap-3">
-                <div className="w-24 shrink-0 text-right">
-                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">{stage.stageName}</span>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div
-                    className={cn(
-                      // Eng kichik kenglik: aks holda son va foiz ustma-ust tushadi
-                      "relative h-9 min-w-18 rounded-md transition-all duration-300 group-hover:opacity-90",
-                      i === 0 && "rounded-t-lg",
-                      i === data.funnel.length - 1 && "rounded-b-lg"
-                    )}
-                    style={{ width: `${widthPct}%` }}
-                  >
-                    {/* Shaffoflik faqat fonga: yozuvga ham ta'sir qilsa, oxirgi bosqichlar o'qilmaydi */}
-                    <div
-                      className="absolute inset-0 rounded-[inherit]"
-                      style={{
-                        backgroundColor: stage.color || '#6366f1',
-                        opacity: 0.15 + (0.85 * (data.funnel.length - i) / data.funnel.length),
-                      }}
-                    />
-                    <div className="absolute inset-0 flex items-center justify-between gap-2 px-3 text-neutral-950 dark:text-neutral-50">
-                      <span className="text-xs font-bold">{stage.count}</span>
-                      <span className="text-[10px]">{stage.percentage}%</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="w-20 shrink-0 text-right">
-                  <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
-                    {formatAnalyticsMoney(stage.value, currency, { compact: true })}
-                  </span>
-                </div>
-              </div>
+      {/* Yozuv ustundan tashqarida: tor ekranda ham ustun uzunligi songa mos qoladi */}
+      <div className="space-y-3">
+        {data.funnel.map((stage) => (
+          <div key={stage.stageId}>
+            <div className="mb-1 flex items-baseline justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
+              <span className="min-w-0 font-medium">{stage.stageName}</span>
+              <span className="flex shrink-0 gap-2">
+                <span className="font-bold text-neutral-950 dark:text-neutral-50">{stage.count} ta</span>
+                <span>jamidan {stage.percentage}%</span>
+                <span className="font-medium">{formatAnalyticsMoney(stage.value, currency, { compact: true })}</span>
+              </span>
             </div>
-          )
-        })}
+            <div className="h-5 overflow-hidden rounded-md bg-neutral-200 dark:bg-neutral-800">
+              <div
+                className="h-full rounded-md transition-all duration-300"
+                style={{ width: `${(stage.count / maxCount) * 100}%`, backgroundColor: stage.color || '#6366f1' }}
+              />
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="mt-4 flex items-center justify-between border-t border-border pt-3">

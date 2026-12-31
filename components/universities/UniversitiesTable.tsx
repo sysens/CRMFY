@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { programLanguageLabel } from './program-group-utils'
 import type {
   UniversityDirectoryMode,
   UniversityDirectoryRow,
@@ -137,7 +138,7 @@ export function UniversitiesTable({
                       <TableCell>{row.universityName}</TableCell>
                       <TableCell>{row.facultyName ?? '—'}</TableCell>
                       <TableCell>{row.degree ?? '—'}</TableCell>
-                      <TableCell>{row.language ?? '—'}</TableCell>
+                      <TableCell>{row.language ? programLanguageLabel(row.language) : '—'}</TableCell>
                       <TableCell>{formatTuition(row)}</TableCell>
                     </>
                   ) : null}
@@ -158,7 +159,7 @@ export function UniversitiesTable({
                         className="h-8 w-8"
                         disabled={!hasBrochure}
                         onClick={() => onPreviewPdf(previewTarget)}
-                        aria-label="PDF preview"
+                        aria-label="PDF ko'rish"
                       >
                         <Eye className="h-4 w-4" />
                       </Button>

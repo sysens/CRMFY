@@ -38,6 +38,8 @@ export async function GET(req: NextRequest) {
   })
 
   return NextResponse.json({
+    // Ulash va uzish shu huquqni talab qiladi: karta usiz tugma ko'rsatmaydi
+    canManage: await hasIntegrationSettingsAccessForAuth(auth, "edit"),
     accounts: accounts.map(({ credentials, ...account }) => ({
       ...account,
       status: isTikTokReconnectRequired({ status: account.status, credentials }) ? "error" : account.status,

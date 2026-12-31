@@ -3,7 +3,8 @@
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { formatUzDate } from "@/lib/shared/uz-date"
 import { getActionTitle } from "./automationLabels"
-import type { AutomationCatalogItem, AutomationRunApi } from "./types"
+import { getRuleKindTitle } from "./AutomationStageBoard"
+import type { AutomationCatalogItem, AutomationRuleApi, AutomationRunApi, AutomationStage } from "./types"
 
 const STATUS_LABELS: Record<string, string> = {
   completed: "Muvaffaqiyatli",
@@ -15,19 +16,29 @@ const STATUS_LABELS: Record<string, string> = {
 
 interface AutomationTestLogsProps {
   catalogItems: AutomationCatalogItem[]
+  /** Joriy voronka robotlari: boshqa voronka testlari ko‘rsatilmaydi */
+  rules: AutomationRuleApi[]
   runs: AutomationRunApi[]
+  stages: AutomationStage[]
 }
 
-export function AutomationTestLogs({ catalogItems, runs }: AutomationTestLogsProps) {
+export function AutomationTestLogs({ catalogItems, rules, runs, stages }: AutomationTestLogsProps) {
+  const pipelineRuns = runs.flatMap((run) => {
+    const rule = rules.find((item) => item.id === run.ruleId)
+    if (!rule) return []
+    const stageName = stages.find((stage) => stage.id === rule.stageId)?.name
+    return [{ run, title: [rule.name || getRuleKindTitle(rule, catalogItems), stageName].filter(Boolean).join(" · ") }]
+  })
+
   return (
     <ScrollArea className="min-h-0 flex-1 border-t border-border">
       <div className="space-y-3 p-4">
-        {runs.map((run) => (
+        {pipelineRuns.map(({ run, title }) => (
           <div key={run.id} className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 shadow-sm">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">
-                  {run.mode === "dry_run" ? "Test" : "Ishga tushish"}
+                  {title}
                 </p>
                 <p className="text-xs text-neutral-500 dark:text-neutral-400">
                   {formatUzDate(run.startedAt, { time: true })} · {STATUS_LABELS[run.status] ?? run.status}
@@ -57,7 +68,7 @@ export function AutomationTestLogs({ catalogItems, runs }: AutomationTestLogsPro
             </div>
           </div>
         ))}
-        {runs.length === 0 ? (
+        {pipelineRuns.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 p-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
             Hali test natijasi yo‘q. Robot kartasidagi “Test rejimi” tugmasini bosing.
           </div>

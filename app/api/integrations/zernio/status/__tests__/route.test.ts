@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   listAccounts: vi.fn(),
   deleteAccount: vi.fn(),
+  access: vi.fn(async (_auth: unknown, _action: string) => true),
 }))
 
 vi.mock("@/lib/server/auth", () => ({
@@ -20,7 +21,7 @@ vi.mock("@/lib/server/db", () => ({
 }))
 vi.mock("@/lib/server/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/server/monitoring/activity-alerts", () => ({ notifyIntegrationActivity: vi.fn(async () => {}) }))
-vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth: async () => true }))
+vi.mock("@/lib/server/permissions", () => ({ hasIntegrationSettingsAccessForAuth: mocks.access }))
 vi.mock("@/lib/server/zernio-client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/server/zernio-client")>()),
   listAccounts: mocks.listAccounts,
@@ -77,6 +78,17 @@ describe("GET /api/integrations/zernio/status", () => {
 
     expect(await getStatus()).toEqual({ status: "connected", hasApiKey: true })
   })
+})
+
+it.each([[row], [null]])("says that a viewer cannot manage the channel: %#", async (account) => {
+  mocks.access.mockImplementation(async (_auth, action) => action === "view")
+  mocks.findFirst.mockResolvedValue(account)
+  mocks.listAccounts.mockResolvedValue({ accounts: [] })
+
+  const response = await GET(new NextRequest("http://localhost/api/integrations/zernio/status?platform=instagram"))
+  mocks.access.mockImplementation(async () => true)
+
+  expect(await response.json()).toMatchObject({ canManage: false })
 })
 
 describe("DELETE /api/integrations/zernio/status", () => {

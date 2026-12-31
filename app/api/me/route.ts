@@ -58,7 +58,7 @@ const updateMeSchema = z.object({
   password: z.string().min(1).max(128).optional(),
   currentPassword: z.string().min(1).max(128).optional(),
   avatarUrl: z.string().url().max(500).optional().nullable(),
-  telegramChatId: z.string().trim().regex(/^\d{5,20}$/, "Telegram chat ID faqat raqamlardan iborat bo'lishi kerak").nullable().optional(),
+  telegramChatId: z.string().trim().regex(/^\d{5,20}$/, "Telegram chat ID 5-20 ta raqamdan iborat bo'lishi kerak").nullable().optional(),
   phone: z.string().trim().max(32, "Telefon raqami noto'g'ri").nullable().optional(),
   kanbanSettings: z.record(z.string(), z.unknown()).optional(),
   dashboardConfig: userDashboardConfigPatchSchema.optional(),

@@ -1,8 +1,16 @@
 import { Prisma } from "@prisma/client"
 
+import { getWorkspacePhoneCountry } from "@/lib/server/contacts"
 import { prisma } from "@/lib/server/db"
 import { ensureLeadSource } from "@/lib/server/lead-sources"
-import { isConversionLeadStage, isValidLeadStage, normalizeLeadStageId } from "@/lib/server/lead-stages"
+import { findLeadColumnId } from "@/lib/server/lead-columns"
+import {
+  getDefaultLeadStages,
+  isConversionLeadStage,
+  isValidLeadStage,
+  listLeadStages,
+  normalizeLeadStageId,
+} from "@/lib/server/lead-stages"
 import { createNotifications } from "@/lib/server/notifications"
 import { DealStatus } from "@/lib/server/services/deal/deal.enums"
 import { invalidateDealCaches } from "@/lib/server/services/deal/deal.service"
@@ -13,6 +21,7 @@ import { orgStructureService } from "@/lib/server/services/org-structure"
 import { taskService } from "@/lib/server/services/task/task.service"
 import { getApplicationStatusDates } from "@/lib/shared/application-workflow"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import { normalizePhoneNumber } from "@/lib/shared/phone"
 import { ApplicationStatus, VisaAppStatus, type TaskType } from "@/lib/shared/prisma-enums"
 import type {
   WorkflowApprovalRecord,
@@ -29,6 +38,7 @@ import type {
   WorkflowTriggerInput,
   WorkflowUpdateInput,
 } from "./workflow.types"
+import { describeSubmission, getSetFieldValueError } from "./workflow.validation"
 
 type WorkflowRow = {
   id: string
@@ -67,6 +77,15 @@ type WorkflowExecutionRow = {
   workflow: {
     name: string
   }
+}
+
+type WorkflowExecutionListRow = WorkflowExecutionRow & {
+  approvals: Array<
+    Pick<WorkflowApprovalRecord, "id" | "title" | "status" | "decisionNote" | "decidedAt" | "decidedByUserId">
+  >
+  formRequests: Array<
+    Pick<WorkflowFormRequestRecord, "id" | "title" | "formSchema" | "submissionJson" | "submittedAt" | "submittedByUserId">
+  >
 }
 
 type WorkflowStepRow = {
@@ -718,12 +737,54 @@ export async function listExecutions(filters: WorkflowExecutionFilters): Promise
           name: true,
         },
       },
+      approvals: {
+        where: { status: { not: "pending" } },
+        select: { id: true, title: true, status: true, decisionNote: true, decidedAt: true, decidedByUserId: true },
+      },
+      formRequests: {
+        where: { status: "submitted" },
+        select: { id: true, title: true, formSchema: true, submissionJson: true, submittedAt: true, submittedByUserId: true },
+      },
     },
     orderBy: { startedAt: "desc" },
     take: 50,
-  })) as WorkflowExecutionRow[]
+  })) as WorkflowExecutionListRow[]
 
-  return rows.map(mapExecution)
+  const userIds = rows.flatMap((row) => [
+    ...row.approvals.map((item) => item.decidedByUserId),
+    ...row.formRequests.map((item) => item.submittedByUserId),
+  ])
+  const [entityTitles, users] = await Promise.all([
+    findEntityTitles(filters.workspaceId, rows),
+    prisma.user.findMany({
+      where: { id: { in: userIds.filter((id): id is string => id !== null) } },
+      select: { id: true, name: true, email: true },
+    }),
+  ])
+  const userNames = new Map(users.map((user) => [user.id, user.name ?? user.email]))
+
+  return rows.map((row) => ({
+    ...mapExecution(row),
+    entityTitle: entityTitles.get(row.entityId ?? "") ?? null,
+    answers: [
+      ...row.approvals.map((item) => ({
+        id: item.id,
+        title: item.title,
+        decision: item.status,
+        text: item.decisionNote,
+        userName: userNames.get(item.decidedByUserId ?? "") ?? null,
+        answeredAt: item.decidedAt,
+      })),
+      ...row.formRequests.map((item) => ({
+        id: item.id,
+        title: item.title,
+        decision: null,
+        text: describeSubmission(item.formSchema, item.submissionJson),
+        userName: userNames.get(item.submittedByUserId ?? "") ?? null,
+        answeredAt: item.submittedAt,
+      })),
+    ].sort((a, b) => Number(a.answeredAt) - Number(b.answeredAt)),
+  }))
 }
 
 export async function findExecutionById(workspaceId: string, executionId: string): Promise<WorkflowExecutionDetails | null> {
@@ -1054,6 +1115,27 @@ export async function resolveResponsibleUserId(workspaceId: string, userId: stri
   return userId ?? (await listWorkspaceAdminUserIds(workspaceId))[0] ?? null
 }
 
+export async function getUserName(userId: string): Promise<string | null> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { name: true, email: true } })
+  return user?.name ?? user?.email ?? null
+}
+
+/** Lid `stageId` bosqichi turgan voronkaning qaysi ustunida ko'rinadi; standart bosqich uchun null. */
+export async function getLeadColumnId(workspaceId: string, status: string, stageId: string): Promise<string | null> {
+  const stage = await prisma.stage.findFirst({
+    where: { id: stageId, workspaceId, deletedAt: null, pipeline: { entityType: "leads" } },
+    select: { pipelineId: true },
+  })
+  return stage ? findLeadColumnId(await listLeadStages(workspaceId, stage.pipelineId), status) : null
+}
+
+export async function getLeadStageName(workspaceId: string, status: string): Promise<string | null> {
+  const stage =
+    (await prisma.stage.findFirst({ where: { id: status, workspaceId }, select: { name: true } })) ??
+    getDefaultLeadStages().find((item) => item.id === normalizeLeadStageId(status))
+  return stage?.name ?? null
+}
+
 export async function getUserEmail(userId: string): Promise<string | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -1204,6 +1286,11 @@ export async function setEntityField(snapshot: WorkflowEntitySnapshot, field: st
     await updateEntityStatus(snapshot, value)
     return
   }
+  // Eski workflow'da tekshiruvdan oldin saqlangan qiymat ham bazaga tushmasin
+  const valueError = getSetFieldValueError(field, value)
+  if (valueError) {
+    throw new Error(valueError)
+  }
 
   if (snapshot.type === "deal") {
     if (field === "title" && typeof value === "string") {
@@ -1233,7 +1320,6 @@ export async function setEntityField(snapshot: WorkflowEntitySnapshot, field: st
       await prisma.deal.update({ where: { id: snapshot.id }, data: { utmCampaign: value } })
       return
     }
-    throw new Error(`Deal field qo'llab-quvvatlanmaydi: ${field}`)
   }
 
   if (snapshot.type === "lead") {
@@ -1246,14 +1332,17 @@ export async function setEntityField(snapshot: WorkflowEntitySnapshot, field: st
       return
     }
     if (field === "phone" && typeof value === "string") {
-      await prisma.lead.update({ where: { id: snapshot.id }, data: { phone: value } })
+      const defaultCountry = value.trim() ? await getWorkspacePhoneCountry(snapshot.workspaceId) : null
+      await prisma.lead.update({
+        where: { id: snapshot.id },
+        data: { phone: normalizePhoneNumber(value, { defaultCountry }) },
+      })
       return
     }
     if (field === "email" && typeof value === "string") {
-      await prisma.lead.update({ where: { id: snapshot.id }, data: { email: value } })
+      await prisma.lead.update({ where: { id: snapshot.id }, data: { email: value.trim() || null } })
       return
     }
-    throw new Error(`Lead field qo'llab-quvvatlanmaydi: ${field}`)
   }
 
   throw new Error(`Bu yozuvda "${field}" maydonini o'zgartirib bo'lmaydi`)

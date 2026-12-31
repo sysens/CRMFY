@@ -47,6 +47,9 @@ export function CustomerProfileHeader({ profile }: { profile: CustomerProfile })
                 {profile.name}
               </h1>
               <Badge variant="secondary">{profile.primaryStage}</Badge>
+              {profile.archivedAt && profile.primaryStage !== "Arxivlangan" ? (
+                <Badge variant="outline">Arxivlangan</Badge>
+              ) : null}
             </div>
             <div className="text-sm font-medium text-neutral-500 dark:text-neutral-400">
               CRMFY ID: <span className="font-mono text-neutral-800 dark:text-neutral-200">{profile.crmfyId}</span>

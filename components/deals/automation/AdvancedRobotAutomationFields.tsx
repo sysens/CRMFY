@@ -64,7 +64,7 @@ export function AdvancedRobotActionFields({
         <SelectField label="Qaysi vazifa" field="taskReference" config={config} setConfig={setActionConfig} options={[["latest_for_deal", "Bitimdagi oxirgi vazifa"], ["by_id", "Aniq vazifa ID"]]} />
         <TextField label="Vazifa ID" field="taskId" config={config} setConfig={setActionConfig} />
         <FieldsCsv config={config} setConfig={setActionConfig} />
-        <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -78,7 +78,7 @@ export function AdvancedRobotActionFields({
         {actionType === "get_list_item_information" ? (
           <>
             <FieldsCsv config={config} setConfig={setActionConfig} />
-            <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
+            <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
           </>
         ) : (
           <TextAreaField label="Element maydonlari" field="valuesText" config={config} setConfig={setActionConfig} />
@@ -112,18 +112,18 @@ export function AdvancedRobotActionFields({
   if (actionType === "create_spa_item" || actionType === "update_spa_item" || actionType === "get_spa_item_information" || actionType === "delete_spa_item") {
     return (
       <>
-        <TextField label="SPA turi" field="spaType" config={config} setConfig={setActionConfig} />
+        <TextField label="Ichki element turi" field="spaType" config={config} setConfig={setActionConfig} />
         <TextField label="Element kaliti" field="itemKey" config={config} setConfig={setActionConfig} />
         {actionType === "create_spa_item" ? <TextField label="Element nomi shabloni" field="titleTemplate" config={config} setConfig={setActionConfig} /> : null}
         {actionType === "get_spa_item_information" ? (
           <>
             <FieldsCsv config={config} setConfig={setActionConfig} />
-            <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
+            <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
           </>
         ) : actionType === "delete_spa_item" ? (
-          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 md:col-span-2">SPA element soft-delete qilinadi, bazadan fizik o‘chmaydi.</p>
+          <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 md:col-span-2">Ichki element o‘chirilgan deb belgilanadi, ma’lumot bazada qoladi.</p>
         ) : (
-          <TextAreaField label="SPA maydonlari" field="fieldsText" config={config} setConfig={setActionConfig} />
+          <TextAreaField label="Ichki element maydonlari" field="fieldsText" config={config} setConfig={setActionConfig} />
         )}
       </>
     )
@@ -133,7 +133,7 @@ export function AdvancedRobotActionFields({
     return (
       <>
         <TextField label="Maqsad" field="purpose" config={config} setConfig={setActionConfig} />
-        <TextField label="QR label shabloni" field="labelTemplate" config={config} setConfig={setActionConfig} />
+        <TextField label="QR kod yozuvi shabloni" field="labelTemplate" config={config} setConfig={setActionConfig} />
         <TextField label="Kod prefiksi" field="codePrefix" config={config} setConfig={setActionConfig} />
       </>
     )
@@ -167,7 +167,7 @@ export function AdvancedRobotActionFields({
         {actionType === "get_crm_item_information" ? (
           <>
             <FieldsCsv config={config} setConfig={setActionConfig} />
-            <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
+            <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
           </>
         ) : (
           <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200 md:col-span-2">CRM elementi soft-delete qilinadi, fizik o‘chmaydi.</p>
@@ -181,7 +181,7 @@ export function AdvancedRobotActionFields({
       <>
         <MemberField label="Xodim" noneLabel="Bitim mas’uli" field="userId" config={config} setConfig={setActionConfig} />
         <FieldsCsv config={config} setConfig={setActionConfig} />
-        <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" config={config} setConfig={setActionConfig} />
       </>
     )
   }

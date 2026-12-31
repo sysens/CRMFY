@@ -34,9 +34,14 @@ export interface ConversationLastMessage {
   createdAt: string;
 }
 
+/** Aniq vaqtini yashirgan mijoz uchun Telegram faqat taxminiy davrni beradi */
+export type LastSeenPeriod = 'recently' | 'week' | 'month' | 'long_ago';
+
 export interface ConversationContactStatus {
   isOnline: boolean;
+  /** Onlayn mijozda — holat tugaydigan vaqt */
   lastSeenAt?: string;
+  lastSeenPeriod?: LastSeenPeriod;
 }
 
 export interface Conversation {

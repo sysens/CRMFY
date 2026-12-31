@@ -27,7 +27,7 @@ export default function MainLayout({ children, currentView, onNavigate }: MainLa
         case 'settings': return 'Sozlamalar';
         case 'analytics': return 'Analitika';
         case 'trash': return 'Savatcha';
-        case 'audit': return 'Audit logi';
+        case 'audit': return 'Audit jurnali';
         case 'administrator': return 'Tizim admini';
         default: return 'Ish stoli';
       }

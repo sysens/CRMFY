@@ -332,7 +332,7 @@ describe('pre-configured limiters', () => {
     const { apiRateLimiter, authRateLimiter, mediaRateLimiter } = await loadRateLimit({ NODE_ENV: 'production' })
     failRedis()
 
-    expect(await mediaRateLimiter('user-1')).toMatchObject({ allowed: true, remaining: 29 })
+    expect(await mediaRateLimiter('user-1')).toMatchObject({ allowed: true, remaining: 299 })
     expect(await apiRateLimiter('user-1')).toMatchObject({ allowed: true, remaining: 99 })
     expect(await authRateLimiter('user-1')).toMatchObject({ allowed: false, retryAfter: 15 * 60 })
   })

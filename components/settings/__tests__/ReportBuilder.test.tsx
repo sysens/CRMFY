@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import "@testing-library/jest-dom"
 import { SWRConfig } from "swr"
 
-import ReportBuilder, { buildReportCsv, formatReportCell, formatReportTableCell } from "@/components/settings/ReportBuilder"
+import ReportBuilder, { buildReportCsv, formatReportCell, formatReportTableCell, labelStagesWithPipeline } from "@/components/settings/ReportBuilder"
 import { ReportResultSummary } from "@/components/settings/ReportResultSummary"
 import { api } from "@/lib/client/api"
 import { formatCurrencyValue } from "@/lib/currency"
@@ -137,11 +137,13 @@ describe("report form and cards", () => {
   function renderBuilder({
     reports = [report],
     permissions = fullAccess,
+    entityPermissions = {},
     me = { user: { id: "user-1", isAdmin: false }, membership: { role: "custom" } },
     metadata = { serviceTypes: [], universities: [], pipelines: [] },
   }: {
     reports?: Array<typeof report>
     permissions?: Record<string, boolean>
+    entityPermissions?: Record<string, { view: boolean }>
     me?: unknown
     metadata?: unknown
   } = {}) {
@@ -149,7 +151,7 @@ describe("report form and cards", () => {
       "fetch",
       vi.fn(async (url: string) => {
         if (url === "/api/reports") return Response.json({ reports })
-        if (url === "/api/me/permissions") return Response.json({ permissions: { reports: permissions } })
+        if (url === "/api/me/permissions") return Response.json({ permissions: { ...entityPermissions, reports: permissions } })
         if (url === "/api/me") return Response.json(me)
         return metadata ? Response.json(metadata) : new Response("{}", { status: 500 })
       })
@@ -185,6 +187,18 @@ describe("report form and cards", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Yangi hisobot" }))
     expect(nameInput().value).toBe("")
     expect(nameInput().maxLength).toBe(100)
+  })
+
+  it("offers only the sources the user may see", async () => {
+    const request = renderBuilder({ entityPermissions: { deals: { view: false }, contacts: { view: true } } })
+    fireEvent.click(await screen.findByRole("button", { name: "Yangi hisobot" }))
+    expect(screen.getByLabelText("Ma'lumot manbasi")).toHaveTextContent("Mijozlar")
+    expect(request).not.toHaveBeenCalled()
+    cleanup()
+
+    renderBuilder({ entityPermissions: { deals: { view: false }, contacts: { view: false } } })
+    expect(await screen.findByText(/mijozlarni ko'rish huquqi kerak/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Yangi hisobot" })).not.toBeInTheDocument()
   })
 
   it("keeps the university filter and sends the type when metadata could not be loaded", async () => {
@@ -255,14 +269,32 @@ describe("chart and summary reports", () => {
   afterEach(cleanup)
 
   const rows = [
-    { status: "won", valueCents: 100_00, currency: "USD", stage: { name: "Yangi" } },
-    { status: "open", valueCents: 50_00, currency: "USD", stage: { name: "Yangi" } },
-    { status: "open", valueCents: 700_00, currency: "UZS", stage: { name: "Shartnoma" } },
+    { status: "won", valueCents: 100_00, currency: "USD", stage: { id: "s-1", name: "Yangi" } },
+    { status: "open", valueCents: 50_00, currency: "USD", stage: { id: "s-1", name: "Yangi" } },
+    { status: "open", valueCents: 700_00, currency: "UZS", stage: { id: "s-2", name: "Shartnoma" } },
   ]
 
   it("draws deals per stage for a chart report", () => {
     render(<ReportResultSummary type="CHART" entity="deals" rows={rows} formatCell={formatReportCell} />)
     expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Yangi2", "Shartnoma1"])
+  })
+
+  it("keeps same-named stages of different pipelines apart", () => {
+    const dealIn = (pipeline: string, stage: string) => ({
+      stage: { id: `${pipeline}-${stage}`, name: stage, pipeline: { id: pipeline, name: pipeline } },
+    })
+    const deals = [dealIn("Savdo", "Muzokara"), dealIn("Savdo", "Muzokara"), dealIn("Sotuv", "Muzokara")]
+    // Bitta voronkada nom o'zgarmaydi
+    expect(formatReportCell(labelStagesWithPipeline(deals.slice(0, 2))[0], "stage.name")).toBe("Muzokara")
+
+    render(<ReportResultSummary type="CHART" entity="deals" rows={labelStagesWithPipeline(deals)} formatCell={formatReportCell} />)
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Savdo / Muzokara2", "Sotuv / Muzokara1"])
+    cleanup()
+
+    // Bitta voronkadagi ikki nomdosh bosqich ham alohida ustun
+    const twins = [{ stage: { id: "s-1", name: "Aloqa" } }, { stage: { id: "s-2", name: "Aloqa" } }]
+    render(<ReportResultSummary type="CHART" entity="deals" rows={twins} formatCell={formatReportCell} />)
+    expect(screen.getAllByRole("listitem")).toHaveLength(2)
   })
 
   it("adds up a summary report per currency and status", () => {

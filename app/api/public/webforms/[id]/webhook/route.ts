@@ -75,7 +75,7 @@ const UNSIGNED_REQUEST_LIMIT = 30
 // "ism" bu yerda yo'q: u FIRST_NAME_KEYS orqali familiya bilan birlashtiriladi
 const NAME_KEYS = ["name", "fullName", "full_name", "fio", "customerName", "clientName"] as const
 const FIRST_NAME_KEYS = ["firstName", "first_name", "ism"] as const
-const LAST_NAME_KEYS = ["lastName", "last_name", "familya"] as const
+const LAST_NAME_KEYS = ["lastName", "last_name", "familiya", "familya"] as const
 const EMAIL_KEYS = ["email", "e_mail", "mail"] as const
 const PHONE_KEYS = ["phone", "tel", "telefon", "mobile", "whatsapp"] as const
 
