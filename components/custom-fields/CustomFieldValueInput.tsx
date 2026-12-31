@@ -106,7 +106,9 @@ export function CustomFieldValueInput({
     return (
       <Input
         id={id}
-        type="number"
+        // type="number" emas: brauzer vergulni indamay tashlab, 12,5 ni 125 qiladi. Sonni server o'qiydi
+        type="text"
+        inputMode="decimal"
         aria-label={field.label}
         value={stringValue}
         onChange={(event) => onChange(event.target.value)}

@@ -317,6 +317,23 @@ describe('voronkani boshqa bo\'limga biriktirish', () => {
     expect(pipelineService.update).toHaveBeenCalledTimes(1)
   })
 
+  it('juda uzun nom rad etiladi, eski uzun nomli voronka esa tahrirlanaveradi', async () => {
+    const { pipelineService } = await import('@/lib/server/services')
+    const { POST } = await import('@/app/api/pipelines/route')
+    const { PATCH } = await import('@/app/api/pipelines/[id]/route')
+    const patch = (body: unknown) => PATCH(request('/api/pipelines/p1', 'PATCH', body), { params: Promise.resolve({ id: 'p1' }) })
+    const longName = 'n'.repeat(101)
+
+    expect((await POST(request('/api/pipelines', 'POST', { name: longName }))).status).toBe(400)
+    expect(pipelineService.create).not.toHaveBeenCalled()
+    expect((await patch({ name: longName })).status).toBe(400)
+
+    vi.mocked(pipelineService.getById).mockResolvedValueOnce(
+      { ...mockPipeline, name: longName, entityType: 'deals' } as unknown as Awaited<ReturnType<typeof pipelineService.getById>>
+    )
+    expect((await patch({ name: longName })).status).toBe(200)
+  })
+
   it('lidlari bor lid voronkasining turi o\'zgartirilmaydi', async () => {
     const { pipelineService } = await import('@/lib/server/services')
     const { PATCH } = await import('@/app/api/pipelines/[id]/route')

@@ -110,4 +110,10 @@ describe("describeCatalogValidationError", () => {
       "1-dastur, To'lov: 2147483647 dan oshmasin"
     )
   })
+
+  it("asks for a whole number when the fee has a fraction", () => {
+    expect(describeInput({ name: "Ankara", programs: [{ name: "Tibbiyot", tuitionFee: 5000.5 }] })).toBe(
+      "1-dastur, To'lov: butun son kiriting"
+    )
+  })
 })

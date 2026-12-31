@@ -37,8 +37,8 @@ export const workflowNodeSchema = z.object({
 const workflowNameSchema = z
   .string()
   .trim()
-  .min(1, "Workflow nomi kiritilishi kerak")
-  .max(120, "Workflow nomi 120 belgidan oshmasligi kerak")
+  .min(1, "Jarayon nomi kiritilishi kerak")
+  .max(120, "Jarayon nomi 120 belgidan oshmasligi kerak")
 const workflowDescriptionSchema = z
   .string()
   .trim()
@@ -47,7 +47,7 @@ const workflowDescriptionSchema = z
   .nullable()
 const workflowNodesSchema = z
   .array(workflowNodeSchema)
-  .max(100, "Workflow'da ko'pi bilan 100 ta qadam bo'lishi mumkin")
+  .max(100, "Jarayonda ko'pi bilan 100 ta qadam bo'lishi mumkin")
   .optional()
 
 export const workflowCreateSchema = z.object({

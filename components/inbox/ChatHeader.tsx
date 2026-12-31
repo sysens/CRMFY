@@ -127,27 +127,31 @@ export function ConversationListHeader({
             isSearchExpanded ? "mr-1 max-w-[15rem] opacity-100" : "mr-0 max-w-0 opacity-0"
           )}
         >
-          <div className="relative w-60">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
-            <Input
-              type="search"
-              autoFocus={searchExpanded}
-              placeholder="Chatlarni qidirish..."
-              className="h-8 rounded-md border-border/70 bg-neutral-50 dark:bg-neutral-950/55 pl-9 shadow-none"
-              value={searchValue}
-              onChange={(e) => onSearchChange(e.target.value)}
-              onBlur={() => {
-                if (searchValue.trim().length === 0) {
-                  setSearchExpanded(false);
-                }
-              }}
-            />
-          </div>
+          {isSearchExpanded && (
+            <div className="relative w-60">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" />
+              <Input
+                type="search"
+                autoFocus={searchExpanded}
+                placeholder="Chatlarni qidirish..."
+                className="h-8 rounded-md border-border/70 bg-neutral-50 dark:bg-neutral-950/55 pl-9 shadow-none"
+                value={searchValue}
+                onChange={(e) => onSearchChange(e.target.value)}
+                onBlur={() => {
+                  if (searchValue.trim().length === 0) {
+                    setSearchExpanded(false);
+                  }
+                }}
+              />
+            </div>
+          )}
         </div>
         <Button
           variant="ghost"
           size="icon"
           className={cn("h-8 w-8 rounded-md transition-colors", isSearchExpanded && "bg-primary/10 text-primary")}
+          // Maydon fokusini yo'qotib yopilsa, shu bosishning o'zi uni qayta ochib qo'yardi
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => setSearchExpanded((prev) => !prev)}
           aria-label="Chatlarni qidirish"
           aria-expanded={isSearchExpanded}
@@ -155,6 +159,7 @@ export function ConversationListHeader({
           <Search size={16} />
         </Button>
         <div
+          inert={isSearchExpanded}
           className={cn(
             "flex items-center gap-1 overflow-hidden transition-all duration-300 ease-out",
             isSearchExpanded ? "pointer-events-none max-w-0 translate-x-2 opacity-0" : "max-w-[16rem] translate-x-0 opacity-100"

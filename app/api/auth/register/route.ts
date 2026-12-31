@@ -22,8 +22,13 @@ const REGISTRATION_FAILED_MESSAGE =
 const schema = z.object({
   email: z.string().transform((val) => val.trim().toLowerCase()).pipe(z.string().email()),
   password: z.string().min(1).max(128),
-  name: z.string().min(1).max(120).optional(),
-  workspaceName: z.string().min(1).max(120).optional(),
+  name: z.string("Ismingizni kiriting").trim().min(1, "Ismingizni kiriting").max(120, "Ism 120 ta belgidan oshmasin").optional(),
+  workspaceName: z
+    .string("Kompaniya nomini kiriting")
+    .trim()
+    .min(1, "Kompaniya nomini kiriting")
+    .max(120, "Kompaniya nomi 120 ta belgidan oshmasin")
+    .optional(),
   industry: z.string().trim().max(50).optional(),
   defaultCurrency: z.string().trim().max(3).optional(),
   timezone: z.string().trim().max(64).optional(),
@@ -39,13 +44,13 @@ export async function POST(req: NextRequest) {
 
   const parsed = schema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "Kiritilgan ma'lumotlar noto'g'ri", issues: parsed.error.flatten() }, { status: 400 })
+    const issues = parsed.error.flatten()
+    const error = issues.fieldErrors.name?.[0] ?? issues.fieldErrors.workspaceName?.[0] ?? "Kiritilgan ma'lumotlar noto'g'ri"
+    return NextResponse.json({ error, issues }, { status: 400 })
   }
 
   const { email, password, name, workspaceName, ...workspaceSettingsInput } = parsed.data
   const normalizedEmail = email // Already normalized by schema
-  const cleanName = name?.trim()
-  const cleanWorkspaceName = workspaceName?.trim()
   const existingRefreshToken = req.cookies.get("rid")?.value
 
   const passwordValidation = validatePassword(password)
@@ -82,14 +87,14 @@ export async function POST(req: NextRequest) {
   }
 
   const passwordHash = await hashPassword(password)
-  const workspaceLabel = cleanWorkspaceName || "My Workspace"
+  const workspaceLabel = workspaceName || "My Workspace"
   const trialEndsAt = new Date()
   trialEndsAt.setDate(trialEndsAt.getDate() + 14)
 
   let user, workspace, membership
   try {
     const result = await prisma.$transaction(async (tx: TransactionClient) => {
-      const user = await tx.user.create({ data: { email: normalizedEmail, passwordHash, name: cleanName } })
+      const user = await tx.user.create({ data: { email: normalizedEmail, passwordHash, name } })
       const settingsData = buildWorkspaceSettingsData(workspaceSettingsInput)
       const workspace = await tx.workspace.create({ data: { name: workspaceLabel, trialEndsAt, ...settingsData } })
       const adminRole = await ensureWorkspaceAdminRole(workspace.id, tx)

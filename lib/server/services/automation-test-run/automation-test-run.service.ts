@@ -1,13 +1,64 @@
 import { validateActionConfig } from "@/lib/server/automations"
+import { buildDealContext } from "@/lib/server/automations/deal-context"
+import { getActiveHttpsmsAccount, resolveAutomationRecipients } from "@/lib/server/automations/employee-alerts"
 import { NotFoundError } from "@/lib/server/errors"
 import { automationRuleService } from "@/lib/server/services/automation-rule"
+import { getActiveWorkspaceEmailAccount } from "@/lib/server/workspace-email"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import type { ActionType } from "@/lib/types/automation"
+import type { Provider } from "@prisma/client"
 import type { JsonValue as PrismaJsonValue } from "@prisma/client/runtime/client"
 import * as repository from "./automation-test-run.repository"
 import type { AutomationDryRunInput, AutomationRunListFilters } from "./automation-test-run.types"
 
 const TRIGGER_STAGE_MOVE_ACTION = "trigger_stage_move"
+
+/** Qabul qiluvchisi bitimga qarab topiladi: namuna bitim bo'lmasa tekshirib bo'lmaydi */
+const DEAL_RECIPIENT_TYPES: ReadonlySet<string> = new Set(["responsible", "responsible_manager", "original_lead_operator"])
+
+type SampleDeal = Awaited<ReturnType<typeof repository.findSampleDeal>>
+type ActionConfig = NonNullable<ReturnType<typeof validateActionConfig>["data"]>
+
+/** Robot hozir ishga tushsa, amal nega bajarilmay qolishi. Faqat o'qiydi. */
+async function findBlocker(
+  workspaceId: string,
+  actionType: string,
+  config: ActionConfig,
+  deal: SampleDeal
+): Promise<string | null> {
+  switch (actionType) {
+    case "send_sms":
+    case "send_employee_sms":
+      if (!(await getActiveHttpsmsAccount(workspaceId))) return "SMS provayder ulanmagan"
+      break
+    case "send_email":
+    case "send_employee_email":
+      if (!(await getActiveWorkspaceEmailAccount(workspaceId))) return "Email (SMTP) ulanmagan"
+      break
+    case "send_whatsapp_message":
+      if (!(await repository.hasConnectedChannel(workspaceId, ["whatsapp"]))) return "WhatsApp ulanmagan"
+      break
+    case "send_message": {
+      const provider = "provider" in config ? config.provider : undefined
+      const providers = [provider ?? ["telegram", "whatsapp", "instagram", "facebook", "tiktok"]].flat() as Provider[]
+      if (!(await repository.hasConnectedChannel(workspaceId, providers))) return "Xabar kanali ulanmagan"
+      break
+    }
+  }
+
+  if (!("recipientType" in config)) return null
+  const recipientId = "recipientId" in config ? config.recipientId : undefined
+  if (!recipientId && !deal && DEAL_RECIPIENT_TYPES.has(config.recipientType)) return null
+  const recipients = await resolveAutomationRecipients(
+    workspaceId,
+    deal && buildDealContext(deal),
+    recipientId ? { ...config, recipientType: "specific_users", recipientUserIds: [recipientId] } : config
+  )
+  if (recipients.length > 0) return null
+  return deal && !recipientId && DEAL_RECIPIENT_TYPES.has(config.recipientType)
+    ? `Qabul qiluvchi topilmadi («${deal.title}» bitimi misolida)`
+    : "Qabul qiluvchi topilmadi"
+}
 
 function toJsonObject(value: JsonObject): JsonObject {
   return value
@@ -51,7 +102,7 @@ function summarizeAction(actionType: string): string {
     case "assign_user":
       return "Mas’ul xodim o‘zgartirilardi"
     case "assign_round_robin_online":
-      return "Online xodimlardan biri round-robin orqali tanlanardi"
+      return "Liniyadagi xodimlardan biri navbat bilan tanlanardi"
     case "change_field":
       return "Bitim maydoni o‘zgartirilardi"
     case "send_sms":
@@ -59,7 +110,7 @@ function summarizeAction(actionType: string): string {
     case "send_email":
       return "Email yuborilardi"
     case "send_notification":
-      return "Xodimga notification yuborilardi"
+      return "Xodimga bildirishnoma yuborilardi"
     case "send_message":
       return "Chat kanaliga xabar navbatga qo‘yilardi"
     case "send_whatsapp_message":
@@ -69,11 +120,11 @@ function summarizeAction(actionType: string): string {
     case "send_webhook":
       return "Webhook navbatga qo‘yilardi"
     case "wait_delay":
-      return "Robot keyingi actionlarni kechiktirib davom ettirardi"
+      return "Robot keyingi amallarni kechiktirib davom ettirardi"
     case "add_timeline_comment":
-      return "Timeline izohi qo‘shilardi"
+      return "Tarixga izoh qo‘shilardi"
     case "create_feed_post":
-      return "Ichki feed post va xodim notificationlari yaratilardi"
+      return "Ichki e’lon va xodimlarga bildirishnoma yaratilardi"
     case "create_internal_chat":
       return "Bitimga bog‘langan ichki guruh chat yaratilardi"
     case "add_internal_chat_members":
@@ -81,11 +132,11 @@ function summarizeAction(actionType: string): string {
     case "send_internal_chat_message":
       return "Ichki guruh chatga xabar yuborilardi"
     case "send_direct_employee_message":
-      return "Xodimga ichki direct xabar yuborilardi"
+      return "Xodimga ichki xabar yuborilardi"
     case "send_employee_email":
-      return "Xodimga workspace SMTP orqali email yuborilardi"
+      return "Xodimga kompaniya SMTP serveri orqali email yuborilardi"
     case "send_employee_sms":
-      return "Xodimga workspace SMS akkaunti orqali SMS yuborilardi"
+      return "Xodimga kompaniya SMS akkaunti orqali SMS yuborilardi"
     case "send_document_for_signature":
       return "Hujjat yaratilardi va imzolash havolasi mijozga yuborilardi"
     case "create_document":
@@ -93,21 +144,21 @@ function summarizeAction(actionType: string): string {
     case "update_entity_details":
       return "Kontakt yoki bitim tafsilotlari yangilanardi"
     case "get_entity_details_values":
-      return "Kontakt yoki bitim tafsilot qiymatlari olinib timeline’ga yozilardi"
+      return "Kontakt yoki bitim tafsilot qiymatlari olinib tarixga yozilardi"
     case "create_payment_link":
       return "Mijoz uchun to‘lov havolasi yaratilardi"
     case "process_auto_payment":
-      return "Avtomatik to‘lov urinishi xavfsiz audit bilan bajarilardi"
+      return "Avtomatik to‘lov urinishi bajarilardi"
     case "get_payment_information":
-      return "To‘lov statusi va tafsilotlari olinib timeline’ga yozilardi"
+      return "To‘lov holati va tafsilotlari olinib tarixga yozilardi"
     case "create_payment_resource":
-      return "Bitim ma’lumotlaridan invoice/order/estimate source item yaratilardi"
+      return "Bitim ma’lumotlaridan hisob, buyurtma yoki smeta yaratilardi"
     case "get_product_item_information":
-      return "Mahsulot/xizmat ma’lumotlari olinib timeline’ga yozilardi"
+      return "Mahsulot/xizmat ma’lumotlari olinib tarixga yozilardi"
     case "create_repeat_lead":
       return "Qaytgan mijoz uchun takroriy lid yaratilardi"
     case "copy_deal":
-      return "Bitim konfiguratsiyaga ko‘ra nusxalanardi"
+      return "Bitim sozlamaga ko‘ra nusxalanardi"
     case "update_crm_item":
       return "CRM element maydonlari yangilanardi"
     case "change_observers":
@@ -119,7 +170,7 @@ function summarizeAction(actionType: string): string {
     case "change_pipeline":
       return "Bitim boshqa voronkaga ko‘chirilardi"
     case "delete_crm_item":
-      return "Bitim soft-delete qilinardi"
+      return "Bitim savatga o‘tkazilardi"
     case "update_contact":
       return "Kontakt ma’lumotlari yangilanardi"
     case "update_company":
@@ -143,23 +194,23 @@ function summarizeAction(actionType: string): string {
     case "calculate_math_operation":
       return "Matematik amal bajarilib natija o‘zgaruvchiga yozilardi"
     case "update_variable":
-      return "Automation o‘zgaruvchisi yangilanardi"
+      return "Robot o‘zgaruvchisi yangilanardi"
     case "create_spa_item":
-      return "Smart-process elementi yaratilardi"
+      return "Ichki element yaratilardi"
     case "update_spa_item":
-      return "Smart-process elementi yangilanardi"
+      return "Ichki element yangilanardi"
     case "get_spa_item_information":
-      return "Smart-process elementi ma’lumotlari olinardi"
+      return "Ichki element ma’lumotlari olinardi"
     case "delete_spa_item":
-      return "Smart-process elementi soft-delete qilinardi"
+      return "Ichki element o‘chirilardi"
     case "create_qr_code":
-      return "CRM item uchun QR kod metadata’si yaratilardi"
+      return "Bitim uchun QR kod yaratilardi"
     case "create_crm_item":
-      return "Yangi lead yoki bitim yaratilardi"
+      return "Yangi lid yoki bitim yaratilardi"
     case "get_crm_item_information":
       return "CRM elementi ma’lumotlari olinardi"
     case "delete_generic_crm_item":
-      return "CRM elementi soft-delete qilinardi"
+      return "CRM elementi savatga o‘tkazilardi"
     case "get_employee_information":
       return "Xodim ma’lumotlari olinardi"
     case "reserve_resource":
@@ -167,9 +218,9 @@ function summarizeAction(actionType: string): string {
     case "cancel_reservation":
       return "Resurs bandligi bekor qilinardi"
     case "generate_code":
-      return "Random kod yaratilardi"
+      return "Tasodifiy kod yaratilardi"
     default:
-      return "Action bajarilardi"
+      return "Amal bajarilardi"
   }
 }
 
@@ -201,7 +252,7 @@ export class AutomationTestRunService {
         },
         outputJson: toJsonObject({
           dryRun: true,
-          summary: "Trigger CRM item’ni shu bosqichga o‘tkazardi",
+          summary: "Trigger bitimni shu bosqichga o‘tkazardi",
         }),
       }
 
@@ -212,10 +263,16 @@ export class AutomationTestRunService {
       })
     }
 
-    const steps = rule.actions.map((action, index) => {
+    const sampleDeal = await repository.findSampleDeal(input.workspaceId, {
+      ...(input.entityType === "deal" && input.entityId ? { id: input.entityId } : {}),
+      stageId: rule.stageId,
+      pipelineId: rule.pipelineId,
+    })
+    const steps = await Promise.all(rule.actions.map(async (action, index) => {
       const configJson = toSharedJsonValue(action.configJson)
       const parsed = validateActionConfig(action.type as ActionType, configJson)
-      const status = parsed.success ? "completed" : "invalid"
+      const blocker = parsed.success ? await findBlocker(input.workspaceId, action.type, parsed.data, sampleDeal) : null
+      const status = !parsed.success ? "invalid" : blocker ? "skipped" : "completed"
       return {
         ruleId: rule.id,
         actionId: action.id,
@@ -240,16 +297,17 @@ export class AutomationTestRunService {
           ].includes(action.type),
           summary: summarizeAction(action.type),
         },
-        error: parsed.success ? null : `Sozlamasi noto‘g‘ri: ${parsed.error.issues.map((issue) => issue.path.join(".")).join(", ")}`,
+        error: parsed.success ? blocker : `Sozlamasi noto‘g‘ri: ${parsed.error.issues.map((issue) => issue.path.join(".")).join(", ")}`,
       }
-    })
+    }))
 
     const hasInvalidStep = steps.some((step) => step.status === "invalid")
+    const hasSkippedStep = steps.some((step) => step.status === "skipped")
 
     return repository.createAutomationDryRun(
       input,
       steps,
-      hasInvalidStep ? "failed" : "completed",
+      hasInvalidStep ? "failed" : hasSkippedStep ? "skipped" : "completed",
       {
         dryRun: true,
         steps: steps.length,

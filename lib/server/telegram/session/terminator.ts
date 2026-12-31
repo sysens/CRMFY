@@ -8,6 +8,7 @@ import { prisma } from '../../db'
 import { logger } from '../../logger'
 import { notifyIntegrationActivity } from '../../monitoring/activity-alerts'
 import { createNotifications } from '../../notifications'
+import { broadcastToUsers } from '../../pusher'
 import { broadcastRealtime } from '../../realtime'
 import type { SessionTerminatedEvent } from '../types'
 
@@ -40,19 +41,19 @@ export async function handleSessionTerminated(
   })
 
   // Broadcast realtime event
-  broadcastRealtime(workspaceId, {
-    type: 'telegram.session_terminated',
-    payload: {
-      channelAccountId,
-      reason,
-    },
-  })
+  const event = { type: 'telegram.session_terminated', payload: { channelAccountId, reason } }
+  broadcastRealtime(workspaceId, event)
 
   // Kanal egasi va adminlar: brauzeri yopiq bo'lsa ham xabar qo'ng'iroqchada qoladi
   const channel = await prisma.channelAccount.findFirst({
     where: { id: channelAccountId, workspaceId },
-    select: { userId: true },
+    select: { userId: true, members: { select: { userId: true } } },
   })
+  // Ish maydoni kanaliga hamma obuna bo'la olmaydi: akkauntdan foydalanuvchilar o'z kanalidan biladi
+  if (channel) {
+    const userIds = [channel.userId ?? '', ...channel.members.map((member: { userId: string }) => member.userId)]
+    void broadcastToUsers(userIds, event.type, event.payload)
+  }
   const recipients = await prisma.workspaceMember.findMany({
     where: { workspaceId, OR: [{ role: 'admin' }, ...(channel?.userId ? [{ userId: channel.userId }] : [])] },
     select: { userId: true },

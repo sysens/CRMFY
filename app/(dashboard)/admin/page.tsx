@@ -1,11 +1,14 @@
-"use client";
-
 import Link from "next/link";
 import { Shield, Activity, Trash2, Webhook } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { isDashboardWorkspaceAdmin, PermissionDeniedCard } from "../_lib/dashboard-permissions";
 
-export default function WorkspaceAdminPage() {
+export default async function WorkspaceAdminPage() {
+  if (!(await isDashboardWorkspaceAdmin())) {
+    return <PermissionDeniedCard title="Workspace boshqaruvi" />;
+  }
+
   const items = [
     {
       title: "Workspace sozlamalari",
@@ -22,7 +25,7 @@ export default function WorkspaceAdminPage() {
       href: "/admin/audit"
     },
     {
-      title: "Webhook jurnallari",
+      title: "Webhook jurnali",
       description: "Tashqi provayderlardan kelgan hodisalar holatini tekshiring.",
       icon: Webhook,
       status: "Integratsiya",

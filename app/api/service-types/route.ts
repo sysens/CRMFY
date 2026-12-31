@@ -4,7 +4,8 @@ import { z } from "zod"
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
 import { hasAnyResourceActionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
-import { createServiceType, listServiceTypes } from "@/lib/server/service-types"
+import { createServiceType, isServiceTypeHidden, listServiceTypes } from "@/lib/server/service-types"
+import { WORKSPACE_MODULES } from "@/lib/shared/workspace-modules"
 
 const createSchema = z.object({
   name: z.string().trim().min(2).max(80),
@@ -48,6 +49,11 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   try {
     const result = await createServiceType(auth.workspace.id, parsed.data.name)
+    if (await isServiceTypeHidden(auth.workspace.id, result.serviceType.key)) {
+      return badRequest(
+        `"${result.serviceType.name}" yo'nalishi "${WORKSPACE_MODULES.education.label}" moduliga tegishli. Modul yoqilsa, u ro'yxatda chiqadi.`
+      )
+    }
     return jsonSuccess({ serviceType: result.serviceType }, result.created ? 201 : 200)
   } catch (error) {
     if (error instanceof Error && error.message === "invalid_service_type_name") {

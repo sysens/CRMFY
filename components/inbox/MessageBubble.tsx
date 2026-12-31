@@ -254,7 +254,8 @@ function ImageWithExpiredFallbackBody({
       onClick={onClick}
       className={cn(
         "relative block overflow-hidden rounded-2xl bg-neutral-200/40 dark:bg-neutral-800/40 text-left outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2",
-        buttonClassName ? "mb-0.5 h-full w-full" : "mb-0.5 w-60 max-w-full",
+        // Ichidagi rasm (fill) joy egallamaydi: o'lcham berilmasa tugma 0 px bo'lib qoladi
+        buttonClassName ? "mb-1 h-full w-full" : "mb-1 aspect-square w-60 max-w-full",
         buttonClassName
       )}
     >
@@ -361,7 +362,7 @@ function PendingMediaPlaceholder({
         className
       )}
     >
-      <div className="aspect-4/5 w-full" />
+      <div className="aspect-square w-full" />
       <div className="absolute inset-0 bg-linear-to-br from-primary/20 via-muted/30 to-background/40 blur-2xl" />
       <div className="absolute inset-0 bg-neutral-50/5" />
       <div className="absolute inset-0 flex flex-col justify-end gap-2 p-3">
@@ -390,12 +391,8 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
   const togglePlay = () => {
     const el = videoRef.current;
     if (!el) return;
-    if (isPlaying) {
-      el.pause();
-    } else {
-      void el.play();
-    }
-    setIsPlaying((prev) => !prev);
+    if (el.paused) void el.play();
+    else el.pause();
   };
 
   return (
@@ -408,6 +405,8 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
             className="w-full h-full object-cover rounded-full"
             playsInline
             controls={false}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
             onLoadedMetadata={(e) => {
               if (!Number.isNaN(e.currentTarget.duration)) {
                 setDuration(e.currentTarget.duration);
@@ -447,6 +446,7 @@ function VideoNotePlayer({ src, time }: { src: string; time: string }) {
         <button
           type="button"
           onClick={togglePlay}
+          aria-label={isPlaying ? "Pauza" : "Ko'rish"}
           className="absolute inset-0 m-auto flex h-16 w-16 items-center justify-center rounded-full bg-neutral-950/50 text-white shadow-md hover:bg-neutral-950/70 transition"
         >
           {isPlaying ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" className="ml-0.5" />}
@@ -610,10 +610,10 @@ function shouldShowMediaPlaceholder(msg: Message, resolvedMediaUrl: string | nul
 
 function getGroupedImageGridClass(count: number): string {
   if (count <= 1) {
-    return 'grid grid-cols-1 max-w-[320px]';
+    return 'grid grid-cols-1 w-[320px] max-w-full';
   }
 
-  return 'grid grid-cols-2 gap-1 max-w-[360px]';
+  return 'grid grid-cols-2 gap-1 w-[360px] max-w-full';
 }
 
 function getGroupedImageTileClass(count: number, index: number): string {
@@ -628,13 +628,17 @@ function getGroupedImageTileClass(count: number, index: number): string {
   return 'aspect-[4/5]';
 }
 
-/** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish (server UTC yoki ISO yuboradi). */
-function getLocalTimeString(createdAt: string): string {
+/** Server UTC yoki ISO vaqt yuboradi */
+export function parseMessageDate(createdAt: string): Date {
   const raw = createdAt.trim();
   const hasOffset = /[Z+-]\d{2}:?\d{2}$/.test(raw) || raw.endsWith('Z');
-  const date = new Date(hasOffset ? raw : raw + 'Z');
+  return new Date(hasOffset ? raw : raw + 'Z');
+}
+
+/** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish. */
+function getLocalTimeString(createdAt: string): string {
   const tz = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
-  return date.toLocaleTimeString('uz-UZ', {
+  return parseMessageDate(createdAt).toLocaleTimeString('uz-UZ', {
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
@@ -692,6 +696,8 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
     const { isImage, isAudio, isVideoNote, isVideo, isSticker, isFile } = inferMediaKind(msg);
     const resolvedMediaUrl = getResolvedMediaUrl(msg.mediaUrl);
     const placeholderVariant = isPendingMediaUrl(msg.mediaUrl) ? 'pending' : 'unavailable';
+    const imageBoxClassName =
+      options?.imageButtonClassName ?? (isSticker ? 'size-40 min-h-0 bg-transparent dark:bg-transparent' : undefined);
 
     if (shouldShowMediaPlaceholder(msg, resolvedMediaUrl)) {
       const pendingKind: 'image' | 'video' | 'audio' | 'file' | 'unknown' =
@@ -705,12 +711,12 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
         <PendingMediaPlaceholder
           kind={pendingKind}
           variant={placeholderVariant}
-          className={options?.imageButtonClassName}
+          className={imageBoxClassName}
         />
       );
     }
 
-    if (isImage && resolvedMediaUrl) {
+    if ((isImage || isSticker) && resolvedMediaUrl) {
       const imageIndex = imageMessages.findIndex((m) => m.id === msg.id);
       return (
         <ImageWithExpiredFallback
@@ -719,10 +725,9 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
           alt="Media"
           className={cn(
             'max-w-full rounded-2xl max-h-64 object-contain cursor-pointer hover:opacity-90 transition-opacity',
-            options?.imageClassName,
-            isSticker && 'max-h-40'
+            options?.imageClassName
           )}
-          buttonClassName={options?.imageButtonClassName}
+          buttonClassName={imageBoxClassName}
           fallbackClassName={options?.imageButtonClassName}
           onClick={() => imageIndex >= 0 && openLightboxAt(imageIndex)}
         />
@@ -804,7 +809,7 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
   return (
     <div className={cn("flex flex-col px-4 py-2", isOutgoing ? "items-end" : "items-start")}>
       <div className={cn(
-        "flex flex-col max-w-116 text-[14px] shadow-sm overflow-hidden",
+        "flex flex-col max-w-[min(29rem,100%)] text-[14px] shadow-sm overflow-hidden",
         hasVisualContent ? "px-0.5 pb-2" : "px-3 py-2",
         isSimpleTextMessage && "rounded",
         isAudioMessage && "bg-transparent p-0 shadow-none",
@@ -887,9 +892,10 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
               })}
             </div>
           ) : (
-            <div className={cn("grid gap-1", message.items!.length === 1 ? "grid-cols-1" : "grid-cols-2")}>
+            <div className={cn("grid gap-1", groupedImageItems.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
               {message.items!.map((item) => (
-                <div key={item.id}>
+                // Fayl kartasi telefonda yarim ustunga sig'maydi
+                <div key={item.id} className={cn(groupedImageItems.length > 1 && !isGroupedImageCandidate(item) && "col-span-2")}>
                   {renderMedia(item)}
                 </div>
               ))}
@@ -919,9 +925,9 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
         )}
         {!isCallMessage && (
           <sub className={cn(
-            "text-[10px] ml-2 flex items-center gap-1.5",
-            // <sub> pastga siljiydi va balandligi yo'q: fonli kiruvchi pufakda vaqt chetiga chiqib ketardi
-            isOutgoing ? "text-white/70" : "bottom-0 self-end leading-4 text-neutral-500 dark:text-neutral-400",
+            // <sub> da qator balandligi 0: leading-4 bo'lmasa vaqt pufak chetiga chiqadi, tugma esa 0 px qoladi
+            "text-[10px] ml-2 flex items-center gap-1.5 leading-4",
+            isOutgoing ? "text-white/70" : "bottom-0 self-end text-neutral-500 dark:text-neutral-400",
             isSticker && !groupText && "bg-neutral-50/20 dark:bg-neutral-950/20 backdrop-blur-sm rounded-full px-2 py-0.5 w-fit self-end"
           )}>
             <span>{time}</span>
@@ -967,6 +973,7 @@ export function MessageBubble({ message, onResend, onEdit }: MessageBubbleProps)
           close={() => setLightboxOpen(false)}
           index={lightboxIndex}
           slides={imageSlides}
+          labels={{ Close: 'Yopish', Previous: 'Oldingi', Next: 'Keyingi' }}
         />
       )}
     </div>

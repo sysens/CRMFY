@@ -37,7 +37,7 @@ describe("ConversionFunnelWidget", () => {
       <ConversionFunnelWidget
         data={[
           { stageId: "s-1", stageName: "Yangi", count: 10, stageColor: "#111" },
-          { stageId: "s-2", stageName: "Muzokara", count: 4, stageColor: "#222", conversionRate: 40 },
+          { stageId: "s-2", stageName: "Muzokara", count: 4, stageColor: "#222" },
         ]}
         onClickStage={onClickStage}
       />
@@ -50,7 +50,13 @@ describe("ConversionFunnelWidget", () => {
 
     fireEvent.mouseMove(container.querySelector(".recharts-wrapper")!, { clientX: 300, clientY: 100 })
     expect(await screen.findByText("4 ta bitim")).toBeInTheDocument()
-    expect(screen.getByText("Oldingi bosqichga nisbatan 40%")).toBeInTheDocument()
+    // Bosqichda hozir turgan bitimlar soni konversiya emas
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument()
+  })
+
+  it("names no busiest stage while there are no deals", () => {
+    render(<ConversionFunnelWidget data={[{ stageId: "s-1", stageName: "Yangi", count: 0, stageColor: "#111" }]} />)
+    expect(screen.getByTitle("-")).toHaveTextContent("-")
   })
 })
 

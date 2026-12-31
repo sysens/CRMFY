@@ -463,6 +463,7 @@ export function useInboxConversations(options: UseInboxConversationsOptions) {
     loadingMoreConversations: loadingMore,
     // Loader faqat birinchi ochilganda ko'rinadi, background sync paytida emas.
     loading: !data && !error && isLoading,
+    failed: !data && Boolean(error),
     loaded: Boolean(data),
     fetchConversations,
     loadMoreConversations,

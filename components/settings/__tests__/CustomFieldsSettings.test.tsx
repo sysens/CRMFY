@@ -5,9 +5,10 @@ import "@testing-library/jest-dom"
 
 import CustomFieldsSettings from "@/components/settings/CustomFieldsSettings"
 
-const mocks = vi.hoisted(() => ({ fetchWithCsrf: vi.fn(), confirmAsync: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetchWithCsrf: vi.fn(), confirmAsync: vi.fn(), toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 vi.mock("@/lib/client/fetch-with-csrf", () => ({ fetchWithCsrf: mocks.fetchWithCsrf }))
 vi.mock("@/lib/client/hooks/use-workspace-settings", () => ({ useWorkspaceSettings: () => ({ isEnabled: () => true }) }))
+vi.mock("sonner", () => ({ toast: mocks.toast }))
 vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: mocks.confirmAsync }) }))
 // Radix Select jsdom'da ochilmaydi — native select bilan almashtiriladi.
 vi.mock("@/components/ui/select", () => ({
@@ -96,6 +97,43 @@ describe("CustomFieldsSettings", () => {
     await waitFor(() =>
       expect(mocks.fetchWithCsrf).toHaveBeenCalledWith("/api/custom-fields/definitions/a", { method: "DELETE" })
     )
+  })
+
+  it("qator xatosi va saqlangani haqida toast chiqadi", async () => {
+    render(<CustomFieldsSettings canEdit />)
+    const label = await screen.findByLabelText("Pasport: nomi")
+    const save = () =>
+      fireEvent.click(within(label.closest("tr") as HTMLElement).getByRole("button", { name: "Saqlash" }))
+
+    mocks.fetchWithCsrf.mockResolvedValueOnce(Response.json({ error: "Maydon nomini kiriting" }, { status: 400 }))
+    fireEvent.change(label, { target: { value: "" } })
+    save()
+    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalledWith("Maydon nomini kiriting"))
+    expect(mocks.toast.success).not.toHaveBeenCalled()
+
+    fireEvent.change(label, { target: { value: "Pasport raqami" } })
+    save()
+    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith("Maydon saqlandi"))
+  })
+
+  it("bo'sh va takror xizmat yo'nalishi nomini aytadi", async () => {
+    render(<CustomFieldsSettings canEdit />)
+    await screen.findByDisplayValue("Pasport")
+    fireEvent.click(screen.getByRole("button", { name: "Qo'shish" }))
+    expect(screen.getByText("Xizmat yo'nalishi nomini kiriting")).toBeInTheDocument()
+    expect(mocks.fetchWithCsrf).not.toHaveBeenCalled()
+
+    mocks.fetchWithCsrf.mockResolvedValueOnce(Response.json({ serviceType: general }))
+    fireEvent.change(screen.getByLabelText("Yangi yo'nalish nomi"), { target: { value: "umumiy" } })
+    fireEvent.click(screen.getByRole("button", { name: "Qo'shish" }))
+    await waitFor(() => expect(mocks.toast.info).toHaveBeenCalledWith('"Umumiy" yo\'nalishi allaqachon bor'))
+  })
+
+  it("faqat ko'rish huquqida yaratish formasi o'rniga izoh turadi", async () => {
+    render(<CustomFieldsSettings />)
+    expect(await screen.findByText("Pasport")).toBeInTheDocument()
+    expect(screen.queryByText("Maydon yaratish")).toBeNull()
+    expect(screen.getByText(/"Sozlamalarni tahrirlash" huquqi kerak/)).toBeInTheDocument()
   })
 
   it("Universitet turi tanlanganda mos xizmat yo'nalishini qo'yadi", async () => {

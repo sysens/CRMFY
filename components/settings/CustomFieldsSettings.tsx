@@ -19,8 +19,10 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical, Loader2, Plus, RefreshCw, Save, Trash } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { generateCustomFieldKey } from '@/lib/client/custom-fields'
+import { withSavedOption } from '@/lib/client/entity-preferences'
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-workspace-settings'
 import { Button } from '@/components/ui/button'
@@ -344,7 +346,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
 
       await loadData()
     } catch (reorderError) {
-      setError(
+      toast.error(
         reorderError instanceof Error
           ? reorderError.message
           : "Maydon tartibini saqlab bo'lmadi"
@@ -468,6 +470,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
   const handleCreateServiceType = async () => {
     const trimmedName = newServiceTypeName.trim()
     if (!trimmedName) {
+      setError("Xizmat yo'nalishi nomini kiriting")
       return
     }
 
@@ -493,6 +496,8 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
           current.entityType === 'university' ? current : { ...current, serviceTypeId: body.serviceType.id }
         )
         setFilterServiceTypeId(body.serviceType.id)
+        // Server takror nomda yangisini yaratmaydi, mavjudini 200 bilan qaytaradi
+        if (response.status !== 201) toast.info(`"${body.serviceType.name}" yo'nalishi allaqachon bor`)
       }
     } catch (createError) {
       setError(
@@ -602,8 +607,9 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
       }
       await loadData()
       setEdits(({ [definition.id]: _saved, ...rest }) => rest)
+      toast.success('Maydon saqlandi')
     } catch (updateError) {
-      setError(
+      toast.error(
         updateError instanceof Error
           ? updateError.message
           : "Maydonni yangilab bo'lmadi"
@@ -635,7 +641,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
       }
       await loadData()
     } catch (deleteError) {
-      setError(
+      toast.error(
         deleteError instanceof Error
           ? deleteError.message
           : "Maydonni o'chirib bo'lmadi"
@@ -659,7 +665,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
             value={filterServiceTypeId}
             onValueChange={(value) => setFilterServiceTypeId(value as 'all' | string)}
           >
-            <SelectTrigger className="h-9 w-[190px]">
+            <SelectTrigger className="h-9 w-[190px]" aria-label="Xizmat yo'nalishi bo'yicha filtr">
               <SelectValue placeholder="Barcha yo'nalishlar" />
             </SelectTrigger>
             <SelectContent>
@@ -673,7 +679,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
           </Select>
 
           <Select value={filterEntity} onValueChange={(value) => setFilterEntity(value as 'all' | EntityType)}>
-            <SelectTrigger className="h-9 w-44">
+            <SelectTrigger className="h-9 w-44" aria-label="Tur bo'yicha filtr">
               <SelectValue placeholder="Barcha turlar" />
             </SelectTrigger>
             <SelectContent>
@@ -713,6 +719,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                 value={newServiceTypeName}
                 onChange={(event) => setNewServiceTypeName(event.target.value)}
                 placeholder="Yangi yo'nalish nomi"
+                aria-label="Yangi yo'nalish nomi"
               />
               <Button onClick={handleCreateServiceType} disabled={creatingServiceType}>
                 {creatingServiceType ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
@@ -720,152 +727,152 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
               </Button>
             </div>
           </div>
-        ) : null}
+        ) : (
+          <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
+            Maydonlarni ko'rish mumkin, lekin o'zgartirish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
+          </div>
+        )}
 
-        <div className="rounded-lg border border-border">
-          <div className="flex items-center justify-between px-4 py-3">
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Maydon yaratish</h3>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Xizmat yo'nalishi va tur kombinatsiyasi uchun kalit noyob bo'ladi.
-              </p>
-            </div>
-            {canEdit ? (
+        {canEdit ? (
+          <div className="rounded-lg border border-border">
+            <div className="flex items-center justify-between px-4 py-3">
+              <div className="space-y-1">
+                <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Maydon yaratish</h3>
+                <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                  Xizmat yo'nalishi va tur kombinatsiyasi uchun kalit noyob bo'ladi.
+                </p>
+              </div>
               <Button onClick={handleCreateField} disabled={creatingField}>
                 {creatingField ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 <span className="ml-2">Maydon qo'shish</span>
               </Button>
-            ) : null}
-          </div>
-
-          <Separator />
-
-          <div className="grid gap-4 px-4 py-4 md:grid-cols-2 xl:grid-cols-4">
-            <div className="space-y-1">
-              <Label>Xizmat yo'nalishi</Label>
-              <Select
-                value={newField.serviceTypeId}
-                onValueChange={(value) =>
-                  setNewField((current) => ({ ...current, serviceTypeId: value }))
-                }
-                disabled={!canEdit}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Tanlang" />
-                </SelectTrigger>
-                <SelectContent>
-                  {getAllowedServiceTypes(newField.entityType).map((serviceType) => (
-                    <SelectItem key={serviceType.id} value={serviceType.id}>
-                      {serviceType.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {educationEnabled ? (
-                <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                  Universitet sahifasida ko'rinishi kerak bo'lgan maydonlar uchun shu yerda
-                  {' '}<strong>Universitet</strong>{' '}yo'nalishini tanlang.
-                </p>
-              ) : null}
             </div>
 
-            <div className="space-y-1">
-              <Label>Tur</Label>
-              <Select
-                value={newField.entityType}
-                onValueChange={(value) => {
-                  const entityType = value as EntityType
-                  const allowed = getAllowedServiceTypes(entityType)
-                  setNewField((current) => ({
-                    ...current,
-                    entityType,
-                    serviceTypeId: allowed.some((serviceType) => serviceType.id === current.serviceTypeId)
-                      ? current.serviceTypeId
-                      : allowed[0]?.id ?? '',
-                  }))
-                }}
-                disabled={!canEdit}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Tanlang" />
-                </SelectTrigger>
-                <SelectContent>
-                  {manageableEntityTypes.map((entityType) => (
-                    <SelectItem key={entityType.value} value={entityType.value}>
-                      {entityType.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <Separator />
 
-            <div className="space-y-1">
-              <Label>Nomi</Label>
-              <Input
-                value={newField.label}
-                onChange={(event) =>
-                  setNewField((current) => ({ ...current, label: event.target.value }))
-                }
-                disabled={!canEdit}
-                placeholder="Maydon nomi"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <Label>Maydon turi</Label>
-              <Select
-                value={newField.type}
-                onValueChange={(value) =>
-                  setNewField((current) => ({ ...current, type: value as FieldType }))
-                }
-                disabled={!canEdit}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Tanlang" />
-                </SelectTrigger>
-                <SelectContent>
-                  {FIELD_TYPES.map((fieldType) => (
-                    <SelectItem key={fieldType.value} value={fieldType.value}>
-                      {fieldType.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            {(newField.type === 'single_select' || newField.type === 'multi_select') ? (
-              <div className="space-y-1 md:col-span-2 xl:col-span-3">
-                <Label>Variantlar</Label>
-                <Input
-                  value={newField.options}
-                  onChange={(event) =>
-                    setNewField((current) => ({ ...current, options: event.target.value }))
+            <div className="grid gap-4 px-4 py-4 md:grid-cols-2 xl:grid-cols-4">
+              <div className="space-y-1">
+                <Label htmlFor="new-custom-field-service-type">Xizmat yo'nalishi</Label>
+                <Select
+                  value={newField.serviceTypeId}
+                  onValueChange={(value) =>
+                    setNewField((current) => ({ ...current, serviceTypeId: value }))
                   }
-                  disabled={!canEdit}
-                  placeholder="Masalan: Active, Passive"
+                >
+                  <SelectTrigger id="new-custom-field-service-type">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {getAllowedServiceTypes(newField.entityType).map((serviceType) => (
+                      <SelectItem key={serviceType.id} value={serviceType.id}>
+                        {serviceType.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {educationEnabled ? (
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                    Universitet sahifasida ko'rinishi kerak bo'lgan maydonlar uchun shu yerda
+                    {' '}<strong>Universitet</strong>{' '}yo'nalishini tanlang.
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="new-custom-field-entity">Tur</Label>
+                <Select
+                  value={newField.entityType}
+                  onValueChange={(value) => {
+                    const entityType = value as EntityType
+                    const allowed = getAllowedServiceTypes(entityType)
+                    setNewField((current) => ({
+                      ...current,
+                      entityType,
+                      serviceTypeId: allowed.some((serviceType) => serviceType.id === current.serviceTypeId)
+                        ? current.serviceTypeId
+                        : allowed[0]?.id ?? '',
+                    }))
+                  }}
+                >
+                  <SelectTrigger id="new-custom-field-entity">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {manageableEntityTypes.map((entityType) => (
+                      <SelectItem key={entityType.value} value={entityType.value}>
+                        {entityType.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label htmlFor="new-custom-field-label">Nomi</Label>
+                <Input
+                  id="new-custom-field-label"
+                  value={newField.label}
+                  onChange={(event) =>
+                    setNewField((current) => ({ ...current, label: event.target.value }))
+                  }
+                  placeholder="Maydon nomi"
                 />
               </div>
-            ) : null}
 
-            <div className="flex items-center gap-2 pt-7 xl:col-span-1">
-              <Checkbox
-                id="new-custom-field-required"
-                checked={newField.required}
-                disabled={!canEdit}
-                onCheckedChange={(checked) =>
-                  setNewField((current) => ({ ...current, required: Boolean(checked) }))
-                }
-              />
-              <Label htmlFor="new-custom-field-required" className="cursor-pointer text-sm font-normal">
-                Majburiy
-              </Label>
-            </div>
+              <div className="space-y-1">
+                <Label htmlFor="new-custom-field-type">Maydon turi</Label>
+                <Select
+                  value={newField.type}
+                  onValueChange={(value) =>
+                    setNewField((current) => ({ ...current, type: value as FieldType }))
+                  }
+                >
+                  <SelectTrigger id="new-custom-field-type">
+                    <SelectValue placeholder="Tanlang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {FIELD_TYPES.map((fieldType) => (
+                      <SelectItem key={fieldType.value} value={fieldType.value}>
+                        {fieldType.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
 
-            <div className="rounded-lg border border-dashed border-border bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 md:col-span-2 xl:col-span-4">
-              Tartib yangi maydon qo'shilgandan keyin pastdagi jadvalda sichqoncha bilan sudrab o'zgartiriladi.
+              {(newField.type === 'single_select' || newField.type === 'multi_select') ? (
+                <div className="space-y-1 md:col-span-2 xl:col-span-3">
+                  <Label htmlFor="new-custom-field-options">Variantlar</Label>
+                  <Input
+                    id="new-custom-field-options"
+                    value={newField.options}
+                    onChange={(event) =>
+                      setNewField((current) => ({ ...current, options: event.target.value }))
+                    }
+                    placeholder="Masalan: Active, Passive"
+                  />
+                </div>
+              ) : null}
+
+              <div className="flex items-center gap-2 pt-7 xl:col-span-1">
+                <Checkbox
+                  id="new-custom-field-required"
+                  checked={newField.required}
+                  onCheckedChange={(checked) =>
+                    setNewField((current) => ({ ...current, required: Boolean(checked) }))
+                  }
+                />
+                <Label htmlFor="new-custom-field-required" className="cursor-pointer text-sm font-normal">
+                  Majburiy
+                </Label>
+              </div>
+
+              <div className="rounded-lg border border-dashed border-border bg-neutral-200/20 dark:bg-neutral-800/20 px-3 py-2 text-xs text-neutral-500 dark:text-neutral-400 md:col-span-2 xl:col-span-4">
+                Tartib yangi maydon qo'shilgandan keyin pastdagi jadvalda sichqoncha bilan sudrab o'zgartiriladi.
+              </div>
             </div>
           </div>
-        </div>
+        ) : null}
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -939,7 +946,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                               size="icon"
                                               className="h-8 w-8 cursor-grab active:cursor-grabbing"
                                               disabled={isSavingOrder}
-                                              aria-label="Tartibni o'zgartirish"
+                                              aria-label={`${definition.label}: tartibni o'zgartirish`}
                                               {...attributes}
                                               {...listeners}
                                             >
@@ -964,11 +971,14 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                               updateEditState(definition, { serviceTypeId: value })
                                             }
                                           >
-                                            <SelectTrigger className="w-45">
+                                            <SelectTrigger className="w-45" aria-label={`${definition.label}: xizmat yo'nalishi`}>
                                               <SelectValue />
                                             </SelectTrigger>
                                             <SelectContent>
-                                              {getAllowedServiceTypes(definition.entityType).map((serviceType) => (
+                                              {withSavedOption(
+                                                getAllowedServiceTypes(definition.entityType),
+                                                definition.serviceType
+                                              ).map((serviceType) => (
                                                 <SelectItem key={serviceType.id} value={serviceType.id}>
                                                   {serviceType.name}
                                                 </SelectItem>
@@ -981,9 +991,10 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                       </TableCell>
                                       <TableCell>{ENTITY_LABELS[definition.entityType]}</TableCell>
                                       <TableCell className="font-mono text-xs">{definition.key}</TableCell>
-                                      <TableCell>
+                                      <TableCell className="min-w-40">
                                         {canEdit ? (
                                           <Input
+                                            aria-label={`${definition.label}: nomi`}
                                             value={draft.label}
                                             onChange={(event) =>
                                               updateEditState(definition, { label: event.target.value })
@@ -999,6 +1010,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                       <TableCell>
                                         {canEdit ? (
                                           <Checkbox
+                                            aria-label={`${definition.label}: majburiy`}
                                             checked={draft.required}
                                             onCheckedChange={(checked) =>
                                               updateEditState(definition, { required: Boolean(checked) })
@@ -1010,6 +1022,7 @@ const CustomFieldsSettings = ({ canEdit = false }: CustomFieldsSettingsProps) =>
                                         {definition.type === 'single_select' || definition.type === 'multi_select' ? (
                                           canEdit ? (
                                             <Input
+                                              aria-label={`${definition.label}: variantlar`}
                                               value={draft.options}
                                               onChange={(event) =>
                                                 updateEditState(definition, { options: event.target.value })

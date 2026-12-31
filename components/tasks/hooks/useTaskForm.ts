@@ -43,6 +43,8 @@ const createInitialFormState = (): TaskFormData => ({
 interface UseTaskFormReturn {
   form: TaskFormData
   setForm: React.Dispatch<React.SetStateAction<TaskFormData>>
+  /** Forma to'ldirila boshlangan: tasodifan yopilsa yozilganlar yo'qoladi */
+  isDirty: boolean
   saving: boolean
   handleCreate: (e: React.FormEvent, onSuccess: () => void) => Promise<void>
   resetForm: () => void
@@ -100,6 +102,7 @@ export function useTaskForm(): UseTaskFormReturn {
   return {
     form,
     setForm,
+    isDirty: JSON.stringify(form) !== JSON.stringify(createInitialFormState()),
     saving,
     handleCreate,
     resetForm,

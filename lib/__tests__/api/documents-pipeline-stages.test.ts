@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   createStage: vi.fn(),
   getStages: vi.fn(),
   updateStage: vi.fn(),
+  assertNameIsFree: vi.fn(),
+  StageNameTakenError: class extends Error {
+    code = "STAGE_NAME_TAKEN"
+  },
   ensureLeadPipelineStages: vi.fn(),
 }))
 
@@ -29,7 +33,10 @@ vi.mock("@/lib/server/pipeline-scope", () => ({ ensurePipelineScope: vi.fn(async
 vi.mock("@/lib/server/cache", () => ({ invalidateCache: vi.fn() }))
 vi.mock("@/lib/server/audit-logger", () => ({ AuditAction: {}, createAuditLog: vi.fn() }))
 vi.mock("@/lib/server/lead-stages", () => ({ ensureLeadPipelineStages: mocks.ensureLeadPipelineStages }))
-vi.mock("@/lib/server/services/stage/stage.service", () => ({ APPLICATION_STAGES_LOCKED_MESSAGE: "locked" }))
+vi.mock("@/lib/server/services/stage/stage.service", () => ({
+  APPLICATION_STAGES_LOCKED_MESSAGE: "locked",
+  StageNameTakenError: mocks.StageNameTakenError,
+}))
 vi.mock("@/lib/server/services", () => ({
   pipelineService: {
     getById: mocks.getById,
@@ -38,7 +45,7 @@ vi.mock("@/lib/server/services", () => ({
     getStages: mocks.getStages,
     listWithDefault: vi.fn(async () => [{ id: "p-docs", name: "Hujjatlar", entityType: "applications", stages: [] }]),
   },
-  stageService: { update: mocks.updateStage },
+  stageService: { update: mocks.updateStage, assertNameIsFree: mocks.assertNameIsFree },
   orgStructureService: {
     listSnapshot: vi.fn(async () => ({ flatUnits: [] })),
   },
@@ -85,6 +92,18 @@ describe("POST /api/pipelines/:id/stages", () => {
     mocks.getById.mockResolvedValue({ id: "p-1", name: "Hujjatlar", entityType: "applications" })
 
     expect((await addStage()).status).toBe(409)
+    expect(mocks.createStage).not.toHaveBeenCalled()
+  })
+
+  it("shu nomli bosqich bor bo'lsa ikkinchisini yaratmaydi", async () => {
+    mocks.getById.mockResolvedValue({ id: "p-1", name: "Savdo", entityType: "deals" })
+    mocks.assertNameIsFree.mockRejectedValueOnce(new mocks.StageNameTakenError("Bu nom band"))
+
+    const response = await addStage({ name: " Uchrashuv " })
+
+    expect(response.status).toBe(409)
+    expect(await response.json()).toEqual({ error: "Bu nom band", code: "STAGE_NAME_TAKEN" })
+    expect(mocks.assertNameIsFree).toHaveBeenCalledWith("ws-1", "p-1", "Uchrashuv")
     expect(mocks.createStage).not.toHaveBeenCalled()
   })
 

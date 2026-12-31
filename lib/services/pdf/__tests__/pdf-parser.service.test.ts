@@ -8,12 +8,21 @@ vi.mock('@/lib/server/logger', () => ({
 
 import { PDFParserService } from '../pdf-parser.service'
 
+/** Satr bo'laklari: matn oldingisi tugagan joydan yoziladi, son esa yozuvni shu x nuqtaga ko'chiradi */
+type Line = string | Array<string | number>
+
 /** Bitta sahifali haqiqiy PDF: har bir satr alohida matn bo'lagi */
-function buildPdf(lines: string[]): Buffer {
+function buildPdf(lines: Line[], scale = 1): Buffer {
   const text = lines
-    .map((line, index) => `1 0 0 1 50 ${750 - index * 20} Tm (${line.replace(/[()\\]/g, '\\$&')}) Tj`)
+    .flatMap((line, index) =>
+      [50, ...(typeof line === 'string' ? [line] : line)].map((piece) =>
+        typeof piece === 'number'
+          ? `1 0 0 1 ${piece} ${750 - index * 20} Tm`
+          : `(${piece.replace(/[()\\]/g, '\\$&')}) Tj`
+      )
+    )
     .join('\n')
-  const stream = `BT /F1 12 Tf\n${text}\nET`
+  const stream = `${scale} 0 0 ${scale} 0 0 cm\nBT /F1 12 Tf\n${text}\nET`
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
@@ -59,5 +68,25 @@ describe('PDFParserService', () => {
     ['no phone when only the foreigner ID is there', ['Foreigner ID: 99512345678'], undefined],
   ])('extracts %s', async (_name, lines, phone) => {
     expect((await extract(...lines)).phone).toBe(phone)
+  })
+
+  // Brauzerdan chop etilgan PDF 0.75 masshtabda keladi
+  it.each([1, 0.75])('joins the split pieces of a line at page scale %s but keeps columns apart', async (scale) => {
+    const pdf = buildPdf(
+      [
+        ['Registration Number: 2026-1', '1-0000777', 300, '5550001'],
+        ['Number of Document: A', 'B7654321'],
+        ['Phone 1: 5051', '1', '12233', 300, '44'],
+        ['E-mail: ', 'T', 'alaba.Edu@Example.com', 300, 'Ankara'],
+      ],
+      scale
+    )
+
+    expect(await new PDFParserService().extractTurkeyApplicationData(pdf)).toEqual({
+      registrationNumber: '2026-11-0000777',
+      documentNumber: 'AB7654321',
+      phone: '5051112233',
+      email: 'talaba.edu@example.com',
+    })
   })
 })

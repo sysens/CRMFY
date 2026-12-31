@@ -59,7 +59,8 @@ export function ChatDetailsPanel({
         </Button>
       </div>
       <ScrollArea className="min-h-0 flex-1">
-        <div className="space-y-6 p-6">
+        {/* wrap-anywhere: uzun ism yoki ID ScrollArea'ni kengaytirib, tugmalarni ekrandan chiqarib yubormasin */}
+        <div className="wrap-anywhere space-y-6 p-6">
           <Card className="gap-0 rounded-2xl border-border/70 bg-neutral-50/45 dark:bg-neutral-950/45 shadow-sm backdrop-blur">
             <CardContent className="space-y-4 pt-6">
               <div className="flex flex-col items-center space-y-4 text-center">

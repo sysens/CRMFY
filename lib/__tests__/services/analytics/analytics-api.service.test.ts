@@ -482,7 +482,7 @@ describe("analytics api service", () => {
     findOldestOpenDealsByStage.mockResolvedValueOnce([])
 
     const { analyticsApiService } = await import("@/lib/server/services/analytics")
-    const { stageStats } = await analyticsApiService.getSalesVelocityBoard({
+    const { averageVelocityDays, stageStats } = await analyticsApiService.getSalesVelocityBoard({
       workspaceId: "ws-1",
       canViewAllDeals: true,
       userId: "user-1",
@@ -490,5 +490,7 @@ describe("analytics api service", () => {
     })
 
     expect(stageStats.map((stage) => stage.stageName)).toEqual(["Savdo / Yangi", "Konsalting / Yangi"])
+    // Yutilgan bitim yo'q: 0 kun emas
+    expect(averageVelocityDays).toBeNull()
   })
 })

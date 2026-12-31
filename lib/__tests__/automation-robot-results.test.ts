@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   stored: [] as Array<{ entityType: string; entityId: string; detailsType: string; valuesJson: object }>,
   prisma: {
     task: { create: vi.fn() },
-    deal: { update: vi.fn(), findFirst: vi.fn() },
+    deal: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })), findFirst: vi.fn() },
     contact: { findFirst: vi.fn(), update: vi.fn() },
     lead: { updateMany: vi.fn() },
     user: { findMany: vi.fn() },
@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   createNotifications: vi.fn(),
   resolveAutomationRecipients: vi.fn(),
   assertNoIdentifierConflicts: vi.fn(),
+  notifyTaskAssignment: vi.fn(),
   fetch: vi.fn(),
 }))
 
@@ -57,6 +58,7 @@ vi.mock("../server/webhooks", () => ({ enqueueWebhookDelivery: vi.fn() }))
 vi.mock("../server/outbound", () => ({ enqueueOutboundMessage: vi.fn() }))
 vi.mock("../server/realtime", () => ({ broadcastToWorkspace: vi.fn(), broadcastRealtime: mocks.broadcastRealtime }))
 vi.mock("../server/services/deal/deal.service", () => ({ invalidateDealCaches: vi.fn() }))
+vi.mock("../server/services/task/task.service", () => ({ taskService: { notifyTaskAssignment: mocks.notifyTaskAssignment } }))
 vi.mock("../server/logger", () => ({ logger: { warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() } }))
 vi.mock("../server/queue", () => ({ createQueue: vi.fn(() => ({ add: vi.fn() })) }))
 vi.mock("../server/redis", () => ({ redis: { set: vi.fn(async () => "OK") } }))
@@ -114,7 +116,10 @@ describe("robot amallari natijasi", () => {
     mocks.stored.length = 0
     vi.stubGlobal("fetch", mocks.fetch)
     vi.stubEnv("TELEGRAM_NOTIFY_BOT_TOKEN", "test-bot")
-    mocks.prisma.$transaction.mockImplementation(async (operations: Promise<unknown>[]) => Promise.all(operations))
+    mocks.prisma.$transaction.mockImplementation(
+      async (work: Promise<unknown>[] | ((tx: typeof mocks.prisma) => Promise<unknown>)) =>
+        typeof work === "function" ? work(mocks.prisma) : Promise.all(work)
+    )
     mocks.prisma.deal.findFirst.mockResolvedValue({
       title: "IELTS_kurs",
       valueCents: 500000,
@@ -163,7 +168,13 @@ describe("robot amallari natijasi", () => {
 
       await run(["send_email", { to: "ali@example.com", subject: "Salom", body: "Matn" }])
 
-      expect(timelineOf("automation.email_failed")?.payload).toMatchObject({ reason: "smtp_down" })
+      // Bitta xato - tarixda bitta yozuv
+      expect(timeline()).toEqual([
+        expect.objectContaining({
+          type: "automation.email_failed",
+          payload: expect.objectContaining({ reason: "smtp_down" }),
+        }),
+      ])
       expect(auditPayload()).toMatchObject({ status: "failed" })
       expect(mocks.emitEvent).not.toHaveBeenCalled()
     })
@@ -212,6 +223,39 @@ describe("robot amallari natijasi", () => {
     expect(auditPayload()).toMatchObject({ status: "skipped", reason: "ad_provider_not_configured" })
   })
 
+  it("kutilmagan xatoning xom matnini tarixga yozmaydi", async () => {
+    mocks.prisma.workspaceMember.findUnique.mockResolvedValue({ userId: "user-1" })
+    mocks.prisma.task.create.mockRejectedValueOnce(new Error("Invalid `prisma.task.create()` invocation in C:\\app\\actions.ts"))
+
+    await run(["create_task", { type: "call", dueInMinutes: 5 }])
+
+    expect(timelineOf("automation.failed")?.payload).toMatchObject({ error: "internal_error" })
+    expect(auditPayload()).toMatchObject({ status: "failed", error: expect.stringContaining("prisma.task.create") })
+  })
+
+  it("qabul qiluvchisi yo'q robot tarixda sababi bilan ko'rinadi", async () => {
+    mocks.resolveAutomationRecipients.mockResolvedValue([])
+
+    await run(["send_notification", { title: "T", message: "M", recipientType: "responsible_manager" }])
+
+    expect(timelineOf("automation.skipped")?.payload).toMatchObject({ reason: "no_recipients" })
+    expect(auditPayload()).toMatchObject({ status: "skipped", reason: "no_recipients" })
+  })
+
+  it("robot bergan vazifa haqida mas'ulga xabar boradi", async () => {
+    mocks.prisma.workspaceMember.findUnique.mockResolvedValue({ userId: "user-1" })
+    mocks.prisma.task.create.mockResolvedValueOnce({ id: "task-1", title: null, type: "call" })
+
+    await run(["create_task", { type: "call", dueInMinutes: 5 }])
+
+    expect(mocks.notifyTaskAssignment).toHaveBeenCalledExactlyOnceWith({
+      workspaceId: "ws-1",
+      taskId: "task-1",
+      title: "Yangi vazifa",
+      userIds: ["user-1"],
+    })
+  })
+
   it("mas'ul topilmasa vazifa yaratilmagani tarixda ko'rinadi", async () => {
     mocks.prisma.workspaceMember.findUnique.mockResolvedValue(null)
 
@@ -236,19 +280,57 @@ describe("robot amallari natijasi", () => {
     expect(timelineOf("automation.crm_item_missing")).toBeTruthy()
   })
 
-  it("navbat bilan biriktirish mas'ul o'zgargani haqida hodisa yuboradi", async () => {
-    mocks.prisma.workspaceMember.findMany.mockResolvedValue([
-      { id: "m-2", userId: "user-2", lastAssignedAt: null, createdAt: new Date() },
-    ])
+  describe("navbat bilan biriktirish", () => {
+    const action: [string, JsonObject] = ["assign_round_robin_online", { roleName: "Operator", requireOnline: false }]
 
-    await run(["assign_round_robin_online", { roleName: "Operator", requireOnline: false }])
+    beforeEach(() => {
+      mocks.prisma.workspaceMember.findMany.mockResolvedValue([
+        { id: "m-2", userId: "user-2", lastAssignedAt: null, createdAt: new Date() },
+      ])
+    })
 
-    expect(mocks.emitEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: "deal.owner_changed",
-        payload: expect.objectContaining({ fromUserId: "user-1", toUserId: "user-2" }),
+    it("egasiz bitimni biriktiradi va mas'ul o'zgargani haqida hodisa yuboradi", async () => {
+      await run(action)
+
+      expect(mocks.prisma.deal.updateMany).toHaveBeenCalledWith({
+        where: { id: "deal-1", workspaceId: "ws-1", ownerId: null },
+        data: { ownerId: "user-2" },
       })
-    )
+      expect(mocks.emitEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "deal.owner_changed",
+          payload: expect.objectContaining({ fromUserId: null, toUserId: "user-2" }),
+        })
+      )
+    })
+
+    const expectSkipped = () => {
+      expect(mocks.prisma.workspaceMember.update).not.toHaveBeenCalled()
+      expect(mocks.emitEvent).not.toHaveBeenCalled()
+      expect(timeline()).toEqual([
+        expect.objectContaining({
+          type: "automation.round_robin_skipped",
+          payload: expect.objectContaining({ reason: "lead_not_eligible" }),
+        }),
+      ])
+    }
+
+    it("mas'uli bor bitimni egasidan olmaydi", async () => {
+      mocks.prisma.deal.findFirst.mockResolvedValue({ id: "deal-1", workspaceId: "ws-1", ownerId: "user-9" })
+
+      await run(action)
+
+      expect(mocks.prisma.deal.updateMany).not.toHaveBeenCalled()
+      expectSkipped()
+    })
+
+    it("shu orada boshqa robot biriktirgan bitimga tegmaydi", async () => {
+      mocks.prisma.deal.updateMany.mockResolvedValueOnce({ count: 0 })
+
+      await run(action)
+
+      expectSkipped()
+    })
   })
 
   describe("saqlangan qiymatlar", () => {

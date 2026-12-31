@@ -99,7 +99,7 @@ describe('CreateLeadModal', () => {
 
     expect(screen.getByRole('dialog', { name: "Yangi lid qo'shish" })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Yopish' })).toBeTruthy()
-    for (const name of ['Ism', 'Familya', 'Telefon', 'Email', "Yangi bosqich qo'shish"]) {
+    for (const name of ['Ism', 'Familiya', 'Telefon', 'Email', "Yangi bosqich qo'shish"]) {
       expect(screen.getByLabelText(name).tagName).toBe('INPUT')
     }
     expect([...document.querySelectorAll('label')].filter((label) => !label.htmlFor)).toEqual([])

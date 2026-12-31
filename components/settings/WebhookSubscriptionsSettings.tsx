@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { Link2, Loader2, Plus, RefreshCw, Save, Shield, Trash, Undo2 } from "lucide-react"
+import { Copy, Link2, Loader2, Plus, RefreshCw, Save, Shield, Trash, Undo2 } from "lucide-react"
 import { toast } from "sonner"
 
 import { Badge } from "@/components/ui/badge"
@@ -24,8 +24,8 @@ interface WebhookSubscription {
   enabled: boolean
   createdAt: string
   secret?: string
-  /** Barcha urinishlardan keyin ham yetkazilmagan oxirgi xabar */
-  lastFailure?: { at: string; error: string } | null
+  /** Oxirgi yetkazilmagan xabar; `willRetry` — hali qayta uriniladi */
+  lastFailure?: { at: string; error: string; willRetry?: boolean } | null
 }
 
 /** "*" barcha voqealarni o'z ichiga oladi, shuning uchun u alohida voqealar bilan birga tanlanmaydi. */
@@ -103,6 +103,7 @@ const WebhookSubscriptionsSettings = () => {
       setDetail(created)
       setSelectedId(created.id)
       setNewSub({ url: "", events: ["*"], enabled: true })
+      toast.success("Obuna yaratildi")
       await loadSubscriptions()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Webhook obunasini yaratib bo'lmadi")
@@ -176,11 +177,21 @@ const WebhookSubscriptionsSettings = () => {
       // Faqat kalit yangilanadi: formadagi saqlanmagan URL va voqealar yo'qolmasin.
       const { id, secret } = body.webhookSubscription
       setDetail((prev) => (prev?.id === id ? { ...prev, secret } : prev))
+      toast.success("Kalit yangilandi")
       await loadSubscriptions()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Kalitni yangilab bo'lmadi")
     } finally {
       setRegenerating(false)
+    }
+  }
+
+  const copySecret = async (secret: string) => {
+    try {
+      await navigator.clipboard.writeText(secret)
+      toast.success("Nusxalandi")
+    } catch {
+      toast.error("Nusxalab bo'lmadi")
     }
   }
 
@@ -198,6 +209,7 @@ const WebhookSubscriptionsSettings = () => {
     setError(null)
     try {
       await api.request(`/api/webhook-subscriptions/${id}`, { method: "DELETE" })
+      toast.success("Obuna o'chirildi")
       await loadSubscriptions()
       if (selectedId === id) {
         setSelectedId(null)
@@ -249,7 +261,7 @@ const WebhookSubscriptionsSettings = () => {
           </p>
         </div>
         <div className="grid gap-6 lg:grid-cols-2">
-          <Card className="border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
+          <Card className="min-w-0 border-border/70 bg-neutral-200/20 dark:bg-neutral-800/20 shadow-none">
             <CardHeader className="pb-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -311,7 +323,7 @@ const WebhookSubscriptionsSettings = () => {
             </CardContent>
           </Card>
 
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Obunalar</h3>
               <Badge variant="secondary">jami {subscriptions.length} ta</Badge>
@@ -344,17 +356,19 @@ const WebhookSubscriptionsSettings = () => {
                   ) : (
                     subscriptions.map((sub) => (
                       <TableRow key={sub.id} className={selectedId === sub.id ? "bg-neutral-200 dark:bg-neutral-800" : undefined}>
-                        <TableCell className="text-sm font-medium text-neutral-950 dark:text-neutral-50">
+                        <TableCell className="min-w-40 whitespace-normal text-sm font-medium text-neutral-950 dark:text-neutral-50">
                           <div className="flex items-center gap-2 break-all">
-                            <Link2 className="h-4 w-4 text-neutral-500 dark:text-neutral-400" /> {sub.url}
+                            <Link2 className="h-4 w-4 shrink-0 text-neutral-500 dark:text-neutral-400" /> {sub.url}
                           </div>
                         </TableCell>
-                        <TableCell className="text-xs text-neutral-500 dark:text-neutral-400">{sub.events.join(", ")}</TableCell>
-                        <TableCell className="text-sm text-neutral-950 dark:text-neutral-50">
+                        <TableCell className="whitespace-normal text-xs text-neutral-500 dark:text-neutral-400">{sub.events.join(", ")}</TableCell>
+                        <TableCell className="min-w-32 whitespace-normal text-sm text-neutral-950 dark:text-neutral-50">
                           {sub.enabled ? "Yoqilgan" : "O'chirilgan"}
+                          {sub.enabled && sub.lastFailure?.willRetry ? ", lekin xabar yetmayapti" : null}
                           {sub.lastFailure ? (
                             <p className="text-xs text-destructive break-words">
-                              Oxirgi yetkazilmagan xabar: {formatUzDate(sub.lastFailure.at, { year: true, time: true })} ({sub.lastFailure.error})
+                              {sub.enabled && sub.lastFailure.willRetry ? "Yetkazilmadi, qayta uriniladi" : "Oxirgi yetkazilmagan xabar"}:{" "}
+                              {formatUzDate(sub.lastFailure.at, { year: true, time: true })} ({sub.lastFailure.error})
                             </p>
                           ) : null}
                         </TableCell>
@@ -444,6 +458,9 @@ const WebhookSubscriptionsSettings = () => {
                   <div className="space-y-1 rounded-lg border border-border/70 bg-neutral-50/80 dark:bg-neutral-950/80 p-3">
                     <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Imzo kaliti (secret)</p>
                     <code className="block break-all text-xs text-neutral-950 dark:text-neutral-50">{detail.secret}</code>
+                    <Button variant="outline" size="sm" onClick={() => void copySecret(detail.secret ?? "")}>
+                      <Copy className="mr-2 h-4 w-4" /> Nusxa olish
+                    </Button>
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2">

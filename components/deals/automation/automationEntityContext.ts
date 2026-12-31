@@ -77,6 +77,15 @@ const LEAD_TEMPLATE_TOKENS: readonly AutomationTemplateToken[] = [
   ...CONTACT_AND_OWNER_TOKENS,
 ]
 
+/** Oldingi robotlar shu bitim uchun saqlagan natijalar (template-vars.ts); lid robotlarida bunday qiymat yo'q */
+export const DEAL_STORED_TOKENS: readonly AutomationTemplateToken[] = [
+  { token: "{{var.mathResult}}", label: "Hisob-kitob roboti natijasi" },
+  { token: "{{var.generatedCode}}", label: "«Tasodifiy kod» roboti yaratgan kod" },
+  { token: "{{var.<nomi>}}", label: "O'zgaruvchi robotida siz bergan nom" },
+  { token: "{{runtime.paymentLink}}", label: "«To'lov havolasi» roboti yaratgan havola" },
+  { token: "{{runtime.<maydon>}}", label: "«Ma'lumot olish» roboti o'qigan maydon, masalan {{runtime.phone}}" },
+]
+
 export function getAutomationTemplateTokens(entityType: AutomationEntityType): readonly AutomationTemplateToken[] {
   return entityType === "lead" ? LEAD_TEMPLATE_TOKENS : DEAL_TEMPLATE_TOKENS
 }

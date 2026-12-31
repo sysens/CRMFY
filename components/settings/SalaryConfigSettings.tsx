@@ -13,8 +13,11 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { fetchWithNetworkError } from "@/lib/client/error-handling"
+import { parseMoneyInputToCents } from "@/lib/currency"
 
 const SALARY_CONFIGS_URL = "/api/salary/configs"
+const MIN_SALARY_CENTS = 100
+const MAX_SALARY_CENTS = 1_000_000_000_000
 // Indeks + 1 — ISO hafta kuni
 const WEEKDAYS = ["Du", "Se", "Cho", "Pa", "Ju", "Sha", "Ya"]
 
@@ -66,6 +69,11 @@ function SalaryMemberForm({ member, onChanged }: { member: SalaryMember; onChang
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault()
+    const baseMonthlyCents = parseMoneyInputToCents(amount)
+    if (baseMonthlyCents === null || baseMonthlyCents < MIN_SALARY_CENTS || baseMonthlyCents > MAX_SALARY_CENTS) {
+      toast.error("Oylik maosh 1 so'mdan 10 milliard so'mgacha bo'lishi kerak, masalan: 5000000")
+      return
+    }
     if (workDays.length === 0) {
       toast.error("Kamida bitta ish kunini tanlang")
       return
@@ -81,7 +89,7 @@ function SalaryMemberForm({ member, onChanged }: { member: SalaryMember; onChang
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             userId: member.userId,
-            baseMonthlyCents: Math.round(Number(amount) * 100),
+            baseMonthlyCents,
             workStartTime,
             workEndTime,
             workDays,
@@ -121,10 +129,9 @@ function SalaryMemberForm({ member, onChanged }: { member: SalaryMember; onChang
           <Label htmlFor={`${fieldId}-amount`} className="text-xs">Oylik maosh (so&apos;m)</Label>
           <Input
             id={`${fieldId}-amount`}
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={10_000_000_000}
+            // type="number" emas: brauzer vergulni indamay tashlab, 1000,50 ni 100050 qilib yuboradi
+            type="text"
+            inputMode="decimal"
             required
             value={amount}
             onChange={(event) => setAmount(event.target.value)}

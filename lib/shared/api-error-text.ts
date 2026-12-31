@@ -92,7 +92,7 @@ const RESOURCE_LABELS: Record<string, string> = {
   inbox: "xabarlar",
   analytics: "analitika",
   members: "xodimlar",
-  workflows: "workflowlar",
+  workflows: "jarayonlar",
   reports: "hisobotlar",
   universities: "universitetlar",
   applications: "arizalar",
@@ -128,6 +128,8 @@ export function apiErrorText(message: string, status?: number): string {
 
   const permission = missingPermissionCode(trimmed)
   if (permission) {
+    // "Xabarlar bo'limini yaratish" xabar yozayotgan odamga hech narsa demaydi
+    if (permission === "inbox:create") return "Sizda xabar yuborish huquqi yo'q."
     const [resource, action] = permission.split(":")
     return `Sizda ${RESOURCE_LABELS[resource] ?? resource} bo'limini ${ACTION_LABELS[action] ?? action} huquqi yo'q.`
   }

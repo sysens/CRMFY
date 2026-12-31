@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import useSWR from 'swr'
 import { TiltCard } from '@/components/tilt-card'
 import { Button } from '@/components/ui/button'
+import { formatUzs } from '@/lib/currency'
 import { formatUzDate } from '@/lib/shared/uz-date'
 import { DashboardSalaryModal, type SalarySnapshot } from './DashboardSalaryModal'
 
@@ -46,7 +47,7 @@ const salaryFetcher = (url: string): Promise<SalarySnapshot> =>
 function formatAmount(cents: number, currency: string): string {
   const value = cents / 100
   if (currency === 'UZS') {
-    return `${value.toLocaleString('uz-UZ', { maximumFractionDigits: 0 })} so'm`
+    return formatUzs(value, { maximumFractionDigits: 0 })
   }
   return new Intl.NumberFormat('en-US', {
     style: 'currency',

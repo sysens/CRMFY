@@ -23,6 +23,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
+import { programLanguageLabel } from './program-group-utils'
 import type { Program, University } from './types'
 
 interface UniversityProgramsTableProps {
@@ -39,33 +40,6 @@ function formatCurrency(amount: number | null, currency: string): string {
     currency: currency || 'USD',
     maximumFractionDigits: 0,
   }).format(amount)
-}
-
-function languageLabel(slug: string): string {
-  const key = slug.toLowerCase().trim()
-  switch (key) {
-    case 'tr':
-    case 'turkish':
-    case 'turkce':
-      return 'Turkcha'
-    case 'en':
-    case 'english':
-      return 'Inglizcha'
-    case 'ru':
-    case 'russian':
-      return 'Ruscha'
-    case 'uz':
-    case 'uzbek':
-      return "O'zbekcha"
-    case 'de':
-    case 'german':
-      return 'Nemischa'
-    case 'fr':
-    case 'french':
-      return 'Fransuzcha'
-    default:
-      return slug.charAt(0).toUpperCase() + slug.slice(1)
-  }
 }
 
 function degreeLabel(slug: string, durationYears: number): { primary: string; secondary: string } {
@@ -172,7 +146,7 @@ export function UniversityProgramsTable({ university, onApply }: UniversityProgr
             <SelectItem value="all">Barcha tillar</SelectItem>
             {languageOptions.map((lang) => (
               <SelectItem key={lang} value={lang}>
-                {languageLabel(lang)}
+                {programLanguageLabel(lang)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -288,7 +262,7 @@ export function UniversityProgramsTable({ university, onApply }: UniversityProgr
                         className="gap-1 border-border/70 bg-neutral-100 text-xs font-medium text-neutral-950 dark:bg-neutral-800 dark:text-neutral-100"
                       >
                         <Languages className="size-3" />
-                        {languageLabel(program.language)}
+                        {programLanguageLabel(program.language)}
                       </Badge>
                     </TableCell>
                     <TableCell className="py-3 text-right">

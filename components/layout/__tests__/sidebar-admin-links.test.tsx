@@ -29,7 +29,7 @@ vi.mock('@/components/animate-ui/components/radix/sidebar', () => {
 
 import { Sidebar } from '../Sidebar'
 
-const ADMIN_LINKS = ['Admin panel', 'Savatcha', 'Audit logi', 'Webhook loglari', 'Tizim admini']
+const ADMIN_LINKS = ['Admin panel', 'Savatcha', 'Audit jurnali', 'Webhook jurnali', 'Tizim admini']
 
 function visibleAdminLinks(input: { isAdmin: boolean; role: 'admin' | 'custom'; settingsEdit?: boolean }) {
   swrData.current = {
@@ -51,8 +51,8 @@ describe('Sidebar admin links match the API guards', () => {
     expect(visibleAdminLinks({ isAdmin: false, role: 'admin' })).toEqual([
       'Admin panel',
       'Savatcha',
-      'Audit logi',
-      'Webhook loglari',
+      'Audit jurnali',
+      'Webhook jurnali',
     ])
   })
 
@@ -61,6 +61,6 @@ describe('Sidebar admin links match the API guards', () => {
   })
 
   it('shows the webhook log to a custom role that may manage the workspace', () => {
-    expect(visibleAdminLinks({ isAdmin: false, role: 'custom', settingsEdit: true })).toEqual(['Webhook loglari'])
+    expect(visibleAdminLinks({ isAdmin: false, role: 'custom', settingsEdit: true })).toEqual(['Webhook jurnali'])
   })
 })

@@ -234,7 +234,7 @@ export default function OrgStructureSettings({ defaultView = "branches", canEdit
       <CardContent className="space-y-4">
         {canEdit ? null : (
           <div className="rounded-md border border-border bg-neutral-200/30 dark:bg-neutral-800/30 px-3 py-2 text-sm text-neutral-500 dark:text-neutral-400">
-            {viewCopy.title}ni ko'rish mumkin, lekin o'zgartirish uchun `settings:edit` huquqi kerak.
+            {viewCopy.title}ni ko'rish mumkin, lekin o'zgartirish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
           </div>
         )}
         {loading ? (

@@ -21,6 +21,8 @@ import { createNotifications } from "../notifications"
 import { findLeadColumnId } from "../lead-columns"
 import { listLeadStages, normalizeLeadStageId, type LeadStageItem } from "../lead-stages"
 import { assignLeadToUser, distributeUnassignedLead } from "../services/lead-distribution.service"
+import { taskService } from "../services/task/task.service"
+import { ReportedActionError, toTimelineReason } from "./action-errors"
 import { readAutomationDepth, runInAutomationChain } from "./chain"
 import { acquireAutomationRuleGuard } from "./guard"
 import { resolveAutomationRecipients } from "./employee-alerts"
@@ -40,6 +42,7 @@ import {
 import { maskPhone, sendAutomationSms } from "./sms"
 import { renderTemplateWithVars, type AutomationTemplateVars } from "./templates"
 import type { DealContext } from "./types"
+import { RULE_RUN_ORDER } from "./types"
 import type { ActionType } from "@/lib/types/automation"
 import { TimelineEntityType } from "@/lib/shared/prisma-enums"
 
@@ -154,7 +157,17 @@ function leadDisplayName(lead: LeadRow): string {
   return lead.name?.trim() || composed || lead.contact?.name?.trim() || ""
 }
 
-function buildLeadTemplateVars(lead: LeadRow): AutomationTemplateVars {
+/** Lid turgan bosqich nomi; semantik status bir nechta voronkada bo'lsa, avval qoidaning o'z voronkasi olinadi */
+function leadStageName(status: string, pipelines: readonly LeadPipeline[], rulePipelineId: string | null): string | null {
+  const columns = pipelines.flatMap(({ id, stages }) => {
+    const columnId = findLeadColumnId(stages, status)
+    const name = stages.find((stage) => stage.id === columnId)?.name
+    return name ? [{ pipelineId: id, name }] : []
+  })
+  return (columns.find((column) => column.pipelineId === rulePipelineId) ?? columns[0])?.name ?? null
+}
+
+function buildLeadTemplateVars(lead: LeadRow, stageName: string | null): AutomationTemplateVars {
   const name = leadDisplayName(lead)
   return {
     lead: {
@@ -162,7 +175,7 @@ function buildLeadTemplateVars(lead: LeadRow): AutomationTemplateVars {
       name,
       phone: lead.phone ?? lead.contact?.phone ?? null,
       email: lead.email ?? lead.contact?.email ?? null,
-      status: normalizeLeadStageId(lead.status) ?? lead.status,
+      status: stageName ?? normalizeLeadStageId(lead.status) ?? lead.status,
     },
     contact: {
       name: lead.contact?.name ?? name,
@@ -224,7 +237,8 @@ async function runLeadAction(
   action: LeadRuleRecord["actions"][number],
   rule: LeadRuleRecord,
   lead: LeadRow,
-  event: AppEvent
+  event: AppEvent,
+  stageName: string | null
 ): Promise<void> {
   if (!LEAD_SUPPORTED_ACTION_TYPES.has(action.type as ActionType)) {
     logger.info({ ruleId: rule.id, actionType: action.type }, "[automation] action not supported for leads, skipped")
@@ -232,9 +246,19 @@ async function runLeadAction(
     return
   }
 
-  const vars = buildLeadTemplateVars(lead)
+  const vars = buildLeadTemplateVars(lead, stageName)
   const render = (text: string) => renderTemplateWithVars(text, null, vars)
   const workspaceId = lead.workspaceId
+  const skip = async (reason: string) => {
+    await recordTimelineEvent({
+      workspaceId,
+      entityType: TimelineEntityType.lead,
+      entityId: lead.id,
+      type: "automation.skipped",
+      payload: { actionType: action.type, ruleId: rule.id, reason, via: "automation" },
+    })
+    await auditLeadAction({ rule, action, lead, status: "skipped", error: reason })
+  }
 
   try {
     switch (action.type) {
@@ -253,7 +277,7 @@ async function runLeadAction(
           )
         }
         if (recipientIds.length === 0) {
-          await auditLeadAction({ rule, action, lead, status: "skipped", error: "no_recipients" })
+          await skip("no_recipients")
           return
         }
         const title = render(config.title)
@@ -284,7 +308,7 @@ async function runLeadAction(
         const configuredOwnerValid = config.ownerId ? await isWorkspaceMember(workspaceId, config.ownerId) : false
         const ownerId = configuredOwnerValid ? config.ownerId! : lead.ownerId
         if (!ownerId || !(await isWorkspaceMember(workspaceId, ownerId))) {
-          await auditLeadAction({ rule, action, lead, status: "skipped", error: "owner_not_found" })
+          await skip("owner_not_found")
           return
         }
         const dueAt = new Date(Date.now() + (config.dueInMinutes ?? 0) * 60_000)
@@ -304,7 +328,13 @@ async function runLeadAction(
             contactId: lead.contactId ?? undefined,
             ownerId,
           },
-          select: { id: true, type: true, dueAt: true, ownerId: true },
+          select: { id: true, type: true, title: true, dueAt: true, ownerId: true },
+        })
+        await taskService.notifyTaskAssignment({
+          workspaceId,
+          taskId: task.id,
+          title: task.title || "Yangi vazifa",
+          userIds: [ownerId],
         })
         await bumpDashboardCacheVersion(workspaceId)
         await recordTimelineEvent({
@@ -320,7 +350,7 @@ async function runLeadAction(
         const parsed = assignUserActionSchema.safeParse(action.configJson)
         if (!parsed.success) throw new Error("invalid_config")
         if (!(await isWorkspaceMember(workspaceId, parsed.data.userId))) {
-          await auditLeadAction({ rule, action, lead, status: "skipped", error: "user_not_member" })
+          await skip("user_not_member")
           return
         }
         // Mas'ul o'sha bo'lsa ham UNASSIGNED'dagi lid xodimga ko'rinmaydi — uni ustundan chiqarish kerak.
@@ -400,10 +430,12 @@ async function runLeadAction(
             phone: maskPhone(result.to),
             via: "automation",
             ruleId: rule.id,
-            ...(result.success ? { messageId: result.messageId } : { reason: result.error }),
+            ...(result.success
+              ? { messageId: result.messageId }
+              : { reason: toTimelineReason(result.error, "sms_send_failed") }),
           },
         })
-        if (!result.success) throw new Error(result.error)
+        if (!result.success) throw new ReportedActionError(result.error)
         break
       }
       default:
@@ -413,13 +445,21 @@ async function runLeadAction(
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error"
     logger.error({ ruleId: rule.id, actionType: action.type, leadId: lead.id, error: message }, "[automation] lead action failed")
-    await recordTimelineEvent({
-      workspaceId,
-      entityType: TimelineEntityType.lead,
-      entityId: lead.id,
-      type: "automation.failed",
-      payload: { actionType: action.type, actionId: action.id, ruleId: rule.id, error: message, via: "automation" },
-    })
+    if (!(error instanceof ReportedActionError)) {
+      await recordTimelineEvent({
+        workspaceId,
+        entityType: TimelineEntityType.lead,
+        entityId: lead.id,
+        type: "automation.failed",
+        payload: {
+          actionType: action.type,
+          actionId: action.id,
+          ruleId: rule.id,
+          error: toTimelineReason(message),
+          via: "automation",
+        },
+      })
+    }
     await auditLeadAction({
       rule,
       action,
@@ -433,6 +473,7 @@ async function runLeadAction(
 async function executeLeadRule(input: {
   rule: LeadRuleRecord
   lead: LeadRow
+  pipelines: readonly LeadPipeline[]
   event: AppEvent
   actionFilter?: (actionType: string) => boolean
 }): Promise<void> {
@@ -445,7 +486,11 @@ async function executeLeadRule(input: {
 
   await runInAutomationChain({ triggerPayload: input.event.payload, ruleId: input.rule.id }, async () => {
     for (const action of actions) {
-      await runLeadAction(action, input.rule, input.lead, input.event)
+      // Oldingi robot yoki amal mas'ul biriktirgan bo'lishi mumkin: vazifa va bildirishnoma yangi mas'ulga boradi
+      const lead = await loadLead(input.lead.workspaceId, input.lead.id)
+      if (!lead) return
+      const stageName = leadStageName(lead.status, input.pipelines, input.rule.pipelineId)
+      await runLeadAction(action, input.rule, lead, input.event, stageName)
       // Lidda kutish ishlamaydi — undan keyingi amallar (masalan SMS) darhol ketib qolmasligi kerak.
       if (action.type === "wait_delay") break
     }
@@ -482,6 +527,7 @@ export async function runLeadStatusChangedAutomations(input: {
       triggerType: { in: ["stage_entry", "lead_status_changed"] },
     },
     select: leadRuleSelect,
+    orderBy: RULE_RUN_ORDER,
   })
   if (rules.length === 0) return
 
@@ -501,7 +547,7 @@ export async function runLeadStatusChangedAutomations(input: {
       if (parsed.data.fromStatus && !isInColumn(fromColumns, parsed.data.fromStatus)) continue
     }
 
-    await executeLeadRule({ rule, lead, event: input.event })
+    await executeLeadRule({ rule, lead, pipelines, event: input.event })
   }
 }
 
@@ -527,6 +573,7 @@ export async function runLeadCreatedEntityAutomations(input: {
       triggerType: { in: ["lead_created", "stage_entry"] },
     },
     select: leadRuleSelect,
+    orderBy: RULE_RUN_ORDER,
   })
   if (rules.length === 0) return
 
@@ -542,7 +589,7 @@ export async function runLeadCreatedEntityAutomations(input: {
       // Lid boshqa ustunga o'tib bo'lgan bo'lsa, robotlarni lead.status_changed ishga tushiradi.
       if (!parsed.success || !sameLeadStatus(createdStatus, lead.status)) continue
       if (isInColumn(createdColumns, parsed.data.stageId)) {
-        await executeLeadRule({ rule, lead, event: input.event })
+        await executeLeadRule({ rule, lead, pipelines, event: input.event })
       }
       continue
     }
@@ -560,7 +607,7 @@ export async function runLeadCreatedEntityAutomations(input: {
         : !rule.conditionJson // shartlar bitim maydonlari bo'yicha — bunday umumiy qoida bitimda bajariladi
 
     if (appliesToLead) {
-      await executeLeadRule({ rule, lead, event: input.event })
+      await executeLeadRule({ rule, lead, pipelines, event: input.event })
       continue
     }
 
@@ -568,6 +615,7 @@ export async function runLeadCreatedEntityAutomations(input: {
       await executeLeadRule({
         rule,
         lead,
+        pipelines,
         event: input.event,
         actionFilter: (type) => type === "assign_round_robin_online",
       })

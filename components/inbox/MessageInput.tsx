@@ -24,6 +24,8 @@ interface MessageInputProps {
   sending: boolean;
   templates: Template[];
   filteredTemplates: Template[];
+  /** Xabar yuborish huquqi; bo'lmasa maydon o'rnida sababi aytiladi */
+  canSend?: boolean;
   /** CRM'dan "o'qildi" deb belgilash tugmasi */
   onMarkAsRead?: () => void;
   attachments: MessageAttachmentDraft[];
@@ -40,6 +42,7 @@ export function MessageInput({
   sending,
   templates,
   filteredTemplates,
+  canSend = true,
   onMarkAsRead,
   attachments,
   onAddAttachments,
@@ -52,6 +55,7 @@ export function MessageInput({
   const [dismissedText, setDismissedText] = useState<string | null>(null);
   const insertingTemplateRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const suggestions = replyText === dismissedText ? [] : filteredTemplates;
   const activeTemplate = suggestions.find((t) => t.id === activeTemplateId) ?? suggestions[0];
@@ -63,6 +67,7 @@ export function MessageInput({
     try {
       await onTemplateSelect(template);
       setActiveTemplateId('');
+      textareaRef.current?.focus();
     } finally {
       insertingTemplateRef.current = false;
     }
@@ -154,7 +159,7 @@ export function MessageInput({
     </Button>
   );
 
-  if (isCallOnlyConversation(conversation)) {
+  if (!canSend || isCallOnlyConversation(conversation)) {
     return (
       <div className="mb-3 px-1 text-[10px]">
         <div className="mb-3 flex items-center justify-between gap-3 empty:hidden">
@@ -162,7 +167,9 @@ export function MessageInput({
           {markAsReadButton}
         </div>
         <p className="rounded-2xl border border-border/70 bg-neutral-50/90 px-4 py-3 text-center text-sm text-neutral-600 dark:bg-neutral-950/90 dark:text-neutral-300">
-          Bu suhbatga xabar yuborib bo&apos;lmaydi: unda faqat qo&apos;ng&apos;iroqlar tarixi saqlanadi
+          {canSend
+            ? "Bu suhbatga xabar yuborib bo'lmaydi: unda faqat qo'ng'iroqlar tarixi saqlanadi"
+            : "Sizda xabar yuborish huquqi yo'q"}
         </p>
       </div>
     );
@@ -191,6 +198,10 @@ export function MessageInput({
             <PopoverContent
               align="start"
               side="top"
+              onCloseAutoFocus={(event) => {
+                // Shablon tanlanganda fokus matn maydonida qoladi, tugmaga qaytmaydi
+                if (document.activeElement === textareaRef.current) event.preventDefault();
+              }}
               className="w-80 rounded-3xl border-border/70 bg-neutral-50/90 dark:bg-neutral-950/90 p-0 shadow-xl backdrop-blur-xl"
             >
               <div className="flex items-center justify-between border-b border-border/70 bg-neutral-200/30 dark:bg-neutral-800/30 px-5 py-4">
@@ -273,15 +284,17 @@ export function MessageInput({
       <div className="relative flex items-end gap-2">
         <div className="relative flex flex-1 items-center rounded-[24px] border border-border/70 bg-neutral-50/48 px-2 py-1.5 shadow-sm backdrop-blur transition-all focus-within:border-primary/25 focus-within:bg-neutral-50/72 dark:bg-neutral-950/72 focus-within:ring-4 focus-within:ring-primary/8">
           <Textarea
+            ref={textareaRef}
             value={replyText}
             onChange={(e) => {
               setDismissedText(null);
+              setActiveTemplateId('');
               onReplyChange(e.target.value);
             }}
             onKeyDown={handleKeyDown}
             placeholder="Xabar yozing"
             aria-label="Xabar matni"
-            className="min-h-0 flex-1 resize-none border-0 bg-transparent p-2 text-[15px] leading-relaxed shadow-none focus-visible:ring-0"
+            className="max-h-[40dvh] min-h-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent p-2 text-[15px] leading-relaxed shadow-none focus-visible:ring-0"
             rows={1}
             style={{ height: 'auto' }}
           />

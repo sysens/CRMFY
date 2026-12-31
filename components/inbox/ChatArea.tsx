@@ -28,6 +28,8 @@ export interface ChatAreaProps {
   templates: Template[]
   filteredTemplates: Template[]
   attachments: MessageAttachmentDraft[]
+  /** Xabar yozish huquqi; bo'lmasa maydon o'rnida sababi aytiladi */
+  canSend: boolean
   onReplyChange: (text: string | ((prev: string) => string)) => void
   onTemplateSelect: (template: Template) => void
   onSend: () => void
@@ -68,6 +70,7 @@ export function ChatArea({
   templates,
   filteredTemplates,
   attachments,
+  canSend,
   onReplyChange,
   onTemplateSelect,
   onSend,
@@ -118,12 +121,19 @@ export function ChatArea({
     reader.onload = () => {
       const result = typeof reader.result === 'string' ? reader.result : null
       if (!result) return
-      try {
-        window.localStorage.setItem(`inbox-wallpaper:${conversation.id}`, result)
-        refreshWallpaper((value) => value + 1)
-      } catch {
-        toast.error("Brauzer xotirasida joy yetarli emas. Kichikroq rasm tanlang")
+      const image = new Image()
+      image.onload = () => {
+        try {
+          window.localStorage.setItem(`inbox-wallpaper:${conversation.id}`, result)
+          refreshWallpaper((value) => value + 1)
+        } catch {
+          toast.error("Brauzer xotirasida joy yetarli emas. Kichikroq rasm tanlang")
+        }
       }
+      image.onerror = () => {
+        toast.error("Fon rasmini o'qib bo'lmadi")
+      }
+      image.src = result
     }
     reader.onerror = () => {
       toast.error("Fon rasmini o'qib bo'lmadi")
@@ -189,7 +199,11 @@ export function ChatArea({
               type="file"
               accept="image/*"
               className="sr-only"
-              onChange={(event) => handleWallpaperChange(event.target.files)}
+              onChange={(event) => {
+                handleWallpaperChange(event.target.files)
+                // Shu faylni keyin yana tanlab bo'lsin
+                event.currentTarget.value = ''
+              }}
             />
             {wallpaper ? (
               <button
@@ -219,13 +233,14 @@ export function ChatArea({
               hasMoreMessages={hasMoreMessages}
               loadingOlderMessages={loadingOlderMessages}
               onLoadOlderMessages={onLoadOlderMessages}
-              onResend={onResend}
+              onResend={canSend ? onResend : undefined}
               onEdit={onEdit}
             />
           </div>
 
           <MessageInput
             conversation={conversation}
+            canSend={canSend}
             replyText={replyText}
             onReplyChange={onReplyChange}
             onTemplateSelect={onTemplateSelect}

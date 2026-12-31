@@ -41,10 +41,11 @@ vi.mock("@/components/DashboardPersonalization", () => ({ DashboardPersonalizati
 vi.mock("@/components/dashboard/DashboardFilters", () => ({ DashboardFilters: () => null }))
 vi.mock("@/components/dashboard/WidgetRegistry", () => ({
   WIDGET_SPANS: {},
-  renderWidget: (id: string, props: { navigateToDeals: (filters: Record<string, string>) => void }) => {
+  renderWidget: (id: string, props: { navigateToDeals?: (filters: Record<string, string>) => void }) => {
     if (id === "task_calendar") return <CalendarProbe />
-    return id === "row1_stats" ? (
-      <button onClick={() => props.navigateToDeals({ showClosed: "true", status: "won", dateField: "closedAt" })}>Yutilgan</button>
+    const open = props.navigateToDeals
+    return id === "row1_stats" && open ? (
+      <button onClick={() => open({ showClosed: "true", status: "won", dateField: "closedAt" })}>Yutilgan</button>
     ) : null
   },
 }))
@@ -56,6 +57,7 @@ function CalendarProbe() {
 
 import useSWR, { SWRConfig } from "swr"
 import DashboardPage from "@/components/DashboardPage"
+import { DEFAULT_CONFIG } from "@/components/dashboard/types"
 
 const pipelines = [
   { id: "p-1", name: "Sotuv" },
@@ -163,6 +165,18 @@ describe("DashboardPage", () => {
 
     await act(async () => mocks.realtimeUpdate())
     await waitFor(() => expect(mocks.calendarFetch).toHaveBeenCalledTimes(2))
+  })
+
+  it("offers no way to the deals section without access to it", () => {
+    render(<DashboardPage canOpenDeals={false} />)
+    expect(screen.queryByRole("button", { name: "Yutilgan" })).not.toBeInTheDocument()
+  })
+
+  it("explains an empty page when every widget is hidden", async () => {
+    const layout = DEFAULT_CONFIG.map((widget) => ({ ...widget, visible: false }))
+    mocks.request.mockImplementation(async (url: string) => (url === "/api/me" ? {} : { layout }))
+    render(<DashboardPage />)
+    expect(await screen.findByText(/Barcha vidjetlar yashirilgan/)).toBeInTheDocument()
   })
 
   it("gives every widget a focusable move button", () => {

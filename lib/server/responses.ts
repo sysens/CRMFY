@@ -96,7 +96,7 @@ export function forbidden(message = "Ruxsat yo'q"): NextResponse<ApiErrorRespons
 
 export function moduleDisabled(moduleLabel: string): NextResponse<ApiErrorResponse> {
   return createErrorResponse(
-    `"${moduleLabel}" moduli bu workspace uchun yoqilmagan. Sozlamalar → Modullar bo'limidan yoqing.`,
+    `"${moduleLabel}" moduli bu ish maydoni uchun yoqilmagan. Sozlamalar → Modullar va lokalizatsiya bo'limidan yoqing.`,
     403,
     "MODULE_DISABLED"
   )

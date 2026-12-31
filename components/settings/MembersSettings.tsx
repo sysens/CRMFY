@@ -103,6 +103,7 @@ const MembersSettings = () => {
   const [orgUnits, setOrgUnits] = useState<OrgUnitOption[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [currentUserRole, setCurrentUserRole] = useState<WorkspaceRole | null>(null)
   const [currentUserId, setCurrentUserId] = useState<string | null>(null)
   const [membersPermissions, setMembersPermissions] = useState<Record<string, boolean>>({})
@@ -305,7 +306,7 @@ const MembersSettings = () => {
       }
       setMembers(data.members)
     }).catch((err: unknown) => {
-      setError(err instanceof Error ? err.message : "A'zolar ro'yxatini yuklab bo'lmadi")
+      setLoadError(err instanceof Error ? err.message : "A'zolar ro'yxatini yuklab bo'lmadi")
     }).finally(() => {
       setLoading(false)
     }), [showForbiddenToast])
@@ -313,6 +314,7 @@ const MembersSettings = () => {
   const loadMembers = useCallback(() => {
     setLoading(true)
     setError(null)
+    setLoadError(null)
     return fetchMembers()
   }, [fetchMembers])
 
@@ -370,9 +372,18 @@ const MembersSettings = () => {
     throw new Error('Rolni tanlang')
   }
 
+  const confirmAdminRole = (person: string) =>
+    confirmAsync({
+      title: 'Admin rolini berish',
+      message: `${person} Admin bo'lsinmi? Admin barcha ma'lumotlarni ko'radi, sozlamalar va xodimlarni boshqaradi.`,
+      confirmLabel: 'Admin qilish',
+      cancelLabel: 'Bekor qilish',
+    })
+
   const handleInvite = async () => {
     const email = inviteEmail.trim()
     if (!email) return
+    if (inviteRoleSelection === 'admin' && !(await confirmAdminRole(email))) return
     setInviting(true)
     setError(null)
     setLastInvitedEmail(null)
@@ -429,6 +440,7 @@ const MembersSettings = () => {
         credentials: 'include',
         body: JSON.stringify({ memberId, ...updates }),
       })
+      toast.success("A'zo ma'lumotlari saqlandi")
       await Promise.all([loadMembers(), loadCustomRoles()])
       return true
     } catch (err) {
@@ -454,7 +466,9 @@ const MembersSettings = () => {
         showForbiddenToast('Admin rolini faqat workspace administratori bera oladi')
         return
       }
-      await handleUpdateMember(member.id, { role: { type: 'admin' } })
+      if (await confirmAdminRole(member.user.name || member.user.email)) {
+        await handleUpdateMember(member.id, { role: { type: 'admin' } })
+      }
       return
     }
 
@@ -470,10 +484,11 @@ const MembersSettings = () => {
     }
   }
 
-  const handleRemove = async (memberId: string) => {
+  const handleRemove = async (member: Member) => {
+    const memberName = member.user.name || member.user.email
     const confirmed = await confirmAsync({
       title: "Xodimni olib tashlash",
-      message: "Ushbu xodimni olib tashlamoqchimisiz?",
+      message: `${memberName} jamoadan olib tashlansinmi?`,
       confirmLabel: "Olib tashlash",
       cancelLabel: "Bekor qilish",
       variant: "destructive",
@@ -481,10 +496,11 @@ const MembersSettings = () => {
     if (!confirmed) return
     setError(null)
     try {
-      await api.request(`/api/settings/workspace/members?id=${memberId}`, {
+      await api.request(`/api/settings/workspace/members?id=${member.id}`, {
         method: 'DELETE',
         credentials: 'include',
       })
+      toast.success(`${memberName} jamoadan olib tashlandi`)
       await loadMembers()
     } catch (err) {
       setError(err instanceof Error ? err.message : "Xodimni olib tashlab bo'lmadi")
@@ -620,9 +636,9 @@ const MembersSettings = () => {
                 )}
 
                 <div className="space-y-1">
-                  <Label>Bo&apos;lim</Label>
+                  <Label htmlFor="invite-department">Bo&apos;lim</Label>
                   <Select value={selectedInviteOrgUnitId} onValueChange={setInviteOrgUnitId}>
-                    <SelectTrigger>
+                    <SelectTrigger id="invite-department">
                       <SelectValue placeholder="Bo'limni tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -660,7 +676,7 @@ const MembersSettings = () => {
         )}
 
         {error && (
-          <div className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
+          <div role="alert" className="rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400">
             {error}
           </div>
         )}
@@ -672,15 +688,28 @@ const MembersSettings = () => {
                 <CardTitle className="text-base">Ish maydoni a&apos;zolari</CardTitle>
                 <CardDescription>Rollar, bo&apos;limlar va kirish darajasini shu yerdan boshqaring.</CardDescription>
               </div>
-              <Badge variant="secondary">{members.length} ta a&apos;zo</Badge>
+              {loadError && members.length === 0 ? null : (
+                <Badge variant="secondary">{members.length} ta a&apos;zo</Badge>
+              )}
             </div>
           </CardHeader>
           <CardContent>
+          {loadError ? (
+            <div
+              role="alert"
+              className="mb-4 flex flex-col items-start gap-3 rounded-lg border border-red-500/20 bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-400"
+            >
+              {loadError}
+              <Button variant="outline" size="sm" onClick={() => void loadMembers()}>
+                Qayta urinish
+              </Button>
+            </div>
+          ) : null}
           {loading ? (
             <div className="flex items-center gap-2 text-neutral-500 dark:text-neutral-400 text-sm py-4">
               <Loader2 className="h-4 w-4 animate-spin" /> A&apos;zolar yuklanmoqda...
             </div>
-          ) : (
+          ) : loadError && members.length === 0 ? null : (
             <div className="overflow-hidden rounded-lg border border-border/70">
               <Table>
                 <TableHeader>
@@ -699,16 +728,13 @@ const MembersSettings = () => {
                           <div className="flex items-center gap-2">
                             <span className="font-medium text-neutral-950 dark:text-neutral-50">{member.user.name || 'Nomsiz foydalanuvchi'}</span>
                             {getRoleIcon(member.role)}
-                            <Badge variant="outline" className="font-normal">
-                              {getMemberRoleName(member)}
-                            </Badge>
                           </div>
                           <div className="text-sm text-neutral-500 dark:text-neutral-400">{member.user.email}</div>
                         </div>
                       </TableCell>
                       <TableCell className="align-top">
                         <Badge variant={member.role === Role.admin ? 'default' : 'secondary'}>
-                          {member.role === Role.admin ? 'Admin' : 'Maxsus'}
+                          {getMemberRoleName(member)}
                         </Badge>
                       </TableCell>
                       <TableCell className="align-top">
@@ -727,6 +753,7 @@ const MembersSettings = () => {
                           >
                             <SelectTrigger
                               className="h-9 w-[220px]"
+                              aria-label={`${member.user.name || member.user.email}: rol`}
                               title={
                                 currentUserId && member.user.id === currentUserId
                                   ? "O'zingizning rolingizni o'zgartira olmaysiz"
@@ -762,6 +789,7 @@ const MembersSettings = () => {
                           >
                             <SelectTrigger
                               className="h-9 w-[220px]"
+                              aria-label={`${member.user.name || member.user.email}: bo'lim`}
                               title={
                                 canEditMembers && !canChangeMemberDepartment(member)
                                   ? "O'zingizning bo'limingizni o'zgartira olmaysiz"
@@ -779,7 +807,7 @@ const MembersSettings = () => {
                           </Select>
 
                           {canRemoveMember(member) && (
-                            <Button variant="ghost" size="icon" aria-label={`${member.user.name || member.user.email}: olib tashlash`} className="h-9 w-9 text-neutral-500 dark:text-neutral-400 hover:text-red-600" onClick={() => void handleRemove(member.id)}>
+                            <Button variant="ghost" size="icon" aria-label={`${member.user.name || member.user.email}: olib tashlash`} className="h-9 w-9 text-neutral-500 dark:text-neutral-400 hover:text-red-600" onClick={() => void handleRemove(member)}>
                               <Trash className="h-4 w-4" />
                             </Button>
                           )}

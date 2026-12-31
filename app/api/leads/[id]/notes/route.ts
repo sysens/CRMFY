@@ -6,6 +6,7 @@ import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { canAccessLead } from "@/lib/server/services/lead-access"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { createMentionNotifications } from "@/lib/server/mention-notifications"
+import { broadcastLeadUpdated } from "@/lib/server/services/lead-management.service"
 import { leadService } from "@/lib/server/services/lead.service"
 import { noteService } from "@/lib/server/services/note"
 
@@ -68,6 +69,15 @@ export const POST = withAuth<RouteParams>(async (req: NextRequest, auth: Authent
     entityTitle: lead.title || lead.name || "Lid",
     entityType: "lead",
     workspaceId: auth.workspace.id,
+  })
+
+  // Hamkasblarning ochiq oynasida eslatma, kartada esa uning soni darhol yangilanadi
+  await broadcastLeadUpdated(auth.workspace.id, {
+    leadId: lead.id,
+    status: lead.status,
+    ownerId: lead.ownerId,
+    previousStatus: lead.status,
+    previousOwnerId: lead.ownerId,
   })
 
   return NextResponse.json({ note })

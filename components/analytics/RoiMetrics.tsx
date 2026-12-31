@@ -2,6 +2,7 @@
 
 import { TrendingUp, TrendingDown, DollarSign, Users, Target, BarChart3 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { LoadError } from '@/components/analytics/LoadError'
 import { formatAnalyticsMoney } from '@/components/analytics/analytics-client'
 
 export interface RoiMetricsSummary {
@@ -21,15 +22,17 @@ interface RoiMetricsProps {
   /** `/api/analytics/roi` javobidagi `metrics` (sahifa SWR'i orqali olinadi — qayta so'rov yo'q). */
   metrics?: RoiMetricsSummary | null
   currency: string
-  /** false bo'lsa — xarajatga asoslangan ko'rsatkichlar (ROI/ROAS/CAC) yashiriladi. */
+  /** false bo'lsa — xarajatga asoslangan ko'rsatkichlar (foyda/xarajat/ROAS/CAC) yashiriladi. */
   spendVisible?: boolean
   isLoading?: boolean
   errorMessage?: string | null
+  onRetry: () => void
 }
 
+/** Yashirilgan yoki hisoblash uchun ma'lumoti yo'q qiymat */
 const HIDDEN_VALUE = '—'
 
-export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading = false, errorMessage = null }: RoiMetricsProps) {
+export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading = false, errorMessage = null, onRetry }: RoiMetricsProps) {
   if (isLoading && !metrics) {
     return (
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-6">
@@ -43,9 +46,12 @@ export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading =
   if (!metrics) {
     if (!errorMessage) return null
     return (
-      <div className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 text-xs text-neutral-500 dark:text-neutral-400">
-        ROI ko&apos;rsatkichlari yuklanmadi: {errorMessage}
-      </div>
+      <LoadError
+        message={`ROI ko'rsatkichlari yuklanmadi: ${errorMessage}`}
+        onRetry={onRetry}
+        isRetrying={isLoading}
+        className="rounded-xl border border-border bg-neutral-50 dark:bg-neutral-900 p-4 text-xs"
+      />
     )
   }
 
@@ -56,20 +62,21 @@ export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading =
   const hasSpend = spendVisible && m.totalSpend > 0
   const noSpendValue = spendVisible ? 'Hisoblanmadi' : HIDDEN_VALUE
 
+  // Jami daromad, ROI va yutilgan bitimlar soni sahifaning yuqori kartalarida: bu yerda takrorlanmaydi
   const cards = [
     {
-      label: 'Jami daromad',
-      value: money(m.totalRevenue),
-      icon: DollarSign,
-      color: 'text-emerald-500 bg-emerald-500/10',
-      subtitle: spendVisible ? `Foyda: ${money(m.totalProfit)}` : 'Yutilgan bitimlardan',
+      label: 'Jami foyda',
+      value: spendVisible ? money(m.totalProfit) : HIDDEN_VALUE,
+      icon: !spendVisible || m.totalProfit >= 0 ? TrendingUp : TrendingDown,
+      color: !spendVisible || m.totalProfit >= 0 ? 'text-emerald-500 bg-emerald-500/10' : 'text-red-500 bg-red-500/10',
+      subtitle: spendVisible ? 'Daromad - Xarajat' : spendHiddenNote,
     },
     {
-      label: 'ROI',
-      value: hasSpend ? `${m.overallRoi.toFixed(1)}%` : noSpendValue,
-      icon: !hasSpend || m.overallRoi >= 0 ? TrendingUp : TrendingDown,
-      color: !hasSpend || m.overallRoi >= 0 ? 'text-emerald-500 bg-emerald-500/10' : 'text-red-500 bg-red-500/10',
-      subtitle: spendVisible ? `Xarajat: ${money(m.totalSpend)}` : spendHiddenNote,
+      label: 'Jami xarajat',
+      value: spendVisible ? money(m.totalSpend) : HIDDEN_VALUE,
+      icon: DollarSign,
+      color: 'text-amber-500 bg-amber-500/10',
+      subtitle: spendVisible ? 'Marketing xarajatlari' : spendHiddenNote,
     },
     {
       label: 'ROAS',
@@ -87,17 +94,17 @@ export function RoiMetrics({ metrics, currency, spendVisible = true, isLoading =
     },
     {
       label: 'LTV',
-      value: money(m.ltv),
+      value: m.ltv > 0 ? money(m.ltv) : HIDDEN_VALUE,
       icon: Users,
       color: 'text-indigo-500 bg-indigo-500/10',
       subtitle: `${m.newCustomers} yangi mijoz`,
     },
     {
       label: 'Konversiya',
-      value: `${m.conversionRate}%`,
+      value: m.totalLeads > 0 ? `${m.conversionRate}%` : HIDDEN_VALUE,
       icon: TrendingUp,
       color: m.conversionRate > 5 ? 'text-emerald-500 bg-emerald-500/10' : 'text-amber-500 bg-amber-500/10',
-      subtitle: `${m.totalLeads} ta liddan`,
+      subtitle: `${m.totalLeads} ta liddan yutilgani`,
     },
   ]
 

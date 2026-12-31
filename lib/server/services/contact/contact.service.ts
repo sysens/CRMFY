@@ -159,7 +159,6 @@ export class ContactService {
       workspaceId,
       identities: identities ? {
         create: identities.map((identity) => ({
-          workspaceId,
           provider: identity.provider as Provider,
           externalId: identity.externalId,
           username: identity.username,
@@ -352,7 +351,7 @@ export async function assertNoIdentifierConflicts(params: {
   if (normalizedEmail) {
     const conflict = await repo.findContactByEmail(params.workspaceId, normalizedEmail, params.contactId, db)
     if (conflict) {
-      throw new IdentityConflictError("Bu email boshqa kontaktga tegishli")
+      throw new IdentityConflictError("Bu email boshqa mijozga tegishli")
     }
   }
 
@@ -360,7 +359,7 @@ export async function assertNoIdentifierConflicts(params: {
   if (phoneCandidates.length > 0) {
     const conflict = await repo.findContactByPhoneCandidates(params.workspaceId, phoneCandidates, params.contactId, db)
     if (conflict) {
-      throw new IdentityConflictError("Bu telefon raqami boshqa kontaktga tegishli")
+      throw new IdentityConflictError("Bu telefon raqami boshqa mijozga tegishli")
     }
   }
 
@@ -377,7 +376,7 @@ export async function assertNoIdentifierConflicts(params: {
   if (identityFilters.length) {
     const conflict = await repo.findContactByIdentityFilters(params.workspaceId, identityFilters, params.contactId, db)
     if (conflict) {
-      throw new IdentityConflictError("Bu messenger akkaunti boshqa kontaktga ulangan")
+      throw new IdentityConflictError("Bu messenger akkaunti boshqa mijozga ulangan")
     }
   }
 }
@@ -440,13 +439,13 @@ export async function upsertIdentitiesForContact(
     const existingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
 
     if (existingExternal && existingExternal.contactId !== contactId) {
-      throw new IdentityConflictError("Bu messenger akkaunti boshqa kontaktga ulangan")
+      throw new IdentityConflictError("Bu messenger akkaunti boshqa mijozga ulangan")
     }
 
     if (normalizedIdentityPhone) {
       const conflict = await repo.findIdentityByPhone(workspaceId, ident.provider, normalizedIdentityPhone, contactId, db)
       if (conflict) {
-        throw new IdentityConflictError("Messenger akkauntidagi telefon boshqa kontaktga ulangan")
+        throw new IdentityConflictError("Messenger akkauntidagi telefon boshqa mijozga ulangan")
       }
     }
 
@@ -461,7 +460,7 @@ export async function upsertIdentitiesForContact(
         const conflictingExternal = await repo.findIdentityByProvider(workspaceId, ident.provider, ident.externalId, db)
         if (conflictingExternal) {
           if (conflictingExternal.contactId !== contactId) {
-            throw new IdentityConflictError("Bu messenger akkaunti boshqa kontaktga ulangan")
+            throw new IdentityConflictError("Bu messenger akkaunti boshqa mijozga ulangan")
           }
 
           await repo.updateIdentityById(conflictingExternal.id, ident, normalizedIdentityPhone, db)
@@ -477,7 +476,7 @@ export async function upsertIdentitiesForContact(
             db,
           )
           if (conflictingPhone) {
-            throw new IdentityConflictError("Messenger akkauntidagi telefon boshqa kontaktga ulangan")
+            throw new IdentityConflictError("Messenger akkauntidagi telefon boshqa mijozga ulangan")
           }
         }
       }

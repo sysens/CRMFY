@@ -4,7 +4,10 @@ import { useState, useEffect } from 'react'
 import useSWR from 'swr'
 import { Sidebar, View } from '@/components/layout/Sidebar'
 import { Header } from '@/components/layout/Header'
+import { getPageTitle, getViewForPath } from '@/components/layout/page-titles'
 import { useRouter, usePathname } from 'next/navigation'
+import { WifiOff } from 'lucide-react'
+import { toast } from 'sonner'
 import { IntegrationStatusAlerts } from '@/components/IntegrationStatusAlerts'
 import { RealtimeProvider } from '@/components/realtime-provider'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
@@ -14,6 +17,7 @@ import {
   SidebarInset,
   SidebarProvider,
 } from '@/components/animate-ui/components/radix/sidebar'
+import { useOnlineStatus } from '@/hooks/use-online-status'
 import { subscribeToWorkspaceSwitch } from '@/lib/client/storage-sync'
 import { cn } from '@/lib/utils'
 
@@ -56,6 +60,7 @@ export function DashboardShell({ children, user, workspace, defaultSidebarOpen }
   const [displayUser, setDisplayUser] = useState<AuthUser>(user)
   const router = useRouter()
   const pathname = usePathname()
+  const { isOnline } = useOnlineStatus()
   const currentPath = pathname ?? '/'
   const { data: appearanceData, mutate: mutateAppearance } = useSWR<DashboardAppearanceResponse>(
     '/api/me',
@@ -91,56 +96,13 @@ export function DashboardShell({ children, user, workspace, defaultSidebarOpen }
     return () => window.removeEventListener('crm:profile-updated', onProfileUpdated)
   }, [mutateAppearance])
 
-  const getCurrentView = (): View => {
-    const routePrefixes: Array<{ prefix: string; view: View }> = [
-      { prefix: '/dashboard', view: 'desktop' },
-      { prefix: '/deals', view: 'deals' },
-      { prefix: '/leads', view: 'leads' },
-      { prefix: '/inbox', view: 'inbox' },
-      { prefix: '/tasks', view: 'tasks' },
-      { prefix: '/contacts', view: 'contacts' },
-      { prefix: '/applications', view: 'applications' },
-      { prefix: '/presence', view: 'presence' },
-      { prefix: '/university', view: 'universities' },
-      { prefix: '/settings/universities', view: 'universities' },
-      { prefix: '/settings', view: 'settings' },
-      { prefix: '/admin/webhooks', view: 'webhooks' },
-      { prefix: '/admin/trash', view: 'trash' },
-      { prefix: '/admin/audit', view: 'audit' },
-      { prefix: '/admin/students', view: 'students' },
-      { prefix: '/admin', view: 'admin' },
-      { prefix: '/administrator', view: 'administrator' },
-      { prefix: '/analytics', view: 'analytics' },
-    ]
-
-    const match = routePrefixes.find(({ prefix }) => currentPath === prefix || currentPath.startsWith(prefix + '/'))
-    return match ? match.view : 'desktop'
-  }
-
-  const getPageTitle = (view: View) => {
-    switch (view) {
-      case 'desktop': return 'Dashboard'
-      case 'deals': return 'Bitimlar'
-      case 'leads': return 'Lidlar'
-      case 'inbox': return 'Xabarlar'
-      case 'tasks': return 'Vazifalar'
-      case 'contacts': return 'Mijozlar'
-      case 'applications': return 'Hujjatlar'
-      case 'students': return 'Talabalar'
-      case 'presence': return 'Ish vaqti tarixi'
-      case 'universities': return 'Universitetlar'
-      case 'settings': return 'Sozlamalar'
-      case 'admin': return 'Admin panel'
-      case 'administrator': return 'Tizim admini'
-      case 'webhooks': return 'Webhook loglari'
-      case 'trash': return 'Savatcha'
-      case 'audit': return 'Audit logi'
-      case 'analytics': return 'Analitika'
-      default: return 'Dashboard'
-    }
-  }
-
   const handleNavigate = (view: View) => {
+    // Aloqasiz o'tishda Next to'liq sahifa yuklashga o'tadi va ilova o'rnida brauzerning xato sahifasi qoladi
+    if (!isOnline) {
+      toast.error("Internet aloqasi yo'q. Aloqa tiklangach qayta urinib ko'ring.")
+      return
+    }
+
     const routes: Record<View, string> = {
       desktop: '/dashboard',
       deals: '/deals',
@@ -163,8 +125,6 @@ export function DashboardShell({ children, user, workspace, defaultSidebarOpen }
     router.push(routes[view])
   }
 
-  const currentView = getCurrentView()
-
 return (
       <RealtimeProvider workspaceId={workspace.id} userId={user.id}>
         <ConfirmProvider>
@@ -173,7 +133,7 @@ return (
             <div className="relative isolate flex h-screen w-full overflow-hidden bg-neutral-50 dark:bg-neutral-950 text-neutral-950 dark:text-neutral-50 font-sans">
               <AuthenticatedShapeGridBackground />
               <Sidebar
-                currentView={currentView}
+                currentView={getViewForPath(currentPath)}
                 onNavigate={handleNavigate}
               />
 
@@ -186,10 +146,20 @@ return (
                 )}
               >
               <Header 
-                title={getPageTitle(currentView)}
+                title={getPageTitle(currentPath)}
                 userName={displayUser.name || displayUser.email}
               />
               
+              {!isOnline ? (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 border-b border-yellow-200 bg-yellow-50 px-4 py-2 text-sm text-yellow-800 dark:border-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-200"
+                >
+                  <WifiOff size={16} aria-hidden="true" />
+                  Internet aloqasi yo&apos;q. Aloqa tiklanguncha o&apos;zgarishlar saqlanmaydi.
+                </div>
+              ) : null}
+
               <main className="flex-1 min-h-0 overflow-auto p-1.5">
                 <ErrorBoundary>
                   {children}

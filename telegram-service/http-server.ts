@@ -4,6 +4,7 @@ import type { Redis } from 'ioredis'
 import { logger } from './utils/logger'
 import { activeClients, tempClients } from './state'
 import { performAuthAction } from './handlers/auth'
+import { handleStreamMedia } from './handlers/stream-media'
 import { toSafeError } from './utils/error-handler'
 import { getMetrics } from './utils/metrics'
 
@@ -160,6 +161,16 @@ export function startHttpServer({ subscriber, publisher }: HttpServerContext) {
         )
         return
       }
+    }
+
+    if (req.method === 'GET' && req.url?.startsWith('/media?')) {
+      if (!isAuthorized(req)) {
+        res.writeHead(401, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ error: 'Unauthorized' }))
+        return
+      }
+      await handleStreamMedia(req, res, new URL(req.url, 'http://localhost').searchParams)
+      return
     }
 
     if (req.url === '/ready') {

@@ -14,6 +14,7 @@ vi.mock("@/components/universities/ProgramGroupDialog", () => ({
   },
 }))
 
+import { ConfirmProvider } from "@/components/ui/confirm-dialog"
 import { CreateUniversityDialog } from "@/components/universities/CreateUniversityDialog"
 import { createEmptyProgramGroup } from "@/components/universities/program-group-utils"
 
@@ -54,7 +55,7 @@ function openDialog() {
     )
   }
 
-  render(<Harness />)
+  render(<Harness />, { wrapper: ConfirmProvider })
   return onSubmit
 }
 
@@ -115,12 +116,27 @@ describe("CreateUniversityDialog", () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
-  it("forgets the draft when it is cancelled", async () => {
+  it("closes an untouched form without a question", async () => {
+    openDialog()
+
+    fireEvent.click(screen.getByRole("button", { name: "Bekor qilish" }))
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("asks before it closes a filled form, and forgets the draft only then", async () => {
     openDialog()
     await addLawProgram()
 
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    fireEvent.click(await screen.findByRole("button", { name: "Qolish" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
+    expect(screen.getByLabelText("Nomi")).toHaveValue("Ankara")
+
     fireEvent.click(screen.getByRole("button", { name: "Bekor qilish" }))
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole("button", { name: "Yopish" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole("button", { name: "Universitet qo'shish" }))
 
     const dialog = await screen.findByRole("dialog")

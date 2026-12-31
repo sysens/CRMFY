@@ -22,6 +22,7 @@ interface WhatsAppStatus {
   connected: boolean
   status?: string
   account?: { phoneNumber?: string; connectedName?: string } | null
+  connectBlockReason?: string | null
 }
 
 const QR_FAILED_MESSAGE = "QR kod olinmadi, qayta urinib ko'ring"
@@ -154,7 +155,7 @@ export function WhatsAppWebSettings() {
         toast.error("WhatsApp'ni uzib bo'lmadi. Qayta urinib ko'ring.")
         return
       }
-      setStatus({ connected: false })
+      setStatus((current) => ({ connected: false, connectBlockReason: current?.connectBlockReason }))
       setQrCode(null)
       setModalOpen(false)
     } catch (error) {
@@ -176,6 +177,8 @@ export function WhatsAppWebSettings() {
   const isPaired =
     !isConnected && status?.status !== 'disconnected' && Boolean(status?.account?.phoneNumber)
 
+  const connectBlockReason = !isConnected && !isPaired ? status?.connectBlockReason : null
+
   // Server o'zi qayta ulanadi: sahifa shu holatda ochilsa ham natija yangilanib tursin.
   useEffect(() => {
     if (isPaired) startPolling()
@@ -187,7 +190,7 @@ export function WhatsAppWebSettings() {
       ? 'Xizmat ishlamayapti'
       : isPaired
         ? (status?.status === 'error' ? 'Ulanishda xatolik' : 'Qayta ulanmoqda...')
-        : 'QR kod orqali ulang'
+        : connectBlockReason ? 'Ulanmagan' : 'QR kod orqali ulang'
 
   const openQRModal = () => {
     if (!isPaired) setModalOpen(true)
@@ -203,11 +206,15 @@ export function WhatsAppWebSettings() {
         status={isConnected ? "online" : "offline"}
         loading={loading}
         onDisconnect={isConnected || isPaired ? handleDisconnect : undefined}
-        onAction={!isConnected ? openQRModal : undefined}
+        onAction={!isConnected && !connectBlockReason ? openQRModal : undefined}
         actionLabel={isPaired ? "Qayta ulash" : "Ulash"}
-        actionDisabled={connecting}
+        actionDisabled={connecting || loading}
         disconnectDisabled={disconnecting}
-      />
+      >
+        {connectBlockReason ? (
+          <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">{connectBlockReason}</p>
+        ) : null}
+      </WhatsAppCard>
 
       <Dialog open={modalOpen} onOpenChange={(open) => !open && handleCloseModal()}>
         <DialogContent

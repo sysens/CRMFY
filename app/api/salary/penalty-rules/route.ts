@@ -21,7 +21,7 @@ const upsertSchema = z.object({
   // salary-tasks.ts faqat shu kodlarni qo'llaydi; boshqasi hech qachon ishlamaydigan, o'chirib bo'lmaydigan qoida bo'lib qolardi
   code: z.string().trim().max(64).regex(/^(LATE_\w+|ABSENT|EARLY_LEAVE)$/, "Noma'lum shtraf qoidasi"),
   label: z.string().trim().min(1, "Tavsifni kiriting").max(255, "Tavsif juda uzun"),
-  amountCents: z.number().int("Shtraf summasi noto'g'ri").min(0, "Shtraf summasi manfiy bo'lishi mumkin emas"),
+  amountCents: z.number("Shtraf summasini kiriting").int("Shtraf summasi noto'g'ri").min(0, "Shtraf summasi manfiy bo'lishi mumkin emas"),
   thresholdMinutes: z
     .number()
     .int("Daqiqa butun son bo'lishi kerak")
@@ -30,7 +30,11 @@ const upsertSchema = z.object({
     .nullable()
     .optional(),
   enabled: z.boolean().optional().default(true),
-})
+}).refine(
+  // Chegarasiz kechikish qoidasini salary-tasks.ts tashlab ketadi: u "Yoqilgan" ko'rinib, hech qachon qo'llanmasdi
+  (rule) => !rule.enabled || !rule.code.startsWith("LATE_") || rule.thresholdMinutes != null,
+  { message: "Kechikish chegarasini daqiqada kiriting yoki \"Yoqilgan\" belgisini o'chiring", path: ["thresholdMinutes"] }
+)
 
 export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {
   try {

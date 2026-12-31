@@ -5,9 +5,14 @@ import "@testing-library/jest-dom"
 
 import PipelinesSettings from "@/components/settings/PipelinesSettings"
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), toastError: vi.fn(), toastSuccess: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  request: vi.fn(),
+  toastError: vi.fn(),
+  toastSuccess: vi.fn(),
+  confirmAsync: vi.fn<(options: { message: string }) => Promise<boolean>>(async () => true),
+}))
 vi.mock("@/lib/client/api", () => ({ api: { request: mocks.request } }))
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: async () => true }) }))
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: mocks.confirmAsync }) }))
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }))
 // Radix Select/Menu jsdom'da ochilmaydi — oddiy elementlar bilan almashtiramiz
 vi.mock("@/components/ui/select", () => ({
@@ -118,6 +123,30 @@ describe("PipelinesSettings", () => {
     expect(screen.getByLabelText("Voronka nomi")).toHaveValue("B2B savdo")
   })
 
+  it("lid voronkasini o'chirish oynasi server qoidasini aytadi", async () => {
+    const [first, second] = pipelines
+    const message = async () => {
+      renderSettings()
+      // Birinchisi voronkaniki, qolganlari jadvaldagi bosqichlarniki
+      fireEvent.click((await screen.findAllByText("O'chirish"))[0])
+      await waitFor(() => expect(mocks.confirmAsync).toHaveBeenCalled())
+      const [[options]] = mocks.confirmAsync.mock.calls
+      mocks.confirmAsync.mockClear()
+      cleanup()
+      return options.message
+    }
+
+    pipelines = [{ ...first, entityType: "leads" }, { ...second, entityType: "leads" }]
+    expect(await message()).toMatch(/o'z bosqichlarida lid bo'lsa, o'chirib bo'lmaydi.*boshqa lid voronkalarida qoladi\.$/)
+
+    // Yagona lid voronkasi: boshqa voronkada qolishini va'da qilmaydi
+    pipelines = [{ ...first, entityType: "leads" }, second]
+    expect(await message()).toMatch(/o'chib ketmaydi\.$/)
+
+    pipelines = [first, second]
+    expect(await message()).toMatch(/Unda faol bitim yoki lidlar bo'lsa, o'chirib bo'lmaydi\.$/)
+  })
+
   it("voronkani bo'limdan chiqarish mumkin", async () => {
     renderSettings()
     fireEvent.click(await screen.findByText("Nomini o'zgartirish"))
@@ -203,6 +232,32 @@ describe("PipelinesSettings", () => {
     fireEvent.click(screen.getByRole("button", { name: "Saqlash" }))
     expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining("Rang noto'g'ri"))
     expect(mocks.request).not.toHaveBeenCalled()
+  })
+
+  it("bosqichni boshqa voronkaga qo'shganda o'sha voronkani ochadi, Enter ham saqlaydi", async () => {
+    renderSettings()
+    await screen.findByText("Taklif")
+    fireEvent.click(screen.getByRole("button", { name: "Yangi bosqich" }))
+    const dialog = screen.getByRole("dialog")
+    fireEvent.change(within(dialog).getAllByRole("combobox")[0], { target: { value: "p-2" } })
+    fireEvent.change(within(dialog).getByLabelText("Bosqich nomi"), { target: { value: "Yakun" } })
+    fireEvent.submit(within(dialog).getByLabelText("Bosqich nomi"))
+
+    expect(await screen.findByText("Bosqichlar — Uzun voronka")).toBeInTheDocument()
+    expect(lastRequest()).toMatchObject({ url: "/api/pipelines/p-2/stages", method: "POST", body: { name: "Yakun" } })
+  })
+
+  it("qidiruv topmasa \"bosqich yo'q\" demaydi, 50 talik sahifadan qaytish mumkin", async () => {
+    renderSettings()
+    await screen.findByText("Taklif")
+    fireEvent.change(pipelinePicker(), { target: { value: "p-2" } })
+    fireEvent.change(await screen.findByDisplayValue("10"), { target: { value: "50" } })
+    expect(await screen.findByText("Qadam 12")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("50")).toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText("Bosqich bo'yicha qidirish..."), { target: { value: "zzz" } })
+    expect(await screen.findByText(/bosqich topilmadi/)).toBeInTheDocument()
+    expect(screen.queryByText(/Bosqichlar yo'q/)).toBeNull()
   })
 
   it("faqat ko'rish huquqida o'zgartirish tugmalarini ko'rsatmaydi", async () => {

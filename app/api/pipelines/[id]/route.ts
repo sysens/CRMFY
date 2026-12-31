@@ -8,7 +8,11 @@ import { pipelineService } from "@/lib/server/services"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { canAccessPipelineScope, ensurePipelineScope } from "@/lib/server/pipeline-scope"
 import { PipelineDeletionBlockedError } from "@/lib/server/services/pipeline/pipeline.service"
-import { PIPELINE_ENTITY_TYPES } from "@/lib/server/services/pipeline/pipeline.types"
+import {
+  PIPELINE_ENTITY_TYPES,
+  PIPELINE_NAME_MAX_LENGTH,
+  PIPELINE_NAME_TOO_LONG_MESSAGE,
+} from "@/lib/server/services/pipeline/pipeline.types"
 
 const updateSchema = z.object({
   name: z.string().trim().min(1).optional(),
@@ -41,6 +45,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const scopedPipeline = await ensurePipelineScope(auth, auth.workspace.id, id)
   if (scopedPipeline.failure) {
     return NextResponse.json({ error: scopedPipeline.failure.error }, { status: scopedPipeline.failure.status })
+  }
+
+  // Eski uzun nomli voronkaning boshqa maydonlari o'zgartirilaveradi
+  if (
+    parsed.data.name !== undefined &&
+    parsed.data.name !== existing.name &&
+    parsed.data.name.length > PIPELINE_NAME_MAX_LENGTH
+  ) {
+    return NextResponse.json({ error: PIPELINE_NAME_TOO_LONG_MESSAGE }, { status: 400 })
   }
 
   if (parsed.data.departmentId) {

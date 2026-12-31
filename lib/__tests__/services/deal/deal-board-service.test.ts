@@ -98,6 +98,13 @@ describe("getKanbanBoard sanoqlari", () => {
     })
   })
 
+  it("kartadagi eslatmalar soni bitim eslatmalaridan olinadi", async () => {
+    const deal = { id: "d", _count: { notes: 3, crmDocuments: 1 } }
+    mocks.repo.findKanbanStageDeals.mockResolvedValueOnce([deal] as never)
+    const { columns } = await dealService.getKanbanBoard({ workspaceId: "ws", pipelineId: "p", showClosed: false })
+    expect(columns[0].deals[0]).toMatchObject({ id: "d", mentionCount: 3 })
+  })
+
   it("'ochiq' filtri yoki yopilganlar ko'rsatilganda qo'shimcha sanoq so'ralmaydi", async () => {
     await dealService.getKanbanBoard({ workspaceId: "ws", pipelineId: "p", showClosed: false, status: "open" })
     await dealService.getKanbanBoard({ workspaceId: "ws", pipelineId: "p", showClosed: true })
@@ -190,6 +197,9 @@ describe("CSV eksport", () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
     const text = new TextDecoder().decode(bytes)
     expect(text).toContain("Шартнома")
+    expect(text).toContain("Bitim nomi")
+    expect(text).toContain("Ochiq")
+    expect(text).toContain("O'rta")
     expect(text).toContain("2026-12-29 02:00")
   })
 })

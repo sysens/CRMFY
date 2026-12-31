@@ -14,6 +14,7 @@ interface UseBoardFiltersReturn {
   dealsById: Map<string, Deal>
   /** Jarayondagi bitimlar soni: yutilgan/yo'qotilgan bosqichlar hisobga olinmaydi */
   totalDealsCount: number
+  /** Jarayondagi bitimlardan muddati o'tgan vazifasi borlari */
   overdueCount: number
   /** Jarayondagi bitimlarning valyuta bo'yicha jami qiymati (cents) */
   totalsByCurrency: Record<string, number>
@@ -69,12 +70,12 @@ export function useBoardFilters(options: UseBoardFiltersOptions): UseBoardFilter
 
   const overdueCount = useMemo(
     () =>
-      filteredColumns.reduce(
+      openColumns.reduce(
         (sum, col) =>
           sum + (col.overdueDeals ?? col.deals.filter((d: Deal) => (d.overdueTaskCount || 0) > 0).length),
         0
       ),
-    [filteredColumns]
+    [openColumns]
   )
 
   const totalsByCurrency = useMemo(() => {

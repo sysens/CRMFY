@@ -2,10 +2,14 @@
 
 import { formatCurrencyValue } from '@/lib/currency'
 
-export function countByLabel(labels: string[]): Array<{ label: string; count: number }> {
-  const counts = new Map<string, number>()
-  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1)
-  return [...counts].map(([label, count]) => ({ label, count }))
+/** `keys` — yorlig'i bir xil, lekin alohida sanaladigan guruhlar uchun (turli voronkadagi nomdosh bosqichlar) */
+function countByLabel(labels: string[], keys: string[] = labels): Array<{ key: string; label: string; count: number }> {
+  const groups = new Map<string, { key: string; label: string; count: number }>()
+  labels.forEach((label, index) => {
+    const key = keys[index]
+    groups.set(key, { key, label, count: (groups.get(key)?.count ?? 0) + 1 })
+  })
+  return [...groups.values()]
 }
 
 /** Turli valyutalarni qo'shib bo'lmaydi: har biri alohida jamlanadi */
@@ -42,9 +46,10 @@ export function ReportResultSummary<Row extends Record<string, unknown>>({
     ? countByLabel(rows.map((row) => formatCell(row, 'createdAt').slice(0, 7))).sort((a, b) =>
         a.label.localeCompare(b.label)
       )
-    : countByLabel(rows.map((row) => formatCell(row, byStage ? 'stage.name' : 'status'))).sort(
-        (a, b) => b.count - a.count
-      )
+    : countByLabel(
+        rows.map((row) => formatCell(row, byStage ? 'stage.name' : 'status')),
+        byStage ? rows.map((row) => formatCell(row, 'stage.id')) : undefined
+      ).sort((a, b) => b.count - a.count)
   const maxCount = Math.max(...groups.map((group) => group.count), 1)
 
   return (
@@ -74,8 +79,8 @@ export function ReportResultSummary<Row extends Record<string, unknown>>({
         </h3>
         <ul className="mt-3 space-y-2">
           {groups.map((group) => (
-            <li key={group.label} className="flex items-center gap-3 text-sm">
-              <span className="w-32 shrink-0 truncate sm:w-48" title={group.label}>
+            <li key={group.key} className="flex items-center gap-3 text-sm">
+              <span className="w-32 shrink-0 wrap-anywhere sm:w-48">
                 {group.label}
               </span>
               <span aria-hidden className="h-4 flex-1 overflow-hidden rounded bg-neutral-200/60 dark:bg-neutral-800/60">

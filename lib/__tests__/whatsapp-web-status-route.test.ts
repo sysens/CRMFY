@@ -17,6 +17,7 @@ vi.mock("@/lib/server/auth", () => ({
 vi.mock("@/lib/server/permissions", () => ({
   hasIntegrationSettingsAccessForAuth: vi.fn(async () => true),
 }))
+vi.mock("@/lib/server/services/conversation.repository", () => ({ findWorkspaceInboxRoutingMode: vi.fn() }))
 vi.mock("@/lib/server/whatsapp-accounts", () => ({ findWhatsAppWebAccountForUser: mocks.findAccount }))
 vi.mock("@/lib/server/whatsapp-service", () => ({
   isWhatsAppServiceConfigured: mocks.serviceConfigured,

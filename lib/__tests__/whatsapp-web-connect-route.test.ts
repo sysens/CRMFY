@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   inspectAuthState: vi.fn(),
   connectWhatsApp: vi.fn(),
   disconnectWhatsApp: vi.fn(),
+  canEdit: vi.fn(async (_auth: unknown, _action: string, _options?: { personalAccount?: boolean }) => true),
 }))
 
 vi.mock("@/lib/server/auth", () => ({
@@ -19,7 +20,10 @@ vi.mock("@/lib/server/auth", () => ({
 }))
 vi.mock("@/lib/server/csrf", () => ({ validateCsrfToken: vi.fn(async () => ({ valid: true })) }))
 vi.mock("@/lib/server/permissions", () => ({
-  hasIntegrationSettingsAccessForAuth: vi.fn(async () => true),
+  hasIntegrationSettingsAccessForAuth: mocks.canEdit,
+}))
+vi.mock("@/lib/server/services/conversation.repository", () => ({
+  findWorkspaceInboxRoutingMode: vi.fn(async () => "centralized"),
 }))
 vi.mock("@/lib/server/crypto", () => ({ encryptSecret: (value: string) => `enc:${value}` }))
 vi.mock("@/lib/server/logger", () => ({
@@ -91,6 +95,22 @@ describe("WhatsApp Web connect route", () => {
     expect(mocks.sessionUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ authState: "enc:{}", connectedJid: null }) })
     )
+  })
+
+  it.each([
+    ["resumes a paired phone", "registered", 200],
+    ["refuses a new pairing", "unregistered", 403],
+  ])("%s for an employee in centralized mode", async (_case, authState, status) => {
+    mocks.canEdit.mockImplementation(async (_auth, _action, options) => options?.personalAccount === true)
+    mockAccount("error")
+    mocks.inspectAuthState.mockReturnValue(authState)
+
+    const res = await connect()
+    mocks.canEdit.mockImplementation(async () => true)
+
+    expect(res.status).toBe(status)
+    expect(mocks.disconnectWhatsApp).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
+    expect(mocks.sessionUpdate).toHaveBeenCalledTimes(status === 200 ? 1 : 0)
   })
 
   it("leaves the session untouched when the WhatsApp service is down", async () => {

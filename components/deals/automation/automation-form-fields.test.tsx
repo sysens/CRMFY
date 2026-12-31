@@ -61,19 +61,25 @@ describe("robot formasi maydonlari", () => {
         initial={{ actionType: "create_payment_link", actionConfigJson: { amountCents: 150000, productsText: "Kurs 1=50050\nXizmat={{deal.valueCents}}" } }}
       />
     )
-    const amount = screen.getByRole<HTMLInputElement>("spinbutton", { name: /^Summa/ })
+    const amount = screen.getByRole<HTMLInputElement>("textbox", { name: /^Summa/ })
     const products = screen.getByRole<HTMLTextAreaElement>("textbox", { name: /Mahsulot/ })
     expect(amount.value).toBe("1500")
     expect(products.value).toBe("Kurs 1=500.5\nXizmat={{deal.valueCents}}")
 
-    fireEvent.change(amount, { target: { value: "2000.5" } })
+    fireEvent.change(amount, { target: { value: "2000,5" } })
     fireEvent.change(products, { target: { value: "Kurs 1=1.500.000 so'm\nViza=1 000\nXizmat={{deal.valueCents}}\nBo'sh=" } })
 
     expect(latest.actionConfigJson).toMatchObject({
       amountCents: 200050,
       productsText: "Kurs 1=150000000 so'm\nViza=100000\nXizmat={{deal.valueCents}}\nBo'sh=",
     })
+    expect(amount.value).toBe("2000,5")
     expect(products.value).toBe("Kurs 1=1.500.000 so'm\nViza=1 000\nXizmat={{deal.valueCents}}\nBo'sh=")
+
+    // Noto'g'ri summa: eski qiymat jim saqlanib qolmaydi
+    fireEvent.change(amount, { target: { value: "2000,555" } })
+    expect(amount.getAttribute("aria-invalid")).toBe("true")
+    expect(latest.actionConfigJson.amountCents).toBeNaN()
   })
 
   it("Sozlamalarda yaratilgan amallar shu oynada ham o'z maydoni bilan ochiladi", async () => {
@@ -105,7 +111,7 @@ describe("robot formasi maydonlari", () => {
     fireEvent.keyDown(await screen.findByRole("option", { name: "Summa" }), { key: "Enter" })
     expect(latest.triggerConfigJson).toMatchObject({ field: "valueCents", from: "", to: "" })
 
-    fireEvent.change(screen.getByRole("spinbutton", { name: "Yangi qiymat" }), { target: { value: "1500" } })
+    fireEvent.change(screen.getByRole("textbox", { name: "Yangi qiymat" }), { target: { value: "1500" } })
     expect(latest.triggerConfigJson.to).toBe(150000)
   })
 })

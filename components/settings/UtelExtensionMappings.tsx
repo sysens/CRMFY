@@ -207,6 +207,7 @@ export function UtelExtensionMappings({ enabled }: { enabled: boolean }) {
               <div className="space-y-1">
                 <p className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400">Xodim</p>
                 <select
+                  aria-label={`#${mapping.extension}: xodim`}
                   value={mapping.userId ?? ""}
                   onChange={(event) => void updateMapping(mapping.id, { userId: event.target.value || null })}
                   disabled={savingId === mapping.id}

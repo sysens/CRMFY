@@ -17,6 +17,7 @@ import {
 } from "@/lib/server/whatsapp-service"
 import { findWhatsAppWebAccountForUser } from "@/lib/server/whatsapp-accounts"
 import { Role } from "@/lib/shared/workspace-role"
+import { getPersonalConnectBlockReason } from "../../_lib/personal-connect"
 
 const connectSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
@@ -56,6 +57,10 @@ export async function POST(req: NextRequest) {
       account.whatsappSession !== null &&
       account.whatsappSession.status !== "disconnected" &&
       inspectWhatsAppAuthState(account.whatsappSession.authState) === "registered"
+
+    // Allaqachon bog'langan telefon ishlashda davom etadi, faqat yangi ulanish cheklanadi
+    const blockReason = resumeSession ? null : await getPersonalConnectBlockReason(auth)
+    if (blockReason) return NextResponse.json({ error: blockReason }, { status: 403 })
 
     // DB'dan oldin: eski socketni to'xtatib bo'lmasa (xizmat ishlamayapti) sessiyaga tegmaymiz.
     // Sessiya qayta ishlatilmasa kalitlari o'chadi: eski qurilma telefon ro'yxatidan ham chiqariladi.

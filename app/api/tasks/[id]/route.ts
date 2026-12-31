@@ -6,14 +6,20 @@ import { getAuth } from "@/lib/server/auth"
 import { hasPermissionForAuth, hasResourceActionForAuth } from "@/lib/server/permissions"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { recordTimelineEvent } from "@/lib/server/events"
-import { findTaskLinkError, taskDateTimeSchema } from "@/lib/server/services/task/task-input"
+import {
+  findTaskLinkError,
+  taskDateTimeSchema,
+  taskDescriptionSchema,
+  taskInputErrorMessage,
+  taskTitleSchema,
+} from "@/lib/server/services/task/task-input"
 import { isTaskParticipant, taskService } from "@/lib/server/services/task/task.service"
 import { validateCsrfToken } from "@/lib/server/csrf"
 
 const updateSchema = z.object({
   type: z.nativeEnum(TaskType).optional(),
-  title: z.string().trim().min(1).nullable().optional(),
-  description: z.string().trim().nullable().optional(),
+  title: taskTitleSchema.nullable().optional(),
+  description: taskDescriptionSchema.nullable().optional(),
   dueAt: taskDateTimeSchema.optional(),
   contactId: z.string().trim().nullable().optional(),
   dealId: z.string().trim().nullable().optional(),
@@ -64,7 +70,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const parsed = updateSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
-    return NextResponse.json({ error: "So'rov ma'lumotlari noto'g'ri" }, { status: 400 })
+    return NextResponse.json({ error: taskInputErrorMessage(parsed.error) }, { status: 400 })
   }
 
   const workspaceId = auth.workspace.id

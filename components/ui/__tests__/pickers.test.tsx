@@ -67,6 +67,17 @@ it.each([
   expect(input.value).toBe('')
 })
 
+it("kontakt maydoni ochilganda so'rov yubormasdan nima yozish kerakligini aytadi", () => {
+  const search = vi.fn()
+  vi.stubGlobal('fetch', search)
+  render(<ContactPicker value={null} onChange={vi.fn()} />)
+
+  fireEvent.click(screen.getByLabelText('Kontakt tanlash'))
+
+  expect(screen.getByText('Qidirish uchun ism yoki telefon yozing')).toBeDefined()
+  expect(search).not.toHaveBeenCalled()
+})
+
 it("kontakt qidiruvida sekin kelgan eski javob yangi natijani almashtirmaydi", async () => {
   const answer: Record<string, (response: Response) => void> = {}
   vi.stubGlobal('fetch', vi.fn((url: string) => new Promise<Response>((resolve) => { answer[url.split('q=')[1]!] = resolve })))

@@ -48,7 +48,8 @@ interface TaskHeaderProps {
   loading: boolean
   showDone: boolean
   setShowDone: (show: boolean) => void
-  onShowCreate: () => void
+  /** Yaratish huquqi bo'lmasa berilmaydi: tugma ham chiqmaydi */
+  onShowCreate?: () => void
   onLoadDoneTasks: () => void
   customStages: CustomTaskStage[]
   onAddCustomStage: (input: { title: string; date: string }) => boolean
@@ -210,15 +211,17 @@ export function TaskHeader({
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button
-            size="sm"
-            className="h-8 rounded-lg gap-2 bg-neutral-950 px-3 text-[13px] font-medium text-neutral-50 hover:bg-neutral-950/90 dark:bg-neutral-50 dark:text-neutral-950 dark:hover:bg-neutral-50/90"
-            onClick={onShowCreate}
-            aria-label="Vazifa qo'shish"
-          >
-            <Plus size={16} aria-hidden="true" />
-            Vazifa qo'shish
-          </Button>
+          {onShowCreate ? (
+            <Button
+              size="sm"
+              className="h-8 rounded-lg gap-2 bg-neutral-950 px-3 text-[13px] font-medium text-neutral-50 hover:bg-neutral-950/90 dark:bg-neutral-50 dark:text-neutral-950 dark:hover:bg-neutral-50/90"
+              onClick={onShowCreate}
+              aria-label="Vazifa qo'shish"
+            >
+              <Plus size={16} aria-hidden="true" />
+              Vazifa qo'shish
+            </Button>
+          ) : null}
         </div>
       </div>
 

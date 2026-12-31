@@ -296,6 +296,20 @@ describe('Tasks API', () => {
       expect(createMock).not.toHaveBeenCalled()
     })
 
+    it('should say why a too short or too long title or description is rejected', async () => {
+      for (const [body, reason] of [
+        [{ title: ' ab ' }, 'kamida 3 ta'],
+        [{ title: 'a'.repeat(201) }, 'maksimal 200 ta'],
+        [{ description: 'a'.repeat(1001) }, 'maksimal 1000 ta'],
+      ] as const) {
+        const response = await post(body)
+        expect(response.status).toBe(400)
+        expect((await response.json()).error).toContain(reason)
+      }
+      expect((await (await post({ title: 5 })).json()).error).toBe("So'rov ma'lumotlari noto'g'ri")
+      expect(createMock).not.toHaveBeenCalled()
+    })
+
     it('should answer 404 for a contact, deal or lead the employee cannot see', async () => {
       hasPermissionForAuthMock.mockResolvedValue(false)
       validateContactMock.mockResolvedValue({ id: 'contact-1', ownerId: 'user-2' })
@@ -347,6 +361,12 @@ describe('Tasks API', () => {
       const moved = await patch({ reminderAt: '2026-03-10T10:00:00.000Z', dueAt: '2026-03-11T10:00:00.000Z' })
       expect(moved.status).toBe(200)
       expect(updateMock).toHaveBeenCalledOnce()
+    })
+
+    it('should limit the title and description like the form does', async () => {
+      expect((await (await patch({ title: 'ab' })).json()).error).toContain('kamida 3 ta')
+      expect((await (await patch({ description: 'a'.repeat(1001) })).json()).error).toContain('maksimal 1000 ta')
+      expect(updateMock).not.toHaveBeenCalled()
     })
 
     it('should check only a changed link, so an assignee can save a task of an unseen deal', async () => {

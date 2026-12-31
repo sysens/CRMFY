@@ -12,7 +12,7 @@ function mapNodeCreateInput(scriptId: string, node: SalesScriptNodeInput, index:
     title: node.title,
     content: node.content,
     order: node.order ?? index,
-    options: node.options ? (node.options as Prisma.InputJsonValue) : Prisma.JsonNull,
+    options: (node.options ?? []) as Prisma.InputJsonValue,
     tags: node.tags ?? [],
   }
 }
@@ -25,7 +25,7 @@ function mapNestedNodeCreateInput(node: SalesScriptNodeInput, index: number) {
     title: node.title,
     content: node.content,
     order: node.order ?? index,
-    options: node.options ? (node.options as Prisma.InputJsonValue) : Prisma.JsonNull,
+    options: (node.options ?? []) as Prisma.InputJsonValue,
     tags: node.tags ?? [],
   }
 }

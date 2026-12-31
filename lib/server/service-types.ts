@@ -1,8 +1,9 @@
 import { Prisma } from "@prisma/client"
 
-import { DEFAULT_SERVICE_TYPES } from "@/lib/service-types"
+import { DEFAULT_SERVICE_TYPES, EDUCATION_SERVICE_TYPE_KEYS } from "@/lib/service-types"
 
 import { prisma } from "./db"
+import { isWorkspaceModuleEnabled } from "./workspace-settings"
 
 type DbClient = Prisma.TransactionClient | typeof prisma
 const seededDefaultServiceTypeWorkspaces = new Set<string>()
@@ -42,8 +43,15 @@ export async function ensureDefaultServiceTypes(workspaceId: string, db: DbClien
   })
 }
 
+/** Ta'lim moduli o'chiq bo'lsa uning yo'nalishlari tanlovga chiqmaydi; ularga bog'langan eski yozuvlar o'zgarmaydi */
+export async function isServiceTypeHidden(workspaceId: string, key: string): Promise<boolean> {
+  return EDUCATION_SERVICE_TYPE_KEYS.includes(key) && !(await isWorkspaceModuleEnabled(workspaceId, "education"))
+}
+
 export async function listServiceTypes(workspaceId: string, db: DbClient = prisma) {
-  return ensureDefaultServiceTypes(workspaceId, db)
+  const serviceTypes = await ensureDefaultServiceTypes(workspaceId, db)
+  if (await isWorkspaceModuleEnabled(workspaceId, "education")) return serviceTypes
+  return serviceTypes.filter((serviceType) => !EDUCATION_SERVICE_TYPE_KEYS.includes(serviceType.key))
 }
 
 export async function getServiceTypeById(workspaceId: string, serviceTypeId: string, db: DbClient = prisma) {

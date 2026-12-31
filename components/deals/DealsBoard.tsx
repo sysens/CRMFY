@@ -1,6 +1,6 @@
 'use client'
 
-import React, { Suspense, useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
@@ -49,6 +49,7 @@ import {
   workflowCardCollisionDetection,
   workflowColumnSortableId,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
+import { buildDragAccessibility } from '@/components/kanban/workflow-drag-accessibility'
 
 // Kartada Enter bitimni ochadi, sudrash faqat Probel bilan boshlanadi
 const DRAG_KEYBOARD_CODES = {
@@ -112,6 +113,14 @@ function DealsBoardInner() {
       coordinateGetter: sortableKeyboardCoordinates,
       keyboardCodes: DRAG_KEYBOARD_CODES,
     }),
+  )
+
+  const dragAccessibility = useMemo(
+    () =>
+      buildDragAccessibility(
+        kanban.filteredColumns.map((column) => ({ id: column.id, title: column.title, cards: column.deals }))
+      ),
+    [kanban.filteredColumns]
   )
 
   const dropAnimation: DropAnimation = {
@@ -179,7 +188,7 @@ function DealsBoardInner() {
           })
           await kanban.fetchBoard()
         } catch (error) {
-          toast.error(error instanceof Error ? error.message : "Board tartibini saqlab bo'lmadi")
+          toast.error(error instanceof Error ? error.message : "Bosqichlar tartibini saqlab bo'lmadi")
           await kanban.fetchBoard()
         }
       }
@@ -216,7 +225,7 @@ function DealsBoardInner() {
       setEditingStageColumn(null)
       await kanban.fetchBoard()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Boardni saqlab bo'lmadi")
+      toast.error(error instanceof Error ? error.message : "Bosqichni saqlab bo'lmadi")
     } finally {
       setSavingStageEditId(null)
     }
@@ -269,6 +278,7 @@ function DealsBoardInner() {
           sensors={sensors}
           collisionDetection={workflowCardCollisionDetection}
           autoScroll={workflowAutoScroll}
+          accessibility={dragAccessibility}
           onDragStart={handleBoardDragStart}
           onDragOver={handleBoardDragOver}
           onDragEnd={handleBoardDragEnd}

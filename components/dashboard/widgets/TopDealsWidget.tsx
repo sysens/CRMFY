@@ -8,7 +8,7 @@ import { formatMoneyFromCents, useDashboardCurrency } from '../dashboard-currenc
 
 interface TopDealsWidgetProps {
   deals: TopDeal[]
-  onClickDeal: (deal: Pick<TopDeal, 'id' | 'pipelineId'>) => void
+  onClickDeal?: (deal: Pick<TopDeal, 'id' | 'pipelineId'>) => void
   /** Server javobidagi valyuta */
   currency?: string
 }
@@ -110,9 +110,10 @@ export function TopDealsWidget({ deals, onClickDeal, currency: responseCurrency 
         <div className="min-h-0 flex-1 overflow-y-auto pr-1">
           {decoratedDeals.map((deal) => (
             <button
-              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition hover:bg-neutral-200/50 dark:hover:bg-neutral-800/50 dark:hover:bg-neutral-50/[0.04]"
+              className="grid w-full grid-cols-[minmax(0,1fr)_74px_42px_78px] items-center gap-2 border-b border-border/45 py-2.5 text-left transition enabled:hover:bg-neutral-200/50 dark:enabled:hover:bg-neutral-50/[0.04]"
+              disabled={!onClickDeal}
               key={deal.id}
-              onClick={() => onClickDeal(deal)}
+              onClick={() => onClickDeal?.(deal)}
               type="button"
             >
               <div className="flex min-w-0 items-center gap-2">

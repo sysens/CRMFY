@@ -1,7 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AlertTriangle, Copy, Eye, EyeOff, KeyRound, Loader2, RefreshCw, ShieldCheck } from "lucide-react"
+import { AlertTriangle, Copy, Eye, EyeOff, KeyRound, Loader2, Pencil, RefreshCw, ShieldCheck } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -259,6 +260,9 @@ const WebformsSettings = () => {
       if (!builder.pipelineId || !builder.stageId) {
         throw new Error("Voronka va bosqich kiritilishi shart")
       }
+      if (!pipelines.some((pipeline) => pipeline.id === builder.pipelineId)) {
+        throw new Error("Bu forma lidlar voronkasiga ulanmagan yoki voronka o'chirilgan. Lidlar voronkasini tanlang.")
+      }
       if (!stageOptions.some((stage) => stage.id === builder.stageId)) {
         throw new Error("Tanlangan bosqich o'chirilgan yoki yakuniy. Ochiq bosqichni tanlang.")
       }
@@ -371,15 +375,24 @@ const WebformsSettings = () => {
     }
   }
 
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success("Nusxalandi")
+    } catch {
+      toast.error("Nusxalab bo'lmadi")
+    }
+  }
+
   const handleCopySecret = async (id: string) => {
     if (!canEdit) return
     setSecretBusyId(id)
     setError(null)
     try {
       const secret = await loadSecret(id)
-      if (secret) await navigator.clipboard.writeText(secret)
+      if (secret) await copyText(secret)
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kalitni nusxalab bo'lmadi")
+      setError(err instanceof Error ? err.message : "Kalitni yuklab bo'lmadi")
     } finally {
       setSecretBusyId(null)
     }
@@ -436,14 +449,14 @@ const WebformsSettings = () => {
           </Button>
         </div>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="@container space-y-4">
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           {loading ? (
             <div className="flex items-center gap-2 text-sm text-neutral-500 dark:text-neutral-400">
               <Loader2 className="h-4 w-4 animate-spin" /> Veb-formalar yuklanmoqda...
             </div>
           ) : (
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.15fr)_minmax(360px,0.85fr)]">
+            <div className="grid grid-cols-1 gap-6 @min-[1040px]:grid-cols-[minmax(400px,1fr)_minmax(0,auto)]">
               {canEdit ? (
               <Card className="border-border/70 bg-neutral-200/15 dark:bg-neutral-800/15 shadow-none">
                 <CardHeader className="pb-4">
@@ -468,9 +481,9 @@ const WebformsSettings = () => {
                 </div>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-1">
-                      <Label>Voronka</Label>
+                      <Label htmlFor="wf-pipeline">Voronka</Label>
                         <Select value={builder.pipelineId} onValueChange={handlePipelineChange}>
-                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border h-10">
+                        <SelectTrigger id="wf-pipeline" className="bg-neutral-50 dark:bg-neutral-950 border-border h-10">
                           <SelectValue placeholder="Tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -483,9 +496,9 @@ const WebformsSettings = () => {
                       </Select>
                     </div>
                     <div className="space-y-1">
-                      <Label>Bosqich</Label>
+                      <Label htmlFor="wf-stage">Bosqich</Label>
                       <Select value={builder.stageId} onValueChange={(v) => setBuilder((prev) => ({ ...prev, stageId: v }))} disabled={!builder.pipelineId}>
-                        <SelectTrigger className="bg-neutral-50 dark:bg-neutral-950 border-border h-10">
+                        <SelectTrigger id="wf-stage" className="bg-neutral-50 dark:bg-neutral-950 border-border h-10">
                           <SelectValue placeholder="Tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -573,7 +586,7 @@ const WebformsSettings = () => {
                 <CardContent className="space-y-2 pt-6 text-sm text-neutral-600 dark:text-neutral-300">
                   <p className="font-semibold text-neutral-950 dark:text-neutral-50">Ko'rish rejimi</p>
                   <p className="text-xs leading-relaxed text-neutral-500 dark:text-neutral-400">
-                    Veb-formalarni ko'rishingiz mumkin. Yaratish, tahrirlash, o'chirish va webhook kalitlarini boshqarish uchun `settings:edit` huquqi kerak.
+                    Veb-formalarni ko'rishingiz mumkin. Yaratish, tahrirlash, o'chirish va webhook kalitlarini boshqarish uchun &quot;Sozlamalarni tahrirlash&quot; huquqi kerak.
                   </p>
                 </CardContent>
               </Card>
@@ -603,7 +616,7 @@ const WebformsSettings = () => {
                         <TableRow key={wf.id} className={!wf.enabled ? "bg-neutral-200/50 dark:bg-neutral-800/50" : undefined}>
                           <TableCell className="font-medium">
                             <div className="flex items-center gap-2">
-                              <span>{wf.name}</span>
+                              <span className="wrap-anywhere max-w-48 min-w-24 whitespace-normal">{wf.name}</span>
                               {!wf.enabled && <span className="text-xs text-neutral-500 dark:text-neutral-400">(o'chirilgan)</span>}
                               {wf.webhookEnabled && !wf.hasWebhookSecret && (
                                 <span title="Webhook kalitsiz (legacy) rejimda ishlayapti">
@@ -612,8 +625,8 @@ const WebformsSettings = () => {
                               )}
                             </div>
                           </TableCell>
-                          <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">
-                            <div>{wf.pipeline?.name || ""}</div>
+                          <TableCell className="whitespace-normal text-sm text-neutral-500 dark:text-neutral-400">
+                            <div className="wrap-anywhere max-w-48 min-w-24">{wf.pipeline?.name || ""}</div>
                             <div className="text-xs text-neutral-500 dark:text-neutral-400">{wf.stage?.name || ""}</div>
                             {(wf.pipeline?.deletedAt || wf.stage?.deletedAt) && (
                               <div className="text-xs text-amber-700 dark:text-amber-300">
@@ -623,13 +636,13 @@ const WebformsSettings = () => {
                           </TableCell>
                           <TableCell className="text-sm text-neutral-500 dark:text-neutral-400">{wf._count?.submissions ?? 0}</TableCell>
                           <TableCell className="flex justify-end gap-2 text-sm">
-                            <Button variant="ghost" size="sm" onClick={() => void handleSelectPreview(wf.id)}>
-                              <Eye className="mr-1 h-4 w-4" /> Ko'rish
+                            <Button variant="ghost" size="sm" aria-label="Ko'rish" title="Ko'rish" onClick={() => void handleSelectPreview(wf.id)}>
+                              <Eye className="h-4 w-4" />
                             </Button>
                             {canEdit && (
                               <>
-                                <Button variant="ghost" size="sm" onClick={() => void handleEdit(wf.id)}>
-                                  Tahrirlash
+                                <Button variant="ghost" size="sm" aria-label="Tahrirlash" title="Tahrirlash" onClick={() => void handleEdit(wf.id)}>
+                                  <Pencil className="h-4 w-4" />
                                 </Button>
                                 <TimedUndoAction
                                   className="h-9"
@@ -663,7 +676,7 @@ const WebformsSettings = () => {
                   <CardHeader className="pb-4">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm font-semibold text-neutral-950 dark:text-neutral-50">Ko'rish: {selectedDetail.name}</p>
+                      <p className="wrap-anywhere text-sm font-semibold text-neutral-950 dark:text-neutral-50">Ko'rish: {selectedDetail.name}</p>
                       <p className="text-xs text-neutral-500 dark:text-neutral-400">Tashqi formalar uchun webhook URL</p>
                     </div>
                     {loadingDetailId === selectedDetail.id && <Loader2 className="h-4 w-4 animate-spin text-neutral-500 dark:text-neutral-400" />}
@@ -752,8 +765,8 @@ const WebformsSettings = () => {
                         ) : (
                           <p className="text-xs text-neutral-500 dark:text-neutral-400">
                             {selectedHasSecret
-                              ? "Kalit o'rnatilgan. Uni ko'rish yoki yangilash uchun settings:edit huquqi kerak."
-                              : "Kalit hali yaratilmagan. Yaratish uchun settings:edit huquqi kerak."}
+                              ? "Kalit o'rnatilgan. Uni ko'rish yoki yangilash uchun \"Sozlamalarni tahrirlash\" huquqi kerak."
+                              : "Kalit hali yaratilmagan. Yaratish uchun \"Sozlamalarni tahrirlash\" huquqi kerak."}
                           </p>
                         )}
                       </div>
@@ -765,9 +778,7 @@ const WebformsSettings = () => {
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(selectedDetail.webhookUrl || "")
-                          }}
+                          onClick={() => void copyText(selectedDetail.webhookUrl || "")}
                         >
                           <Copy className="mr-2 h-4 w-4" /> Nusxa olish
                         </Button>
@@ -823,7 +834,7 @@ await fetch("${selectedWebhookUrl}", {
                           Brauzerdagi HTML forma maxfiy kalitni xavfsiz saqlay olmaydi va so'rovni imzolay olmaydi. Shuning uchun quyidagi to'g'ridan-to'g'ri forma faqat
                           kalitsiz (legacy) rejimda ishlaydi.
                           {selectedPublicFormUrl ? (
-                            <> Tavsiya: tayyor ochiq forma sahifasidan foydalaning (<span className="font-mono">{selectedPublicFormUrl}</span>) yoki so'rovni o'z serveringiz orqali imzolab yuboring.</>
+                            <> Tavsiya: tayyor ochiq forma sahifasidan foydalaning (<span className="break-all font-mono">{selectedPublicFormUrl}</span>) yoki so'rovni o'z serveringiz orqali imzolab yuboring.</>
                           ) : (
                             <> Tavsiya: so'rovni o'z serveringiz orqali imzolab yuboring.</>
                           )}

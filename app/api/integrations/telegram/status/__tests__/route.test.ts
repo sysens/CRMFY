@@ -59,7 +59,7 @@ describe("GET /api/integrations/telegram/status", () => {
     mocks.findForUser.mockResolvedValue(null)
 
     // Ulanmagan holat xato emas: sozlamalar sahifasi har ochilganda konsolga 404 yozilmasin
-    expect(await getStatus()).toEqual({ status: 200, body: { connected: false, account: null } })
+    expect(await getStatus()).toEqual({ status: 200, body: { connected: false, account: null, connectBlockReason: null } })
     expect(mocks.findForUser.mock.calls).toEqual([["ws-1", "admin-1"]])
   })
 

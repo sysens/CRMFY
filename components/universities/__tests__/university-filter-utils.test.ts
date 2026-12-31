@@ -82,7 +82,10 @@ describe("university filters", () => {
   it("offers each language of a multi-language program once and matches it", () => {
     const options = buildUniversityFilterOptions(universities, filters({}), bounds)
 
-    expect(options.languages.map((option) => option.value)).toEqual(["English", "Turkish"])
+    expect(options.languages).toEqual([
+      { value: "English", label: "Inglizcha" },
+      { value: "Turkish", label: "Turkcha" },
+    ])
     expect(ids(filterUniversities(universities, filters({ language: "English" }), bounds))).toEqual(["uzs"])
     expect(
       ids(buildUniversityDirectoryRows(universities, filters({ language: "Turkish" }), bounds, "programs"))

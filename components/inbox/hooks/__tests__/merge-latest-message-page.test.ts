@@ -34,6 +34,25 @@ describe("mergeLatestMessagePage", () => {
     expect(mergeLatestMessagePage(loaded, "m-1", farAhead)).toBe(farAhead)
     expect(mergeLatestMessagePage(loaded, "m-1", wholeHistory)).toBe(wholeHistory)
   })
+
+  it("keeps the address of a shown Telegram photo, so that it is not loaded again", () => {
+    const shown = [
+      message(1, { mediaType: "image/jpeg", mediaUrl: "tg://acc/photo" }),
+      // A stored document has its file name in the address.
+      message(2, { mediaType: "application/pdf", mediaUrl: "tg://acc/pdf" }),
+    ]
+    const page = {
+      messages: [
+        message(1, { mediaType: "image/jpeg", mediaUrl: "https://cdn.test/photo.jpg" }),
+        message(2, { mediaType: "application/pdf", mediaUrl: "https://cdn.test/shartnoma.pdf" }),
+      ],
+      nextCursor: null,
+    }
+
+    const merged = mergeLatestMessagePage(shown, null, page)
+
+    expect(merged.messages.map((item) => item.mediaUrl)).toEqual(["tg://acc/photo", "https://cdn.test/shartnoma.pdf"])
+  })
 })
 
 describe("keepNewerMessages", () => {

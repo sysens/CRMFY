@@ -32,6 +32,7 @@ interface ZernioStatusResponse {
     zernioAccountId?: string
   } | null
   hasApiKey: boolean
+  canManage?: boolean
 }
 
 function cleanZernioOAuthParams() {
@@ -210,6 +211,7 @@ export function FacebookSettings() {
   const isConnected = statusData?.account?.status === "connected"
   const isBroken = statusData?.account?.status === "error"
   const hasApiKey = statusData?.hasApiKey ?? false
+  const canManage = statusData?.canManage !== false
 
   const description = useMemo(() => {
     if (isConnected) {
@@ -230,15 +232,20 @@ export function FacebookSettings() {
         description={description}
         status={isConnected ? "online" : "offline"}
         loading={loading}
-        onDisconnect={isConnected || isBroken ? handleDisconnect : undefined}
-        onAction={!isConnected ? handleConnect : undefined}
+        onDisconnect={canManage && (isConnected || isBroken) ? handleDisconnect : undefined}
+        onAction={canManage && !isConnected ? handleConnect : undefined}
         actionLabel={actionLabel}
-        onManage={!isConnected && hasApiKey ? handleReplaceApiKey : undefined}
+        onManage={canManage && !isConnected && hasApiKey ? handleReplaceApiKey : undefined}
         manageLabel="Kalitni almashtirish"
-        actionDisabled={connecting}
+        actionDisabled={connecting || loading}
         disconnectDisabled={disconnecting}
-        footerNote={!isConnected && hasApiKey ? "API kalit saqlangan" : !isConnected ? "" : undefined}
+        footerNote={canManage && !isConnected && hasApiKey ? "API kalit saqlangan" : undefined}
       >
+        {!canManage && !isConnected ? (
+          <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">
+            Facebook&apos;ni administrator ulaydi.
+          </p>
+        ) : null}
       </FacebookCard>
 
       <Dialog open={apiKeyDialogOpen} onOpenChange={setApiKeyDialogOpen}>

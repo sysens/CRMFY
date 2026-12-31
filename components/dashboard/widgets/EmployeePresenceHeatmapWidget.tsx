@@ -36,7 +36,7 @@ interface TooltipActivity {
 
 const statusLabel: Record<EmployeePresenceHeatmapEmployee['status'], string> = {
   ONLINE: 'Liniyada',
-  AWAY: 'Liniyada emas',
+  AWAY: 'Pauza',
   OFFLINE: 'Ishda emas',
 }
 
@@ -228,7 +228,8 @@ export function EmployeePresenceHeatmapWidget({ data }: EmployeePresenceHeatmapW
       {tooltip ? (
         <div
           className="pointer-events-none fixed z-80 max-w-65 rounded-xl border border-border/70 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-xl backdrop-blur-2xl"
-          style={{ left: tooltip.x + 12, top: tooltip.y + 12 }}
+          // 272 = eng katta kenglik (max-w-65) + chetdan 12px: yil oxiridagi kunlarda ekrandan chiqib ketmasin
+          style={{ left: Math.min(tooltip.x + 12, window.innerWidth - 272), top: tooltip.y + 12 }}
         >
           <p className="font-semibold">{formatTooltipDate(tooltip.date)}</p>
           <p className="mt-1 text-neutral-500 dark:text-neutral-400">

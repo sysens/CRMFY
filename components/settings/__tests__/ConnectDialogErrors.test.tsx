@@ -19,9 +19,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (url: string) =>
-      json(url === "/api/me" ? { user: { name: "Ali", isAdmin: true }, membership: { role: "admin" } } : { accounts: [] })
-    )
+    vi.fn(async () => json({ accounts: [] }))
   )
   vi.mocked(fetchWithCsrf).mockImplementation(async () => json({ error: "Kiritilgan ma'lumot noto'g'ri" }, 400))
 })

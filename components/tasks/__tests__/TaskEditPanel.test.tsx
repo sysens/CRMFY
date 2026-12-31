@@ -40,6 +40,17 @@ describe('buildTaskUpdateDiff', () => {
     expect(buildTaskUpdateDiff(task, form({ reminderDate: '0027-01-15' }))).toEqual({ error: "Eslatma vaqti noto'g'ri" })
   })
 
+  it("o'tib ketgan yangi eslatmani hamda juda qisqa yoki uzun matnni rad etadi", () => {
+    expect(buildTaskUpdateDiff(task, form({ reminderDate: '2020-01-15' }))).toEqual({ error: "Eslatma vaqti o'tib ketgan" })
+    // Avvaldan o'tib ketgan eslatmaga tegilmasa, boshqa maydonni saqlash mumkin
+    const past: Task = { ...task, reminderAt: local('2020-01-15T09:30') }
+    expect(buildTaskUpdateDiff(past, form({ title: 'Yangi nom', reminderDate: '2020-01-15' }))).toEqual({ title: 'Yangi nom' })
+
+    expect(buildTaskUpdateDiff(task, form({ title: 'ab' }))).toEqual({ error: expect.stringContaining('kamida 3 ta') })
+    expect(buildTaskUpdateDiff(task, form({ title: 'a'.repeat(201) }))).toEqual({ error: expect.stringContaining('maksimal 200 ta') })
+    expect(buildTaskUpdateDiff(task, form({ description: 'a'.repeat(1001) }))).toEqual({ error: expect.stringContaining('maksimal 1000 ta') })
+  })
+
   it("chala vaqt indamay tashlab yuborilmaydi, eslatmani butunlay tozalash mumkin", () => {
     expect(buildTaskUpdateDiff(task, form({ dueTime: '' }))).toEqual({ error: 'Muddat vaqtini kiriting' })
     expect(buildTaskUpdateDiff(task, form({ reminderDate: '' }))).toEqual({ error: 'Eslatma sanasini kiriting' })
@@ -81,6 +92,9 @@ describe('TaskEditPanel', () => {
 
     respond(Response.json({ task }))
     await waitFor(() => expect(title.matches(':disabled')).toBe(false))
+    for (const label of ['Nomi', 'Tavsif', 'Turi', 'Muddat sanasi', 'Muddat vaqti', 'Kontakt', 'Bitim', "Mas'ul", 'Ijrochilar', 'Eslatma sanasi', 'Eslatma vaqti']) {
+      expect(screen.getByLabelText(label)).toBeTruthy()
+    }
     fireEvent.change(title, { target: { value: 'Yangi nom' } })
 
     rerender(panel({ ...task }))

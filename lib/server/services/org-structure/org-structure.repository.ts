@@ -536,6 +536,13 @@ export async function updateOrgUnit(
           ...(input.branchId !== undefined ? { branchId: input.branchId } : {}),
         },
       })
+      // Bitim va reja hisoboti xodimning filialiga qaraydi, u bo'lim bilan birga ko'chadi
+      if (input.branchId !== undefined) {
+        await tx.workspaceMember.updateMany({
+          where: { workspaceId, OR: [{ orgUnitId }, { department: { orgUnitId } }] },
+          data: { branchId: input.branchId },
+        })
+      }
     }
 
     const hydrated = await tx.orgUnit.findFirst({

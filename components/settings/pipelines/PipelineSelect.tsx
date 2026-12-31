@@ -69,13 +69,20 @@ export function PipelineSelect({
     <div className="bg-neutral-50 dark:bg-neutral-900">
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex flex-col gap-1.5">
-          <label className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Voronka</label>
+          <label htmlFor="pipeline-select" className="text-xs font-medium text-neutral-500 dark:text-neutral-400">Voronka</label>
           {pipelines.length === 0 ? (
             <span className="text-sm text-neutral-500 dark:text-neutral-400">Voronka yo'q</span>
           ) : selectedPipeline && editPipelineId === selectedPipeline.id ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <form
+              className="flex flex-wrap items-center gap-2"
+              onSubmit={(e) => {
+                e.preventDefault()
+                onSaveRename(selectedPipeline.id)
+              }}
+            >
               <Input
                 aria-label="Voronka nomi"
+                maxLength={100}
                 value={editPipelineName}
                 onChange={(e) => onEditPipelineNameChange(e.target.value)}
                 className="h-9 w-56"
@@ -94,25 +101,25 @@ export function PipelineSelect({
                 </SelectContent>
               </Select>
               <Button
+                type="submit"
                 size="sm"
                 className="h-9"
                 aria-label="Voronkani saqlash"
-                onClick={() => onSaveRename(selectedPipeline.id)}
                 disabled={renamingPipelineId !== null || !editPipelineName.trim()}
               >
                 {renamingPipelineId !== null ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
               </Button>
-              <Button size="sm" variant="ghost" className="h-9" onClick={onCancelEdit}>
+              <Button type="button" size="sm" variant="ghost" className="h-9" onClick={onCancelEdit}>
                 Bekor
               </Button>
-            </div>
+            </form>
           ) : (
             <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={selectedPipelineId ?? ''}
                 onValueChange={(v) => onSelectPipelineId(v || null)}
               >
-                <SelectTrigger className="h-9 w-64">
+                <SelectTrigger id="pipeline-select" className="h-9 w-64">
                   <SelectValue placeholder="Voronkani tanlang" />
                 </SelectTrigger>
                 <SelectContent>

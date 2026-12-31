@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import useSWR from 'swr'
+import { toast } from 'sonner'
 import {
   Search,
   Plus,
@@ -48,7 +49,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
-import { api } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import type { Contact } from '@/lib/types/contact'
 import AnimatedList from '@/components/AnimatedList'
 import { ContactModal } from './ContactModal'
@@ -146,6 +147,17 @@ export function ContactsList() {
     clearSelection()
   }, [activeFilters, clearSelection])
 
+  /** Ro'yxat jonli yangilanmaydi: forma eski qatordan emas, serverdagi hozirgi qiymatlardan to'ladi */
+  const openEdit = async (contactId: string) => {
+    try {
+      const { contact } = await api.request<{ contact: Contact }>(`/api/contacts/${contactId}`)
+      setViewingContact(null)
+      setEditingContact(contact)
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : 'Mijozni yuklashda xatolik yuz berdi')
+    }
+  }
+
   const handleContactSaved = () => {
     setShowCreateModal(false)
     setEditingContact(null)
@@ -176,6 +188,7 @@ export function ContactsList() {
             <Input
               type="text"
               placeholder="Mijozlarni qidirish..."
+              aria-label="Mijozlarni qidirish"
               value={contactsData.search}
               onChange={(e) => contactsData.setSearch(e.target.value)}
               className="h-8 rounded-md bg-neutral-50 dark:bg-neutral-950 pl-9"
@@ -480,14 +493,7 @@ export function ContactsList() {
                                   <DropdownMenuItem onClick={() => setViewingContact(contact)}>Ko'rish</DropdownMenuItem>
                                   {canModify(contact, 'edit') && (
                                     <>
-                                      <DropdownMenuItem
-                                        onClick={() => {
-                                          setEditingContact(contact)
-                                          setViewingContact(null)
-                                        }}
-                                      >
-                                        Tahrirlash
-                                      </DropdownMenuItem>
+                                      <DropdownMenuItem onClick={() => void openEdit(contact.id)}>Tahrirlash</DropdownMenuItem>
                                       <DropdownMenuItem
                                         onClick={() => {
                                           actions.handleArchive(contact, () => contactsData.fetchContacts(true))
@@ -582,6 +588,7 @@ export function ContactsList() {
 
       {(showCreateModal || editingContact) && (
         <ContactModal
+          key={editingContact?.id ?? 'new'}
           contact={editingContact}
           customFields={contactsData.customFields}
           onClose={() => {
@@ -598,10 +605,7 @@ export function ContactsList() {
           customFields={contactsData.customFields}
           onClose={() => setViewingContact(null)}
           canEdit={canModify(viewingContact, 'edit')}
-          onEdit={() => {
-            setEditingContact(viewingContact)
-            setViewingContact(null)
-          }}
+          onEdit={() => void openEdit(viewingContact.id)}
           onArchive={() => {
             actions.handleArchive(viewingContact, () => contactsData.fetchContacts(true))
             setViewingContact(null)

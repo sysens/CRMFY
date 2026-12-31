@@ -2,6 +2,7 @@
 
 import { Pencil, Trash2 } from 'lucide-react'
 
+import { programLanguageLabel } from './program-group-utils'
 import type { ProgramGroupDraft } from './types'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -35,7 +36,7 @@ export function ProgramGroupCard({
     },
     {
       label: 'Til',
-      value: program.language,
+      value: programLanguageLabel(program.language),
       truncate: true,
     },
     {

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { Send, User, Clock, Loader2, MessageSquare } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { MemberPicker } from '@/components/ui/MemberPicker';
@@ -29,13 +29,15 @@ interface NotesProps {
   entityId: string;
   /** Yozuvni tahrirlash huquqi: server eslatmani faqat shu huquq bilan qabul qiladi */
   canAdd?: boolean;
+  onAdded?: () => void;
 }
 
-export function Notes({ entityType, entityId, canAdd = true }: NotesProps) {
+export function Notes({ entityType, entityId, canAdd = true, onAdded }: NotesProps) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [body, setBody] = useState('');
   const [mentionMember, setMentionMember] = useState<{ id: string; name: string | null } | null>(null);
   const mentionedRef = useRef<MentionedMember[]>([]);
+  const mentionId = useId();
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -89,6 +91,7 @@ export function Notes({ entityType, entityId, canAdd = true }: NotesProps) {
         setNotes(prev => [data.note, ...prev]);
         setBody('');
         mentionedRef.current = [];
+        onAdded?.();
       } else {
         toast.error(res.status === 403 ? "Sizda eslatma qo'shish huquqi yo'q" : 'Eslatma saqlanmadi');
       }
@@ -119,7 +122,9 @@ export function Notes({ entityType, entityId, canAdd = true }: NotesProps) {
       {canAdd && (
       <>
       <div className="space-y-2">
+          <label htmlFor={mentionId} className="sr-only">Xodimni belgilash</label>
           <MemberPicker
+            id={mentionId}
             value={mentionMember}
             onChange={handleMentionMember}
             placeholder="@ xodimni belgilang"
@@ -129,6 +134,7 @@ export function Notes({ entityType, entityId, canAdd = true }: NotesProps) {
       </div>
       <div className="relative">
           <Textarea
+            aria-label="Eslatma matni"
             placeholder="Eslatma yozing..."
             value={body}
             onChange={(e) => setBody(e.target.value)}

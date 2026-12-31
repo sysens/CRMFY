@@ -9,13 +9,15 @@ import { badRequest, conflict, forbidden, jsonSuccess, notFound } from "@/lib/se
 import { buildCurrencyWhere, buildWonDealWhere } from "@/lib/server/services/analytics/deal-outcome"
 import { storedDateRangeToUtc, toZonedWallClock } from "@/lib/server/services/analytics/time-zone"
 import { getWorkspaceDefaultCurrency, getWorkspaceTimeZone } from "@/lib/server/services/analytics/workspace-time-zone"
-import { buildTargetChartData } from "@/lib/server/services/dashboard/target-stats"
+import { buildTargetChartData, fetchPersonalTargets } from "@/lib/server/services/dashboard/target-stats"
 
 export const dynamic = "force-dynamic"
 
 const PERIODS = ["monthly", "quarterly", "yearly", "custom"] as const
 
 const upsertSalesTargetSchema = z.object({
+  /** Tahrirlanayotgan reja: egasi va sanalari ham o'zgaradi. Berilmasa — yangi reja */
+  id: z.string().trim().min(1).max(64).optional(),
   period: z.enum(PERIODS),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -147,7 +149,7 @@ async function buildOverview(
   // Reja summasi workspace asosiy valyutasida — faqat shu valyutadagi bitimlar qo'shiladi
   const currency = await getWorkspaceDefaultCurrency(workspaceId)
   const targetWindow = storedDateRangeToUtc(target.startDate, target.endDate, timeZone)
-  const [members, deals, userTargets] = await Promise.all([
+  const [members, deals, personalTargets] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId },
       select: {
@@ -167,15 +169,13 @@ async function buildOverview(
       },
       select: { ownerId: true, valueCents: true, closedAt: true },
     }),
-    prisma.salesTarget.findMany({
-      where: {
-        workspaceId,
-        userId: { not: null },
-        startDate: { lte: target.endDate },
-        endDate: { gte: target.startDate },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { userId: true, targetCents: true },
+    fetchPersonalTargets({
+      workspaceId,
+      mainTarget: target,
+      baseWhere: { workspaceId, deletedAt: null },
+      currency,
+      timeZone,
+      now: new Date(),
     }),
   ])
 
@@ -185,18 +185,12 @@ async function buildOverview(
     actualByOwner.set(deal.ownerId, (actualByOwner.get(deal.ownerId) ?? 0) + deal.valueCents)
   }
 
-  const userTargetById = new Map<string, number>()
-  for (const userTarget of userTargets) {
-    if (userTarget.userId && !userTargetById.has(userTarget.userId)) {
-      userTargetById.set(userTarget.userId, userTarget.targetCents)
-    }
-  }
-
   const actualCents = deals.reduce((sum, deal) => sum + deal.valueCents, 0)
   const fallbackTargetCents = Math.round(target.targetCents / Math.max(members.length, 1))
   const performers = members
     .map<SalesTargetPerformer>((member) => {
-      const memberTargetCents = userTargetById.get(member.userId) ?? fallbackTargetCents
+      const personal = personalTargets.get(member.userId)
+      const memberTargetCents = personal?.targetCents ?? fallbackTargetCents
       const memberActualCents = actualByOwner.get(member.userId) ?? 0
 
       return {
@@ -206,7 +200,7 @@ async function buildOverview(
         avatarUrl: member.user.avatarUrl,
         actualCents: memberActualCents,
         targetCents: memberTargetCents,
-        fulfillment: memberTargetCents > 0 ? (memberActualCents / memberTargetCents) * 100 : 0,
+        fulfillment: personal?.fulfillment ?? (memberTargetCents > 0 ? (memberActualCents / memberTargetCents) * 100 : 0),
         sharePercent: actualCents > 0 ? (memberActualCents / actualCents) * 100 : 0,
       }
     })
@@ -295,20 +289,19 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   }
 
   const targetCents = Math.round(parsed.data.targetAmount * 100)
-  const exactTarget = await prisma.salesTarget.findFirst({
-    where: {
-      workspaceId: auth.workspace.id,
-      userId,
-      period: parsed.data.period,
-      startDate,
-      endDate,
-    },
+  const { id, period } = parsed.data
+  const existingTarget = await prisma.salesTarget.findFirst({
+    where: id
+      ? { id, workspaceId: auth.workspace.id }
+      : { workspaceId: auth.workspace.id, userId, period, startDate, endDate },
   })
+  if (id && !existingTarget) return notFound("Savdo rejasi topilmadi")
 
-  const overlapTarget = exactTarget
+  const overlapTarget = existingTarget && !id
     ? null
     : await prisma.salesTarget.findFirst({
         where: {
+          ...(id ? { id: { not: id } } : {}),
           workspaceId: auth.workspace.id,
           userId,
           startDate: { lte: endDate },
@@ -321,16 +314,16 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
     return conflict("Bu davr uchun savdo rejasi allaqachon mavjud")
   }
 
-  const target = exactTarget
+  const target = existingTarget
     ? await prisma.salesTarget.update({
-        where: { id: exactTarget.id },
-        data: { targetCents },
+        where: { id: existingTarget.id },
+        data: { userId, period, startDate, endDate, targetCents },
       })
     : await prisma.salesTarget.create({
         data: {
           workspaceId: auth.workspace.id,
           userId,
-          period: parsed.data.period,
+          period,
           startDate,
           endDate,
           targetCents,
@@ -339,7 +332,7 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
 
   await invalidateWorkspaceCache(auth.workspace.id)
 
-  return jsonSuccess({ target: toDto(target) }, exactTarget ? 200 : 201)
+  return jsonSuccess({ target: toDto(target) }, existingTarget ? 200 : 201)
 })
 
 export const DELETE = withAuth(async (req: NextRequest, auth: AuthenticatedContext) => {

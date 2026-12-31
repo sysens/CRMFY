@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Task, TaskColumn, TaskOwnershipFilter } from '../types'
-import { FILTER_DEBOUNCE_DELAY_MS } from '../constants'
+import { FILTER_DEBOUNCE_DELAY_MS, TASK_TYPE_LABELS } from '../constants'
 
 interface UseTaskFiltersReturn {
   filterText: string
@@ -32,7 +32,8 @@ function createSearchableTask(task: Task): TaskWithSearchText {
     task.lead?.name,
     task.lead?.title,
     task.owner?.name,
-    task.type
+    ...(task.assignees ?? []).map((assignee) => assignee.name),
+    TASK_TYPE_LABELS[task.type]
   ].filter(Boolean)
   
   return {

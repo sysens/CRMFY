@@ -221,7 +221,7 @@ function ResetPasswordForm() {
 
 export default function ResetPasswordPage() {
   return (
-    <div className="flex min-h-screen items-center justify-center p-4">
+    <div className="flex justify-center">
       <Suspense fallback={<Card className="w-full max-w-md"><CardHeader><CardTitle>Yuklanmoqda...</CardTitle></CardHeader></Card>}>
         <ResetPasswordForm />
       </Suspense>

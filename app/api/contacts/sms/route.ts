@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
 
   const queuedCount = contactIdByPhone.size
   if (queuedCount === 0) {
-    return NextResponse.json({ error: "Telefon raqami bo'lgan kontakt topilmadi" }, { status: 400 })
+    return NextResponse.json({ error: "Telefon raqami bo'lgan mijoz topilmadi" }, { status: 400 })
   }
 
   const idempotencyKey = `idem:sms-broadcast:${workspaceId}:${broadcastId}`

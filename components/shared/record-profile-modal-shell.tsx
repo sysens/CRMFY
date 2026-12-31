@@ -12,15 +12,6 @@ export interface RecordProfileMetaItem {
   label: ReactNode
 }
 
-export interface RecordProfileAction {
-  disabled?: boolean
-  icon?: ReactNode
-  label: string
-  loading?: boolean
-  onClick: () => void
-  tone?: 'primary' | 'secondary' | 'ghost'
-}
-
 export interface RecordProfileTab<TValue extends string> {
   icon?: ReactNode
   label: string
@@ -28,7 +19,6 @@ export interface RecordProfileTab<TValue extends string> {
 }
 
 interface RecordProfileModalShellProps<TValue extends string> {
-  actions?: RecordProfileAction[]
   activeTab: TValue
   avatarFallback: string
   avatarImageUrl?: string | null
@@ -45,7 +35,6 @@ interface RecordProfileModalShellProps<TValue extends string> {
   subtitle?: ReactNode
   tabs: RecordProfileTab<TValue>[]
   title: string
-  verified?: boolean
 }
 
 export function RecordProfileModalShell<TValue extends string>({
@@ -106,10 +95,10 @@ export function RecordProfileModalShell<TValue extends string>({
                 </span>
               ) : null}
             </div>
-            {subtitle ? <div className="mt-1 truncate text-[11px] font-medium text-neutral-500">{subtitle}</div> : null}
+            {subtitle ? <div className="mt-1 truncate text-[11px] font-medium text-neutral-400">{subtitle}</div> : null}
 
             {metaItems.length > 0 ? (
-              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-neutral-500">
+              <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-neutral-400">
                 {metaItems.map((item, index) => (
                   <div key={index} className="flex min-w-0 items-center gap-1.5">
                     {item.icon ? <span className="shrink-0 text-neutral-600 [&>svg]:h-3 [&>svg]:w-3">{item.icon}</span> : null}
@@ -137,7 +126,7 @@ export function RecordProfileModalShell<TValue extends string>({
 
       {tabBarVisible ? (
         <div className="shrink-0 border-b border-neutral-800 px-5">
-          <div className="flex gap-5 overflow-x-auto">
+          <div role="tablist" aria-label="Oyna bo'limlari" className="flex gap-5 overflow-x-auto">
             {tabs.map((tab) => {
               const isActive = tab.value === activeTab
 
@@ -145,12 +134,16 @@ export function RecordProfileModalShell<TValue extends string>({
                 <button
                   key={tab.value}
                   type="button"
+                  role="tab"
+                  id={`tab-${tab.value}`}
+                  aria-selected={isActive}
+                  aria-controls={isActive ? `tab-panel-${tab.value}` : undefined}
                   onClick={() => onTabChange(tab.value)}
                   className={cn(
                     'flex h-11 shrink-0 items-center gap-2 border-b-2 px-0 text-[11px] font-semibold transition-colors',
                     isActive
                       ? 'border-neutral-300 text-neutral-100'
-                      : 'border-transparent text-neutral-500 hover:text-neutral-200'
+                      : 'border-transparent text-neutral-400 hover:text-neutral-200'
                   )}
                 >
                   {tab.icon ? <span className="[&>svg]:h-3.5 [&>svg]:w-3.5">{tab.icon}</span> : null}

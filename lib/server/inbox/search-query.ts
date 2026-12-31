@@ -1,5 +1,7 @@
 import type { Prisma } from "@prisma/client"
 
+import { escapeLikePattern } from "@/lib/server/contact-search"
+
 export const CONVERSATION_SEARCH_MAX_QUERY_LENGTH = 100
 export const MESSAGE_SEARCH_MAX_QUERY_LENGTH = 200
 const MESSAGE_SEARCH_MAX_TOKENS = 8
@@ -11,10 +13,11 @@ const MESSAGE_SEARCH_MAX_TOKENS = 8
  */
 export function buildConversationSearchWhere(raw: string): Prisma.ConversationWhereInput {
   const query = raw.trim().slice(0, CONVERSATION_SEARCH_MAX_QUERY_LENGTH)
-  const text = { contains: query, mode: "insensitive" as const }
-  const username = { contains: query.replace(/^@(?=.)/, ""), mode: "insensitive" as const }
+  const pattern = escapeLikePattern(query)
+  const text = { contains: pattern, mode: "insensitive" as const }
+  const username = { contains: pattern.replace(/^@(?=.)/, ""), mode: "insensitive" as const }
   // "+998 90 123-45-67" ham bazadagi "+998901234567" ga mos kelishi kerak
-  const phone = { contains: /^\+?[\d\s()-]*\d[\d\s()-]*$/.test(query) ? query.replace(/\D/g, "") : query }
+  const phone = { contains: /^\+?[\d\s()-]*\d[\d\s()-]*$/.test(query) ? query.replace(/\D/g, "") : pattern }
 
   return {
     OR: [

@@ -66,7 +66,8 @@ describe("LeadSourcesSettings", () => {
 
   it("faqat ko'rish huquqida manbalarni o'zgartirib bo'lmaydi", async () => {
     render(<LeadSourcesSettings canEdit={false} />)
-    expect(await screen.findByDisplayValue("Sayt")).toBeDisabled()
+    expect(await screen.findByLabelText("Sayt: nomi")).toBeDisabled()
+    expect(screen.getByRole("checkbox", { name: "Sayt: faol" })).toBeDisabled()
 
     expect(screen.queryByRole("button", { name: "Manba qo'shish" })).toBeNull()
     expect(within(row("Sayt")).getByRole("button", { name: "Saqlash" })).toBeDisabled()

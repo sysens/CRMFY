@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getAuth } from "@/lib/server/auth"
+import { escapeLikePattern } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import { forbidden, noWorkspace, unauthorized } from "@/lib/server/responses"
 import { requireRole } from "@/lib/server/tenant"
@@ -49,7 +50,7 @@ function isTrashItemType(value: string): value is TrashItemType {
 }
 
 function containsInsensitive(search: string) {
-  return { contains: search, mode: "insensitive" as const }
+  return { contains: escapeLikePattern(search), mode: "insensitive" as const }
 }
 
 function mapTrashRows<T extends { id: string; deletedAt: Date | null }>(
