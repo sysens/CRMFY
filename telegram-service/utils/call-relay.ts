@@ -251,7 +251,8 @@ class BrowserDoor {
     socket.on('error', () => socket.destroy())
     socket.on('close', () => this.tcpSockets.delete(socket))
     socket.on('data', (chunk) => {
-      rest = Buffer.concat([rest, chunk])
+      // A string only comes after `setEncoding`
+      rest = Buffer.concat([rest, chunk as Buffer])
       while (rest.length >= 2 && rest.length >= 2 + rest.readUInt16BE(0)) {
         const end = 2 + rest.readUInt16BE(0)
         // A stranger is cut off at the first packet.

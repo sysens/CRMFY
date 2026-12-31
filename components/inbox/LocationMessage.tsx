@@ -63,8 +63,10 @@ function AvatarPin({ conversation }: { conversation: Conversation }) {
 
 const CLOCK_STEP_MS = 15_000;
 
-function useNow(isRunning: boolean): number {
+/** Hozirgi vaqt; `endsAt` o'tgach soat to'xtaydi */
+function useNow(endsAt: number | null): number {
   const [now, setNow] = useState(() => Date.now());
+  const isRunning = endsAt === null || endsAt > now;
   useEffect(() => {
     if (!isRunning) return;
     const timer = window.setInterval(() => setNow(Date.now()), CLOCK_STEP_MS);
@@ -81,7 +83,7 @@ function formatTimeLeft(ms: number): string {
 
 function LiveDetails({ live, sentAt, meta }: { live: NonNullable<MessageLocation['live']>; sentAt: number; meta: React.ReactNode }) {
   const { endsAt, movedAt } = live;
-  const now = useNow(endsAt === null || endsAt > Date.now());
+  const now = useNow(endsAt);
   const timeLeft = endsAt === null ? Infinity : endsAt - now;
   const isActive = timeLeft > 0;
   const updated = now - movedAt < 60_000 ? 'hozirgina' : formatDistanceToNow(movedAt, { addSuffix: true, locale: uz });
