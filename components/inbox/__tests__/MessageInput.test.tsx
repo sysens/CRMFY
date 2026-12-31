@@ -3,12 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest'
 
 import type { Conversation } from '@/lib/types/inbox'
 import { MessageInput } from '../MessageInput'
+// Emoji oynasi kechiktirib yuklanadi: band kompyuterda birinchi yuklanishi testning kutish vaqtidan oshib ketardi
+import '../EmojiPanel'
 
 afterEach(cleanup)
 
 const template = { id: 't-1', name: 'Salomlashish', body: 'Salom {{contact.name}}' }
 
-function renderInput(replyText = '', provider = 'telegram') {
+function renderInput(replyText = '', provider = 'telegram', onSendFile?: (file: File, url?: string) => void) {
   const onReplyChange = vi.fn()
   const onTemplateSelect = vi.fn()
   const view = render(
@@ -25,16 +27,42 @@ function renderInput(replyText = '', provider = 'telegram') {
       attachments={[]}
       onAddAttachments={vi.fn()}
       onRemoveAttachment={vi.fn()}
+      onSendFile={onSendFile}
     />
   )
   return { ...view, onReplyChange, onTemplateSelect }
 }
 
-it('offers only files the upload API accepts and has no fake voice recorder', () => {
+it('offers only files the upload API accepts, and voice messages only where they can be sent', () => {
   const { container } = renderInput()
 
   expect(container.querySelector('input[type="file"]')?.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.pdf')
-  expect(container.querySelector('.lucide-mic')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Ovozli xabar yozish' })).toBeNull()
+
+  cleanup()
+  renderInput('', 'telegram', vi.fn())
+  expect(screen.getByRole('button', { name: 'Ovozli xabar yozish' })).toBeTruthy()
+
+  cleanup()
+  renderInput('Salom', 'telegram', vi.fn())
+  expect(screen.queryByRole('button', { name: 'Ovozli xabar yozish' })).toBeNull()
+})
+
+it('puts an emoji where the cursor stands and takes a whole emoji back', async () => {
+  Element.prototype.scrollIntoView ??= vi.fn()
+  const { onReplyChange } = renderInput('Salom dunyo')
+  const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Xabar matni' })
+  textarea.setSelectionRange(5, 5)
+  fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'grinning face' }))
+  expect(onReplyChange).toHaveBeenLastCalledWith('Salom😀 dunyo')
+  expect(screen.queryByRole('tab', { name: 'Stikerlar' })).toBeNull()
+
+  cleanup()
+  const second = renderInput('Oila 👨‍👩‍👧')
+  fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
+  fireEvent.click(await screen.findByRole('button', { name: "Oxirgi belgini o'chirish" }))
+  expect(second.onReplyChange).toHaveBeenLastCalledWith('Oila ')
 })
 
 it('says why there is no text field to a role that may not send, but still lets it mark the chat as read', () => {

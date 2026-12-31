@@ -1,7 +1,9 @@
 'use client';
 
-import React from 'react';
+import React, { useSyncExternalStore } from 'react';
 import { Phone } from 'lucide-react';
+import { toast } from 'sonner';
+import { isConversationMuted, subscribeToConversationMute } from '@/lib/client/sound-manager';
 import { cn } from '@/lib/utils';
 import { formatDistanceToNow } from 'date-fns';
 import { uz } from 'date-fns/locale';
@@ -112,6 +114,67 @@ export function describeContactStatus(
     return { isOnline: false, label };
   }
   return { isOnline: false, label: status?.lastSeenPeriod ? LAST_SEEN_PERIOD_LABELS[status.lastSeenPeriod] : null };
+}
+
+export function useConversationMuted(conversationId: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => subscribeToConversationMute(conversationId, onChange),
+    () => isConversationMuted(conversationId),
+    () => false
+  );
+}
+
+export async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success('Nusxa olindi');
+  } catch {
+    toast.error("Nusxa olib bo'lmadi");
+  }
+}
+
+/** Inbox ichidagi dumaloq tugmalar */
+export const CHAT_ICON_BUTTON =
+  'size-10 shrink-0 rounded-full bg-transparent text-(--chat-secondary) dark:bg-transparent hover:bg-(--chat-secondary)/12 hover:text-(--chat-text) dark:hover:bg-(--chat-secondary)/12 [&_svg]:size-[22px]';
+
+const AVATAR_COLORS = [
+  'from-[#f2845c] to-[#d4483b]',
+  'from-[#e8a03c] to-[#c96a1b]',
+  'from-[#a18be8] to-[#6f55c9]',
+  'from-[#62b84f] to-[#2f8a3c]',
+  'from-[#4fb8cf] to-[#1f86a3]',
+  'from-[#5ea6e8] to-[#2a78c6]',
+  'from-[#ee82a5] to-[#c94474]',
+];
+
+/** Rasmsiz suhbat doim bir xil rangda turadi */
+export function getAvatarColor(conversationId: string): string {
+  const sum = [...conversationId].reduce((total, char) => total + char.charCodeAt(0), 0);
+  return `bg-linear-to-b text-white font-medium ${AVATAR_COLORS[sum % AVATAR_COLORS.length]}`;
+}
+
+/** Audio va video davomiyligi: "0:05" */
+export function formatMediaTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  return `${Math.floor(seconds / 60)}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`;
+}
+
+/** Server UTC yoki ISO vaqt yuboradi */
+export function parseMessageDate(createdAt: string): Date {
+  const raw = createdAt.trim();
+  const hasOffset = /[Z+-]\d{2}:?\d{2}$/.test(raw) || raw.endsWith('Z');
+  return new Date(hasOffset ? raw : raw + 'Z');
+}
+
+/** Xabar vaqtini foydalanuvchi lokal vaqtida ko'rsatish. */
+export function getLocalTimeString(createdAt: string): string {
+  const tz = typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined;
+  return parseMessageDate(createdAt).toLocaleTimeString('uz-UZ', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    ...(tz ? { timeZone: tz } : {}),
+  });
 }
 
 export function getConversationDisplayName(conversation: Conversation): string {

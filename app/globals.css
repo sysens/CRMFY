@@ -182,3 +182,71 @@
 [data-sileo-viewport] [data-sileo-button] {
   color: var(--foreground);
 }
+
+/* Inbox suhbati Telegram uslubida. Ko'k va yashil matnlar o'qilishi uchun Telegram'dagidan biroz to'qroq. */
+.inbox-theme {
+  --chat-accent: #2a78c6;
+  --chat-panel: #ffffff;
+  --chat-field: #f1f3f5;
+  --chat-text: #000000;
+  --chat-secondary: #6b7074;
+  --chat-link: #2a78c6;
+  --chat-in: #ffffff;
+  --chat-out: #e3fee0;
+  --chat-out-text: #000000;
+  --chat-out-accent: #3a7d32;
+  --chat-out-link: #2468ad;
+  --chat-service: rgb(45 80 32 / 0.7);
+}
+
+.dark .inbox-theme {
+  --chat-accent: #766ac8;
+  --chat-panel: #212121;
+  --chat-field: #2b2b2b;
+  --chat-text: #ffffff;
+  --chat-secondary: #aaaaaa;
+  --chat-link: #a79ff0;
+  --chat-in: #212121;
+  --chat-out: #766ac8;
+  --chat-out-text: #ffffff;
+  --chat-out-accent: #ffffff;
+  --chat-out-link: #ffffff;
+  --chat-service: rgb(0 0 0 / 0.45);
+}
+
+.chat-wallpaper {
+  --chat-doodles: url("/chat-background.png");
+  --chat-ink: brightness(0.62) contrast(8);
+  background:
+    radial-gradient(at 0% 0%, #d5d88d, transparent 55%),
+    radial-gradient(at 100% 100%, #dbddbb, transparent 55%),
+    radial-gradient(at 15% 90%, #6ba587, transparent 60%),
+    #88b884;
+}
+
+.chat-wallpaper[data-provider="whatsapp"] {
+  --chat-doodles: url("/ws-bg.jpg");
+  --chat-ink: brightness(0.66) contrast(7);
+  background: #e6ddd0;
+}
+
+/* Rasmlar to'q fonga chizilgan: kunduzgi mavzuda teskari ranglanib, naqshi fonga singdiriladi */
+.chat-wallpaper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--chat-doodles) center / cover;
+  filter: invert(1) grayscale(1) var(--chat-ink);
+  mix-blend-mode: multiply;
+  opacity: 0.22;
+}
+
+.dark .chat-wallpaper {
+  background: #0f1a20;
+}
+
+.dark .chat-wallpaper::before {
+  filter: none;
+  mix-blend-mode: normal;
+  opacity: 0.85;
+}

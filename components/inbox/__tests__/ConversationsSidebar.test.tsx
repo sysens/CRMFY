@@ -52,16 +52,9 @@ it('tells a failed list apart from an empty one and lets the user retry', () => 
   expect(onRefresh).toHaveBeenCalledTimes(1)
 })
 
-it('opens the search field only on request and closes it with the same button', () => {
-  renderSidebar()
-  const toggle = screen.getByRole('button', { name: 'Chatlarni qidirish' })
-  expect(screen.queryByRole('searchbox')).toBeNull()
-
-  fireEvent.click(toggle)
-  expect(document.activeElement).toBe(screen.getByRole('searchbox'))
-
-  // Bosish fokusni maydondan olmaydi: aks holda blur yopadi va click uni yana ochadi
-  expect(fireEvent.mouseDown(toggle)).toBe(false)
-  fireEvent.click(toggle)
-  expect(screen.queryByRole('searchbox')).toBeNull()
+it('searches as the user types', () => {
+  const onSearchChange = vi.fn()
+  renderSidebar({ onSearchChange })
+  fireEvent.change(screen.getByRole('searchbox', { name: 'Chatlarni qidirish' }), { target: { value: 'ali' } })
+  expect(onSearchChange).toHaveBeenCalledWith('ali')
 })

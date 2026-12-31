@@ -579,6 +579,11 @@ export function InboxPage() {
         void fetchConversations({ silent: true })
       }
 
+      // Qo'ng'iroq yozuvi saqlandi: ochiq chatda darhol eshitish mumkin bo'lsin
+      if (event.recordingReady && selectedIdRef.current === event.conversationId) {
+        void fetchMessagesRef.current(event.conversationId, { silent: true })
+      }
+
       const patch: Partial<Conversation> = {}
       if (typeof event.unreadCount === 'number') {
         patch.unreadCount = event.unreadCount
@@ -796,16 +801,31 @@ export function InboxPage() {
     }
   }, [selectedId, openChatAttempt])
 
-  const handleSendMessage = async () => {
+  const handleSendMessage = () => {
     if (!selectedId || sending) return
-    const conversationId = selectedId
+    const textToSend = replyText.trim()
+    if (!textToSend && attachments.length === 0) return
+    updateDraft(selectedId, () => EMPTY_DRAFT)
+    void sendMessage(selectedId, textToSend, attachments)
+  }
+
+  /** Yozilayotgan matnga tegmaydi */
+  const handleSendFile = (file: File, url?: string) => {
+    if (!selectedId) return
+    const attachment = { id: `${Date.now()}-${file.name}`, file, uploadedUrl: url }
+    if (sending) {
+      updateDraft(selectedId, (draft) => ({ ...draft, attachments: [...draft.attachments, attachment] }))
+      return
+    }
+    void sendMessage(selectedId, '', [attachment])
+  }
+
+  const sendMessage = async (conversationId: string, textToSend: string, outgoing: MessageAttachmentDraft[]) => {
     const chatName = activeConversation?.contact?.name || activeConversation?.externalChatId
     // Yuborish tugaguncha boshqa chat ochilgan bo'lishi mumkin
     const isChatOpen = () => selectedIdRef.current === conversationId
 
-    const textToSend = replyText.trim()
-    const currentAttachments = attachments.map((attachment) => ({ ...attachment }))
-    if (!textToSend && currentAttachments.length === 0) return
+    const currentAttachments = outgoing.map((attachment) => ({ ...attachment }))
 
     const optimisticCreatedAt = new Date().toISOString()
     const optimisticMediaGroupId =
@@ -836,7 +856,6 @@ export function InboxPage() {
           }]
 
     optimisticMessages.forEach((message) => addMessage(message))
-    updateDraft(conversationId, () => EMPTY_DRAFT)
     setSending(true)
 
     const handleSendFailure = (message: string) => {
@@ -1026,11 +1045,8 @@ export function InboxPage() {
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,color-mix(in_oklab,var(--primary)_12%,transparent),transparent_34%),radial-gradient(circle_at_bottom_right,color-mix(in_oklab,var(--foreground)_8%,transparent),transparent_32%)]" />
       <TooltipProvider delayDuration={0}>
-        <div className="relative flex h-full w-full">
-          <div className="relative flex min-h-0 w-full overflow-hidden rounded-2xl border border-border/70 bg-neutral-50 shadow-sm backdrop-blur-[28px] backdrop-saturate-200 supports-backdrop-filter:bg-neutral-50 dark:bg-neutral-900/55">
-            <div className="relative flex min-h-0 w-full min-w-0 flex-row">
+        <div className="inbox-theme relative isolate flex h-full w-full overflow-hidden rounded-2xl">
               <ConversationsSidebar
                 conversations={filteredConversations}
                 totalCount={totalCount}
@@ -1065,7 +1081,7 @@ export function InboxPage() {
                 contactStatusByExternalId={userStatusMap}
               />
 
-              <div className={cn("min-h-0 min-w-0 flex-1 bg-neutral-50/24 dark:bg-neutral-950/24 md:flex", selectedId ? "flex" : "hidden")}>
+              <div className={cn("min-h-0 min-w-0 flex-1 md:flex", selectedId ? "flex" : "hidden")}>
                 <ChatArea
                   conversation={activeConversation}
                   messages={messages}
@@ -1133,18 +1149,17 @@ export function InboxPage() {
                   }
                   onAddAttachments={handleAddAttachments}
                   onRemoveAttachment={handleRemoveAttachment}
+                  onSendFile={activeConversation?.channel?.provider === 'telegram' ? handleSendFile : undefined}
                   onBack={handleCloseConversation}
                 />
               </div>
 
               {/* Sales Script Player panel */}
               {showScripts && (
-                <div className="absolute inset-y-0 right-0 z-30 w-[280px] shrink-0 lg:static">
+                <div className="absolute inset-y-0 right-0 z-30 w-[280px] shrink-0 overflow-hidden lg:static lg:my-4 lg:mr-4 lg:rounded-3xl">
                   <ScriptPlayer onClose={() => setShowScripts(false)} />
                 </div>
               )}
-            </div>
-          </div>
         </div>
 
         {selectedId && (
