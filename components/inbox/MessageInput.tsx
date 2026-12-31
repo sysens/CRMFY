@@ -19,6 +19,9 @@ import { VoiceRecorder } from './VoiceRecorder';
 
 const EmojiPanel = dynamic(() => import('./EmojiPanel'), { ssr: false });
 
+const ATTACH_ACTION =
+  'flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground';
+
 interface MessageInputProps {
   conversation: Conversation;
   replyText: string;
@@ -300,19 +303,12 @@ export function MessageInput({
               </Button>
             </PopoverTrigger>
             <PopoverContent align="start" side="top" sideOffset={12} className="w-56 rounded-xl p-1">
-              {[
-                { label: 'Rasm yoki PDF', Icon: ImageIcon, onClick: handleOpenFilePicker },
-                { label: 'Joylashuv', Icon: MapPin, onClick: handleAttachLocation },
-              ].map(({ label, Icon, onClick }) => (
-                <button
-                  key={label}
-                  type="button"
-                  className="flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
-                  onClick={onClick}
-                >
-                  <Icon size={18} /> {label}
-                </button>
-              ))}
+              <button type="button" className={ATTACH_ACTION} onClick={handleOpenFilePicker}>
+                <ImageIcon size={18} /> Rasm yoki PDF
+              </button>
+              <button type="button" className={ATTACH_ACTION} onClick={handleAttachLocation}>
+                <MapPin size={18} /> Joylashuv
+              </button>
             </PopoverContent>
           </Popover>
 

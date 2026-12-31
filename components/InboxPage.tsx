@@ -45,6 +45,8 @@ interface ReplyDraft {
 
 const EMPTY_DRAFT: ReplyDraft = { text: '', attachments: [] }
 
+const createAttachmentId = (file: File) => `${Date.now()}-${file.name}`
+
 interface MeResponse {
   workspace?: {
     id?: string
@@ -812,7 +814,7 @@ export function InboxPage() {
   /** Yozilayotgan matnga tegmaydi */
   const handleSendFile = (file: File, url?: string) => {
     if (!selectedId) return
-    const attachment = { id: `${Date.now()}-${file.name}`, file, uploadedUrl: url }
+    const attachment = { id: createAttachmentId(file), file, uploadedUrl: url }
     if (sending) {
       updateDraft(selectedId, (draft) => ({ ...draft, attachments: [...draft.attachments, attachment] }))
       return
