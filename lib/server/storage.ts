@@ -126,6 +126,11 @@ export function canReadStorageKey(key: string, workspaceId: string): boolean {
   return (
     normalizedKey.startsWith(`uploads/${workspaceId}/`) ||
     normalizedKey.startsWith(`avatars/${workspaceId}/`) ||
+    normalizedKey.startsWith(`${workspaceId}/`) ||
+    normalizedKey.startsWith(`email/${workspaceId}/`) ||
+    normalizedKey.startsWith(`sip-recordings/${workspaceId}/`) ||
+    normalizedKey.startsWith(`utel-recordings/${workspaceId}/`) ||
+    normalizedKey.startsWith(`telegram-recordings/${workspaceId}/`) ||
     normalizedKey.startsWith("uploads/public/")
   )
 }
@@ -155,9 +160,7 @@ async function readResponseBodyToBuffer(body: StorageResponseBody): Promise<Buff
   throw new Error("Unsupported storage response body")
 }
 
-export async function downloadFile(urlOrKey: string): Promise<Buffer> {
-  const key = resolveStoredObjectKey(urlOrKey)
-
+async function getStoredObject(key: string, operation: string, range?: string | null) {
   if (!process.env.R2_BUCKET_NAME) {
     throw new Error("R2_BUCKET_NAME is not defined")
   }
@@ -165,14 +168,33 @@ export async function downloadFile(urlOrKey: string): Promise<Buffer> {
   const command = new GetObjectCommand({
     Bucket: process.env.R2_BUCKET_NAME,
     Key: key,
+    ...(range ? { Range: range } : {}),
   })
 
-  const response = await withRetry(() => getS3Client().send(command), "downloadFile")
-  if (!response.Body) {
+  const { Body, ...head } = await withRetry(() => getS3Client().send(command), operation)
+  if (!Body) {
     throw new Error(`Stored file not found: ${key}`)
   }
 
-  return readResponseBodyToBuffer(response.Body)
+  return { ...head, Body }
+}
+
+export async function downloadFile(urlOrKey: string): Promise<Buffer> {
+  const { Body } = await getStoredObject(resolveStoredObjectKey(urlOrKey), "downloadFile")
+  return readResponseBodyToBuffer(Body)
+}
+
+/** Faylni xotiraga yig'masdan uzatadi; `range` video va ovoz pleyeriga kerakli qismini beradi */
+export async function openStoredFile(key: string, range?: string | null) {
+  const { Body, ContentType, ContentLength, ContentRange, ContentDisposition } =
+    await getStoredObject(key, "openStoredFile", range)
+  return {
+    body: Body.transformToWebStream(),
+    contentType: ContentType,
+    contentLength: ContentLength,
+    contentRange: ContentRange,
+    contentDisposition: ContentDisposition,
+  }
 }
 
 export interface UploadFileOptions {

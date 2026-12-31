@@ -7,6 +7,8 @@
 // Timing
 export const FILTER_DEBOUNCE_DELAY_MS = 300
 export const NETWORK_TIMEOUT_MS = 30000
+/** Boshqa xodim o'zgartirgan vazifalar ochiq turgan taxtada shu oraliqda ko'rinadi */
+export const BOARD_REFRESH_MS = 60_000
 
 // Limits
 export const DONE_TASKS_LIMIT = 50

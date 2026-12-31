@@ -755,6 +755,22 @@ export async function deleteLeadStage(params: {
     throw new Error("lead_stage_has_deals")
   }
 
+  // Bitimga o'tgan lidning statusi CONVERTED bo'lib qoladi: konvertatsiya ustunisiz u doskadan yo'qolardi
+  if (existingStage.stageType === StageType.won) {
+    const otherWonStages = await prisma.stage.count({
+      where: {
+        workspaceId: params.workspaceId,
+        pipelineId,
+        deletedAt: null,
+        stageType: StageType.won,
+        id: { not: existingStage.id },
+      },
+    })
+    if (otherWonStages === 0) {
+      throw new Error("lead_stage_conversion_locked")
+    }
+  }
+
   const fallbackStageId = await findFallbackLeadStageId(prisma, params.workspaceId, {
     id: existingStage.id,
     pipelineId,
@@ -815,6 +831,8 @@ export function getLeadStageErrorMessage(error: Error): string {
       return "Bu voronka lidlar uchun emas — bosqichlarni bitimlar bo'limidan boshqaring"
     case "lead_stage_has_deals":
       return "Bu bosqichda faol bitimlar bor. Avval ularni boshqa bosqichga o'tkazing"
+    case "lead_stage_conversion_locked":
+      return "Bitimga o'tgan lidlar shu bosqichda turadi, shuning uchun uni o'chirib bo'lmaydi"
     case "lead_stage_last_open":
       return "Bu voronkadagi oxirgi ochiq bosqich. Avval yangi bosqich qo'shing, so'ng buni o'chiring"
     case "lead_stage_default_in_other_pipeline":

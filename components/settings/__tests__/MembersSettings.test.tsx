@@ -8,7 +8,8 @@ import { api } from "@/lib/client/api"
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }))
 vi.mock("sonner", () => ({ toast }))
-vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: vi.fn() }) }))
+const confirmAsync = vi.hoisted(() => vi.fn())
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync }) }))
 // Radix Select jsdom'da ochilmaydi — native select bilan almashtiriladi.
 vi.mock("@/components/ui/select", () => ({
   Select: ({ value, onValueChange, children }: { value: string; onValueChange: (value: string) => void; children: ReactNode }) => (
@@ -131,6 +132,37 @@ describe("MembersSettings", () => {
     const other = await rowSelects("bosh")
     await waitFor(() => expect(within(other.row).queryByRole("button")).not.toBeNull())
     expect(within((await rowSelects("men")).row).queryByRole("button")).toBeNull()
+  })
+
+  it("Admin rolini faqat tasdiqdan keyin beradi", async () => {
+    render(<MembersSettings />)
+
+    confirmAsync.mockResolvedValueOnce(false)
+    fireEvent.change((await rowSelects("bosh")).role, { target: { value: "admin" } })
+    await waitFor(() => expect(confirmAsync).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining("bosh") })))
+    expect(request).not.toHaveBeenCalled()
+
+    confirmAsync.mockResolvedValueOnce(true)
+    fireEvent.change((await rowSelects("bosh")).role, { target: { value: "admin" } })
+    await waitFor(() => expect(toast.success).toHaveBeenCalled())
+    expect(lastBody()).toEqual({ memberId: "m-bosh", role: { type: "admin" } })
+  })
+
+  it("ro'yxat yuklanmasa jamoani bo'sh deb ko'rsatmaydi va qayta urinish mumkin", async () => {
+    const respond = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      url === "/api/settings/workspace/members" ? Response.json({ error: "Server xatosi" }, { status: 500 }) : respond(url, init)
+    )
+    render(<MembersSettings />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Server xatosi")
+    expect(screen.queryByText("A'zolar topilmadi.")).toBeNull()
+    expect(screen.queryByText(/ta a'zo/)).toBeNull()
+
+    vi.mocked(fetch).mockImplementation(respond)
+    fireEvent.click(screen.getByRole("button", { name: "Qayta urinish" }))
+    expect(await screen.findByText("bosh@test.uz")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("taklifdan keyin bo'lim yana tanlangan rolga mos bo'ladi", async () => {

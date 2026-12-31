@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Conversation } from '@/lib/types/inbox'
-import { getConversationCallTarget } from '../ChatHeader'
+import { getConversationCallTarget } from '../CallButton'
 
 const chat = (provider: string, externalChatId: string, phone: string | null = null) =>
   ({

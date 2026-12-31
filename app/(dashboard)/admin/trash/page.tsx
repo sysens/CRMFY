@@ -267,7 +267,7 @@ export default function TrashPage() {
               />
             </div>
             <Select value={filterType} onValueChange={(value) => { setFilterType(value); setPage(1); }}>
-              <SelectTrigger className="w-full sm:w-[220px]">
+              <SelectTrigger aria-label="Tur" className="w-full sm:w-[220px]">
                 <SelectValue placeholder="Barcha turlar" />
               </SelectTrigger>
               <SelectContent>

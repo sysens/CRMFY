@@ -4,6 +4,8 @@
  * Real-time event type definitions for Pusher channels
  */
 
+import type { LastSeenPeriod } from './inbox'
+
 // Message Events
 export interface MessageReceivedEvent {
   conversationId: string
@@ -80,6 +82,8 @@ export interface ConversationUpdatedEvent {
   /** Mijoz o'z ilovasida tahrirlagan yoki o'chirgan xabarlar */
   editedMessages?: { id: string; text: string }[]
   deletedMessageIds?: string[]
+  /** Qo'ng'iroq xabariga uning yozuvi biriktirildi */
+  recordingReady?: boolean
   lastMessage?: {
     text: string
     createdAt: string
@@ -92,6 +96,7 @@ export interface UserStatusEvent {
   channelAccountId?: string
   isOnline: boolean
   lastSeen?: number
+  lastSeenPeriod?: LastSeenPeriod
 }
 
 // Contact Event

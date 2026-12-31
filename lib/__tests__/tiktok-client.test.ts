@@ -10,7 +10,7 @@ const { tx, uploadRemoteMediaToR2, emitEvent, fetchMock } = vi.hoisted(() => ({
     channelAccountMember: { upsert: vi.fn() },
     contact: { create: vi.fn(), update: vi.fn() },
     contactIdentity: { findUnique: vi.fn(), create: vi.fn() },
-    conversation: { findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    conversation: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     message: { findFirst: vi.fn(), createMany: vi.fn() },
     workspaceMember: { findUnique: vi.fn() },
   },

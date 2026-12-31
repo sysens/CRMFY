@@ -13,7 +13,7 @@ describe("apiErrorText", () => {
   it.each([
     ["Invalid body", 400, "Maydonlar noto'g'ri to'ldirilgan."],
     ["Stage not found", 404, "Tanlangan bosqich topilmadi. Sahifani yangilab, qayta urinib ko'ring."],
-    ["Missing permission: inbox:create", 403, "Sizda xabarlar bo'limini yaratish huquqi yo'q."],
+    ["Missing permission: inbox:create", 403, "Sizda xabar yuborish huquqi yo'q."],
     ["Forbidden: Missing permission deals:export", 403, "Sizda bitimlar bo'limini eksport qilish huquqi yo'q."],
     ["Unauthorized", 401, "Sessiya muddati tugadi, qayta kiring"],
     ["Too many requests", 429, "So'rovlar soni oshib ketdi. Birozdan keyin qayta urinib ko'ring."],

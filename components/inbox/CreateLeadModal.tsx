@@ -453,7 +453,7 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="create-lead-last-name" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Familya</Label>
+              <Label htmlFor="create-lead-last-name" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Familiya</Label>
               <Input
                 id="create-lead-last-name"
                 value={lastName}

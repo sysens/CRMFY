@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client"
 
 import type { AuthContext } from "../auth"
-import { apostrophesToLikeWildcard, phoneSearchDigits } from "../contact-search"
+import { apostrophesToLikeWildcard, escapeLikePattern, phoneSearchDigits } from "../contact-search"
 import { prisma } from "../db"
 import { getWorkspaceLeadStageFilterIds } from "../lead-stages"
 import { hasPermissionForAuth } from "../permissions"
@@ -113,7 +113,20 @@ function sanitizeSearchQuery(query: string): string {
 }
 
 function sanitizeLikePattern(query: string): string {
-  return apostrophesToLikeWildcard(query.trim().slice(0, 100).replace(/[%_\\]/g, "\\$&"))
+  return apostrophesToLikeWildcard(escapeLikePattern(query.trim().slice(0, 100)))
+}
+
+/**
+ * Prefiks qidiruvida ts_rank "Nodir" bilan "Nodirbek"ni teng baholaydi, LIMIT esa aynan yozilganini kesib tashlashi mumkin.
+ * Avval to'liq mos nom, keyin so'zlari to'liq mos kelgani turadi; teng qolganlari har safar bir xil tartibda chiqadi.
+ */
+function bestMatchFirst(query: string, ...columns: Prisma.Sql[]): Prisma.Sql {
+  const exact = Prisma.join(columns.map((column) => Prisma.sql`COALESCE(${column}, '') ILIKE ${sanitizeLikePattern(query)}`), " OR ")
+  const text = Prisma.join(columns.map((column) => Prisma.sql`COALESCE(${column}, '')`), " || ' ' || ")
+  return Prisma.sql`
+    (${exact}) DESC,
+    (to_tsvector('simple', ${text}) @@ plainto_tsquery('simple', ${query})) DESC,
+    rank DESC, ${Prisma.join(columns)}, id`
 }
 
 export async function searchContacts(
@@ -167,7 +180,7 @@ export async function searchContacts(
             )
         )
       )
-    ORDER BY rank DESC
+    ORDER BY ${bestMatchFirst(query, Prisma.sql`name`)}
     LIMIT ${safeLimit}
   `
 
@@ -212,7 +225,7 @@ export async function searchDeals(
         @@ to_tsquery('simple', ${searchQuery})
         OR title ILIKE ${likePattern}
       )
-    ORDER BY rank DESC
+    ORDER BY ${bestMatchFirst(query, Prisma.sql`title`)}
     LIMIT ${safeLimit}
   `
 
@@ -273,7 +286,7 @@ export async function searchTasks(
         @@ to_tsquery('simple', ${searchQuery})
         OR title ILIKE ${likePattern}
       )
-    ORDER BY rank DESC
+    ORDER BY ${bestMatchFirst(query, Prisma.sql`title`)}
     LIMIT ${safeLimit}
   `
 
@@ -329,7 +342,7 @@ export async function searchLeads(
         OR email ILIKE ${likePattern}
         OR phone ILIKE ${phonePattern}
       )
-    ORDER BY rank DESC
+    ORDER BY ${bestMatchFirst(query, Prisma.sql`name`, Prisma.sql`title`)}
     LIMIT ${safeLimit}
   `
 
@@ -348,7 +361,7 @@ export interface GlobalSearchResults {
 }
 
 const NAVIGATION_ITEMS: ReadonlyArray<{ id: NavigationItemId; title: string; link: string }> = [
-  { id: "nav-dashboard", title: "Dashboard", link: "/dashboard" },
+  { id: "nav-dashboard", title: "Ish stoli", link: "/dashboard" },
   { id: "nav-deals", title: "Bitimlar", link: "/deals" },
   { id: "nav-contacts", title: "Mijozlar", link: "/contacts" },
   { id: "nav-leads", title: "Lidlar", link: "/leads" },

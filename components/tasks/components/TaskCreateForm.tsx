@@ -107,7 +107,8 @@ export function TaskCreateForm({
   const { canAssignOwner } = useTaskPermissions()
   const [errors, setErrors] = useState<ReturnType<typeof validateTaskForm>>({})
   const titleInputRef = useRef<HTMLInputElement>(null)
-  const titleId = useId()
+  const formId = useId()
+  const titleId = `${formId}-title`
 
   // Focus management - focus first input when form opens
   useEffect(() => {
@@ -212,14 +213,14 @@ export function TaskCreateForm({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <label htmlFor={`${formId}-type`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                     Turi
-                  </span>
+                  </label>
                   <Select
                     value={form.type}
                     onValueChange={(v) => setForm((prev) => ({ ...prev, type: v as Task['type'] }))}
                   >
-                    <SelectTrigger className="h-11 rounded-lg border-border/70 bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none">
+                    <SelectTrigger id={`${formId}-type`} className="h-11 rounded-lg border-border/70 bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
                     <SelectContent>
@@ -233,10 +234,11 @@ export function TaskCreateForm({
               </div>
 
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-description`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Tavsif
-                </span>
+                </label>
                 <Input
+                  id={`${formId}-description`}
                   placeholder="Batafsil ma'lumot..."
                   value={form.description}
                   onChange={(e) => {
@@ -326,19 +328,21 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-contact`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Kontakt
-                </span>
+                </label>
                 <ContactPicker
+                  id={`${formId}-contact`}
                   value={form.contact}
                   onChange={(c) => setForm((prev) => ({ ...prev, contact: c }))}
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-deal`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Bitim
-                </span>
+                </label>
                 <DealPicker
+                  id={`${formId}-deal`}
                   value={form.deal}
                   onChange={(d) => setForm((prev) => ({ ...prev, deal: d }))}
                 />
@@ -357,11 +361,12 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={canAssignOwner ? `${formId}-owner` : undefined} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Mas&apos;ul
-                </span>
+                </label>
                 {canAssignOwner ? (
                   <MemberPicker
+                    id={`${formId}-owner`}
                     value={form.owner}
                     onChange={(o) => setForm((prev) => ({ ...prev, owner: o }))}
                     placeholder="Tanlanmasa, sizga biriktiriladi"
@@ -372,10 +377,11 @@ export function TaskCreateForm({
                 )}
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-assignees`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
                   Ijrochilar
-                </span>
+                </label>
                 <MultiMemberPicker
+                  id={`${formId}-assignees`}
                   value={form.assignees}
                   onChange={(a) => setForm((prev) => ({ ...prev, assignees: a }))}
                   purpose="mentions"

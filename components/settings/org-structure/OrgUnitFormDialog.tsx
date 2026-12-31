@@ -60,12 +60,12 @@ export function OrgUnitFormDialog({
         <div className="grid gap-4 py-2 sm:grid-cols-2">
           {showTypeSelect ? (
             <div className="space-y-2">
-              <Label>Tuzilma turi</Label>
+              <Label htmlFor="org-unit-type">Tuzilma turi</Label>
               <Select
                 value={values.type}
                 onValueChange={(type: EditableOrgUnitType) => onChange({ ...values, type })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="org-unit-type">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -91,14 +91,14 @@ export function OrgUnitFormDialog({
 
           {showBranchSelector ? (
             <div className="space-y-2">
-              <Label>Filial (ixtiyoriy)</Label>
+              <Label htmlFor="org-unit-branch">Filial (ixtiyoriy)</Label>
               <Select
                 value={values.branchId ?? "__none__"}
                 onValueChange={(branchId) =>
                   onChange({ ...values, branchId: branchId === "__none__" ? null : branchId })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id="org-unit-branch">
                   <SelectValue placeholder="Filialni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -127,12 +127,12 @@ export function OrgUnitFormDialog({
 
           {showParentSelector ? (
             <div className="space-y-2">
-              <Label>Qayerga kiradi?</Label>
+              <Label htmlFor="org-unit-parent">Qayerga kiradi?</Label>
               <Select
                 value={values.parentId ?? "__root__"}
                 onValueChange={(parentId) => onChange({ ...values, parentId: parentId === "__root__" ? null : parentId })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="org-unit-parent">
                   <SelectValue placeholder="Joylashuvni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -148,14 +148,14 @@ export function OrgUnitFormDialog({
           ) : null}
 
           <div className="space-y-2">
-            <Label>Rahbar</Label>
+            <Label htmlFor="org-unit-manager">Rahbar</Label>
             <Select
               value={values.managerUserId ?? "__none__"}
               onValueChange={(managerUserId) =>
                 onChange({ ...values, managerUserId: managerUserId === "__none__" ? null : managerUserId })
               }
             >
-              <SelectTrigger>
+              <SelectTrigger id="org-unit-manager">
                 <SelectValue placeholder="Rahbarni tanlang" />
               </SelectTrigger>
               <SelectContent>

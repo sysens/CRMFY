@@ -14,7 +14,9 @@ vi.mock("@/lib/client/api", () => {
   return { api: { request }, ApiError }
 })
 vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync: async () => true }) }))
-vi.mock("@/components/contacts/ContactModal", () => ({ ContactModal: () => null }))
+vi.mock("@/components/contacts/ContactModal", () => ({
+  ContactModal: ({ contact }: { contact: { name: string } | null }) => <p>{`Forma: ${contact?.name}`}</p>,
+}))
 vi.mock("@/components/contacts/ContactDetailModal", () => ({ ContactDetailModal: () => null }))
 vi.mock("@/components/AnimatedList", () => ({
   default: ({ items, renderItem }: { items: { id: string }[]; renderItem: (item: { id: string }) => React.ReactNode }) =>
@@ -86,6 +88,16 @@ describe("ContactsList permissions", () => {
     await openRowMenu("Mijoz 1")
     expect(screen.getByRole("menuitem", { name: "Tahrirlash" })).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "O'chirish" })).not.toBeInTheDocument()
+  })
+
+  it("fills the edit form with the current values from the server, not with the old row", async () => {
+    renderList({ view: true, edit: true })
+    await openRowMenu("Mijoz 1")
+    request.mockResolvedValue({ contact: { ...contact("1", "me"), name: "Yangilangan ism" } })
+    fireEvent.click(screen.getByRole("menuitem", { name: "Tahrirlash" }))
+
+    expect(await screen.findByText("Forma: Yangilangan ism")).toBeInTheDocument()
+    expect(request).toHaveBeenLastCalledWith("/api/contacts/1")
   })
 
   it("drops the selection when the filter changes", async () => {

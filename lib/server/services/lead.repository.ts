@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client"
 
-import { phoneSearchDigits } from "@/lib/server/contact-search"
+import { escapeLikePattern, phoneSearchDigits } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import type { TransactionClient } from "@/lib/server/db/transaction-client"
 import { getWorkspaceLeadStageFilterIds } from "@/lib/server/lead-stages"
@@ -169,8 +169,8 @@ export async function openLeadBoardSlotAfter(
 
 /** Karta lidga bog'langan mijozning ismi/telefonini ko'rsatadi, shuning uchun qidiruv uni ham qamraydi */
 function buildLeadSearchWhere(q: string): Prisma.LeadWhereInput {
-  const contains = { contains: q, mode: INSENSITIVE_MODE }
-  const phone = { contains: phoneSearchDigits(q) ?? q }
+  const contains = { contains: escapeLikePattern(q), mode: INSENSITIVE_MODE }
+  const phone = { contains: phoneSearchDigits(q) ?? contains.contains }
   return {
     OR: [
       { title: contains },
@@ -392,7 +392,7 @@ function kanbanLeadInclude(workspaceId: string, pipelineId?: string | null) {
     _count: {
       select: {
         crmDocuments: true,
-        internalMessages: { where: { mentions: { isEmpty: false } } },
+        notes: { where: { deletedAt: null } },
       },
     },
   } satisfies Prisma.LeadInclude

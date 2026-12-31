@@ -88,6 +88,7 @@ export class AutomationRuleService {
         stageId: input.stageId !== undefined ? input.stageId : existing.stageId,
         triggerType: input.triggerType ?? existing.triggerType,
         triggerConfigJson: input.triggerConfigJson ?? existingTriggerConfig,
+        existing: { triggerType: existing.triggerType, triggerConfigJson: existingTriggerConfig },
         actions: input.actions ?? existing.actions.map((action) => ({ type: action.type })),
       })
       await assertAutomationReferencesBelongToWorkspace({

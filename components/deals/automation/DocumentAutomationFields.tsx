@@ -36,7 +36,7 @@ function DocumentTemplateFields({
         setConfig={setActionConfig}
         placeholder={"contractNumber=123\namount={{deal.value}}"}
       />
-      <BooleanSwitch label="Public ko‘rish/imzolash havolasi" field="createPublicLink" fallback={showDelivery} config={config} setConfig={setActionConfig} />
+      <BooleanSwitch label="Ochiq ko‘rish/imzolash havolasi" field="createPublicLink" fallback={showDelivery} config={config} setConfig={setActionConfig} />
       {showDelivery ? (
         <>
           <SelectField
@@ -53,7 +53,7 @@ function DocumentTemplateFields({
       ) : (
         <>
           <BooleanSwitch label="PDF tayyor bo‘lishini kutish" field="waitForPdf" config={config} setConfig={setActionConfig} />
-          <BooleanSwitch label="Imzo va muhr metadata bilan" field="withSignatureAndStamp" config={config} setConfig={setActionConfig} />
+          <BooleanSwitch label="Imzo va muhr ma’lumotlari bilan" field="withSignatureAndStamp" config={config} setConfig={setActionConfig} />
         </>
       )}
     </>
@@ -97,7 +97,7 @@ export function DocumentActionFields({
       <>
         <EntityDetailsCommonFields config={config} setActionConfig={setActionConfig} />
         <CommaListField label="Olinadigan maydonlar" field="fields" config={config} setConfig={setActionConfig} placeholder="companyName, passport" />
-        <BooleanSwitch label="Timeline’ga yozish" field="writeToTimeline" fallback className="pt-7" config={config} setConfig={setActionConfig} />
+        <BooleanSwitch label="Bitim tarixiga yozish" field="writeToTimeline" fallback className="pt-7" config={config} setConfig={setActionConfig} />
       </>
     )
   }
@@ -108,7 +108,7 @@ export function DocumentActionFields({
 function EntityDetailsCommonFields({ config, setActionConfig }: { config: AutomationConfigRecord; setActionConfig: SetConfig }) {
   return (
     <>
-      <SelectField label="CRM obyekt" field="entityType" config={config} setConfig={setActionConfig} options={[["contact", "Kontakt"], ["deal", "Bitim"]]} />
+      <SelectField label="CRM elementi" field="entityType" config={config} setConfig={setActionConfig} options={[["contact", "Kontakt"], ["deal", "Bitim"]]} />
       <TextField label="Tafsilot turi" field="detailsType" config={config} setConfig={setActionConfig} placeholder="primary" />
     </>
   )

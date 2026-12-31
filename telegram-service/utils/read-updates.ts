@@ -2,6 +2,7 @@ import { Api } from 'telegram'
 import type { Redis } from 'ioredis'
 import { logger } from './logger'
 import { safeRedisPublish, telegramChannels } from './redis'
+import type { TelegramUpdatesCatchUp } from './updates-catch-up'
 
 function toChatId(peer: Api.TypePeer): string | undefined {
   if (peer instanceof Api.PeerUser) return peer.userId?.toString()
@@ -17,7 +18,8 @@ function toChatId(peer: Api.TypePeer): string | undefined {
 export async function publishReadUpdate(
   publisher: Redis | null,
   account: { channelAccountId: string; workspaceId: string },
-  update: Api.TypeUpdate
+  update: Api.TypeUpdate,
+  catchUp: Pick<TelegramUpdatesCatchUp, 'reportUndelivered'>
 ): Promise<boolean> {
   const inbox = update instanceof Api.UpdateReadHistoryInbox ? update : null
   const read = inbox ?? (update instanceof Api.UpdateReadHistoryOutbox ? update : null)
@@ -26,7 +28,7 @@ export async function publishReadUpdate(
   const chatId = toChatId(read.peer)
   if (chatId && read.maxId != null) {
     const type = inbox ? 'inbox_read' : 'read_receipt'
-    await safeRedisPublish(
+    const outcome = await safeRedisPublish(
       publisher,
       telegramChannels.message,
       JSON.stringify({
@@ -35,10 +37,10 @@ export async function publishReadUpdate(
         workspaceId: account.workspaceId,
         chatId,
         maxId: read.maxId,
-        stillUnreadCount: inbox?.stillUnreadCount,
         timestamp: Date.now(),
       })
     )
+    if (outcome !== 'delivered') catchUp.reportUndelivered(outcome)
     logger.debug(`Read update ${type}: chatId=${chatId}, maxId=${read.maxId}`)
   }
   return true

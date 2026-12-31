@@ -135,7 +135,7 @@ async function serializeContact(workspaceId: string, contactId: string) {
   return { ...contact, customFields }
 }
 
-const contactNotFound = () => new AppError("Kontakt topilmadi", "NOT_FOUND", 404)
+const contactNotFound = () => new AppError("Mijoz topilmadi", "NOT_FOUND", 404)
 
 /** Saqlashdan oldin/keyin solishtirish uchun: forma o'zgarmagan custom fieldlarni ham qayta yuboradi */
 async function customFieldSnapshot(workspaceId: string, contactId: string): Promise<string> {
@@ -206,8 +206,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     if (!canEditAllContacts && nextOwnerId !== undefined && nextOwnerId !== auth.user.id) {
       throw new ForbiddenError(
         nextOwnerId
-          ? "Siz kontaktni boshqa xodimga biriktira olmaysiz"
-          : "Siz kontaktdan mas'ulni olib tashlay olmaysiz"
+          ? "Siz mijozni boshqa xodimga biriktira olmaysiz"
+          : "Siz mijozdan mas'ulni olib tashlay olmaysiz"
       )
     }
 
@@ -420,7 +420,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return conflictErr.toResponse()
     }
     if (error instanceof PrismaClientKnownRequestError && error.code === "P2002") {
-      return new ConflictError("Kontakt identifikatori allaqachon mavjud").toResponse()
+      return new ConflictError("Mijoz identifikatori allaqachon mavjud").toResponse()
     }
     if (error instanceof Error && error.name === "CustomFieldValidationError") {
       return NextResponse.json({ error: getCustomFieldValidationMessage(error) }, { status: 400 })

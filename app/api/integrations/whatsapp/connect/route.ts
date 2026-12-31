@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 
 import { getAuth } from "@/lib/server/auth"
+import { getWorkspacePhoneCountry, normalizePhone } from "@/lib/server/contacts"
 import { encryptSecret } from "@/lib/server/crypto"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { prisma } from "@/lib/server/db"
@@ -14,6 +15,7 @@ import {
   findWhatsAppCloudAccountForWorkspace,
   getWhatsAppCloudPhoneNumberId,
 } from "@/lib/server/whatsapp-accounts"
+import { isValidPhoneInput } from "@/lib/shared/phone"
 
 const connectSchema = z
   .object({
@@ -47,7 +49,12 @@ export async function POST(req: NextRequest) {
   }
 
   const workspaceId = auth.workspace.id
-  const { phoneNumber, name, accessToken } = parsed.data
+  const { name, accessToken } = parsed.data
+  const defaultCountry = await getWorkspacePhoneCountry(workspaceId)
+  const phoneNumber = normalizePhone(parsed.data.phoneNumber, defaultCountry)
+  if (!phoneNumber || !isValidPhoneInput(parsed.data.phoneNumber, { defaultCountry })) {
+    return NextResponse.json({ error: "Telefon raqam noto'g'ri. Masalan: +998901234567" }, { status: 400 })
+  }
 
   // Per-account credentials take precedence; the global env config is a legacy fallback. Its single
   // number belongs to the platform, so only a platform admin may attach it to a workspace.
@@ -118,7 +125,7 @@ export async function POST(req: NextRequest) {
           disconnectedAt: null,
           credentials: {
             integrationType: "cloud_api",
-            phoneNumber: phoneNumber.trim(),
+            phoneNumber,
             phoneNumberId,
           },
         },
@@ -133,7 +140,7 @@ export async function POST(req: NextRequest) {
           status: "connected",
           credentials: {
             integrationType: "cloud_api",
-            phoneNumber: phoneNumber.trim(),
+            phoneNumber,
             phoneNumberId,
           },
         },
@@ -156,7 +163,7 @@ export async function POST(req: NextRequest) {
     account: {
       id: account.id,
       name: account.name,
-      phoneNumber: phoneNumber.trim(),
+      phoneNumber,
       status: account.status,
       createdAt: account.createdAt,
     },

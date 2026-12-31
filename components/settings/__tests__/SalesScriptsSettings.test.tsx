@@ -48,6 +48,26 @@ it('yangi qadam oxirgisidan keyin ulanadi', async () => {
   expect(body.nodes.map((item) => item.parentId)).toEqual([null, 'n-1'])
 })
 
+it('boshlanishsiz skript e\'lon qilinmaydi, qoralama sifatida esa saqlanadi', async () => {
+  const step = (id: string, parentId: string, order: number) => ({
+    id, parentId, type: 'question', title: `Qadam ${id}`, content: 'Matn', order, options: [], tags: [],
+  })
+  fetchMock.mockImplementation(async () =>
+    Response.json({ scripts: [{ ...script, isActive: true, nodes: [step('a', 'b', 0), step('b', 'a', 1)] }] })
+  )
+  const save = vi.mocked(fetchWithCsrf).mockReset().mockImplementation(async () => Response.json({ script }))
+  render(<SalesScriptsSettings />)
+  await screen.findByDisplayValue('Qadam a')
+
+  fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }))
+  expect(await screen.findByText(/boshlang'ich qadam kerak/)).toBeTruthy()
+  expect(save).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('switch', { name: "E'lon qilish" }))
+  fireEvent.click(screen.getByRole('button', { name: 'Saqlash' }))
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+})
+
 it('o\'zgarish bo\'lmasa so\'ramaydi va yuklash xatosini ko\'rsatadi', async () => {
   render(<SalesScriptsSettings />)
   await screen.findByDisplayValue(script.name)

@@ -89,7 +89,7 @@ const FIELD_LABELS: Record<string, string> = {
   titleTemplate: "Nomi shabloni",
   to: "Email",
   toStatus: "Yangi holat",
-  url: "Webhook URL (internetdan ochiq, to‘liq manzil)",
+  url: "Webhook URL (https:// bilan boshlanadigan, internetdan ochiq manzil)",
   userId: "Xodim",
   value: "Qiymat",
   valuesText: "Maydonlar",
@@ -97,19 +97,19 @@ const FIELD_LABELS: Record<string, string> = {
 
 export async function fetchAutomationCatalog(): Promise<CatalogResponse> {
   const res = await fetch("/api/automations/catalog")
-  if (!res.ok) throw new Error("Automation catalogni yuklab bo‘lmadi")
+  if (!res.ok) throw new Error("Robotlar katalogini yuklab bo‘lmadi")
   return (await res.json()) as CatalogResponse
 }
 
 export async function fetchAutomationRules(pipelineId: string): Promise<AutomationRuleApi[]> {
   const res = await fetch(`/api/automations/rules?pipelineId=${encodeURIComponent(pipelineId)}`)
-  if (!res.ok) throw new Error("Automation qoidalarni yuklab bo‘lmadi")
+  if (!res.ok) throw new Error("Robotlarni yuklab bo‘lmadi")
   return (await res.json()) as AutomationRuleApi[]
 }
 
-export async function fetchAutomationTestRuns(ruleId?: string): Promise<AutomationRunApi[]> {
-  const query = ruleId ? `?ruleId=${encodeURIComponent(ruleId)}` : ""
-  const res = await fetch(`/api/automations/test-runs${query}`)
+/** Butun kompaniyaning oxirgi testlari: oyna ulardan o‘z voronkasinikini ko‘rsatadi */
+export async function fetchAutomationTestRuns(): Promise<AutomationRunApi[]> {
+  const res = await fetch("/api/automations/test-runs?limit=100")
   if (!res.ok) throw new Error("Test loglarni yuklab bo‘lmadi")
   return (await res.json()) as AutomationRunApi[]
 }
@@ -151,19 +151,19 @@ async function readRuleError(res: Response, fallback: string): Promise<Error> {
 
 export async function createAutomationRule(payload: CreateRulePayload): Promise<AutomationRuleApi> {
   const res = await fetchWithCsrf("/api/automations/rules", toRequestInit("POST", payload))
-  if (!res.ok) throw await readRuleError(res, "Automation qoida yaratilmadi")
+  if (!res.ok) throw await readRuleError(res, "Robot yaratilmadi")
   return (await res.json()) as AutomationRuleApi
 }
 
 export async function updateAutomationRule(id: string, payload: UpdateRulePayload): Promise<AutomationRuleApi> {
   const res = await fetchWithCsrf(`/api/automations/rules/${id}`, toRequestInit("PATCH", payload))
-  if (!res.ok) throw await readRuleError(res, "Automation qoida o‘zgartirilmadi")
+  if (!res.ok) throw await readRuleError(res, "Robot o‘zgartirilmadi")
   return (await res.json()) as AutomationRuleApi
 }
 
 export async function deleteAutomationRule(id: string): Promise<void> {
   const res = await fetchWithCsrf(`/api/automations/rules/${id}`, { method: "DELETE" })
-  if (!res.ok) throw await readRuleError(res, "Automation qoida o‘chirilmadi")
+  if (!res.ok) throw await readRuleError(res, "Robot o‘chirilmadi")
 }
 
 export async function runAutomationDryTest(id: string): Promise<AutomationRunApi> {

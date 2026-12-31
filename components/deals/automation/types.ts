@@ -27,7 +27,6 @@ export interface AutomationCatalogItem {
   actionType?: ActionType
   defaultTriggerConfig: AutomationConfigRecord
   defaultActionConfig?: AutomationConfigRecord
-  badge?: string
 }
 
 export interface AutomationActionApi {

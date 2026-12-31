@@ -33,7 +33,8 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
     DEFAULT_CURRENCY_CODE
   )
   const [title, setTitle] = useState('')
-  const [contactName, setContactName] = useState('')
+  /** `id` bo'sh bo'lsa — bazada yo'q, yozilgan yangi mijoz */
+  const [contact, setContact] = useState<{ id: string; name: string | null } | null>(null)
   const [value, setValue] = useState('')
   // Foydalanuvchi tanlamaguncha workspace valyutasi ishlatiladi (sozlamalar kech yuklansa ham)
   const [chosenCurrency, setChosenCurrency] = useState<string | null>(null)
@@ -179,7 +180,7 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
 
   const resetForm = useCallback(() => {
     setTitle('')
-    setContactName('')
+    setContact(null)
     setValue('')
     setChosenCurrency(null)
     setStageId('')
@@ -194,8 +195,8 @@ export function useCreateDealForm(options: UseCreateDealFormOptions = {}) {
   return {
     title,
     setTitle,
-    contactName,
-    setContactName,
+    contact,
+    setContact,
     value,
     setValue,
     currency,

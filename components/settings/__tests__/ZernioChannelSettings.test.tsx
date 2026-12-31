@@ -13,18 +13,20 @@ vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ co
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
 let status: string
+let canManage: boolean | undefined
 
 describe.each([
   ["instagram", InstagramSettings],
   ["facebook", FacebookSettings],
 ])("%s ulanish kartasi", (platform, Settings) => {
   beforeEach(() => {
+    canManage = undefined
     confirmAsync.mockReset()
     vi.mocked(fetchWithCsrf).mockReset().mockImplementation(async () => json({ success: true }))
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
-        json({ hasApiKey: true, account: { id: "ca-1", name: "Kanal", status, createdAt: "2026-12-29" } })
+        json({ hasApiKey: true, canManage, account: { id: "ca-1", name: "Kanal", status, createdAt: "2026-12-29" } })
       )
     )
   })
@@ -48,6 +50,16 @@ describe.each([
       apiKey: "zrn_new_key_123",
       platform,
     })
+  })
+
+  it.each(["api_key_saved", "connected", "error"])("huquqi yo'q xodimga tugma ko'rsatmaydi: %s", async (current) => {
+    status = current
+    canManage = false
+    render(<Settings />)
+
+    if (current === "connected") expect(await screen.findByText("Online")).toBeInTheDocument()
+    else expect(await screen.findByText(/administrator ulaydi/)).toBeInTheDocument()
+    expect(screen.queryByRole("button")).toBeNull()
   })
 
   it("tasdiqlanmaguncha uzilmaydi", async () => {

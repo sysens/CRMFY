@@ -95,7 +95,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
             <AlertTriangle className="h-4 w-4" />
             <AlertTitle>Email sozlamalari aniqlanmadi</AlertTitle>
             <AlertDescription>
-              Magic link yuborish uchun SMTP sozlamalarini `.env` faylida sozlang.
+              Magic link yuborish uchun serverning `.env` faylida RESEND_API_KEY va RESEND_FROM ni kiriting.
             </AlertDescription>
           </Alert>
         ) : null}
@@ -141,7 +141,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
             </Select>
           </div>
           <div className="space-y-2">
-            <Label htmlFor="admin-company-timezone">Vaqt mintaqasi (timezone)</Label>
+            <Label htmlFor="admin-company-timezone">Vaqt mintaqasi</Label>
             <TimeZoneSelect
               id="admin-company-timezone"
               value={timezone}
@@ -204,6 +204,7 @@ export function UserCreateForm({ smtpConfigured, onSuccess }: UserCreateFormProp
                       type="button"
                       variant="outline"
                       size="icon"
+                      aria-label="Havolani nusxalash"
                       onClick={() => {
                         void navigator.clipboard.writeText(creationResult.magicLink || '')
                         toast.success('Havola nusxalandi')

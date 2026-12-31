@@ -2,7 +2,7 @@
  * Custom React hooks
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 
 /**
  * Debounce hook for performance optimization
@@ -53,6 +53,8 @@ export function usePrefersReducedMotion(): boolean {
   return prefersReducedMotion
 }
 
+const subscribeNoop = () => () => {}
+
 /**
  * Local storage state hook with JSON serialization
  */
@@ -72,6 +74,9 @@ export function useLocalStorage<T>(
       return initialValue
     }
   })
+
+  // The server has no localStorage: the first browser render must repeat its HTML
+  const hydrated = useSyncExternalStore(subscribeNoop, () => true, () => false)
 
   const setValue = (value: T | ((val: T) => T)) => {
     try {
@@ -93,5 +98,5 @@ export function useLocalStorage<T>(
     }
   }
 
-  return [storedValue, setValue]
+  return [hydrated ? storedValue : initialValue, setValue]
 }

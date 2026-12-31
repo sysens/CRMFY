@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { getSafeNotificationLink, useRealtime } from '@/components/realtime-provider';
 import { clearCsrfToken } from '@/lib/client/api';
 import { fetchWithCsrf } from '@/lib/client/fetch-with-csrf';
+import { moveSearchFocus } from '@/lib/client/search-result-keys';
 import { toast } from 'sonner';
 import { formatCurrencyValue } from '@/lib/currency';
 import { formatUzDate } from '@/lib/shared/uz-date';
@@ -262,7 +263,13 @@ export const Header = ({ title, userName }: HeaderProps) => {
         </div>
 
         <div className="flex shrink-0 items-center justify-end gap-1 sm:gap-2">
-          <div className="relative hidden md:block" ref={searchContainerRef}>
+          <div
+            className="relative hidden md:block"
+            ref={searchContainerRef}
+            onKeyDown={(e) => {
+              if (!isSearching) moveSearchFocus(e)
+            }}
+          >
           <MorphingDiscoveryBar
             categories={[]}
             className="w-auto"
@@ -327,8 +334,9 @@ export const Header = ({ title, userName }: HeaderProps) => {
                           {searchResults.leads.map((lead) => (
                             <button
                               key={lead.id}
+                              data-search-result
                               onClick={() => handleResultClick('lead', lead.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-neutral-200 focus-visible:bg-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800"
                             >
                               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-primary/10 text-primary">
                                 <Zap size={14} />
@@ -353,8 +361,9 @@ export const Header = ({ title, userName }: HeaderProps) => {
                             return (
                               <button
                                 key={contact.id}
+                                data-search-result
                                 onClick={() => handleResultClick('contact', contact.id)}
-                                className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                                className="group flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-neutral-200 focus-visible:bg-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800"
                               >
                                 <div className="flex h-7 w-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">
                                   {contact.name?.charAt(0).toUpperCase() || '?'}
@@ -379,8 +388,9 @@ export const Header = ({ title, userName }: HeaderProps) => {
                           {searchResults.deals.map((deal) => (
                             <button
                               key={deal.id}
+                              data-search-result
                               onClick={() => handleResultClick('deal', deal.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-neutral-200 focus-visible:bg-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800"
                             >
                               <div className="flex h-7 w-7 items-center justify-center rounded-md bg-green-500/10 text-[11px] font-bold text-green-600">
                                 $
@@ -408,8 +418,9 @@ export const Header = ({ title, userName }: HeaderProps) => {
                           {searchResults.tasks.map((task) => (
                             <button
                               key={task.id}
+                              data-search-result
                               onClick={() => handleResultClick('task', task.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                              className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-neutral-200 focus-visible:bg-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800"
                             >
                               <div className={cn(
                                 "flex h-7 w-7 items-center justify-center rounded-md text-[11px] font-bold",

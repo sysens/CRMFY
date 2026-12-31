@@ -79,7 +79,7 @@ class ContactExistsError extends Error {
   /** existingId — faqat foydalanuvchi o'sha kontaktni ko'ra olsa */
   constructor(readonly existingId: string | undefined, ownerId: string | null) {
     super(
-      "Bu telefon, email yoki identifikator bilan kontakt allaqachon mavjud" +
+      "Bu telefon, email yoki identifikator bilan mijoz allaqachon mavjud" +
         (existingId
           ? ""
           : ownerId
@@ -518,7 +518,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!canEditAllContacts && body.ownerId && body.ownerId !== auth.user.id) {
-    return NextResponse.json({ error: "Siz kontaktni boshqa xodimga biriktira olmaysiz" }, { status: 403 })
+    return NextResponse.json({ error: "Siz mijozni boshqa xodimga biriktira olmaysiz" }, { status: 403 })
   }
   if (body.ownerId && body.ownerId !== auth.user.id) {
     const ownerMembership = await prisma.workspaceMember.findUnique({
@@ -640,7 +640,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: err.message }, { status: 409 })
     }
     if (isPrismaUniqueConflict(err)) {
-      return NextResponse.json({ error: "Kontakt identifikatori allaqachon mavjud" }, { status: 409 })
+      return NextResponse.json({ error: "Mijoz identifikatori allaqachon mavjud" }, { status: 409 })
     }
     if (err instanceof Error && err.name === "CustomFieldValidationError") {
       return NextResponse.json({ error: getCustomFieldValidationMessage(err) }, { status: 400 })

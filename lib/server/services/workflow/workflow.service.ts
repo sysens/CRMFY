@@ -12,12 +12,14 @@ import { enqueueWebhookDelivery, validateWebhookTargetUrl } from "@/lib/server/w
 import { sendWorkspaceEmail } from "@/lib/server/workspace-email"
 import { isWorkspaceModuleEnabled } from "@/lib/server/workspace-settings"
 import { orgStructureService } from "@/lib/server/services/org-structure"
+import { toSearchText } from "@/lib/shared/apostrophes"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
 import { TaskType, TimelineEntityType } from "@/lib/shared/prisma-enums"
 import { getBranchNodeId, replaceNodeIds } from "@/lib/shared/workflow-graph"
 import { WORKSPACE_MODULES } from "@/lib/shared/workspace-modules"
 import { WorkflowNodeSkippedError, WorkflowServiceError } from "./workflow.errors"
 import * as repository from "./workflow.repository"
+import { recordWorkflowChange } from "./workflow.timeline"
 import type {
   WorkflowActor,
   WorkflowCreateInput,
@@ -36,6 +38,7 @@ import type {
 import { WORKFLOW_EXECUTION_QUEUE } from "./workflow.types"
 import {
   collectWorkflowNodeReferences,
+  findMissingFormField,
   isEducationTriggerType,
   validateNoNewUnsupportedNodes,
   validateWorkflowNodes,
@@ -51,7 +54,7 @@ const NON_SKIPPABLE_NODE_TYPES: ReadonlySet<WorkflowNodeType> = new Set<Workflow
 
 const DECISION_ALREADY_RESOLVED_MESSAGE = "Bu so'rov allaqachon hal qilingan"
 const EXECUTION_INTERRUPTED_MESSAGE = "Bajarilish kutilmaganda uzilib qoldi: oxirgi qadamni tekshiring"
-const WORKFLOW_DISABLED_MESSAGE = "Workflow o'chirib qo'yilgani uchun davom ettirilmadi"
+const WORKFLOW_DISABLED_MESSAGE = "Jarayon o'chirib qo'yilgani uchun davom ettirilmadi"
 
 const DEFAULT_TASK_DUE_MINUTES = 24 * 60
 
@@ -118,7 +121,11 @@ function isEqual(actual: JsonValue | null, expected: JsonValue | null): boolean 
   }
   // Teglar ro'yxat: "Teng" — shu teg bor degani.
   if (Array.isArray(actual)) {
-    return actual.includes(expected)
+    return actual.some((item) => isEqual(item, expected))
+  }
+  // Harf katta-kichikligi va apostrof turi farq qilmaydi: "O‘zbekiston" = "o'zbekiston"
+  if (typeof actual === "string" && typeof expected === "string") {
+    return toSearchText(actual) === toSearchText(expected)
   }
   return typeof actual === "boolean" ? String(actual) === String(expected) : actual === expected
 }
@@ -141,10 +148,8 @@ function evaluateCondition(
       return !isEqual(actual, expected)
     case "contains":
       return typeof actual === "string" && typeof expected === "string"
-        ? actual.includes(expected)
-        : Array.isArray(actual)
-          ? actual.includes(expected)
-          : false
+        ? toSearchText(actual).includes(toSearchText(expected))
+        : Array.isArray(actual) && isEqual(actual, expected)
     case "gt":
       return actualNumber !== null && expectedNumber !== null && actualNumber > expectedNumber
     case "lt":
@@ -155,6 +160,17 @@ function evaluateCondition(
     default:
       return isEqual(actual, expected)
   }
+}
+
+/** Yangi lid statusi "NEW", doskada esa u voronkaning o'z "Yangi lid" ustunida turadi: shart ustunlarni solishtiradi. */
+async function withLeadColumn(snapshot: WorkflowEntitySnapshot, node: WorkflowNodeInput): Promise<WorkflowEntitySnapshot> {
+  const { status } = snapshot.values
+  const { field, value } = node.config
+  if (snapshot.type !== "lead" || field !== "status" || typeof status !== "string" || typeof value !== "string") {
+    return snapshot
+  }
+  const column = await repository.getLeadColumnId(snapshot.workspaceId, status, value)
+  return column ? { ...snapshot, values: { ...snapshot.values, status: column } } : snapshot
 }
 
 function mapEventToTrigger(event: AppEvent): { triggerType: string; entityType: string } | null {
@@ -227,7 +243,7 @@ async function resolveTarget(
     // Saqlangandan keyin xodim workspace'dan chiqarilgan bo'lishi mumkin — begona userga
     // vazifa/approval/egalik berilmasligi uchun runtime'da qayta tekshiramiz.
     if (!(await repository.isWorkspaceMember(workspaceId, explicitUserId))) {
-      throw new WorkflowNodeSkippedError("Ko'rsatilgan xodim bu workspace a'zosi emas")
+      throw new WorkflowNodeSkippedError("Ko'rsatilgan xodim bu kompaniya a'zosi emas")
     }
     return { userId: explicitUserId, orgUnitId: explicitOrgUnitId }
   }
@@ -297,7 +313,7 @@ async function assertTriggerAllowed(workspaceId: string, triggerType: WorkflowTr
   if (!(await isWorkspaceModuleEnabled(workspaceId, "education"))) {
     throw new WorkflowServiceError(
       400,
-      `Bu trigger faqat "${WORKSPACE_MODULES.education.label}" moduli yoqilgan workspace'da ishlaydi. Sozlamalar → Modullar bo'limidan yoqing.`
+      `Bu hodisa uchun "${WORKSPACE_MODULES.education.label}" moduli kerak, u esa bu ish maydoni uchun yoqilmagan. Sozlamalar → Modullar va lokalizatsiya bo'limidan yoqing.`
     )
   }
 }
@@ -315,12 +331,12 @@ async function assertNodeReferencesInWorkspace(workspaceId: string, nodes: Workf
 
   for (const [userId, nodeId] of references.userIds) {
     if (!memberUserIds.has(userId)) {
-      throw new WorkflowServiceError(400, `"${nodeId}" qadamida ko'rsatilgan xodim bu workspace a'zosi emas`)
+      throw new WorkflowServiceError(400, `"${nodeId}" qadamida ko'rsatilgan xodim bu kompaniya a'zosi emas`)
     }
   }
   for (const [orgUnitId, nodeId] of references.orgUnitIds) {
     if (!workspaceOrgUnitIds.has(orgUnitId)) {
-      throw new WorkflowServiceError(400, `"${nodeId}" qadamida ko'rsatilgan bo'lim bu workspace'ga tegishli emas`)
+      throw new WorkflowServiceError(400, `"${nodeId}" qadamida ko'rsatilgan bo'lim bu kompaniyaga tegishli emas`)
     }
   }
 }
@@ -468,7 +484,7 @@ async function continueFromNode(
   while (cursor) {
     const node = nodeMap.get(cursor)
     if (!node) {
-      await finalizeExecution(execution.id, "Keyingi qadam topilmadi: workflow o'zgartirilgan bo'lishi mumkin")
+      await finalizeExecution(execution.id, "Keyingi qadam topilmadi: jarayon o'zgartirilgan bo'lishi mumkin")
       return
     }
 
@@ -483,7 +499,7 @@ async function continueFromNode(
 
     try {
       if (node.type === "condition") {
-        const result = evaluateCondition(snapshot, runtimeContext, extras, node)
+        const result = evaluateCondition(await withLeadColumn(snapshot, node), runtimeContext, extras, node)
         await repository.createExecutionStep({
           workspaceId: execution.workspaceId,
           workflowId: workflow.id,
@@ -597,7 +613,7 @@ async function continueFromNode(
         // Yuborish funksiyalari xato otmaydi — natijasi tekshirilmasa yuborilmagan xat "completed" bo'lib qoladi.
         const letter = {
           to,
-          subject: typeof node.config.subject === "string" ? node.config.subject : "Workflow xabari",
+          subject: typeof node.config.subject === "string" ? node.config.subject : "Jarayon xabari",
           html: textToEmailHtml(escapeHtml(typeof node.config.message === "string" ? node.config.message : "")),
         }
         // Kompaniya o'z pochtasini ulagan bo'lsa xat undan ketadi, ulamagan bo'lsa tizim pochtasidan.
@@ -612,7 +628,7 @@ async function continueFromNode(
         await repository.createWorkflowNotification({
           workspaceId: execution.workspaceId,
           userId: await resolveTargetUserId(execution.workspaceId, snapshot, node.config),
-          title: typeof node.config.title === "string" ? node.config.title : "Workflow xabari",
+          title: typeof node.config.title === "string" ? node.config.title : "Jarayon xabari",
           body: typeof node.config.message === "string" ? node.config.message : "",
           link: getEntityLink(snapshot),
           dedupeKey: `${execution.id}:${node.id}`,
@@ -631,6 +647,7 @@ async function continueFromNode(
           throw new Error("Biriktiriladigan xodim topilmadi")
         }
         const reassigned = await repository.updateEntityOwner(snapshot, targetUserId)
+        await recordWorkflowChange(workflow.name, snapshot, "ownerId", targetUserId)
         if (reassigned) {
           await emitEvent({
             name: "deal.owner_changed",
@@ -656,6 +673,7 @@ async function continueFromNode(
       if (node.type === "update_status") {
         const status = typeof node.config.status === "string" ? node.config.status : ""
         await repository.updateEntityStatus(snapshot, status)
+        await recordWorkflowChange(workflow.name, snapshot, "status", status)
         await emitWorkflowStatusChanged(workflow.id, snapshot, status, runtimeContext.event)
         snapshot = {
           ...snapshot,
@@ -681,7 +699,7 @@ async function continueFromNode(
         await repository.createTaskForEntity(snapshot, {
           ownerId,
           type: Object.values(TaskType).find((type) => type === node.config.taskType) ?? TaskType.call,
-          title: typeof node.config.title === "string" ? node.config.title : "Workflow task",
+          title: typeof node.config.title === "string" ? node.config.title : "Jarayon vazifasi",
           description: getTrimmedConfigString(node.config, "description") ?? undefined,
           dueAt: new Date(Date.now() + dueMinutes * 60_000),
         })
@@ -697,7 +715,9 @@ async function continueFromNode(
         // Bazaga yozilgani kiritilganidan farq qilishi mumkin (manba nomi slug'ga aylanadi) — keyingi shart yozilganini ko'radi.
         const saved =
           (await repository.resolveEntitySnapshot(snapshot.type, snapshot.workspaceId, snapshot.id)) ?? snapshot
-        snapshot = { ...saved, values: { [field]: value, ...saved.values } }
+        const next = { ...saved, values: { [field]: value, ...saved.values } }
+        await recordWorkflowChange(workflow.name, snapshot, field, next.values[field])
+        snapshot = next
       }
 
       if (node.type === "webhook") {
@@ -736,7 +756,7 @@ async function continueFromNode(
       })
       cursor = node.nextNodes[0] ?? null
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Workflow execution failed"
+      const message = error instanceof Error ? error.message : "Qadam bajarilmadi"
       if (error instanceof WorkflowNodeSkippedError && !NON_SKIPPABLE_NODE_TYPES.has(node.type)) {
         logger.warn(
           {
@@ -795,18 +815,6 @@ async function runFromNode(...args: Parameters<typeof continueFromNode>): Promis
     logger.error({ err: error, workflowId: workflow.id, executionId: execution.id }, "[workflow] execution interrupted")
     await finalizeExecution(execution.id, EXECUTION_INTERRUPTED_MESSAGE)
   }
-}
-
-/** Majburiylik qoidasi PendingWorkflowRequests.tsx bilan bir xil: `required: false` bo'lmagan maydon to'ldirilishi shart. */
-function findMissingFormField(schema: JsonValue, submission: JsonObject): string | null {
-  const fields = schema && typeof schema === "object" && !Array.isArray(schema) ? schema.fields : null
-  for (const field of Array.isArray(fields) ? fields : []) {
-    if (!field || typeof field !== "object" || Array.isArray(field) || field.required === false) continue
-    const key = field.key ?? field.id
-    if (typeof key !== "string" || !key) continue
-    if (String(submission[key] ?? "").trim() === "") return typeof field.label === "string" ? field.label : key
-  }
-  return null
 }
 
 export class WorkflowService {
@@ -1010,13 +1018,13 @@ export class WorkflowService {
 
     const node = getNodeMap(workflow).get(execution.currentNodeId)
     if (!node) {
-      await finalizeExecution(execution.id, "Kutish qadami topilmadi: workflow o'zgartirilgan bo'lishi mumkin")
+      await finalizeExecution(execution.id, "Kutish qadami topilmadi: jarayon o'zgartirilgan bo'lishi mumkin")
       return
     }
 
     const snapshot = await repository.resolveEntitySnapshot(execution.entityType ?? "", job.workspaceId, execution.entityId ?? "")
     if (!snapshot) {
-      await finalizeExecution(execution.id, "Workflow ishlayotgan yozuv topilmadi: u o'chirilgan bo'lishi mumkin")
+      await finalizeExecution(execution.id, "Jarayon ishlayotgan yozuv topilmadi: u o'chirilgan bo'lishi mumkin")
       return
     }
 
@@ -1068,7 +1076,7 @@ export class WorkflowService {
   ): Promise<WorkflowExecutionDetails | null> {
     const formRequest = await repository.findFormRequestForWorkflow(workspaceId, workflowId, formRequestId)
     if (!formRequest) {
-      throw new WorkflowServiceError(404, "Form so'rovi topilmadi")
+      throw new WorkflowServiceError(404, "Forma so'rovi topilmadi")
     }
     if (!(await canActorDecide(workspaceId, formRequest, actor))) {
       throw new WorkflowServiceError(403, "Bu formani to'ldirishga ruxsatingiz yo'q")
@@ -1120,10 +1128,10 @@ export class WorkflowService {
   ): Promise<WorkflowExecutionDetails | null> {
     const approval = await repository.findApprovalForWorkflow(workspaceId, workflowId, approvalId)
     if (!approval) {
-      throw new WorkflowServiceError(404, "Approval topilmadi")
+      throw new WorkflowServiceError(404, "Tasdiqlash so'rovi topilmadi")
     }
     if (!(await canActorDecide(workspaceId, approval, actor))) {
-      throw new WorkflowServiceError(403, "Bu approval bo'yicha qaror qabul qilishga ruxsatingiz yo'q")
+      throw new WorkflowServiceError(403, "Bu so'rov bo'yicha qaror qabul qilishga ruxsatingiz yo'q")
     }
     if (approval.status !== "pending") {
       throw new WorkflowServiceError(409, DECISION_ALREADY_RESOLVED_MESSAGE)
@@ -1193,7 +1201,7 @@ export class WorkflowService {
     }
     const snapshot = await repository.resolveEntitySnapshot(execution.entityType ?? "", workspaceId, execution.entityId ?? "")
     if (!snapshot) {
-      await finalizeExecution(execution.id, "Workflow ishlayotgan yozuv topilmadi: u o'chirilgan bo'lishi mumkin")
+      await finalizeExecution(execution.id, "Jarayon ishlayotgan yozuv topilmadi: u o'chirilgan bo'lishi mumkin")
       return repository.findExecutionById(workspaceId, executionId)
     }
 

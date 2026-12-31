@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { useState } from "react"
 import { SWRConfig } from "swr"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -78,6 +79,38 @@ describe("DealDetailModal", () => {
     expect(screen.queryByText("Bitim ochilmadi")).toBeNull()
   })
 
+  it.each([
+    [403, "Bu bitimga ruxsatingiz yo'q"],
+    [404, "Bitim topilmadi yoki o'chirilgan"],
+  ])("%i javobda aniq sababni aytadi va foydasiz qayta urinishni taklif qilmaydi", async (status, reason) => {
+    responses["/api/deals/deal-1"] = () => Response.json({ error: "x" }, { status })
+    renderModal({ view: true })
+    expect(await screen.findByText(reason)).toBeTruthy()
+    expect(mocks.toastError.mock.calls).toEqual([[reason]])
+    expect(screen.queryByRole("button", { name: "Qayta urinish" })).toBeNull()
+  })
+
+  it("yopilgach fokus oynani ochgan kartaga qaytadi", async () => {
+    function Board() {
+      const [opened, setOpened] = useState(false)
+      return (
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <button onClick={() => setOpened(true)}>karta</button>
+          {opened ? <DealDetailModal dealId="deal-1" onClose={() => setOpened(false)} /> : null}
+        </SWRConfig>
+      )
+    }
+    render(<Board />)
+    const card = screen.getByRole("button", { name: "karta" })
+    card.focus()
+    fireEvent.click(card)
+    await input()
+    await waitFor(() => expect(document.activeElement?.closest('[role="dialog"]')).toBeTruthy())
+
+    fireEvent.click(screen.getAllByText("Yopish")[0])
+    await waitFor(() => expect(document.activeElement).toBe(card))
+  })
+
   it("boshqaning bitimini *_all huquqisiz faqat ko'rsatadi", async () => {
     renderModal({ view: true, edit: true, delete: true })
     expect((await input()).disabled).toBe(true)
@@ -96,7 +129,7 @@ describe("DealDetailModal", () => {
     renderModal({ view: true })
     expect(await screen.findByText("Email kiritilmagan")).toBeTruthy()
     expect(screen.queryByText("dilnoza@crm.uz")).toBeNull()
-    expect(document.body.textContent?.match(/UZS/g)).toHaveLength(1)
+    expect(document.body.textContent?.match(/UZS|so'm/g)).toHaveLength(1)
   })
 
   it("holatni o'zbekcha ko'rsatadi", async () => {

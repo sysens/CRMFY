@@ -87,7 +87,7 @@ export async function processLeadSlaMonitor(now: Date = new Date()): Promise<Pro
       statuses: Array.from(newStatuses),
       thresholdHours: 2,
       notify: "both",
-      title: "Lid kutib qolyabdi",
+      title: "Lid kutib qolyapti",
       body: "Yangi lid 2 soat ichida bog'lanmadi. Iltimos, tezroq aloqa qiling.",
     }
 

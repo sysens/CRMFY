@@ -130,7 +130,8 @@ interface UseTaskColumnsReturn {
   error: string | null
   /** Oraliqdagi vazifalar juda ko'p — hammasi yuklanmadi */
   truncated: boolean
-  loadColumns: () => Promise<void>
+  /** `quiet` — fondagi yangilanish: sarlavhada yuklanish ko'rsatilmaydi */
+  loadColumns: (quiet?: boolean) => Promise<void>
   /** Ustunning serverda qolgan vazifalaridan keyingi sahifani yuklaydi */
   loadMoreTasks: (columnId: string) => Promise<void>
   loadingMoreColumnId: string | null
@@ -343,8 +344,8 @@ export function useTaskColumns({ view, tzOffsetMinutes, customStages }: UseTaskC
 
   // Vazifa amali tugaguncha ko'rinish almashishi mumkin: eski ko'rinish emas, joriysi yuklanadi
   const currentFetchRef = useRef(fetchColumns)
-  const loadColumns = useCallback(async () => {
-    setLoading(true)
+  const loadColumns = useCallback(async (quiet = false) => {
+    if (!quiet) setLoading(true)
     setError(null)
     await currentFetchRef.current()
   }, [])

@@ -4,7 +4,7 @@ import http, { type IncomingMessage } from "http"
 import https, { type RequestOptions as HttpsRequestOptions } from "https"
 import net, { type LookupFunction } from "net"
 
-import { setCache } from "./cache"
+import { invalidateCache, setCache } from "./cache"
 import { prisma } from "./db"
 import { logger } from "./logger"
 import { createQueue } from "./queue"
@@ -23,15 +23,21 @@ const WEBHOOK_TIMEOUT_MS = 10_000
 const WEBHOOK_RETRY_DELAYS_MS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 60 * 60_000]
 const WEBHOOK_LAST_FAILURE_TTL_SECONDS = 30 * 24 * 60 * 60
 
-/** Barcha urinishlardan keyin ham yetkazilmagan oxirgi xabar. */
+/** Oxirgi yetkazilmagan xabar. `willRetry` — hali qayta uriniladi. */
 export interface WebhookLastFailure {
   at: string
   error: string
+  willRetry?: boolean
 }
 
 // shortcut: faqat oxirgi xato Redis'da turadi, yetkazishlar tarixi kerak bo'lsa jadval qo'shiladi.
 export function webhookLastFailureKey(subscriptionId: string): string {
   return `webhook:last-failure:${subscriptionId}`
+}
+
+/** Alohida kalit: vaqtinchalik xato va undan keyingi muvaffaqiyat butunlay yo'qolgan xabar yozuvini o'chirmasin. */
+export function webhookRetryingFailureKey(subscriptionId: string): string {
+  return `webhook:retrying-failure:${subscriptionId}`
 }
 const WEBHOOK_USER_AGENT = "CRMFY-Webhooks/1.0"
 
@@ -465,9 +471,14 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
   ): Promise<WebhookDeliveryResult> => {
     const retryable = extra.retryable ?? true
     if (!retryable) nonRetryableDeliveries.add(delivery)
-    if (!retryable || delivery.attempt >= delivery.maxAttempts) {
-      const failure: WebhookLastFailure = { at: new Date().toISOString(), error }
+    const willRetry = retryable && delivery.attempt < delivery.maxAttempts
+    const failure: WebhookLastFailure = { at: new Date().toISOString(), error }
+    const retryingKey = webhookRetryingFailureKey(delivery.subscriptionId)
+    if (willRetry) {
+      await setCache(retryingKey, { ...failure, willRetry }, WEBHOOK_LAST_FAILURE_TTL_SECONDS)
+    } else {
       await setCache(webhookLastFailureKey(delivery.subscriptionId), failure, WEBHOOK_LAST_FAILURE_TTL_SECONDS)
+      await invalidateCache(retryingKey)
     }
     return {
       success: false,
@@ -519,6 +530,7 @@ export async function deliverWebhook(delivery: WebhookDeliveryPayload): Promise<
 
     if (response.status >= 200 && response.status < 300) {
       logger.info({ subscriptionId: delivery.subscriptionId, status: response.status }, "[webhooks] delivery ok")
+      await invalidateCache(webhookRetryingFailureKey(delivery.subscriptionId))
       return { success: true, status: response.status }
     }
 

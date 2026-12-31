@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client"
+import { DEAL_PRIORITY_LABELS, DEAL_STATUS_LABELS, type DealPriority, type DealStatus } from "@/lib/constants"
 import { logger } from "@/lib/server/logger"
 import { escapeCsvCell } from "@/lib/shared/csv"
 import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
@@ -30,16 +31,16 @@ export class DealExportService {
   createCsvStream(input: DealExportStreamInput) {
     const headers = [
       "ID",
-      "Title",
-      "Value",
-      "Currency",
-      "Status",
-      "Priority",
-      "Pipeline",
-      "Stage",
-      "Contact",
-      "Owner",
-      "Created At",
+      "Bitim nomi",
+      "Qiymat",
+      "Valyuta",
+      "Holat",
+      "Ustuvorlik",
+      "Voronka",
+      "Bosqich",
+      "Kontakt",
+      "Mas'ul",
+      "Yaratilgan sana",
     ]
 
     const encoder = new TextEncoder()
@@ -72,8 +73,8 @@ export class DealExportService {
                   deal.title,
                   deal.valueCents / 100,
                   deal.currency,
-                  deal.status,
-                  deal.priority,
+                  DEAL_STATUS_LABELS[deal.status as DealStatus] ?? deal.status,
+                  DEAL_PRIORITY_LABELS[deal.priority as DealPriority] ?? deal.priority,
                   deal.pipeline?.name || "",
                   deal.stage?.name || "",
                   deal.contact?.name || deal.contact?.email || "",

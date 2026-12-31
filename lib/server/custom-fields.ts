@@ -11,6 +11,7 @@ import {
   type CustomFieldType as SharedCustomFieldType,
 } from "@/lib/shared/prisma-enums"
 
+import { normalizeNumberInput } from "@/lib/currency"
 import { GENERAL_SERVICE_TYPE_KEY } from "@/lib/service-types"
 
 import type { AuthContext } from "./auth"
@@ -109,7 +110,7 @@ function coerceValue(
     }
     case CustomFieldType.number: {
       if (!isFilledCustomFieldValue(raw)) return null
-      const num = typeof raw === "number" ? raw : Number(raw)
+      const num = Number(typeof raw === "string" ? normalizeNumberInput(raw) : raw)
       if (Number.isNaN(num)) {
         throw asFieldError(def, "invalid_number")
       }

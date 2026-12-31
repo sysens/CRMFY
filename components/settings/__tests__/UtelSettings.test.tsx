@@ -21,14 +21,8 @@ const account = {
   lastError: null,
 }
 
-function renderWithStatus(status: string, me: object = { membership: { role: "admin" } }) {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(
-      async (url: string) =>
-        new Response(JSON.stringify(url === "/api/me" ? me : { data: { ...account, status } }))
-    )
-  )
+function renderWithStatus(status: string) {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ data: { ...account, status } }))))
   render(<UtelSettings />)
 }
 
@@ -85,14 +79,6 @@ it("offers management, not reconnecting, while connected", async () => {
   expect(await screen.findByRole("button", { name: "Webhook sozlash" })).toBeEnabled()
   expect(screen.getByText("mappings")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Qayta ulash" })).not.toBeInTheDocument()
-})
-
-it("stays hidden from a platform admin who is not an admin of this workspace", async () => {
-  renderWithStatus("connected", { user: { isAdmin: true }, membership: { role: "manager" } })
-
-  await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/me", expect.anything()))
-  await vi.waitFor(() => expect(screen.queryByRole("button")).not.toBeInTheDocument())
-  expect(fetch).not.toHaveBeenCalledWith("/api/utel/account", expect.anything())
 })
 
 it("reports how much history was loaded and that older calls were left out", async () => {

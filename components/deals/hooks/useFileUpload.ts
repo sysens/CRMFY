@@ -7,7 +7,7 @@
 import { useState, useCallback, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { toast } from 'sonner'
-import { api, getAccessErrorMessage } from '@/lib/client/api'
+import { api, ApiError } from '@/lib/client/api'
 import type { FileUploadResult } from '../types'
 import { getFileValidationError } from '../utils/validators'
 import {
@@ -73,7 +73,7 @@ export function useFileUpload(): UseFileUploadReturn {
       if (timedOut) {
         toast.error(ERROR_TIMEOUT)
       } else if (err instanceof Error && err.name !== 'AbortError') {
-        toast.error(getAccessErrorMessage(err, ERROR_UPLOAD_FILE))
+        toast.error(err instanceof ApiError && err.status < 500 ? err.message : ERROR_UPLOAD_FILE)
         Sentry.captureException(err, {
           tags: { component: 'DealDetailModal', action: 'upload-file' },
           extra: { fileName: file.name, fileSize: file.size },

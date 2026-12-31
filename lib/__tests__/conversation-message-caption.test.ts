@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   createOutboundMessages: vi.fn(),
   enqueue: vi.fn(),
   isZernio: vi.fn(),
+  fillAvatar: vi.fn(),
 }))
 
 vi.mock("@/lib/server/app-url", () => ({ getAppUrlBaseForInternalFetch: () => "" }))
@@ -15,6 +16,8 @@ vi.mock("@/lib/server/logger", () => ({
 vi.mock("@/lib/server/outbound", () => ({ enqueueOutboundMessage: mocks.enqueue }))
 vi.mock("@/lib/server/realtime", () => ({ broadcastRealtime: vi.fn(async () => {}) }))
 vi.mock("@/lib/server/services/conversation-access", () => ({ assertConversationAccess: vi.fn(async () => true) }))
+vi.mock("@/lib/server/telegram/contact-avatar", () => ({ fillTelegramContactAvatar: mocks.fillAvatar }))
+vi.mock("@/lib/server/telegram/contact-status", () => ({ requestTelegramUserStatus: vi.fn() }))
 vi.mock("@/lib/server/zernio-inbox-actions", () => ({ isZernioInboxAccount: mocks.isZernio }))
 vi.mock("@/lib/server/services/conversation.repository", () => ({
   findConversationPermissionRecord: vi.fn(async () => ({
@@ -28,6 +31,7 @@ vi.mock("@/lib/server/services/conversation.repository", () => ({
   runConversationTransaction: (handler: (tx: unknown) => Promise<unknown>) => handler({}),
   createOutboundMessages: mocks.createOutboundMessages,
   updateConversationAfterSend: vi.fn(),
+  listConversationMessages: vi.fn(async () => []),
   findMessagesByIds: vi.fn(async () => []),
 }))
 
@@ -88,5 +92,50 @@ describe("sending a file with a caption", () => {
     const result = await conversationMessageService.sendMessage(auth, "conv-1", { text, attachments: [photo] }, "")
 
     expect(result.messages.map((item) => item.id)).toEqual(count === 1 ? [`file:${text}`] : ["file:", `text:${text}`])
+  })
+})
+
+it.each([
+  ["telegram", "contact-1", [["ws-1", "acc-1", "42", "contact-1"]]],
+  ["telegram", null, []],
+  ["whatsapp", "contact-1", []],
+])("asks for a missing profile picture when a chat is opened (%s, contact: %s)", async (provider, contactId, calls) => {
+  mocks.fillAvatar.mockClear()
+  vi.mocked(findConversationPermissionRecord).mockResolvedValueOnce({
+    id: "conv-1",
+    externalChatId: "42",
+    contactId,
+    channelAccount: { id: "acc-1", provider, userId: null, members: [] },
+  } as never)
+
+  await conversationMessageService.listMessages(auth, "conv-1", 20)
+
+  expect(mocks.fillAvatar.mock.calls).toEqual(calls)
+})
+
+describe("sending a sticker or GIF that Telegram already has", () => {
+  const file = "123_-456_cmVm/+=_789"
+
+  it.each([
+    ["its own account", "telegram", `tg://acc-1/${file}`, "animation", true],
+    ["another account", "telegram", `tg://acc-2/${file}`, "animation", false],
+    ["another channel", "whatsapp", `tg://acc-1/${file}`, "animation", false],
+    ["a photo of a chat", "telegram", "tg://acc-1/photo_5_-6_cmVm_x", "animation", false],
+    ["a file that is not a sticker", "telegram", `tg://acc-1/${file}`, "application/pdf", false],
+  ])("with %s", async (_case, provider, url, mediaType, isSent) => {
+    vi.clearAllMocks()
+    mocks.isZernio.mockReturnValue(false)
+    mocks.createOutboundMessages.mockResolvedValue([{ id: "m-1", createdAt: new Date() }])
+    vi.mocked(findConversationPermissionRecord).mockResolvedValueOnce({
+      id: "conv-1",
+      firstResponseAt: new Date(),
+      channelAccount: { id: "acc-1", provider, userId: null, members: [] },
+    } as never)
+
+    const sending = conversationMessageService.sendMessage(auth, "conv-1", { text: "", attachments: [{ url, mediaType }] }, "")
+
+    if (isSent) await expect(sending).resolves.toMatchObject({ messages: [{ id: "m-1" }] })
+    else await expect(sending).rejects.toThrow("yuborib bo'lmaydi")
+    expect(mocks.enqueue).toHaveBeenCalledTimes(isSent ? 1 : 0)
   })
 })

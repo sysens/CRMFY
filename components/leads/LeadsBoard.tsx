@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState, useCallback, Suspense, useRef } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
 import useSWR from 'swr'
+import { format } from 'date-fns'
 import { Bot, Download, Loader2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import {
@@ -71,6 +72,7 @@ import {
   workflowCardCollisionDetection,
   workflowColumnSortableId,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
+import { buildDragAccessibility } from '@/components/kanban/workflow-drag-accessibility'
 import { BoardLoadingSkeleton } from '@/components/deals/components/BoardLoadingSkeleton'
 import { escapeCsvCell } from '@/lib/shared/csv'
 import { usePusher } from '@/lib/client/use-pusher'
@@ -228,8 +230,10 @@ const LeadsBoardInner = () => {
   const { confirmAsync } = useConfirmDialog()
   const [columns, setColumns] = useState<LeadColumn[]>([])
   const [isLoading, setIsLoading] = useState(true)
+  const [boardFailed, setBoardFailed] = useState(false)
   const [activeLead, setActiveLead] = useState<Lead | null>(null)
   const [selectedLeadId, setSelectedLeadId] = useState<string | null>(null)
+  const [openLeadChangeCount, setOpenLeadChangeCount] = useState(0)
   const [searchQuery, setSearchQuery] = useState('')
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [createInitialStageId, setCreateInitialStageId] = useState<string | null>(null)
@@ -312,6 +316,17 @@ const LeadsBoardInner = () => {
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
+  const dragAccessibility = useMemo(
+    () =>
+      buildDragAccessibility(
+        columns.map((column) => ({
+          id: column.id,
+          title: column.title,
+          cards: column.leads.map((lead) => ({ id: lead.id, title: lead.title || lead.name || 'Nomsiz lid' })),
+        }))
+      ),
+    [columns]
+  )
 
   const setActivePipelineId = useCallback((id: string) => {
     boardRequestIdRef.current += 1
@@ -366,6 +381,7 @@ const LeadsBoardInner = () => {
     const requestId = boardRequestIdRef.current + 1
     boardRequestIdRef.current = requestId
     setIsLoading(true)
+    setBoardFailed(false)
     try {
       const res = await fetch(buildLeadKanbanUrl(pipelineId, boardFiltersRef.current))
       if (!res.ok) throw new Error('Failed to fetch leads')
@@ -377,6 +393,7 @@ const LeadsBoardInner = () => {
     } catch (err) {
       if (requestId !== boardRequestIdRef.current) return
       console.error('Failed to fetch leads:', err)
+      setBoardFailed(true)
       toast.error('Lidlarni yuklashda xatolik yuz berdi')
     } finally {
       if (requestId === boardRequestIdRef.current) {
@@ -498,7 +515,11 @@ const LeadsBoardInner = () => {
   usePusher({
     workspaceId,
     enabled: Boolean(workspaceId),
-    onLeadUpdate: handleLeadRealtimeEvent,
+    onLeadUpdate: (event) => {
+      // Ochiq oyna faqat serverdan kelgan xabarda yangilanadi, doskaning o'z yangilanishida emas
+      if (!event.leadId || event.leadId === selectedLeadId) setOpenLeadChangeCount((count) => count + 1)
+      handleLeadRealtimeEvent(event)
+    },
   })
 
   useEffect(() => {
@@ -560,6 +581,11 @@ const LeadsBoardInner = () => {
       await fetchBoard(pipelineId)
     })()
   }, [fetchPipelines, fetchBoard])
+
+  const pipelinesFailed = pipelines.length === 0 && !hasNoPipeline
+  const retryLoad = async () => {
+    await fetchBoard(pipelinesFailed ? await fetchPipelines() : activePipelineId)
+  }
 
   // Quyidagi qayta yuklash effektidan oldin turishi shart: u yangi filtrni shu yerdan o'qiydi
   useEffect(() => {
@@ -965,7 +991,7 @@ const LeadsBoardInner = () => {
         lead.phone || lead.contact?.phone || '',
         lead.email || lead.contact?.email || '',
         lead.owner?.name ?? '',
-        new Date(lead.createdAt).toISOString(),
+        format(new Date(lead.createdAt), 'yyyy-MM-dd HH:mm'),
       ])
     )
 
@@ -1075,7 +1101,7 @@ const LeadsBoardInner = () => {
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex flex-wrap items-center gap-2 max-sm:w-full">
             {canCreateStage || canViewAutomations || canExportLeads ? (
               <SplitActionButton className="w-32" mainLabel="Amallar" items={boardActions} />
             ) : null}
@@ -1117,11 +1143,23 @@ const LeadsBoardInner = () => {
       </CardHeader>
 
       <CardContent className="min-h-0 flex-1 overflow-hidden p-0">
+        {(boardFailed || pipelinesFailed) && columns.length === 0 ? (
+          <div
+            role="alert"
+            className="flex h-full min-h-64 flex-col items-center justify-center gap-3 px-6 text-center text-sm text-neutral-500 dark:text-neutral-400"
+          >
+            Lidlarni yuklashda xatolik yuz berdi
+            <Button type="button" variant="outline" size="sm" onClick={() => void retryLoad()}>
+              Qayta urinish
+            </Button>
+          </div>
+        ) : (
         <DndContext
           key={dndKey}
           sensors={sensors}
           collisionDetection={workflowCardCollisionDetection}
           autoScroll={workflowAutoScroll}
+          accessibility={dragAccessibility}
           onDragStart={handleDragStart}
           onDragOver={handleDragOver}
           onDragEnd={handleDragEnd}
@@ -1174,7 +1212,7 @@ const LeadsBoardInner = () => {
                               }),
                           }]
                         : []),
-                      ...(col.isCustom && canDeleteStage
+                      ...(col.isCustom && !col.isConversion && canDeleteStage
                         ? [{
                             destructive: true,
                             disabled: deletingStageId === col.id,
@@ -1244,6 +1282,7 @@ const LeadsBoardInner = () => {
             {activeLead ? <LeadCard lead={activeLead} showEducationDetails={isEducationEnabled} /> : null}
           </WorkflowDragOverlay>
         </DndContext>
+        )}
       </CardContent>
 
       {selectedLeadId && (
@@ -1252,6 +1291,7 @@ const LeadsBoardInner = () => {
           leadId={selectedLeadId}
           pipelineId={activePipelineId}
           leadPipelines={pipelines}
+          changeCount={openLeadChangeCount}
           onClose={handleCloseDetail}
           onUpdated={() => handleLeadRealtimeEvent({ leadId: selectedLeadId })}
         />
@@ -1282,6 +1322,7 @@ const LeadsBoardInner = () => {
       )}
       <WorkflowBoardEditDialog
         open={isStageDialogOpen}
+        dialogTitle={editingStage ? 'Bosqichni tahrirlash' : "Bosqich qo'shish"}
         initialTitle={editingStageName}
         initialColor={editingStageColor}
         initialOrder={stageDialogPosition}

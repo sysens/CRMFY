@@ -27,7 +27,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     where: { id, workspaceId: auth.workspace.id, deletedAt: null },
     select: { id: true, ownerId: true },
   })
-  if (!contact) return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
+  if (!contact) return NextResponse.json({ error: "Mijoz topilmadi" }, { status: 404 })
   if (!(await canAccessEntity(auth, contact, "contacts:view_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
@@ -60,7 +60,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     where: { id, workspaceId: auth.workspace.id, deletedAt: null },
     select: { id: true, ownerId: true, name: true, phone: true, email: true },
   })
-  if (!contact) return NextResponse.json({ error: "Kontakt topilmadi" }, { status: 404 })
+  if (!contact) return NextResponse.json({ error: "Mijoz topilmadi" }, { status: 404 })
   if (!(await canAccessEntity(auth, contact, "contacts:edit_all"))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }

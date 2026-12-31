@@ -365,7 +365,7 @@ export class LeadService {
           totalTaskCount: stats.total,
           overdueTaskCount: stats.overdue,
           crmDocumentsCount: counts.crmDocuments,
-          mentionCount: counts.internalMessages,
+          mentionCount: counts.notes,
           owner: lead.owner
             ? {
                 id: lead.owner.id,

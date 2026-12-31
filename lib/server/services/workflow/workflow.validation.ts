@@ -1,5 +1,8 @@
+import { DEAL_PRIORITY_LABELS } from "@/lib/constants"
 import type { JsonObject, JsonValue } from "@/lib/shared/json"
+import { isValidPhoneInput } from "@/lib/shared/phone"
 import { getDynamicFieldPrefix, getWorkflowFields } from "@/lib/shared/workflow-fields"
+import { emailSchema } from "@/lib/validations/schemas"
 import type { WorkflowNodeInput, WorkflowNodeType, WorkflowTriggerType } from "./workflow.types"
 import { WORKFLOW_EDUCATION_TRIGGER_TYPES, WORKFLOW_UNSUPPORTED_NODE_TYPES } from "./workflow.types"
 
@@ -34,6 +37,35 @@ export function validateNoNewUnsupportedNodes(
   }
 
   return null
+}
+
+/** Forma sxemasi qo'lda yozilgan JSON: kaliti yo'q maydonlar tashlab ketiladi (PendingWorkflowRequests.tsx ham shunday qiladi). */
+function getFormFields(schema: JsonValue): Array<{ key: string; label: string; required: boolean }> {
+  const fields = schema && typeof schema === "object" && !Array.isArray(schema) ? schema.fields : null
+  return (Array.isArray(fields) ? fields : []).flatMap((field) => {
+    if (!field || typeof field !== "object" || Array.isArray(field)) return []
+    const key = field.key ?? field.id
+    if (typeof key !== "string" || !key) return []
+    return [{ key, label: typeof field.label === "string" ? field.label : key, required: field.required !== false }]
+  })
+}
+
+/** Majburiylik qoidasi PendingWorkflowRequests.tsx bilan bir xil: `required: false` bo'lmagan maydon to'ldirilishi shart. */
+export function findMissingFormField(schema: JsonValue, submission: JsonObject): string | null {
+  const missing = getFormFields(schema).find(
+    ({ key, required }) => required && String(submission[key] ?? "").trim() === ""
+  )
+  return missing?.label ?? null
+}
+
+/** "Izoh - Qimmat ekan, Summa - 12"; sxemada maydon bo'lmasa bitta "Javob" maydoni so'ralgan. */
+export function describeSubmission(schema: JsonValue, submission: JsonValue | null): string | null {
+  if (!submission || typeof submission !== "object" || Array.isArray(submission)) return null
+  const labels = new Map([["comment", "Javob"], ...getFormFields(schema).map(({ key, label }): [string, string] => [key, label])])
+  return Object.entries(submission).flatMap(([key, value]) => {
+    const text = value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value).trim()
+    return text ? [`${labels.get(key) ?? key} - ${text}`] : []
+  }).join(", ") || null
 }
 
 export interface WorkflowNodeReferences {
@@ -90,8 +122,23 @@ function validateField(type: "condition" | "set_field", config: JsonObject, trig
     return null
   }
   return type === "condition"
-    ? `"Shart" qadamidagi "${field}" maydoni bu trigger yozuvida yo'q`
-    : `"Maydonni o'zgartirish" qadamida "${field}" maydonini bu trigger yozuvida o'zgartirib bo'lmaydi`
+    ? `"Shart" qadamidagi "${field}" maydoni bu hodisa yozuvida yo'q`
+    : `"Maydonni o'zgartirish" qadamida "${field}" maydonini bu hodisa yozuvida o'zgartirib bo'lmaydi`
+}
+
+/** Qo'lda tahrirlashdagi tekshiruvlar: saqlashda ham, bajarishda ham. Bo'sh telefon va email maydonni tozalaydi. */
+export function getSetFieldValueError(field: string, value: JsonValue | null): string | null {
+  const text = typeof value === "string" ? value.trim() : ""
+  if (field === "priority" && !Object.keys(DEAL_PRIORITY_LABELS).includes(String(value))) {
+    return `"Maydonni o'zgartirish" qadami: muhimlik ${Object.values(DEAL_PRIORITY_LABELS).join(", ")} bo'lishi mumkin`
+  }
+  if (field === "phone" && text && !isValidPhoneInput(text)) {
+    return `"Maydonni o'zgartirish" qadami: "${text}" telefon raqami emas. Masalan: +998 90 123 45 67`
+  }
+  if (field === "email" && text && !emailSchema.safeParse(text).success) {
+    return `"Maydonni o'zgartirish" qadami: "${text}" email manzili emas`
+  }
+  return null
 }
 
 function validateNodeConfig(type: WorkflowNodeType, config: JsonObject, triggerType: WorkflowTriggerType): string | null {
@@ -124,7 +171,8 @@ function validateNodeConfig(type: WorkflowNodeType, config: JsonObject, triggerT
       return getStringValue(config, "title") ? validateTarget(config) : "\"Vazifa yaratish\" qadamida sarlavha to'ldirilishi kerak"
     case "set_field":
       return getStringValue(config, "field") && getJsonValue(config, "value") !== null
-        ? validateField(type, config, triggerType)
+        ? (validateField(type, config, triggerType) ??
+            getSetFieldValueError(getStringValue(config, "field") ?? "", getJsonValue(config, "value")))
         : "\"Maydonni o'zgartirish\" qadamida maydon va qiymat to'ldirilishi kerak"
     case "webhook":
       return getStringValue(config, "url") ? null : "\"Webhook\" qadamida manzil to'ldirilishi kerak"
@@ -135,11 +183,11 @@ function validateNodeConfig(type: WorkflowNodeType, config: JsonObject, triggerT
     case "request_form": {
       const formSchema = getJsonValue(config, "formSchema")
       if (!getStringValue(config, "title") || formSchema === null) {
-        return "\"Forma so'rash\" qadamida sarlavha va forma sxemasi to'ldirilishi kerak"
+        return "\"Forma so'rash\" qadamida sarlavha va forma maydonlari to'ldirilishi kerak"
       }
       return typeof formSchema === "object" && !Array.isArray(formSchema)
         ? validateTarget(config)
-        : "Forma sxemasi JSON obyekt bo'lishi kerak, masalan {\"fields\":[...]}"
+        : "Forma maydonlari JSON obyekt bo'lishi kerak, masalan {\"fields\":[...]}"
     }
     default:
       return null
@@ -182,29 +230,29 @@ export function validateWorkflowNodes(
   triggerType: WorkflowTriggerType
 ): string | null {
   if (requireComplete && nodes.length === 0) {
-    return "Faol workflow uchun kamida bitta qadam bo'lishi kerak"
+    return "Faol jarayonda kamida bitta qadam bo'lishi kerak"
   }
 
   const ids = new Set<string>()
   for (const node of nodes) {
     if (ids.has(node.id)) {
-      return "Workflow node IDlari takrorlanmasligi kerak"
+      return "Qadamlarning ID'lari takrorlanmasligi kerak"
     }
     ids.add(node.id)
   }
 
   for (const node of nodes) {
     if (node.nextNodes.some((nextNodeId) => !ids.has(nextNodeId))) {
-      return "Workflow next node ichida mavjud bo'lmagan ID bor"
+      return "Keyingi qadam sifatida mavjud bo'lmagan qadam ko'rsatilgan"
     }
     if (node.nextNodes.includes(node.id)) {
-      return "Workflow node o'ziga o'zi bog'lanishi mumkin emas"
+      return "Qadam o'ziga o'zi bog'lanishi mumkin emas"
     }
     if (node.type !== "condition" && node.type !== "approval" && node.nextNodes.length > 1) {
-      return "Oddiy node faqat bitta keyingi qadamga ega bo'lishi mumkin"
+      return "Oddiy qadamning faqat bitta keyingi qadami bo'lishi mumkin"
     }
     if (node.nextNodes.length > 2) {
-      return "Condition va approval node ko'pi bilan ikkita keyingi qadamga ega bo'lishi mumkin"
+      return "\"Shart\" va \"Tasdiqlash\" qadamlarining ko'pi bilan ikkita keyingi qadami bo'lishi mumkin"
     }
 
     if (requireComplete) {

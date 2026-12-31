@@ -1,5 +1,7 @@
 "use client"
 
+import { siteFileUrl } from "@/lib/client/file-url"
+
 function escapeCssUrl(value: string): string {
   return value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
 }
@@ -13,7 +15,7 @@ function normalizeStorageKey(value: string): string | null {
 }
 
 function resolveBrowserMediaUrl(value: string): string | null {
-  const trimmed = value.trim()
+  const trimmed = siteFileUrl(value.trim())
   if (!trimmed || trimmed.startsWith("data:") || trimmed.startsWith("javascript:")) {
     return null
   }

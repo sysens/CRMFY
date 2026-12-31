@@ -737,7 +737,7 @@ export class AnalyticsApiService {
         const wonCycle = wonCycleRows[0]
         const averageVelocityDays =
           // Baza va ilova soati bir necha ms farq qilsa, manfiy chiqib "-0.0 kun" ko'rinardi
-          wonCycle && Number(wonCycle.count) > 0 ? Math.max(0, Number(wonCycle.avgSeconds) / SECONDS_PER_DAY) : 0
+          wonCycle && Number(wonCycle.count) > 0 ? Math.max(0, Number(wonCycle.avgSeconds) / SECONDS_PER_DAY) : null
 
         const summaryByStage = new Map(stageSummaryRows.map((row) => [row.stageId, row]))
         const dealsByStage = new Map<string, Array<{ id: string; title: string; daysInStage: number }>>()

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { Check, RefreshCw, ShieldCheck, X } from "lucide-react"
+import { toast } from "sonner"
 
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -104,11 +105,16 @@ function statusClass(status: AccessStatus): string {
   }
 }
 
+/** Ozpermit API'ga eski "bitrx" nomi bilan ulanadi, admin uchun u notanish */
+function externalAppLabel(externalApp: string): string {
+  return externalApp === "bitrx" ? "Ozpermit" : externalApp
+}
+
 function formatDate(value: string): string {
   return formatUzDate(value, { time: true, year: true })
 }
 
-export default function CustomerPortalAccessSettings() {
+export default function CustomerPortalAccessSettings({ canEdit }: { canEdit: boolean }) {
   const [{ requests, total, pendingCount }, setList] = useState<PortalRequestList>({ requests: [], total: 0, pendingCount: 0 })
   const [pageCount, setPageCount] = useState(1)
   const [loading, setLoading] = useState(true)
@@ -123,7 +129,10 @@ export default function CustomerPortalAccessSettings() {
       setList(await fetchPortalRequests(nextPageCount))
       setPageCount(nextPageCount)
     } catch (requestError) {
-      setError(requestError instanceof Error ? requestError.message : "So'rovlar yuklanmadi")
+      const message = requestError instanceof Error ? requestError.message : "So'rovlar yuklanmadi"
+      setError(message)
+      // Xato bloki uzun ro'yxat tepasida, pastdagi tugmani bosgan odam uni ko'rmaydi
+      toast.error(message)
     } finally {
       setLoading(false)
     }
@@ -152,7 +161,6 @@ export default function CustomerPortalAccessSettings() {
   const updateStatus = useCallback(
     async (requestId: string, status: AccessStatus) => {
       setSavingId(requestId)
-      setError(null)
 
       try {
         const response = await fetchWithCsrf(`/api/customer-portal/admin/access-requests/${requestId}`, {
@@ -163,13 +171,13 @@ export default function CustomerPortalAccessSettings() {
         const body = (await response.json().catch(() => ({ error: "So'rov yangilanmadi" }))) as { error?: string }
 
         if (!response.ok) {
-          setError(body.error || "So'rov holatini o'zgartirib bo'lmadi")
+          toast.error(body.error || "So'rov holatini o'zgartirib bo'lmadi")
           return
         }
 
         await loadRequests(pageCount)
       } catch {
-        setError("So'rov holatini o'zgartirib bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.")
+        toast.error("So'rov holatini o'zgartirib bo'lmadi. Internet aloqasini tekshirib, qayta urinib ko'ring.")
       } finally {
         setSavingId(null)
       }
@@ -186,7 +194,7 @@ export default function CustomerPortalAccessSettings() {
               <ShieldCheck className="h-4 w-4 text-primary" />
               Ozpermit ruxsat so'rovlari
             </CardTitle>
-            <CardDescription>bitrx foydalanuvchilariga CRMFY mijoz profili uchun ruxsat.</CardDescription>
+            <CardDescription>Ozpermit foydalanuvchilariga mijoz ma&apos;lumotlarini ko&apos;rish uchun ruxsat.</CardDescription>
           </div>
           <Button variant="outline" onClick={() => void loadRequests(pageCount)} disabled={loading}>
             <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
@@ -243,40 +251,42 @@ export default function CustomerPortalAccessSettings() {
                         CRMFY ID: <span className="font-mono">{request.contactId}</span>
                       </div>
                       <div className="text-xs text-neutral-500 dark:text-neutral-400">
-                        {request.externalApp} · {request.externalUserEmail || request.externalUserId} · {formatDate(request.requestedAt)}
+                        {externalAppLabel(request.externalApp)} · {request.externalUserEmail || request.externalUserId} · {formatDate(request.requestedAt)}
                       </div>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      size="sm"
-                      onClick={() => void updateStatus(request.id, CustomerPortalAccessStatus.approved)}
-                      disabled={saving || request.status === CustomerPortalAccessStatus.approved}
-                    >
-                      <Check className="h-4 w-4" />
-                      Ruxsat berish
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void updateStatus(request.id, CustomerPortalAccessStatus.rejected)}
-                      disabled={saving || request.status === CustomerPortalAccessStatus.rejected}
-                    >
-                      <X className="h-4 w-4" />
-                      Rad etish
-                    </Button>
-                    {request.status === CustomerPortalAccessStatus.approved ? (
+                  {canEdit ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() => void updateStatus(request.id, CustomerPortalAccessStatus.approved)}
+                        disabled={saving || request.status === CustomerPortalAccessStatus.approved}
+                      >
+                        <Check className="h-4 w-4" />
+                        Ruxsat berish
+                      </Button>
                       <Button
                         size="sm"
                         variant="outline"
-                        onClick={() => void updateStatus(request.id, CustomerPortalAccessStatus.revoked)}
-                        disabled={saving}
+                        onClick={() => void updateStatus(request.id, CustomerPortalAccessStatus.rejected)}
+                        disabled={saving || request.status === CustomerPortalAccessStatus.rejected}
                       >
-                        Bekor qilish
+                        <X className="h-4 w-4" />
+                        Rad etish
                       </Button>
-                    ) : null}
-                  </div>
+                      {request.status === CustomerPortalAccessStatus.approved ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void updateStatus(request.id, CustomerPortalAccessStatus.revoked)}
+                          disabled={saving}
+                        >
+                          Bekor qilish
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               )
             })}

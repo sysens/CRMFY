@@ -8,6 +8,7 @@
  */
 
 import type { InputJsonValue, JsonObject, JsonValue } from "@prisma/client/runtime/client"
+import { escapeLikePattern } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import { logger } from "@/lib/server/logger"
 import {
@@ -389,7 +390,7 @@ export class ReportService {
           include: {
             contact: { select: { id: true, name: true } },
             owner: { select: { id: true, name: true } },
-            stage: { select: { id: true, name: true } },
+            stage: { select: { id: true, name: true, pipeline: { select: { id: true, name: true } } } },
           },
           orderBy,
           take: QUERY_LIMIT,
@@ -568,7 +569,7 @@ export class ReportService {
         return filter.value
       case "contains":
         return typeof filter.value === "string"
-          ? { contains: filter.value, mode: "insensitive" }
+          ? { contains: escapeLikePattern(filter.value), mode: "insensitive" }
           : filter.value
       case "gt":
         return { gt: filter.value }

@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 
-import { CURRENCY_OPTIONS, DEGREE_OPTIONS } from './constants'
+import { DEGREE_OPTIONS } from './constants'
 import { ProgramDegreeSelect } from './ProgramDegreeSelect'
 import { ProgramLanguageSelect } from './ProgramLanguageSelect'
 import {
@@ -46,7 +46,10 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { currencyToSelectValue } from '@/lib/currency'
+import { CURRENCY_SELECT_OPTIONS, currencyToSelectValue } from '@/lib/currency'
+import { cn } from '@/lib/utils'
+
+const FEE_ERROR = "To'lovni butun son bilan kiriting. Masalan: 5000"
 
 interface ProgramGroupDialogProps {
   open: boolean
@@ -197,7 +200,7 @@ function ProgramGroupDialogContent({
 
     const tuitionFee = parseTuitionFee(formState.tuitionFeeInput)
     if (tuitionFee === null && formState.tuitionFeeInput) {
-      setFormError("To'lovni to'g'ri kiriting. Masalan: 5000 yoki 5000.50")
+      setFormError(FEE_ERROR)
       return
     }
 
@@ -375,6 +378,8 @@ function ProgramGroupDialogContent({
                         <Input
                           id="program-fee"
                           inputMode="decimal"
+                          aria-invalid={formError === FEE_ERROR}
+                          aria-describedby="program-fee-hint"
                           value={formState.tuitionFeeInput}
                           onChange={(event) =>
                             setFormState((current) => ({
@@ -395,14 +400,23 @@ function ProgramGroupDialogContent({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {CURRENCY_OPTIONS.map((currencyOption) => (
-                              <SelectItem key={currencyOption} value={currencyOption}>
-                                {currencyOption}
+                            {CURRENCY_SELECT_OPTIONS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
                               </SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
                       </div>
+                      <p
+                        id="program-fee-hint"
+                        className={cn(
+                          'text-xs',
+                          formError === FEE_ERROR ? 'text-destructive' : 'text-neutral-500 dark:text-neutral-400'
+                        )}
+                      >
+                        Faqat butun son, kasrsiz. Masalan: 5000.
+                      </p>
                     </div>
                   </div>
 

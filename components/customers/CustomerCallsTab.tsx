@@ -2,6 +2,7 @@
 
 import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed } from "lucide-react"
 
+import { siteFileUrl } from "@/lib/client/file-url"
 import { formatUzDate } from "@/lib/shared/uz-date"
 import {
   CUSTOMER_PROFILE_CALL_LIMIT,
@@ -58,7 +59,7 @@ export function CustomerCallsTab({ profile }: { profile: CustomerProfile }) {
         const isOutgoing = call.direction === "outgoing"
         const isMissed = call.status === "missed" || call.status === "failed"
         const Icon = isMissed ? PhoneMissed : isOutgoing ? ArrowUpRight : ArrowDownLeft
-        const playableUrl = call.recordingUrl
+        const playableUrl = siteFileUrl(call.recordingUrl)
         return (
           <article
             key={call.id}

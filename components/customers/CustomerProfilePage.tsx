@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
 import { FileText, Phone, UserRound } from "lucide-react"
 import { toast } from "sonner"
 
@@ -33,6 +34,9 @@ function CustomerProfileSkeleton() {
 }
 
 export function CustomerProfilePage({ contactId }: { contactId: string }) {
+  const router = useRouter()
+  // Sahifa yangi oynada ochilgan bo'lsa qaytadigan joy yo'q
+  const goBack = () => (window.history.length > 1 ? router.back() : router.push("/contacts"))
   const [profile, setProfile] = useState<CustomerProfile | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -95,7 +99,7 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
           <AlertDescription>{error || "Ma'lumot topilmadi"}</AlertDescription>
         </Alert>
         <div className="mt-4 flex justify-end gap-2">
-          <Button variant="outline" onClick={() => window.history.back()}>
+          <Button variant="outline" onClick={goBack}>
             Orqaga
           </Button>
           <Button onClick={() => setReloadKey((current) => current + 1)}>
@@ -137,7 +141,7 @@ export function CustomerProfilePage({ contactId }: { contactId: string }) {
       </Tabs>
 
       <div className="flex justify-end">
-        <Button variant="outline" onClick={() => window.history.back()}>
+        <Button variant="outline" onClick={goBack}>
           Orqaga
         </Button>
       </div>

@@ -19,6 +19,7 @@ import { markTelegramChatRead } from "@/lib/server/telegram/messaging/sender"
 import { normalizePublicFileUrl } from "@/lib/server/storage"
 import { setZernioConversationStatus } from "@/lib/server/zernio-inbox-actions"
 import { logger } from "@/lib/server/logger"
+import type { ConversationContactStatus } from "@/lib/types/inbox"
 import type { Provider } from "@/lib/shared/prisma-enums"
 import type { Prisma } from "@prisma/client"
 
@@ -73,7 +74,7 @@ export interface ConversationListResult {
     deal: CachedConversationRow["deal"] | null
     channel: CachedConversationRow["channelAccount"]
     lastMessage: CachedConversationRow["messages"][number] | null
-    contactStatus?: { isOnline: boolean; lastSeenAt?: string }
+    contactStatus?: ConversationContactStatus
   }>
   nextCursor: string | null
   availableProviders: string[]
@@ -269,7 +270,7 @@ export class ConversationService {
 
     const mappedConversations = await Promise.all(
       conversations.map(async (conversation: CachedConversationRow) => {
-        let contactStatus: { isOnline: boolean; lastSeenAt?: string } | null = null
+        let contactStatus: ConversationContactStatus | null = null
         if (
           input.includeStatus &&
           conversation.channelAccount?.provider === "telegram" &&
@@ -449,7 +450,7 @@ export class ConversationService {
       }
     }
 
-    const updated = await repository.updateConversationLinks(id, { contactId, dealId })
+    const updated = await repository.updateConversationLinks(auth.workspace.id, conversation, { contactId, dealId })
     await invalidateConversationsCache(auth.workspace.id)
     await broadcastConversationUpdated(auth.workspace.id, id, {
       contactId: updated.contact?.id ?? null,

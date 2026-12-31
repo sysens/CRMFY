@@ -79,7 +79,7 @@ export async function POST(req: NextRequest) {
   const parsed = bodySchema.safeParse(body)
   if (!parsed.success) {
     return NextResponse.json(
-      { error: "Invalid body", issues: parsed.error.flatten() },
+      { error: parsed.error.issues[0]?.message ?? "Invalid body", issues: parsed.error.flatten() },
       { status: 400 }
     )
   }

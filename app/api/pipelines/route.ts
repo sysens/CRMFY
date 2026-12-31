@@ -7,7 +7,11 @@ import { AuditAction, createAuditLog } from "@/lib/server/audit-logger"
 import { badRequest, forbidden, jsonSuccess } from "@/lib/server/responses"
 import { pipelineService } from "@/lib/server/services"
 import { canAccessPipelineScope } from "@/lib/server/pipeline-scope"
-import { PIPELINE_ENTITY_TYPES } from "@/lib/server/services/pipeline/pipeline.types"
+import {
+  PIPELINE_ENTITY_TYPES,
+  PIPELINE_NAME_MAX_LENGTH,
+  PIPELINE_NAME_TOO_LONG_MESSAGE,
+} from "@/lib/server/services/pipeline/pipeline.types"
 
 const createSchema = z.object({
   name: z.string().trim().min(1),
@@ -59,6 +63,10 @@ export const POST = withAuth(async (req: NextRequest, auth: AuthenticatedContext
   const parsed = createSchema.safeParse(await req.json().catch(() => null))
   if (!parsed.success) {
     return badRequest("Invalid body", parsed.error.flatten().fieldErrors)
+  }
+
+  if (parsed.data.name.length > PIPELINE_NAME_MAX_LENGTH) {
+    return badRequest(PIPELINE_NAME_TOO_LONG_MESSAGE)
   }
 
   if (parsed.data.departmentId) {

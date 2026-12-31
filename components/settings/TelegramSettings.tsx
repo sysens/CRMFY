@@ -9,6 +9,7 @@ import { TelegramCard } from "@/components/ui/integration-card"
 import { usePusher } from "@/lib/client/use-pusher"
 import { fetchWithCsrf } from "@/lib/client/fetch-with-csrf"
 import { clearSessionNotification, showSessionNotification } from "@/lib/client/session-notifications"
+import { useUnsavedChanges } from "./unsaved-changes"
 
 interface TelegramAccount {
   id: string
@@ -78,6 +79,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connectedUser, setConnectedUser] = useState<ConnectedUser | null>(null)
   const [isOnline, setIsOnline] = useState(false)
   const [connectionError, setConnectionError] = useState<string | null>(null)
+  const [connectBlockReason, setConnectBlockReason] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [infoMessage, setInfoMessage] = useState<string | null>(null)
@@ -93,6 +95,10 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null)
+  // Maydon faqat o'z qadamida ko'rinadi: ulangandan keyin raqam holatda qoladi, lekin u saqlangan
+  useUnsavedChanges(
+    Boolean((step === "idle" && phone.trim()) || (step === "enter_code" && code.trim()) || (step === "enter_2fa" && password))
+  )
   // Muddat tugaganda quyidagi taymer qiymatni null qiladi
   const isRealtimeWarningSuppressed = suppressRealtimeWarningUntil !== null
 
@@ -109,6 +115,7 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
       if (!res.ok) {
         throw new Error(body.error || "Status yuklashda xatolik")
       }
+      setConnectBlockReason(body.connectBlockReason ?? null)
       if (!body.account) {
         setAccount(null)
         setTelegramSession(null)
@@ -580,7 +587,11 @@ const TelegramSettings = ({ workspaceId }: { workspaceId?: string }) => {
             </div>
           )}
 
-          {!loading && !isConnected && step === "idle" && (
+          {!loading && !isConnected && step === "idle" && connectBlockReason && (
+            <p className="text-[11px] leading-relaxed text-neutral-500 dark:text-neutral-400">{connectBlockReason}</p>
+          )}
+
+          {!loading && !isConnected && step === "idle" && !connectBlockReason && (
             <div className="flex gap-2 items-center">
               <Input
                 value={phone}

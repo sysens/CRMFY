@@ -10,6 +10,7 @@ import { createRedisConnection, getRedisUrl } from '../redis/connection'
 import { telegramChannels } from '../config/channels'
 import { handleIncomingTelegramMessage } from '../messaging/receiver'
 import { handleSessionTerminated } from '../session/terminator'
+import { handleMessageEdited } from '../messaging/message-edited'
 import { handleReadReceipt } from '../messaging/read-receipt'
 import { handleInboxRead, handleInboxUnreadSnapshot } from '../messaging/inbox-read'
 import { createQueue } from '../../queue'
@@ -17,6 +18,7 @@ import { broadcastRealtime } from '../../realtime'
 import { saveTelegramUserStatus } from '../contact-status'
 import type {
   IncomingTelegramMessage,
+  MessageEditedUpdate,
   SessionTerminatedEvent,
   UserStatusUpdate,
   ReadReceiptUpdate,
@@ -94,7 +96,11 @@ export async function startMessageSubscriber(): Promise<boolean> {
               statusData.workspaceId,
               statusData.channelAccountId,
               statusData.userId,
-              { isOnline: statusData.isOnline, lastSeen: statusData.lastSeen }
+              {
+                isOnline: statusData.isOnline,
+                lastSeen: statusData.lastSeen,
+                lastSeenPeriod: statusData.lastSeenPeriod,
+              }
             )
             // Fire-and-forget, but never allow unhandled promise rejections in Node
             void broadcastRealtime(statusData.workspaceId, {
@@ -104,6 +110,7 @@ export async function startMessageSubscriber(): Promise<boolean> {
                 channelAccountId: statusData.channelAccountId,
                 isOnline: statusData.isOnline,
                 lastSeen: statusData.lastSeen,
+                lastSeenPeriod: statusData.lastSeenPeriod,
                 sourceTs: receivedAt,
               },
             }).catch((err: unknown) => {
@@ -116,6 +123,11 @@ export async function startMessageSubscriber(): Promise<boolean> {
           if (rawData.type === 'read_receipt') {
             const receiptData = rawData as unknown as ReadReceiptUpdate
             await handleReadReceipt(receiptData)
+            return
+          }
+
+          if (rawData.type === 'message_edited') {
+            await handleMessageEdited(rawData as unknown as MessageEditedUpdate)
             return
           }
 

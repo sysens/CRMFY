@@ -94,6 +94,36 @@ it("opens the first result with Enter, but not while a newer query is loading", 
   expect(push).toHaveBeenCalledWith("/contacts/c1")
 })
 
+it("moves between the field and the results with the arrow keys", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        results: {
+          contacts: [
+            { id: "c1", name: "Ali", phone: null, email: null },
+            { id: "c2", name: "Alisher", phone: null, email: null },
+          ],
+        },
+      })
+    )
+  )
+  type("al")
+  await screen.findByText("Alisher")
+  const input = screen.getByRole("textbox", { name: "Qidirish" })
+  const press = (key: string) => fireEvent.keyDown(document.activeElement ?? input, { key })
+
+  press("ArrowDown")
+  press("ArrowDown")
+  expect(screen.getByRole("button", { name: "Alisher" })).toHaveFocus()
+  // Oxirgi qatordan pastga o'tilmaydi
+  press("ArrowDown")
+  expect(screen.getByRole("button", { name: "Alisher" })).toHaveFocus()
+  press("ArrowUp")
+  press("ArrowUp")
+  expect(input).toHaveFocus()
+})
+
 it("opens from a button, because a phone has no Ctrl+K", async () => {
   pressCtrlK(screen.getByRole("textbox", { name: "Qidirish" }))
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())

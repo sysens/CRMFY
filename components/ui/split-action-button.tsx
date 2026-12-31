@@ -25,6 +25,7 @@ interface SplitActionButtonProps {
   mainLabel?: string
 }
 
+/** Telefonda ochilgan panel butun qatorni egallaydi: qator (ota element) `relative` bo'lishi kerak */
 export function SplitActionButton({
   className,
   items,
@@ -34,7 +35,7 @@ export function SplitActionButton({
   const [open, setOpen] = useState(false)
 
   return (
-    <div className={cn("relative flex min-h-8 min-w-28 items-center justify-center font-semibold", className)}>
+    <div className={cn("flex min-h-8 min-w-28 sm:relative items-center justify-center font-semibold", className)}>
       <motion.button
         type="button"
         layout
@@ -59,7 +60,7 @@ export function SplitActionButton({
           <motion.div
             layout
             transition={SPRING}
-            className="absolute right-0 z-20 flex w-max max-w-[calc(100vw-2rem)] origin-right flex-wrap items-center justify-end gap-1.5 rounded-2xl bg-popover"
+            className="absolute right-0 z-20 flex w-max origin-right max-sm:top-full max-sm:left-0 max-sm:mt-1 max-sm:w-auto max-sm:border max-sm:border-border max-sm:p-2 max-sm:shadow-lg sm:max-w-[calc(100vw-2rem)] flex-wrap items-center justify-end gap-1.5 rounded-2xl bg-popover"
             initial={{ opacity: 0, scaleX: 0.2, scaleY: 0.9, filter: "blur(8px)" }}
             animate={{ opacity: 1, scaleX: 1, scaleY: 1, filter: "blur(0px)" }}
             exit={{ opacity: 0, scaleX: 0.2, scaleY: 0.9, filter: "blur(8px)" }}

@@ -4,6 +4,8 @@
  * `isUserAuthorized()` hides every error, and access hashes live only in memory.
  */
 import { Api, TelegramClient } from 'telegram'
+import { activeClients } from '../state'
+import { updateActivity } from './connection-manager'
 import { logger } from './logger'
 import { withTimeout } from './updates-catch-up'
 
@@ -30,6 +32,15 @@ export async function connectClient(client: TelegramClient, timeoutMs = CONNECT_
   if (!connected && !client.connected) {
     throw new Error('ETIMEDOUT: Telegram connection failed')
   }
+}
+
+/** The connected account behind a CRM request that waits for its answer. */
+export async function getConnectedClient(channelAccountId: string): Promise<TelegramClient> {
+  const client = activeClients.get(channelAccountId)
+  if (!client) throw new Error(`Client not found: ${channelAccountId}`)
+  updateActivity(channelAccountId)
+  if (!client.connected) await connectClient(client)
+  return client
 }
 
 /**

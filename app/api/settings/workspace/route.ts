@@ -11,6 +11,7 @@ import { recordAuditLog } from "@/lib/server/audit-logger"
 import { validateCsrfToken } from "@/lib/server/csrf"
 import { forbidden } from "@/lib/server/responses"
 import { getWorkspaceSettings, updateWorkspaceSettings } from "@/lib/server/workspace-settings"
+import { isCountryCode } from "@/lib/shared/countries"
 import {
   WORKSPACE_MODULE_KEYS,
   isIndustryKey,
@@ -31,9 +32,15 @@ const updateWorkspaceSchema = z.object({
   industry: z.string().refine(isIndustryKey, "Noma'lum soha").optional(),
   enabledModules: z.array(z.enum(WORKSPACE_MODULE_KEYS)).max(WORKSPACE_MODULE_KEYS.length).optional(),
   defaultCurrency: z.string().refine(isSupportedCurrency, "Qo'llab-quvvatlanmaydigan valyuta").optional(),
-  timezone: z.string().refine(isValidTimeZone, "Noto'g'ri timezone").optional(),
+  timezone: z.string().refine(isValidTimeZone, "Noto'g'ri vaqt mintaqasi").optional(),
   locale: z.string().refine(isSupportedLocale, "Qo'llab-quvvatlanmaydigan til").optional(),
-  country: z.string().trim().length(2).toUpperCase().nullable().optional(),
+  country: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine(isCountryCode, "Bunday mamlakat kodi yo'q (masalan: UZ, TR, KZ)")
+    .nullable()
+    .optional(),
 })
 
 export async function GET(req: NextRequest) {

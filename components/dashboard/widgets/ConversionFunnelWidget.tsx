@@ -16,14 +16,11 @@ interface FunnelData {
   stageName: string
   count: number
   stageColor: string
-  /** Oldingi bosqichdagi bitimlar soniga nisbatan foiz */
-  conversionRate?: number
 }
 
 interface FunnelChartPoint {
   axisLabel: string
   color: string
-  conversionRate?: number
   count: number
   stageId?: string
   stageName: string
@@ -129,10 +126,7 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
   const chartData = React.useMemo(() => buildChartData(data), [data])
   const total = React.useMemo(() => chartData.reduce((sum, item) => sum + item.count, 0), [chartData])
   const peak = React.useMemo(() => {
-    return chartData.reduce(
-      (max, item) => (item.count > max.count ? item : max),
-      chartData[0] ?? { axisLabel: '-', color: FUNNEL_COLORS[0], count: 0, stageName: '-' }
-    )
+    return chartData.reduce((max, item) => (item.count > max.count ? item : max), { count: 0, stageName: '-' })
   }, [chartData])
 
   return (
@@ -173,7 +167,8 @@ export function ConversionFunnelWidget({ data, onClickStage }: ConversionFunnelW
             <BarChart
               accessibilityLayer
               data={chartData}
-              margin={{ bottom: 22, left: 0, right: 0, top: 4 }}
+              // Qiya yozuv birinchi ustundan chapga chiqadi
+              margin={{ bottom: 22, left: 36, right: 0, top: 4 }}
             >
               <XAxis
                 angle={-55}
@@ -232,9 +227,6 @@ function StageTooltip({ count, stage }: { count: number; stage: FunnelChartPoint
     <div className="grid gap-1">
       <span className="font-medium">{stage.stageName}</span>
       <span>{count.toLocaleString('en-US')} ta bitim</span>
-      {stage.conversionRate !== undefined ? (
-        <span className="text-neutral-500 dark:text-neutral-400">Oldingi bosqichga nisbatan {stage.conversionRate}%</span>
-      ) : null}
     </div>
   )
 }
@@ -245,7 +237,6 @@ function buildChartData(data: FunnelData[]): FunnelChartPoint[] {
     .map((stage, index) => ({
       axisLabel: shortenStageLabel(stage.stageName, index),
       color: FUNNEL_COLORS[index % FUNNEL_COLORS.length],
-      conversionRate: stage.conversionRate,
       count: stage.count,
       stageId: stage.stageId,
       stageName: stage.stageName,

@@ -20,6 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog"
+import { moveSearchFocus } from "@/lib/client/search-result-keys"
 import { formatCurrencyValue } from "@/lib/currency"
 import { formatUzDate } from "@/lib/shared/uz-date"
 
@@ -140,7 +141,12 @@ export function CommandPalette() {
           <Search className="h-4 w-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="p-0 overflow-hidden max-w-2xl">
+      <DialogContent
+        className="p-0 overflow-hidden max-w-2xl"
+        onKeyDown={(e) => {
+          if (!loading) moveSearchFocus(e)
+        }}
+      >
         <DialogTitle className="sr-only">Qidirish</DialogTitle>
         <div className="flex items-center border-b border-border/60 pl-3 pr-12">
           <Search className="h-4 w-4 text-neutral-500 mr-2" />
@@ -269,8 +275,9 @@ export function CommandPalette() {
 function NavItem({ icon: Icon, label, onClick }: { icon: LucideIcon, label: string, onClick: () => void }) {
   return (
     <button
+      data-search-result
       onClick={onClick}
-      className="flex items-center px-3 py-2 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800 text-sm transition-colors w-full text-left group"
+      className="flex items-center px-3 py-2 rounded-md outline-none hover:bg-neutral-200/60 focus-visible:bg-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800 text-sm transition-colors w-full text-left group"
     >
       <Icon className="mr-3 h-4 w-4 text-neutral-500 dark:text-neutral-400 group-hover:text-primary" />
       {label}
@@ -290,8 +297,9 @@ function ResultGroup({ label, children }: { label: string, children: React.React
 function ResultItem({ icon: Icon, title, subtitle, onClick }: { icon: LucideIcon, title: string, subtitle?: string, onClick: () => void }) {
   return (
     <button
+      data-search-result
       onClick={onClick}
-      className="flex items-center w-full px-3 py-2 rounded-md hover:bg-neutral-200/60 dark:hover:bg-neutral-800 text-sm transition-colors text-left group"
+      className="flex items-center w-full px-3 py-2 rounded-md outline-none hover:bg-neutral-200/60 focus-visible:bg-neutral-200 dark:hover:bg-neutral-800 dark:focus-visible:bg-neutral-800 text-sm transition-colors text-left group"
     >
       <div className="h-8 w-8 rounded bg-neutral-200/60 dark:bg-neutral-800 flex items-center justify-center mr-3">
         <Icon className="h-4 w-4 text-neutral-500" />

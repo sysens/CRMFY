@@ -68,3 +68,11 @@ it("offers to reconnect when the only account is broken", async () => {
   expect(await screen.findByRole("button", { name: "Qayta ulash" })).toBeEnabled()
   expect(screen.getAllByRole("button", { name: /Uzish/ })).toHaveLength(1)
 })
+
+it("shows no connect or remove button to someone who may only look", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => json({ accounts: [broken, { ...broken, id: "older" }], configured: { business: true }, canManage: false })))
+  render(<TikTokSettings />)
+
+  expect(await screen.findByText("TikTok'ni administrator ulaydi.")).toBeInTheDocument()
+  expect(screen.queryByRole("button")).not.toBeInTheDocument()
+})

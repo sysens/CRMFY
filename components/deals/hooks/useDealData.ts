@@ -28,6 +28,8 @@ import {
   API_PIPELINES,
   API_CUSTOM_FIELD_DEFINITIONS,
   FETCH_TIMEOUT_MS,
+  ERROR_DEAL_FORBIDDEN,
+  ERROR_DEAL_NOT_FOUND,
   ERROR_LOAD_DEAL,
   ERROR_NETWORK,
   ERROR_TIMEOUT,
@@ -46,6 +48,8 @@ interface UseDealDataReturn {
   customFieldsFailed: boolean
   loading: boolean
   error: string | null
+  /** Ruxsat yo'q yoki bitim o'chirilgan bo'lsa qayta urinish foydasiz */
+  canRetry: boolean
   fetchDeal: () => Promise<void>
 }
 
@@ -78,6 +82,7 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
   const [customFieldsFailed, setCustomFieldsFailed] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [canRetry, setCanRetry] = useState(true)
   
   // Race condition prevention
   const requestIdRef = useRef(0)
@@ -113,7 +118,7 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
       )
 
       if (!dealRes.ok) {
-        throw new Error(`HTTP error! status: ${dealRes.status}`)
+        throw new ApiError(`HTTP error! status: ${dealRes.status}`, dealRes.status)
       }
 
       const dealData: DealFetchResponse = await dealRes.json()
@@ -182,6 +187,16 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
         return
       }
 
+      const status = err instanceof ApiError ? err.status : null
+      const denied = status === 403 || status === 404
+      setCanRetry(!denied)
+      if (denied) {
+        const deniedMessage = status === 403 ? ERROR_DEAL_FORBIDDEN : ERROR_DEAL_NOT_FOUND
+        setError(deniedMessage)
+        toast.error(deniedMessage)
+        return
+      }
+
       // Classify error type
       let errorMessage = ERROR_LOAD_DEAL
       
@@ -237,6 +252,7 @@ export function useDealData({ dealId }: UseDealDataProps): UseDealDataReturn {
     customFieldsFailed,
     loading,
     error,
+    canRetry,
     fetchDeal,
   }
 }

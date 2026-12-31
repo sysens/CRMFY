@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { apostrophesToLikeWildcard, buildContactSearchWhere, phoneSearchDigits } from "@/lib/server/contact-search"
+import { buildConversationSearchWhere } from "@/lib/server/inbox/search-query"
 
 describe("phoneSearchDigits", () => {
   it("strips the formatting people type into a phone number", () => {
@@ -38,7 +39,14 @@ describe("buildContactSearchWhere", () => {
   })
 
   it("finds a Telegram username typed with @", () => {
-    expect(JSON.stringify(buildContactSearchWhere("@ali_v"))).toContain('"username":{"contains":"ali_v"')
+    expect(JSON.stringify(buildContactSearchWhere("@ali_v"))).toContain('"username":{"contains":"ali\\\\_v"')
+  })
+
+  it("searches %, _ and \\ as typed, not as wildcards", () => {
+    for (const where of [buildContactSearchWhere("100%_a\\"), buildConversationSearchWhere("100%_a\\")]) {
+      expect(JSON.stringify(where)).toContain(JSON.stringify("100\\%\\_a\\\\"))
+      expect(JSON.stringify(where)).not.toContain(JSON.stringify("100%_a\\"))
+    }
   })
 
   it("finds a name whichever apostrophe it was saved with", () => {

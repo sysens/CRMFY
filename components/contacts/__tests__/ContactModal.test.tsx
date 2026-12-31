@@ -6,10 +6,13 @@ import { ContactModal } from "@/components/contacts/ContactModal"
 import { api } from "@/lib/client/api"
 import type { Contact, CustomFieldDefinition, CustomFieldValue } from "@/lib/types/contact"
 
-const { modules, fetchWithCsrf } = vi.hoisted(() => ({
+const { modules, fetchWithCsrf, confirmAsync } = vi.hoisted(() => ({
   modules: { enabled: [] as string[] },
   fetchWithCsrf: vi.fn(),
+  confirmAsync: vi.fn(),
 }))
+
+vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirmDialog: () => ({ confirmAsync }) }))
 
 vi.mock("@/lib/client/hooks/use-workspace-settings", () => ({
   useWorkspaceSettings: () => ({ isEnabled: (key: string) => modules.enabled.includes(key) }),
@@ -74,6 +77,7 @@ describe("ContactModal edit", () => {
 
   beforeEach(() => {
     update.mockReset().mockResolvedValue({} as never)
+    confirmAsync.mockReset()
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -94,8 +98,29 @@ describe("ContactModal edit", () => {
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     const payload = update.mock.calls[0][1]
-    expect(payload).toMatchObject({ name: "Ali Valiyev", email: null, leadSourceId: null })
-    expect(payload).not.toHaveProperty("phone")
+    expect(payload).toEqual({ email: null })
+  })
+
+  it("asks before closing only when something was changed", async () => {
+    const onClose = vi.fn()
+    modules.enabled = ["education"]
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      Response.json(url.startsWith("/api/service-types") ? { serviceTypes: [{ id: "st-2", key: "general", name: "Umumiy" }] } : {})
+    ))
+    render(<ContactModal contact={contact} customFields={[]} onClose={onClose} onSaved={vi.fn()} />)
+    // Yo'nalishsiz mijozga "general" o'zi qo'yiladi: bu tahrir emas
+    await waitFor(() => expect(screen.getByRole("combobox", { name: "Xizmat yo'nalishi" })).toHaveTextContent("Umumiy"))
+    fireEvent.click(screen.getByRole("button", { name: "Yopish" }))
+    expect(confirmAsync).not.toHaveBeenCalled()
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(screen.getByDisplayValue("Ali"), { target: { value: "Vali" } })
+    confirmAsync.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    fireEvent.click(screen.getByRole("button", { name: "Bekor qilish" }))
+    await waitFor(() => expect(confirmAsync).toHaveBeenCalledTimes(1))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: "Bekor qilish" }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(2))
   })
 
   it("shows an error instead of silently keeping an emptied name", async () => {
@@ -151,7 +176,7 @@ describe("ContactModal edit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    expect(update.mock.calls[0][1]).toMatchObject({ customFields: [{ fieldId: "num", value: 5 }] })
+    expect(update.mock.calls[0][1]).toEqual({})
   })
 
   it("shows a stored 0 and sends an empty value when the number is cleared", async () => {
@@ -204,6 +229,28 @@ describe("ContactModal edit", () => {
     expect(screen.getByRole("combobox", { name: "Dastur" })).toHaveTextContent("Eski dastur")
   })
 
+  it("shows and keeps the saved service type after its module was switched off", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        Response.json(String(url).startsWith("/api/service-types") ? { serviceTypes: [{ id: "st-2", key: "general", name: "Umumiy" }] } : {})
+      )
+    )
+    render(
+      <ContactModal
+        contact={{ ...contact, serviceTypeId: "st-1", serviceType: { id: "st-1", key: "visa", name: "Viza" } }}
+        customFields={[]}
+        onClose={vi.fn()}
+        onSaved={vi.fn()}
+      />
+    )
+    await waitFor(() => expect(document.querySelector('option[value="st-2"]')).not.toBeNull())
+    expect(screen.getByRole("combobox", { name: "Xizmat yo'nalishi" })).toHaveTextContent("Viza")
+    fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
+    expect(update.mock.calls[0][1]).toEqual({})
+  })
+
   it("keeps the saved faculty and program, fills the missing degree and clears them with the service type", async () => {
     modules.enabled = ["education"]
     const fetchMock = vi.fn(async (url: string) => {
@@ -235,7 +282,7 @@ describe("ContactModal edit", () => {
     expect(screen.getByRole("combobox", { name: "Fakultet" })).toHaveTextContent("Mexanika")
     fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1))
-    expect(update.mock.calls[0][1]).toMatchObject({ universityId: "u-1", facultyId: "f-1", programId: "p-1" })
+    expect(update.mock.calls[0][1]).toEqual({})
     expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/universities"))).toHaveLength(2)
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Yangilash" })).toBeEnabled())
@@ -245,7 +292,7 @@ describe("ContactModal edit", () => {
     }
     fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
     await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
-    expect(update.mock.calls[1][1]).toMatchObject({ serviceTypeId: "st-1", universityId: null, facultyId: null, programId: null })
+    expect(update.mock.calls[1][1]).toEqual({ universityId: null, facultyId: null, programId: null })
   })
 
   it("ignores the faculties of a university that is no longer chosen when they arrive late", async () => {
@@ -305,10 +352,7 @@ describe("ContactModal edit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Yangilash" }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
-    const payload = update.mock.calls[0][1]
-    expect(payload).toMatchObject({ serviceTypeId: "st-1" })
-    expect(payload).not.toHaveProperty("universityId")
-    expect(payload).not.toHaveProperty("programId")
+    expect(update.mock.calls[0][1]).toEqual({})
     // Custom fieldlar "general" emas, kontaktning saqlangan turi bo'yicha so'raladi — aks holda server ularni rad etadi
     const definitionUrls = fetchMock.mock.calls.map(([url]) => String(url)).filter((url) => url.includes("definitions"))
     expect(definitionUrls.length).toBeGreaterThan(0)
@@ -340,13 +384,13 @@ describe("ContactModal create", () => {
 
   it("links to the existing contact inside the form", async () => {
     fetchWithCsrf.mockResolvedValue(
-      Response.json({ error: "Kontakt mavjud", code: "CONTACT_EXISTS", existingId: "c-9" }, { status: 409 })
+      Response.json({ error: "Mijoz mavjud", code: "CONTACT_EXISTS", existingId: "c-9" }, { status: 409 })
     )
     const { onSaved, submit } = setupCreate()
     fireEvent.change(screen.getByLabelText("Ism"), { target: { value: "Ali" } })
     submit()
 
-    expect(await screen.findByRole("link", { name: "Mavjud kontaktni ochish" })).toHaveAttribute("href", "/contacts/c-9")
+    expect(await screen.findByRole("link", { name: "Mavjud mijozni ochish" })).toHaveAttribute("href", "/contacts/c-9")
     expect(onSaved).not.toHaveBeenCalled()
   })
 

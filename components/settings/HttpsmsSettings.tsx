@@ -37,7 +37,8 @@ const readJsonSafe = async (res: Response) => {
   }
 }
 
-export function HttpsmsSettings() {
+/** Faqat administratorga ko'rsatiladi: buni SettingsPage hal qiladi */
+export function HttpsmsSettings({ adminName = "" }: { adminName?: string }) {
   const { confirmAsync } = useConfirmDialog()
   const [accounts, setAccounts] = useState<HttpsmsAccount[]>([])
   const [loading, setLoading] = useState(true)
@@ -48,8 +49,6 @@ export function HttpsmsSettings() {
   const [connecting, setConnecting] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [adminName, setAdminName] = useState("")
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null)
 
   const [phoneNumber, setPhoneNumber] = useState("")
   const [apiKey, setApiKey] = useState("")
@@ -88,29 +87,8 @@ export function HttpsmsSettings() {
   }, [fetchStatus])
 
   useEffect(() => {
-    let active = true
-    const loadMe = async () => {
-      try {
-        const res = await fetchWithNetworkError("/api/me", { credentials: "include" })
-        const body = await readJsonSafe(res)
-        if (active && res.ok) {
-          const name = (body?.user?.name || body?.user?.email || "").trim()
-          const admin = Boolean(body?.user?.isAdmin || body?.membership?.role === "admin")
-          setAdminName(name)
-          setIsAdmin(admin)
-          if (admin) void loadStatus()
-        }
-      } catch {
-        setIsAdmin(false)
-      }
-    }
-
     void fetchStatus()
-    void loadMe()
-    return () => {
-      active = false
-    }
-  }, [fetchStatus, loadStatus])
+  }, [fetchStatus])
 
   const handleDialogOpenChange = (open: boolean) => {
     setDialogOpen(open)
@@ -177,10 +155,6 @@ export function HttpsmsSettings() {
     } finally {
       setDeleting(null)
     }
-  }
-
-  if (isAdmin === false) {
-    return null
   }
 
   const cards = loading || accounts.length === 0 ? [null] : accounts

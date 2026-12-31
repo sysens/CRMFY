@@ -32,6 +32,18 @@ afterEach(() => {
   onChange.mockClear()
 })
 
+it("bitimdagi fayl faqat tasdiqdan keyin o'chadi", async () => {
+  const file = { url: "/uploads/ws/a.pdf", text: "pasport.pdf" }
+  render(<CustomFieldInput field={{ id: "f", label: "Pasport", type: "file" }} value={file} disabled={false} onChange={onChange} />)
+  fireEvent.click(screen.getByRole("button", { name: "Faylni o'chirish" }))
+  fireEvent.click(await screen.findByRole("button", { name: "Bekor qilish" }))
+  expect(onChange).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole("button", { name: "Faylni o'chirish" }))
+  fireEvent.click(await screen.findByRole("button", { name: "O'chirish" }))
+  expect(onChange.mock.calls).toEqual([[null]])
+})
+
 describe.each(["deal", "shared"] as const)("bitta tanlovli maydon (%s)", (variant) => {
   it("majburiy bo'lmasa tanlovni bo'shatish mumkin", async () => {
     render(<Field variant={variant} required={false} />)

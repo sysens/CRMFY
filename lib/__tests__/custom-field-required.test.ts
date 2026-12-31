@@ -157,5 +157,12 @@ describe("upsertCustomFieldValues", () => {
 
     await save("99999999999999")
     expect(String(upsert.mock.calls[0][0].create.valueNumber)).toBe("99999999999999")
+
+    // Vergul bilan yozilgan kasr va minglik ajratgichlar; raqam bo'lmagan matn esa saqlanmaydi
+    for (const [text, number] of [["12,5", "12.5"], ["-0,75", "-0.75"], ["1 500 000", "1500000"], ["-1,500", "-1500"]]) {
+      await save(text)
+      expect(String(upsert.mock.lastCall?.[0].create.valueNumber)).toBe(number)
+    }
+    await expect(save("5000-6000")).rejects.toMatchObject({ code: "invalid_number" })
   })
 })

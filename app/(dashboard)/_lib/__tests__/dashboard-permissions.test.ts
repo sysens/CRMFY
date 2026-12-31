@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   sid: undefined as string | undefined,
   headers: new Headers(),
   auth: null as object | null,
+  hasPermission: vi.fn(),
 }))
 
 vi.mock("next/headers", () => ({
@@ -17,10 +18,17 @@ vi.mock("next/navigation", () => ({
 }))
 vi.mock("@/lib/server/auth", () => ({ SESSION_COOKIE_NAME: "sid", getAuthBySessionId: async () => mocks.auth }))
 vi.mock("@/lib/server/auth/request-context", () => ({ extractRequestContext: () => ({}) }))
-vi.mock("@/lib/server/permissions", () => ({ hasResourceActionForAuth: vi.fn() }))
+vi.mock("@/lib/server/permissions", () => ({
+  hasPermissionForAuth: mocks.hasPermission,
+  hasResourceActionForAuth: vi.fn(),
+}))
 vi.mock("@/lib/server/workspace-settings", () => ({ isWorkspaceModuleEnabled: vi.fn() }))
 
-import { canOpenDashboardResource, isDashboardAdmin } from "../dashboard-permissions"
+import AuditLayout from "../../admin/audit/layout"
+import WorkspaceAdminPage from "../../admin/page"
+import TrashLayout from "../../admin/trash/layout"
+import WebhooksLayout from "../../admin/webhooks/layout"
+import { canOpenDashboardResource, isDashboardAdmin, PermissionDeniedCard } from "../dashboard-permissions"
 
 describe("dashboard page guard", () => {
   beforeEach(() => {
@@ -46,5 +54,26 @@ describe("dashboard page guard", () => {
     mocks.auth = { user: { isAdmin }, workspace: { id: "ws-1" }, membership: role ? { role } : null }
 
     await expect(isDashboardAdmin()).resolves.toBe(expected)
+  })
+
+  it.each([
+    ["a workspace admin", false, "admin", true, ["admin", "audit", "trash", "webhooks"]],
+    ["a platform admin who is only a member", true, "custom", false, []],
+    ["a custom role that may manage the workspace", false, "custom", true, ["webhooks"]],
+  ])("opens to %s only the pages whose API serves them", async (_who, isAdmin, role, canManage, expected) => {
+    mocks.sid = "sid-1"
+    mocks.auth = { user: { isAdmin }, workspace: { id: "ws-1" }, membership: { role } }
+    mocks.hasPermission.mockImplementation(async (_auth, permission) => permission === "workspace:manage" && canManage)
+
+    const children = "page"
+    const pages = {
+      admin: await WorkspaceAdminPage(),
+      audit: await AuditLayout({ children }),
+      trash: await TrashLayout({ children }),
+      webhooks: await WebhooksLayout({ children }),
+    }
+    const isDenied = (page: unknown) => (page as { type?: unknown }).type === PermissionDeniedCard
+
+    expect(Object.entries(pages).filter(([, page]) => !isDenied(page)).map(([name]) => name)).toEqual(expected)
   })
 })

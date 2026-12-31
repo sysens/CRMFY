@@ -7,6 +7,7 @@ import { useConfirmDialog } from '@/components/ui/confirm-dialog'
 import { api } from '@/lib/client/api'
 import type { OrgUnitScopeOption, Pipeline, PipelineEntityType, Stage, StageRow, StageType } from './types'
 import { DEFAULT_STAGE_COLOR, PIPELINES_KEY } from './types'
+import { useUnsavedChanges } from '../unsaved-changes'
 
 const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
 const INVALID_COLOR_MESSAGE = "Rang noto'g'ri: #3b82f6 ko'rinishida yozing"
@@ -181,9 +182,15 @@ export function usePipelinesSettings() {
   const handleDeletePipeline = async (id: string) => {
     const pipeline = pipelines.find((p) => p.id === id)
     if (!pipeline) return
+    // Server faqat voronkaning o'z bosqichidagi lidlarni sanaydi: umumiy statusdagilar har bir lid voronkasida ko'rinadi
+    const hasOtherLeadPipeline = pipelines.some((p) => p.id !== id && p.entityType === 'leads')
+    const consequence =
+      pipeline.entityType === 'leads'
+        ? `Unda faol bitim yoki o'z bosqichlarida lid bo'lsa, o'chirib bo'lmaydi. Umumiy holatdagi lidlar (yangi, aloqa qilingan, bitimga o'tgan, keraksiz) bunga xalaqit bermaydi va ${hasOtherLeadPipeline ? 'boshqa lid voronkalarida qoladi' : "o'chib ketmaydi"}.`
+        : "Unda faol bitim yoki lidlar bo'lsa, o'chirib bo'lmaydi."
     const confirmed = await confirmAsync({
       title: "Voronkani o'chirish",
-      message: `"${pipeline.name}" voronkasini barcha bosqichlari bilan o'chirmoqchimisiz? Unda faol bitim yoki lidlar bo'lsa, o'chirib bo'lmaydi.`,
+      message: `"${pipeline.name}" voronkasini barcha bosqichlari bilan o'chirmoqchimisiz? ${consequence}`,
       confirmLabel: "O'chirish",
       cancelLabel: 'Bekor qilish',
       variant: 'destructive',
@@ -226,6 +233,8 @@ export function usePipelinesSettings() {
       setAddStageColor(DEFAULT_STAGE_COLOR)
       setAddStageType('normal')
       await revalidate()
+      // Bosqich boshqa voronkaga qo'shilgan bo'lsa, o'sha voronka ochiladi: aks holda u ko'rinmaydi
+      setSelectedPipelineId(pipelineId)
     } catch (err) {
       // Ochiq oyna ortidagi sahifa xatosi ko'rinmaydi
       toast.error(err instanceof Error ? err.message : "Bosqichni qo'shib bo'lmadi")
@@ -308,6 +317,13 @@ export function usePipelinesSettings() {
     setEditStageType(row.stageType || 'normal')
     setEditStageOrder(row.order)
   }
+
+  const editedPipeline = pipelines.find((pipeline) => pipeline.id === editPipelineId)
+  useUnsavedChanges(
+    Boolean(newPipelineName.trim()) ||
+      (editedPipeline !== undefined &&
+        (editPipelineName.trim() !== editedPipeline.name || editPipelineOrgUnitId !== getPipelineOrgUnitId(editedPipeline)))
+  )
 
   const openEditPipeline = (p: Pipeline) => {
     setEditPipelineId(p.id)

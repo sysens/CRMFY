@@ -9,6 +9,45 @@ export interface TurkeyApplicationData {
   email?: string; // informer@gmail.com
 }
 
+/** pdf2json matn bo'lagi: x, y sahifa birligida (1 birlik = 16 pt), w esa pt'da va sahifa masshtabisiz */
+interface PdfText {
+  x: number;
+  y: number;
+  w: number;
+  R?: Array<{ T?: string }>;
+}
+
+/** Kerning tufayli yonma-yon bo'laklar shuncha birlikkacha ustma-ust tushadi; so'zlar orasi bundan keng */
+const PIECE_TOLERANCE = 0.1;
+
+/**
+ * PDF bitta raqam yoki so'zni bo'laklab yozishi mumkin ("5051" + "1" + "12233"): oldingisi tugagan joydan
+ * boshlangan bo'lak bo'shliqsiz ulanadi, qolganlari orasiga bo'shliq qo'yiladi.
+ * shortcut: sahifa masshtabi bo'laklar ustma-ust tushmasligidan taxmin qilinadi, pdf2json uni bera boshlasa o'shani oling.
+ */
+function joinPageTexts(texts: PdfText[]): string {
+  const distances = texts.map((text, index) => {
+    const previous = texts[index - 1];
+    if (!previous || Math.abs(text.y - previous.y) >= PIECE_TOLERANCE) return Infinity;
+    const distance = text.x - previous.x;
+    // Deyarli o'sha joyga qayta yozilgan matn (qalin harf effekti) davomi emas
+    return distance > PIECE_TOLERANCE / 2 ? distance : Infinity;
+  });
+  const scale = distances.reduce(
+    (min, distance, index) => (distance === Infinity ? min : Math.min(min, (distance + PIECE_TOLERANCE) / texts[index - 1].w)),
+    1 / 16
+  );
+
+  return texts
+    .map((text, index) => {
+      // pdf2json 4 oddiy matn qaytaradi: decodeURIComponent "100%" da xato berardi
+      const value = (text.R ?? []).map((run) => run.T ?? '').join('');
+      const continues = distances[index] - (texts[index - 1]?.w ?? 0) * scale <= PIECE_TOLERANCE;
+      return continues ? value : ` ${value}`;
+    })
+    .join('');
+}
+
 /**
  * PDF text extractor using pdf2json
  */
@@ -23,26 +62,8 @@ function extractTextFromPDF(buffer: Buffer): Promise<string> {
 
     pdfParser.on('pdfParser_dataReady', (pdfData: any) => {
       try {
-        const textParts: string[] = [];
-        
-        if (pdfData.Pages) {
-          for (const page of pdfData.Pages) {
-            if (page.Texts) {
-              for (const text of page.Texts) {
-                if (text.R) {
-                  for (const run of text.R) {
-                    // pdf2json 4 oddiy matn qaytaradi: decodeURIComponent "100%" da xato berardi
-                    if (run.T) {
-                      textParts.push(run.T);
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-        
-        resolve(textParts.join(' '));
+        const pages: Array<{ Texts?: PdfText[] }> = pdfData.Pages ?? [];
+        resolve(pages.map((page) => joinPageTexts(page.Texts ?? [])).join(' '));
       } catch (error) {
         reject(error);
       }

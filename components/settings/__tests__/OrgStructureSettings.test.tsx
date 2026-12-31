@@ -78,7 +78,7 @@ describe("OrgStructureSettings", () => {
     render(<OrgStructureSettings defaultView="departments" canEdit={false} />)
     expect(await screen.findByText("Sotuv")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Yangi bo'lim|tahrirlash|o'chirish/ })).not.toBeInTheDocument()
-    expect(screen.getByText(/settings:edit/)).toBeInTheDocument()
+    expect(screen.getByText(/Sozlamalarni tahrirlash/)).toBeInTheDocument()
 
     cleanup()
     render(<OrgStructureSettings defaultView="departments" />)

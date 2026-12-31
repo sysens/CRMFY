@@ -11,6 +11,23 @@ export const taskDateTimeSchema = z
   .datetime()
   .refine((value) => value >= "1999-12-31", "Sana noto'g'ri")
 
+/** Chegaralar vazifa formasidagi bilan bir xil (components/tasks/utils/validation.ts) */
+export const taskTitleSchema = z
+  .string()
+  .trim()
+  .min(3, "Vazifa nomi kamida 3 ta belgidan iborat bo'lishi kerak")
+  .max(200, "Vazifa nomi maksimal 200 ta belgidan iborat bo'lishi mumkin")
+
+export const taskDescriptionSchema = z.string().trim().max(1000, "Tavsif maksimal 1000 ta belgidan iborat bo'lishi mumkin")
+
+/** Nom yoki tavsif uzunligi mos kelmasa sababi aytiladi, qolgan xatolarda umumiy xabar */
+export function taskInputErrorMessage(error: z.ZodError): string {
+  const lengthIssue = error.issues.find(
+    ({ code, path }) => (code === "too_small" || code === "too_big") && (path[0] === "title" || path[0] === "description")
+  )
+  return lengthIssue?.message ?? "So'rov ma'lumotlari noto'g'ri"
+}
+
 interface TaskLinks {
   contactId?: string | null
   dealId?: string | null

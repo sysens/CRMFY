@@ -6,8 +6,9 @@
 
 'use client'
 
-import { useCallback } from 'react'
+import { useCallback, useState } from 'react'
 import { Download, Loader2, Plus, Printer, X } from 'lucide-react'
+import { ConfirmDialog } from '@/components/tasks/components/ConfirmDialog'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -22,6 +23,7 @@ import {
   getArrayValue,
   getFileValue,
 } from '../utils/customFieldHelpers'
+import { siteFileUrl } from '@/lib/client/file-url'
 import { getFilenameFromUrl } from '../utils/formatters'
 import { 
   LABEL_YES, 
@@ -37,8 +39,7 @@ interface CustomFieldInputProps {
   field: CustomFieldDefinition
   value: EditableCustomFieldValue
   disabled: boolean
-  /** `isInvalid`: maydondagi matn raqam emas, qiymat esa shuning uchun bo'sh */
-  onChange: (value: EditableCustomFieldValue, isInvalid?: boolean) => void
+  onChange: (value: EditableCustomFieldValue) => void
   onSave?: () => void
   /** Fayl yuklanishi boshlanganda `true`, tugaganda `false` */
   onUploadingChange?: (uploading: boolean) => void
@@ -56,6 +57,7 @@ export function CustomFieldInput({
   onUploadingChange,
 }: CustomFieldInputProps) {
   const { uploading, uploadFile } = useFileUpload()
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false)
 
   const handleSave = useCallback(() => {
     onSave?.()
@@ -104,9 +106,11 @@ export function CustomFieldInput({
     return (
       <Input
         id={id}
-        type="number"
+        // type="number" emas: brauzer vergulni indamay tashlab, 12,5 ni 125 qiladi. Sonni server o'qiydi
+        type="text"
+        inputMode="decimal"
         value={getStringValue(value)}
-        onChange={(e) => onChange(e.target.value, e.target.validity.badInput)}
+        onChange={(e) => onChange(e.target.value)}
         onBlur={handleSave}
         placeholder={`${field.label} kiriting`}
         className="h-8 text-sm"
@@ -225,7 +229,7 @@ export function CustomFieldInput({
           <div className="rounded border border-border bg-neutral-200 dark:bg-neutral-800 p-2">
             <div className="flex items-center justify-between gap-2">
               <a
-                href={fileValue.url}
+                href={siteFileUrl(fileValue.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-xs text-primary hover:underline truncate max-w-45 font-medium"
@@ -234,10 +238,7 @@ export function CustomFieldInput({
               </a>
               <button
                 type="button"
-                onClick={() => {
-                  onChange(null)
-                  onSave?.()
-                }}
+                onClick={() => setConfirmingRemoval(true)}
                 className="text-neutral-500 dark:text-neutral-400 hover:text-red-500"
                 disabled={disabled}
                 aria-label="Faylni o'chirish"
@@ -245,6 +246,18 @@ export function CustomFieldInput({
                 <X size={14} aria-hidden="true" />
               </button>
             </div>
+            <ConfirmDialog
+              open={confirmingRemoval}
+              onOpenChange={setConfirmingRemoval}
+              title="Faylni o'chirish"
+              description={`"${fileValue.text || getFilenameFromUrl(fileValue.url)}" faylini "${field.label}" maydonidan o'chirasizmi?`}
+              confirmText="O'chirish"
+              variant="destructive"
+              onConfirm={() => {
+                onChange(null)
+                onSave?.()
+              }}
+            />
             <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"

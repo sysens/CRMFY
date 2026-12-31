@@ -6,10 +6,12 @@ import { Plus, Trash2 } from 'lucide-react'
 import {
   buildCustomFieldPayload,
   getMissingRequiredCustomFields,
+  hasFilledCustomFieldValue,
   type CustomFieldFormValue,
 } from '@/lib/client/custom-fields'
 import { normalizeCurrencyForStorage } from '@/lib/currency'
 import { CustomFieldValueInput } from '@/components/custom-fields/CustomFieldValueInput'
+import { useAttemptClose } from '@/components/shared/use-attempt-close'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -139,6 +141,20 @@ export function CreateUniversityDialog({
     setFormError(null)
   }
 
+  const hasUnsavedChanges =
+    [name, website, logoUrl, description, ...faculties.map((faculty) => faculty.name)].some((value) => value.trim()) ||
+    country !== 'Turkey' ||
+    city !== 'Istanbul' ||
+    !isActive ||
+    brochurePdf !== null ||
+    programs.length > 0 ||
+    Object.values(customFieldValues).some(hasFilledCustomFieldValue)
+
+  const attemptClose = useAttemptClose(hasUnsavedChanges, () => {
+    resetForm()
+    onOpenChange(false)
+  })
+
   const setFacultyName = (id: string, value: string) => {
     setFaculties((current) =>
       current.map((faculty) => (faculty.id === id ? { ...faculty, name: value } : faculty))
@@ -253,11 +269,11 @@ export function CreateUniversityDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          resetForm()
+        if (nextOpen) {
+          onOpenChange(true)
+        } else {
+          void attemptClose()
         }
-
-        onOpenChange(nextOpen)
       }}
     >
       <DialogTrigger asChild>
@@ -511,10 +527,7 @@ export function CreateUniversityDialog({
             <Button
               type="button"
               variant="outline"
-              onClick={() => {
-                resetForm()
-                onOpenChange(false)
-              }}
+              onClick={() => void attemptClose()}
             >
               Bekor qilish
             </Button>

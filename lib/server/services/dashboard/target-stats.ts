@@ -52,6 +52,91 @@ function pickTarget<T extends { startDate: Date; endDate: Date }>(
   )
 }
 
+function sumByOwner(deals: { ownerId: string | null; valueCents: number }[]): Map<string, number> {
+  const totals = new Map<string, number>()
+  for (const deal of deals) {
+    if (deal.ownerId) totals.set(deal.ownerId, (totals.get(deal.ownerId) ?? 0) + deal.valueCents)
+  }
+  return totals
+}
+
+export interface PersonalTargetResult {
+  targetCents: number
+  fulfillment: number
+  /** Faqat shaxsiy reja davri asosiy rejanikidan farq qilsa */
+  period?: string
+}
+
+/** Shaxsiy reja o'z davridagi savdo bilan solishtiriladi: yillik reja asosiy (oylik) reja davridagi savdoga bo'linmaydi */
+export async function fetchPersonalTargets(input: {
+  workspaceId: string
+  mainTarget: { startDate: Date; endDate: Date }
+  baseWhere: DealWhereClause
+  currency: string
+  timeZone: string
+  now: Date
+  /** Berilsa — faqat shu xodimning rejasi */
+  userId?: string
+}): Promise<Map<string, PersonalTargetResult>> {
+  const { workspaceId, mainTarget, baseWhere, currency, timeZone, now, userId } = input
+  const targets = await prisma.salesTarget.findMany({
+    where: {
+      workspaceId,
+      userId: userId ?? { not: null },
+      startDate: { lte: mainTarget.endDate },
+      endDate: { gte: mainTarget.startDate },
+    },
+    orderBy: { createdAt: "desc" },
+    select: { userId: true, period: true, targetCents: true, startDate: true, endDate: true },
+  })
+
+  const localNow = toZonedWallClock(now, timeZone)
+  const window = {
+    start: mainTarget.startDate,
+    end: mainTarget.endDate,
+    now: localNow,
+    includesNow: mainTarget.startDate <= localNow && mainTarget.endDate >= localNow,
+  }
+  const picked = [...new Set(targets.map((target) => target.userId))].flatMap((ownerId) => {
+    const target = pickTarget(targets.filter((item) => item.userId === ownerId), window)
+    return ownerId && target ? [{ ...target, ownerId }] : []
+  })
+  if (picked.length === 0) return new Map()
+
+  const deals = await prisma.deal.findMany({
+    where: {
+      ...baseWhere,
+      AND: [
+        buildWonDealWhere(),
+        buildCurrencyWhere(currency),
+        {
+          OR: picked.map(({ ownerId, startDate, endDate }) => {
+            const range = storedDateRangeToUtc(startDate, endDate, timeZone)
+            return { ownerId, closedAt: { gte: range.startDate, lte: range.endDate } }
+          }),
+        },
+      ],
+    },
+    select: { ownerId: true, valueCents: true },
+  })
+  const actualByOwner = sumByOwner(deals)
+
+  return new Map(
+    picked.map(({ ownerId, period, targetCents, startDate, endDate }) => {
+      const samePeriod =
+        startDate.getTime() === mainTarget.startDate.getTime() && endDate.getTime() === mainTarget.endDate.getTime()
+      return [
+        ownerId,
+        {
+          targetCents,
+          fulfillment: targetCents > 0 ? ((actualByOwner.get(ownerId) ?? 0) / targetCents) * 100 : 0,
+          ...(samePeriod ? {} : { period }),
+        },
+      ]
+    })
+  )
+}
+
 export async function fetchTargetStats(input: TargetStatsInput): Promise<TargetStats | null> {
   const { workspaceId, period, start, end, now, periodWonValueCents, baseWhere, branchIdFilter, currency, timeZone, userId, canViewAllDeals } = input
   const window = {
@@ -89,7 +174,7 @@ export async function fetchTargetStats(input: TargetStatsInput): Promise<TargetS
     AND: [buildWonDealWhere(), buildCurrencyWhere(currency)],
   }
 
-  const [members, deals, userTargets, workspaceMemberCount] = await Promise.all([
+  const [members, deals, personalTargets, workspaceMemberCount] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId, ...(canViewAllDeals ? {} : { userId }) },
       select: {
@@ -105,34 +190,22 @@ export async function fetchTargetStats(input: TargetStatsInput): Promise<TargetS
       where: scopedWonWhere,
       select: { ownerId: true, valueCents: true, closedAt: true },
     }),
-    prisma.salesTarget.findMany({
-      where: {
-        workspaceId,
-        userId: canViewAllDeals ? { not: null } : userId,
-        startDate: { lte: target.endDate },
-        endDate: { gte: target.startDate },
-      },
-      orderBy: { createdAt: "desc" },
-      select: { userId: true, targetCents: true },
+    fetchPersonalTargets({
+      workspaceId,
+      mainTarget: target,
+      baseWhere,
+      currency,
+      timeZone,
+      now,
+      userId: canViewAllDeals ? undefined : userId,
     }),
     // Kompaniya maqsadini xodimlarga teng taqsimlash uchun umumiy xodimlar soni
     canViewAllDeals ? Promise.resolve<number | null>(null) : prisma.workspaceMember.count({ where: { workspaceId } }),
   ])
 
-  const actualByOwner = new Map<string, number>()
-  for (const deal of deals) {
-    if (!deal.ownerId) continue
-    actualByOwner.set(deal.ownerId, (actualByOwner.get(deal.ownerId) ?? 0) + deal.valueCents)
-  }
+  const actualByOwner = sumByOwner(deals)
   const targetActualCents = deals.reduce((sum, deal) => sum + deal.valueCents, 0)
   const shareDenominatorCents = targetActualCents > 0 ? targetActualCents : periodWonValueCents
-
-  const userTargetById = new Map<string, number>()
-  for (const userTarget of userTargets) {
-    if (userTarget.userId && !userTargetById.has(userTarget.userId)) {
-      userTargetById.set(userTarget.userId, userTarget.targetCents)
-    }
-  }
 
   const memberCountForSplit = workspaceMemberCount ?? members.length
   const fallbackTargetCents = companyTarget
@@ -141,7 +214,8 @@ export async function fetchTargetStats(input: TargetStatsInput): Promise<TargetS
   const performers = members
     .filter((member) => !branchIdFilter || member.branchId === branchIdFilter || actualByOwner.has(member.userId))
     .map((member) => {
-      const memberTargetCents = userTargetById.get(member.userId) ?? fallbackTargetCents
+      const personal = personalTargets.get(member.userId)
+      const memberTargetCents = personal?.targetCents ?? fallbackTargetCents
       const memberActualCents = actualByOwner.get(member.userId) ?? 0
 
       return {
@@ -150,8 +224,9 @@ export async function fetchTargetStats(input: TargetStatsInput): Promise<TargetS
         roleLabel: member.customRole?.name || (member.role === "admin" ? "Admin" : "Xodim"),
         actualCents: memberActualCents,
         targetCents: memberTargetCents,
-        fulfillment: memberTargetCents > 0 ? (memberActualCents / memberTargetCents) * 100 : 0,
+        fulfillment: personal?.fulfillment ?? (memberTargetCents > 0 ? (memberActualCents / memberTargetCents) * 100 : 0),
         sharePercent: shareDenominatorCents > 0 ? (memberActualCents / shareDenominatorCents) * 100 : 0,
+        targetPeriod: personal?.period,
       }
     })
     .sort((a, b) => b.actualCents - a.actualCents)

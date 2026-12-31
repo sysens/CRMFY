@@ -165,11 +165,32 @@ function buildMessagesUrl(conversationId: string, cursor: string | null): string
 export function mergeLatestMessagePage(
   loaded: Message[],
   loadedCursor: string | null,
-  page: MessagesResponse
+  latest: MessagesResponse
 ): MessagesResponse {
+  const page = keepShownMediaUrls(loaded, latest)
   const overlapIndex = loaded.findIndex((message) => message.id === page.messages[0]?.id)
   if (page.nextCursor === null || overlapIndex <= 0) return page
   return { messages: [...loaded.slice(0, overlapIndex), ...page.messages], nextCursor: loadedCursor }
+}
+
+/**
+ * Telegram fayli omborga ko'chgach manzili o'zgaradi, eskisi ham ishlayveradi. Ekrandagi rasm qayta
+ * yuklanmasligi, ko'rilayotgan video boshiga qaytmasligi uchun chat ochiq turganda eskisi qoladi.
+ */
+function keepShownMediaUrls(loaded: Message[], page: MessagesResponse): MessagesResponse {
+  const shown = new Map(
+    loaded
+      .filter((message) => message.mediaUrl?.startsWith('tg://') && /^(image|video|audio|sticker)/.test(message.mediaType ?? ''))
+      .map((message) => [message.id, message.mediaUrl])
+  )
+  if (shown.size === 0) return page
+  return {
+    ...page,
+    messages: page.messages.map((message) => {
+      const mediaUrl = message.mediaUrl?.startsWith('https://') && shown.get(message.id)
+      return mediaUrl ? { ...message, mediaUrl } : message
+    }),
+  }
 }
 
 /** So'rov ketayotganda kelgan yoki hali yuborilayotgan xabarlar server javobida yo'q — ular yo'qolmasin. */

@@ -1,14 +1,16 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 
 import type { Conversation } from '@/lib/types/inbox'
 import { MessageInput } from '../MessageInput'
+// Emoji oynasi kechiktirib yuklanadi: band kompyuterda birinchi yuklanishi testning kutish vaqtidan oshib ketardi
+import '../EmojiPanel'
 
 afterEach(cleanup)
 
 const template = { id: 't-1', name: 'Salomlashish', body: 'Salom {{contact.name}}' }
 
-function renderInput(replyText = '', provider = 'telegram') {
+function renderInput(replyText = '', provider = 'telegram', onSendFile?: (file: File, url?: string) => void) {
   const onReplyChange = vi.fn()
   const onTemplateSelect = vi.fn()
   const view = render(
@@ -25,16 +27,68 @@ function renderInput(replyText = '', provider = 'telegram') {
       attachments={[]}
       onAddAttachments={vi.fn()}
       onRemoveAttachment={vi.fn()}
+      onSendFile={onSendFile}
     />
   )
   return { ...view, onReplyChange, onTemplateSelect }
 }
 
-it('offers only files the upload API accepts and has no fake voice recorder', () => {
+it('offers only files the upload API accepts, and voice messages only where they can be sent', () => {
   const { container } = renderInput()
 
   expect(container.querySelector('input[type="file"]')?.getAttribute('accept')).toBe('.jpg,.jpeg,.png,.pdf')
-  expect(container.querySelector('.lucide-mic')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Ovozli xabar yozish' })).toBeNull()
+
+  cleanup()
+  renderInput('', 'telegram', vi.fn())
+  expect(screen.getByRole('button', { name: 'Ovozli xabar yozish' })).toBeTruthy()
+
+  cleanup()
+  renderInput('Salom', 'telegram', vi.fn())
+  expect(screen.queryByRole('button', { name: 'Ovozli xabar yozish' })).toBeNull()
+})
+
+it('puts an emoji where the cursor stands and takes a whole emoji back', async () => {
+  Element.prototype.scrollIntoView ??= vi.fn()
+  const { onReplyChange } = renderInput('Salom dunyo')
+  const textarea = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Xabar matni' })
+  textarea.setSelectionRange(5, 5)
+  fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'grinning face' }))
+  expect(onReplyChange).toHaveBeenLastCalledWith('Salom😀 dunyo')
+  expect(screen.queryByRole('tab', { name: 'Stikerlar' })).toBeNull()
+
+  cleanup()
+  const second = renderInput('Oila 👨‍👩‍👧')
+  fireEvent.click(screen.getByRole('button', { name: 'Emoji' }))
+  fireEvent.click(await screen.findByRole('button', { name: "Oxirgi belgini o'chirish" }))
+  expect(second.onReplyChange).toHaveBeenLastCalledWith('Oila ')
+})
+
+it('says why there is no text field to a role that may not send, but still lets it mark the chat as read', () => {
+  const onMarkAsRead = vi.fn()
+  render(
+    <MessageInput
+      conversation={{ id: 'a', externalChatId: 'chat-a', contact: null, deal: null, channel: { provider: 'telegram' } } as Conversation}
+      canSend={false}
+      replyText=""
+      onReplyChange={vi.fn()}
+      onTemplateSelect={vi.fn()}
+      onSend={vi.fn()}
+      sending={false}
+      templates={[]}
+      filteredTemplates={[]}
+      onMarkAsRead={onMarkAsRead}
+      attachments={[]}
+      onAddAttachments={vi.fn()}
+      onRemoveAttachment={vi.fn()}
+    />
+  )
+
+  expect(screen.getByText("Sizda xabar yuborish huquqi yo'q")).toBeTruthy()
+  expect(screen.queryByRole('textbox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /O'qildi/ }))
+  expect(onMarkAsRead).toHaveBeenCalled()
 })
 
 it('adds the location after the text already written', () => {
@@ -92,6 +146,24 @@ it('inserts the highlighted template on Enter instead of sending "/sal" to the c
 
   expect(onTemplateSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 't-2' }))
   expect(onSend).not.toHaveBeenCalled()
+})
+
+it('starts from the first suggestion again when the text changes', () => {
+  const { input, onTemplateSelect } = renderSuggestions('/sal')
+
+  fireEvent.keyDown(input, { key: 'ArrowDown' })
+  fireEvent.change(input, { target: { value: '/salo' } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+
+  expect(onTemplateSelect).toHaveBeenCalledWith(template)
+})
+
+it('returns the focus to the text after a template is chosen', async () => {
+  const { input } = renderSuggestions('/sal')
+
+  fireEvent.click(screen.getByText('Salomlashish'))
+
+  await waitFor(() => expect(document.activeElement).toBe(input))
 })
 
 it('sends the text once the suggestions are dismissed or empty', () => {

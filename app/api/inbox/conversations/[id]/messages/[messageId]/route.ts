@@ -3,8 +3,10 @@ import { z } from "zod"
 
 import { withAuth } from "@/lib/server/api-handler"
 import { conversationErrorResponse, INVALID_CONVERSATION_INPUT } from "@/lib/server/inbox/conversation-error"
+import { applyMessageEdit } from "@/lib/server/inbox/message-edit"
 import { hasResourceActionForAuth } from "@/lib/server/permissions"
 import { conversationMessageService } from "@/lib/server/services/conversation-message.service"
+import { editTelegramMessage } from "@/lib/server/telegram/messaging/sender"
 import {
   deleteZernioMessage,
   editZernioMessage,
@@ -48,15 +50,31 @@ export const PATCH = withAuth<RouteParams>(async (req, auth, params) => {
       params!.messageId
     )
 
-    const edited = await editZernioMessage({
-      account: conversation.channelAccount,
-      conversationId: conversation.externalChatId,
-      messageId: externalMessageId,
-      text: parsed.data.text,
-    })
+    const { text } = parsed.data
+    let edited = true
+    if (conversation.channelAccount.provider === "telegram") {
+      await editTelegramMessage({
+        channelAccountId: conversation.channelAccount.id,
+        chatId: conversation.externalChatId,
+        externalMessageId,
+        text,
+      })
+    } else {
+      edited = await editZernioMessage({
+        account: conversation.channelAccount,
+        conversationId: conversation.externalChatId,
+        messageId: externalMessageId,
+        text,
+      })
+    }
 
     if (edited) {
-      await conversationMessageService.updateMessageText(params!.messageId, parsed.data.text)
+      await applyMessageEdit({
+        workspaceId: auth.workspace.id,
+        conversationId: conversation.id,
+        messageId: params!.messageId,
+        text,
+      })
     }
 
     return NextResponse.json({ success: edited })

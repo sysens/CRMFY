@@ -16,6 +16,8 @@ vi.mock("@/lib/client/use-pusher", () => ({
     return { isConnected: pusher.isConnected }
   },
 }))
+const toastError = vi.hoisted(() => vi.fn())
+vi.mock("sonner", () => ({ toast: { error: toastError } }))
 vi.mock("@/lib/client/session-notifications", () => ({ showSessionNotification: vi.fn() }))
 vi.mock("@/lib/client/sound-manager", () => ({
   playNotificationSound: vi.fn(),
@@ -34,10 +36,12 @@ const row = (id: string) => ({
 })
 
 function Bell() {
-  const { notifications, unreadCount, loadOlderNotifications } = useRealtime()
+  const { notifications, unreadCount, loadOlderNotifications, markAllAsRead } = useRealtime()
   return (
     <>
       <p>{`${unreadCount}: ${notifications.map((item) => item.title).join(",")}`}</p>
+      <p>{`unread rows: ${notifications.filter((item) => !item.isRead).length}`}</p>
+      <button onClick={markAllAsRead}>read all</button>
       {loadOlderNotifications ? <button onClick={() => void loadOlderNotifications()}>older</button> : null}
     </>
   )
@@ -122,6 +126,26 @@ describe("RealtimeProvider notifications", () => {
     act(() => void window.dispatchEvent(new Event("focus")))
 
     expect(await screen.findByText("2: Xabar n2,Xabar n1")).toBeInTheDocument()
+  })
+
+  it("brings the unread rows back and says so when the read mark was not saved", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) =>
+        init?.method === "PATCH"
+          ? Response.json({ error: "xato" }, { status: 500 })
+          : Response.json({ notifications: [row("n1")], unreadCount: 11 })
+      )
+    )
+    render(tree())
+    await screen.findByText("11: Xabar n1")
+
+    fireEvent.click(screen.getByText("read all"))
+    expect(screen.getByText("0: Xabar n1")).toBeInTheDocument()
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledOnce())
+    expect(await screen.findByText("11: Xabar n1")).toBeInTheDocument()
+    expect(screen.getByText("unread rows: 1")).toBeInTheDocument()
   })
 
   it("checks the session when the poll is answered with 401", async () => {

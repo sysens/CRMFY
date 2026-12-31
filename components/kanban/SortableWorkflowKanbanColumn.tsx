@@ -1,6 +1,6 @@
 "use client"
 
-import { closestCorners, pointerWithin, type CollisionDetection } from "@dnd-kit/core"
+import { closestCorners, type ClientRect, type CollisionDetection, type KeyboardCoordinateGetter } from "@dnd-kit/core"
 import { useSortable } from "@dnd-kit/sortable"
 import { CSS } from "@dnd-kit/utilities"
 import type { HTMLAttributes, ReactNode } from "react"
@@ -22,8 +22,16 @@ export const workflowCardCollisionDetection: CollisionDetection = (args) => {
   const columns = args.droppableContainers.filter((container) => isColumn(container.id))
   // Ustun faqat ustun bilan joy almashadi: qo'shni ustunning tanasi yoki kartasi nishon bo'lsa, ko'chirish indamay yo'qolardi
   if (isColumn(args.active.id)) return closestCorners({ ...args, droppableContainers: columns })
-  const column = pointerWithin({ ...args, droppableContainers: columns }).at(0)
-  const columnRect = column && args.droppableRects.get(column.id)
+  // Klaviaturada ko'rsatkich yo'q
+  const pointerX = args.pointerCoordinates?.x
+  if (pointerX === undefined) return closestCorners(args)
+  // Ustunlar orasida ham ustun faqat ko'rsatkichga qarab tanlanadi: eng yaqin kartaga qaralsa,
+  // karta ko'chgan zahoti nishon eski ustunga qaytib, doska cheksiz qayta chizilardi
+  const distance = (rect: ClientRect) => Math.max(rect.left - pointerX, pointerX - rect.right, 0)
+  const columnRect = columns
+    .flatMap((container) => args.droppableRects.get(container.id) ?? [])
+    .sort((left, right) => distance(left) - distance(right))
+    .at(0)
   if (!columnRect) return closestCorners(args)
 
   return closestCorners({
@@ -33,6 +41,30 @@ export const workflowCardCollisionDetection: CollisionDetection = (args) => {
       return rect && rect.left >= columnRect.left && rect.right <= columnRect.right
     }),
   })
+}
+
+/**
+ * Klaviaturada chap/o'ng strelka kartani to'g'ri qo'shni ustunga o'tkazadi (dnd-kit odatda 25px dan suradi).
+ * `sortableKeyboardCoordinates` faqat `useSortable` kartalarda ishlaydi, `useDraggable` kartaga shu kerak.
+ */
+export const workflowColumnKeyboardCoordinates: KeyboardCoordinateGetter = (event, { context, currentCoordinates }) => {
+  const step = event.code === "ArrowRight" ? 1 : event.code === "ArrowLeft" ? -1 : 0
+  const { collisionRect, droppableContainers, droppableRects, over } = context
+  if (!step || !collisionRect) return undefined
+  event.preventDefault()
+
+  const columns = droppableContainers
+    .getEnabled()
+    .flatMap(({ id }) => {
+      const rect = getWorkflowColumnId(String(id)) === null ? undefined : droppableRects.get(id)
+      return rect ? [{ id, rect }] : []
+    })
+    .sort((left, right) => left.rect.left - right.rect.left)
+  const target = columns[columns.findIndex(({ id }) => id === over?.id) + step]
+  if (!target) return undefined
+
+  // Ustun markazi: yig'ilgan tor ustun ham kengroq qo'shnisidan yaqin bo'lib chiqadi
+  return { x: target.rect.left + (target.rect.width - collisionRect.width) / 2, y: currentCoordinates.y }
 }
 
 /**

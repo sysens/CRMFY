@@ -8,6 +8,7 @@ import {
   TouchSensor,
   useSensor,
   useSensors,
+  type Announcements,
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { GitFork, Loader2, Plus, Search, Settings2 } from 'lucide-react'
@@ -35,10 +36,39 @@ import {
   getWorkflowColumnId,
   workflowAutoScroll,
   workflowCardCollisionDetection,
+  workflowColumnKeyboardCoordinates,
 } from '@/components/kanban/SortableWorkflowKanbanColumn'
 import { toSearchText } from '@/lib/shared/apostrophes'
 import { phoneSearchDigits } from '@/lib/shared/phone'
 import type { ApplicationStatus } from '@/lib/shared/prisma-enums'
+
+const DRAG_INSTRUCTIONS = {
+  draggable:
+    "Kartani ko'tarish uchun probel tugmasini bosing. Chap va o'ng strelkalar uni qo'shni bosqichga o'tkazadi. Qo'yish uchun yana probelni, bekor qilish uchun Escape'ni bosing.",
+}
+
+/** Ekran o'quvchisi uchun: dnd-kit matni inglizcha va ichki ID'larni o'qiydi */
+function buildDragAnnouncements(columns: ApplicationBoardColumn[]): Announcements {
+  const cardName = (id: string | number) =>
+    columns.flatMap((column) => column.applications).find((application) => application.id === id)?.contact.name || 'Nomsiz mijoz'
+  const columnTitle = (id: string | number | undefined) =>
+    columns.find((column) => column.status === getWorkflowColumnId(String(id)))?.title
+
+  return {
+    onDragStart: ({ active }) => `${cardName(active.id)} arizasi ko'tarildi.`,
+    onDragOver: ({ active, over }) => {
+      const title = columnTitle(over?.id)
+      return title && `${cardName(active.id)} arizasi "${title}" bosqichi ustida.`
+    },
+    onDragEnd: ({ active, over }) => {
+      const title = columnTitle(over?.id)
+      return title
+        ? `${cardName(active.id)} arizasi "${title}" bosqichiga qo'yildi.`
+        : `${cardName(active.id)} arizasi o'z joyida qoldi.`
+    },
+    onDragCancel: ({ active }) => `Ko'chirish bekor qilindi. ${cardName(active.id)} arizasi o'z joyida qoldi.`,
+  }
+}
 
 export function ApplicationBoard() {
   const router = useRouter()
@@ -63,7 +93,11 @@ export function ApplicationBoard() {
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     // Telefonda barmoq surilsa doska aylanadi, karta bosib turilgandan keyingina ko'tariladi
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
-    useSensor(KeyboardSensor)
+    useSensor(KeyboardSensor, { coordinateGetter: workflowColumnKeyboardCoordinates })
+  )
+  const accessibility = useMemo(
+    () => ({ announcements: buildDragAnnouncements(columns), screenReaderInstructions: DRAG_INSTRUCTIONS }),
+    [columns]
   )
 
   const { data: permissionData } = useSWR<{ permissions?: Record<string, Record<string, boolean>> }>(
@@ -293,13 +327,13 @@ export function ApplicationBoard() {
       })
       const body = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
-        throw new Error(body.error || "Boardni saqlab bo'lmadi")
+        throw new Error(body.error || "Doskani saqlab bo'lmadi")
       }
 
       setEditingColumn(null)
       await refreshBoard()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Boardni saqlab bo'lmadi")
+      toast.error(error instanceof Error ? error.message : "Doskani saqlab bo'lmadi")
     } finally {
       setIsSavingColumn(false)
     }
@@ -377,6 +411,7 @@ export function ApplicationBoard() {
       </Card>
 
       <DndContext
+        accessibility={accessibility}
         sensors={sensors}
         collisionDetection={workflowCardCollisionDetection}
         autoScroll={workflowAutoScroll}

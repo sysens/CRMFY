@@ -68,5 +68,6 @@ describe('localization-options', () => {
     expect(filterTimeZones(list, 'tash')).toEqual(['Asia/Tashkent'])
     expect(filterTimeZones(list, 'new york')).toEqual(['America/New_York'])
     expect(filterTimeZones(list, 'zzz')).toEqual([])
+    expect(filterTimeZones(list, 'Toshkent')).toEqual(['Asia/Tashkent'])
   })
 })

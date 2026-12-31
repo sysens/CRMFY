@@ -84,11 +84,9 @@ export function createCustomFieldPayload(
     case 'phone':
     case 'email':
     case 'single_select':
-      payload.valueString = (value as string) || null
-      break
-      
+    // Son ham matn holicha ketadi: parseFloat "5000-6000" ni 5000 deb o'qirdi, server esa xato bilan rad etadi
     case 'number':
-      payload.valueNumber = value !== '' ? parseFloat(String(value)) : null
+      payload.valueString = (value as string) || null
       break
       
     case 'boolean':

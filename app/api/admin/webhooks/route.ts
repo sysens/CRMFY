@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client"
 import { NextRequest } from "next/server"
 
 import { withAuth, type AuthenticatedContext } from "@/lib/server/api-handler"
+import { escapeLikePattern } from "@/lib/server/contact-search"
 import { prisma } from "@/lib/server/db"
 import { forbidden, jsonSuccess } from "@/lib/server/responses"
 import { hasPermissionForAuth } from "@/lib/server/permissions"
@@ -215,9 +216,10 @@ export const GET = withAuth(async (req: NextRequest, auth: AuthenticatedContext)
     where.status = statusValues.length === 1 ? statusValues[0] : { in: statusValues }
   }
   if (query) {
+    const text = { contains: escapeLikePattern(query), mode: "insensitive" as const }
     where.OR = [
-      { externalEventId: { contains: query, mode: "insensitive" } },
-      { message: { contains: query, mode: "insensitive" } },
+      { externalEventId: text },
+      { message: text },
     ]
   }
 

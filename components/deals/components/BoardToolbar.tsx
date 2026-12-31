@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SplitActionButton } from '@/components/ui/split-action-button'
 import { formatCurrencyTotals } from '../utils/formatters'
 import {
+  LABEL_PIPELINE,
   LABEL_SELECT_PIPELINE,
   LABEL_EXPORT,
   LABEL_FILTER,
@@ -119,11 +120,12 @@ export function BoardToolbar({
   }
 
   return (
-    <div className="border-b border-neutral-200/70 bg-neutral-100/42 px-3 py-2 backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-900/42">
+    // z-20: backdrop-blur alohida qatlam ochadi, usiz telefonda "Amallar" paneli taxta ostida qolib bosilmaydi
+    <div className="relative z-20 border-b border-neutral-200/70 bg-neutral-100/42 px-3 py-2 backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-900/42">
       <div className="flex flex-wrap items-center gap-2">
         {pipelines.length > 0 && (
           <Select value={activePipelineId || ''} onValueChange={setActivePipelineId}>
-            <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
+            <SelectTrigger aria-label={LABEL_PIPELINE} className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
               <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
             </SelectTrigger>
             <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
@@ -154,7 +156,7 @@ export function BoardToolbar({
           <span className="whitespace-nowrap font-semibold text-neutral-950 dark:text-neutral-50">{formattedTotalValue}</span>
         </div>
 
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="relative ml-auto flex flex-wrap items-center gap-2 max-sm:w-full">
           <div className="relative w-[200px]">
             <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500 dark:text-neutral-400" size={16} />
             <Input

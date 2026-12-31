@@ -50,3 +50,21 @@ export function resolveAllowedOutboundAttachmentUrl(rawUrl: string, workspaceId:
 
   return parsed.toString()
 }
+
+export const TELEGRAM_FILE_TYPES = new Set(["image/webp", "application/x-tgsticker", "video_sticker", "animation"])
+
+/**
+ * Telegram'ning o'zidagi stiker yoki GIF (`tg://<akkaunt>/<fayl>`): yuklab olinmaydi, faqat shu
+ * suhbatning akkaunti orqali yuborilishi mumkin.
+ */
+export function isTelegramFileOfAccount(
+  attachment: { url: string; mediaType: string },
+  channelAccountId: string
+): boolean {
+  const prefix = `tg://${channelAccountId}/`
+  return (
+    TELEGRAM_FILE_TYPES.has(attachment.mediaType) &&
+    attachment.url.startsWith(prefix) &&
+    /^\d+_-?\d+_[A-Za-z0-9+/=]+(_\d+)?$/.test(attachment.url.slice(prefix.length))
+  )
+}
