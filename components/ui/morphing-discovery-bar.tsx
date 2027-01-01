@@ -1,8 +1,12 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence, LayoutGroup } from 'motion/react';
 import { Search, X } from 'lucide-react';
+
+// Alohida yuklanadi (~52 KB gzip): ungacha va WebGL2 bo'lmasa tugma oddiy CSS ko'rinishida turadi
+const GlassLayer = dynamic(() => import('@/components/liquid-glass/glass-layer').then((m) => m.GlassLayer), { ssr: false });
 
 /* ---------- Types ---------- */
 export interface Category {
@@ -101,17 +105,19 @@ export const MorphingDiscoveryBar: React.FC<MorphingDiscoveryBarProps> = ({
           <motion.div
             layout
             transition={transition}
-            className="flex items-center gap-1.5 rounded-[32px] border border-border/60 bg-neutral-50 dark:bg-neutral-900/65 p-1.5 shadow-sm backdrop-blur-2xl backdrop-saturate-150 max-w-full dark:bg-neutral-950/60"
+            className="flex max-w-full items-center gap-1.5"
           >
             {/* SEARCH COMPONENT */}
             <motion.div
               layout
               transition={transition}
-              className={`relative flex items-center shadow-sm border overflow-hidden transition-colors rounded-[28px] ${isSearching
+              data-glass-host=""
+              className={`relative flex items-center shadow-sm border transition-colors rounded-[28px] ${isSearching
                 ? 'w-[calc(100vw-108px)] xs:w-64 sm:w-80 h-10'
                 : 'w-10 h-10'
                 } bg-neutral-50/80 dark:bg-neutral-950/80 border-border/60 dark:bg-neutral-900/80 dark:border-neutral-800`}
             >
+              <GlassLayer surface="clear" swell={!isSearching} pull={false} />
               <div className="flex items-center justify-center w-full px-3 sm:px-4 h-full">
                 <motion.div layout="position" transition={transition}>
                   <Search

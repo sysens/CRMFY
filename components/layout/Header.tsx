@@ -295,7 +295,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
             showCloseButton={false}
           />
           {isSearching && showDiscoverySearch ? (
-            <Loader2 className="absolute left-11 top-1/2 -translate-y-1/2 animate-spin text-neutral-500 dark:text-neutral-400" size={14} />
+            <Loader2 className="absolute right-4 top-1/2 -translate-y-1/2 animate-spin text-neutral-500 dark:text-neutral-400" size={14} />
           ) : null}
   
           <AnimatePresence>

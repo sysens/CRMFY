@@ -14,6 +14,8 @@ export default [
       'coverage/**',
       'playwright-report',
       'test-results',
+      // Ko'chirilgan kutubxona (MIT): github.com/bilalgursen/liquid-glass, 64e81488. Farqi: dom-snapshot.ts'da 2 ta regex (/s → [\s\S], target ES2017)
+      'components/liquid-glass/**',
       '*.config.js',
       '*.config.ts',
       '*.config.mjs',
