@@ -91,55 +91,55 @@ export function DashboardSalaryCard({ userDisplayName }: DashboardSalaryCardProp
 
   return (
     <>
-      <section className="flex h-65 w-full flex-col rounded-[28px] border border-border/70 xl:w-105 xl:shrink-0 bg-neutral-50/85 dark:bg-neutral-900/65 p-4 shadow-sm">
-        <p className="mb-3 text-sm font-semibold text-neutral-950 dark:text-neutral-50">Oylik maosh</p>
-        <div className="flex min-h-0 flex-1 items-center justify-start">
-          <button
-            type="button"
-            onClick={handleOpen}
-            className="block w-full appearance-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-2xl"
-            aria-label="Oylik maosh tafsilotlarini ochish"
+      <section className="w-full max-w-105 xl:w-105 xl:shrink-0">
+        <button
+          type="button"
+          onClick={handleOpen}
+          className="block w-full appearance-none border-0 bg-transparent p-0 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 rounded-[28px]"
+          aria-label="Oylik maosh tafsilotlarini ochish"
+        >
+          <TiltCard
+            className="flex aspect-[420/260] w-full cursor-pointer flex-col justify-between overflow-hidden rounded-[28px] bg-linear-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
+            perspective={1200}
+            scale={1.02}
+            tiltLimit={10}
           >
-            <TiltCard
-              className="flex aspect-video w-90 max-w-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl bg-linear-to-br from-neutral-100 via-neutral-200 to-neutral-300 p-6 text-neutral-950 shadow-[0px_8px_16px_rgba(0,0,0,0.08),0px_16px_32px_rgba(0,0,0,0.06),0px_24px_48px_rgba(0,0,0,0.04),inset_0_0_0_1px_rgba(0,0,0,0.06)] dark:from-neutral-800 dark:via-neutral-950 dark:to-neutral-900 dark:text-white dark:shadow-[0px_8px_16px_rgba(0,0,0,0.3),0px_16px_32px_rgba(0,0,0,0.2),0px_24px_48px_rgba(0,0,0,0.1),inset_0_0_0_1px_rgba(255,255,255,0.06)]"
-              perspective={1200}
-              scale={1.05}
-              tiltLimit={10}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2 text-[#FF3F3F]">
-                  <CrmfyMark />
-                  <span className="text-lg font-black tracking-tight">CrmfyBank.</span>
-                </div>
-                <VisaLogo />
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2 text-[#FF3F3F]">
+                <CrmfyMark />
+                <span className="text-lg font-black tracking-tight">CrmfyBank.</span>
               </div>
+              <VisaLogo />
+            </div>
 
-              <div className="flex items-center gap-4">
-                <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-linear-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
+            <div className="flex items-center gap-4">
+              <div className="h-10 w-12 rounded-lg border border-amber-900/25 bg-linear-to-br from-[#F6E6A4] to-[#D7AF48] shadow-inner" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Oylik maosh</p>
                 <p className="font-mono text-lg font-black tracking-tight text-[#6b4b10] dark:text-neutral-200">
                   {isLoading ? '...' : data?.configured ? formatAmount(displayAmountCents, currency) : 'Belgilanmagan'}
                 </p>
               </div>
+            </div>
 
-              <div className="flex items-end justify-between gap-4">
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold uppercase text-neutral-500 dark:text-neutral-400">
-                    {userDisplayName}
-                  </p>
-                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums tracking-tight">
-                    {formatUzDate(new Date(), { year: true })}
-                  </p>
-                </div>
-                <div className="text-right">
-                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Asosiy</p>
-                  <p className="font-mono text-sm font-semibold tabular-nums">
-                    {data?.configured ? formatAmount(data.baseMonthlyCents, currency) : '—'}
-                  </p>
-                </div>
+            <div className="flex items-end justify-between gap-4">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold uppercase text-neutral-500 dark:text-neutral-400">
+                  {userDisplayName}
+                </p>
+                <p className="mt-1 font-mono text-sm font-semibold tabular-nums tracking-tight">
+                  {formatUzDate(new Date(), { year: true })}
+                </p>
               </div>
-            </TiltCard>
-          </button>
-        </div>
+              <div className="text-right">
+                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400">Asosiy</p>
+                <p className="font-mono text-sm font-semibold tabular-nums">
+                  {data?.configured ? formatAmount(data.baseMonthlyCents, currency) : '—'}
+                </p>
+              </div>
+            </div>
+          </TiltCard>
+        </button>
       </section>
 
       <DashboardSalaryModal

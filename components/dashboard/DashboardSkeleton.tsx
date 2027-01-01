@@ -99,19 +99,16 @@ function WorkloadSkeleton() {
 
 function SalarySkeleton() {
   return (
-    <div className={cn(glassCardClassName, 'min-h-65 w-full rounded-[28px] p-4 xl:w-[390px]')}>
-      <Skeleton className="h-4 w-24" />
-      <div className="mt-3 aspect-video w-full rounded-2xl border border-border/70 bg-neutral-200 dark:bg-neutral-800/35 p-5">
-        <div className="flex items-start justify-between">
-          <Skeleton className="h-5 w-28" />
-          <Skeleton className="h-5 w-12" />
-        </div>
-        <div className="mt-10 flex items-center gap-4">
-          <Skeleton className="h-12 w-12 rounded-lg" />
-          <Skeleton className="h-5 w-32" />
-        </div>
-        <Skeleton className="mt-10 h-4 w-28" />
+    <div className={cn(glassCardClassName, 'flex aspect-[420/260] w-full max-w-105 flex-col justify-between rounded-[28px] p-6 xl:w-105 xl:shrink-0')}>
+      <div className="flex items-start justify-between">
+        <Skeleton className="h-5 w-28" />
+        <Skeleton className="h-5 w-12" />
       </div>
+      <div className="flex items-center gap-4">
+        <Skeleton className="h-10 w-12 rounded-lg" />
+        <Skeleton className="h-5 w-32" />
+      </div>
+      <Skeleton className="h-4 w-28" />
     </div>
   )
 }
