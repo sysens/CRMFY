@@ -88,7 +88,7 @@ export function SalesActivityWidget({
         </CardHeader>
         <CardContent className="h-[calc(100%-53px)] px-2 pb-2 pt-2 sm:px-3">
           <ChartContainer config={chartConfig} className="aspect-auto h-full w-full">
-            <AreaChart data={filteredData} margin={{ bottom: 0, left: 0, right: 0, top: 2 }}>
+            <AreaChart data={filteredData} margin={{ bottom: 0, left: 0, right: 24, top: 2 }}>
               <defs>
                 <linearGradient id="fillCreatedDeals" x1="0" y1="0" x2="0" y2="1">
                   <stop offset="5%" stopColor="var(--color-created)" stopOpacity={0.72} />
