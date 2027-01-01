@@ -92,7 +92,7 @@ function WorkflowBoardEditForm({
   }
 
   return (
-    <DialogContent className="max-w-xl rounded-2xl border-border/70 dark:bg-neutral-900/60 backdrop-blur-xl">
+    <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{dialogTitle}</DialogTitle>
         </DialogHeader>

@@ -286,7 +286,7 @@ export function CreateUniversityDialog({
         <DialogHeader className="border-b px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-4 pr-10 sm:flex-row sm:items-start sm:justify-between">
             <div className="space-y-2">
-              <DialogTitle className="text-xl">Yangi universitet</DialogTitle>
+              <DialogTitle>Yangi universitet</DialogTitle>
               <DialogDescription>
                 Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
                 qo&apos;shimcha maydonlarni birga yarating.

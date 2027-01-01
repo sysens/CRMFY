@@ -64,7 +64,7 @@ export function SaveToggle({
           height: cfg.height,
         }}
         className={cn(
-          "relative inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-full bg-neutral-200 font-bold tracking-tight text-neutral-900 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-neutral-800 dark:text-neutral-100",
+          "relative inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-lg bg-primary font-semibold text-white disabled:cursor-not-allowed disabled:opacity-60",
           className
         )}
       >
@@ -81,7 +81,7 @@ export function SaveToggle({
           )}
           {(status === "success" || status === "saved") && (
             <motion.span key="success" className="inline-flex items-center gap-2" initial={{ opacity: 0, scale: 0.75, filter: "blur(3px)" }} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }} exit={{ opacity: 0, y: 10 }}>
-              <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+              <CheckCircle2 className="h-5 w-5" />
               {status === "saved" ? <span className={cfg.text}>{savedText}</span> : null}
             </motion.span>
           )}

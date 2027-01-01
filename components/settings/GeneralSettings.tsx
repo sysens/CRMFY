@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Loader2, RefreshCw, Save, User as UserIcon, Building2 } from 'lucide-react'
+import { Loader2, RefreshCw, Save } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { api } from '@/lib/client/api'
@@ -305,23 +305,12 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3">
       {/* Profile Settings - Visible to everyone */}
       <Card>
-        <CardHeader>
-          <div className="flex items-center gap-2">
-            <UserIcon className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
-            <div>
-              <CardTitle>Profil sozlamalari</CardTitle>
-              <CardDescription>Shaxsiy ma'lumotlaringiz va hisob xavfsizligini boshqaring.</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
         <CardContent className="space-y-6">
           <ProfileAvatarSettings
             avatarUrl={avatarUrl}
-            userEmail={userEmail}
-            userName={userName}
             uploading={uploading}
             onUpload={(e) => void handleAvatarUpload(e)}
           />
@@ -359,17 +348,12 @@ const GeneralSettings = ({ userRole, canEditSettings }: GeneralSettingsProps) =>
       {/* Workspace Settings - Only editable by Admin */}
       <Card>
         <CardHeader>
-          <div className="flex items-center gap-2">
-            <Building2 className="h-5 w-5 text-neutral-500 dark:text-neutral-400" />
-            <div>
-              <CardTitle>Ish maydoni sozlamalari</CardTitle>
-              <CardDescription>
-                {canEditSettings 
-                  ? 'Ish maydoni nomi va umumiy sozlamalarni boshqaring.' 
-                  : 'Joriy ish maydoni ma\'lumotlarini ko\'rish.'}
-              </CardDescription>
-            </div>
-          </div>
+          <CardTitle>Ish maydoni sozlamalari</CardTitle>
+          <CardDescription>
+            {canEditSettings
+              ? 'Ish maydoni nomi va umumiy sozlamalarni boshqaring.'
+              : 'Joriy ish maydoni ma\'lumotlarini ko\'rish.'}
+          </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="space-y-2">

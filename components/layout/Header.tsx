@@ -484,7 +484,7 @@ export const Header = ({ title, userName }: HeaderProps) => {
                   </span>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52 rounded-lg p-1 shadow-sm">
+              <DropdownMenuContent align="end" className="w-52">
                 <DropdownMenuLabel className="px-3 py-2">
                   <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-neutral-500 dark:text-neutral-400">
                     Hisob

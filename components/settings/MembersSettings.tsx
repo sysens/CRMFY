@@ -589,7 +589,7 @@ const MembersSettings = () => {
               <CardDescription>Email, rol va bo&apos;limni biriktirib taklif yuboring.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_220px_220px_auto]">
+              <div className="grid gap-4 @4xl/section:grid-cols-[minmax(0,1.3fr)_220px_220px_auto]">
                 <div className="space-y-1">
                 <Label htmlFor="invite-email">Email manzili</Label>
                 <Input

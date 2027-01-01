@@ -249,7 +249,7 @@ export function WorkflowKanbanColumnShell({
                   <MoreVertical className="h-4 w-4" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48 rounded-xl border-neutral-200/70 bg-neutral-50/95 shadow-xl backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-950/95">
+              <DropdownMenuContent align="end" className="w-48">
                 {menuItems.map((item) => (
                   <DropdownMenuItem
                     key={item.label}

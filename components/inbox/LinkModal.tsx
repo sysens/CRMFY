@@ -64,13 +64,13 @@ export function LinkModal({ open, onClose, conversationId, onLinked }: LinkModal
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="sm:max-w-md rounded-2xl">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Chatni bog'lash</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 py-4">
           <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Kontakt</Label>
+            <Label className="text-sm font-medium">Kontakt</Label>
             <ContactPicker
               value={contact}
               onChange={setContact}
@@ -79,7 +79,7 @@ export function LinkModal({ open, onClose, conversationId, onLinked }: LinkModal
             />
           </div>
           <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim</Label>
+            <Label className="text-sm font-medium">Bitim</Label>
             <DealPicker
               value={deal}
               onChange={setDeal}

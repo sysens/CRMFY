@@ -79,10 +79,10 @@ export function SalesActivityWidget({
             <SelectTrigger aria-label="Diagramma davri" className="h-7 w-26 rounded-full border-border/70 bg-neutral-50/80 px-2 text-[10px] font-bold uppercase dark:bg-neutral-950/70">
               <SelectValue placeholder="90 kun" />
             </SelectTrigger>
-            <SelectContent className="rounded-xl">
-              <SelectItem value="90d" className="rounded-lg">90 kun</SelectItem>
-              <SelectItem value="30d" className="rounded-lg">30 kun</SelectItem>
-              <SelectItem value="7d" className="rounded-lg">7 kun</SelectItem>
+            <SelectContent>
+              <SelectItem value="90d">90 kun</SelectItem>
+              <SelectItem value="30d">30 kun</SelectItem>
+              <SelectItem value="7d">7 kun</SelectItem>
             </SelectContent>
           </Select>
         </CardHeader>

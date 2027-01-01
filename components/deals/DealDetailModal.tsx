@@ -227,7 +227,7 @@ export function DealDetailModal({
           event.preventDefault()
           handleDiscardEdit()
         }}
-        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[960px] gap-0 overflow-hidden rounded-lg border-0 bg-transparent p-0 shadow-2xl sm:max-w-[960px]"
+        className="h-[92vh] max-h-[92vh] w-[calc(100vw-1rem)] max-w-[960px] gap-0 overflow-hidden bg-transparent p-0 sm:max-w-[960px] dark:bg-transparent"
       >
         <DialogTitle className="sr-only">{deal.title}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -286,7 +286,7 @@ export function DealDetailModal({
                       variant="outline"
                       onClick={handleDiscardEdit}
                       disabled={saving}
-                      className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+                      className="min-w-28"
                     >
                       <XCircle className="mr-2 h-4 w-4" aria-hidden="true" />
                       Bekor qilish
@@ -295,7 +295,7 @@ export function DealDetailModal({
                       type="button"
                       onClick={() => void handleSave()}
                       disabled={saving}
-                      className="min-w-32 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                      className="min-w-32"
                     >
                       {saving ? (
                         <Save className="mr-2 h-4 w-4 animate-pulse" aria-hidden="true" />
@@ -311,7 +311,7 @@ export function DealDetailModal({
                       type="button"
                       variant="outline"
                       onClick={handleClose}
-                      className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+                      className="min-w-28"
                     >
                       Yopish
                     </Button>
@@ -319,7 +319,7 @@ export function DealDetailModal({
                       <Button
                         type="button"
                         onClick={() => setIsEditing(true)}
-                        className="min-w-32 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                        className="min-w-32"
                       >
                         <Edit3 className="mr-2 h-4 w-4" aria-hidden="true" />
                         Tahrirlash

@@ -18,7 +18,7 @@ interface DealDetailTabsProps {
 
 export function DealDetailTabs({ activeTab, onTabChange }: DealDetailTabsProps) {
   return (
-    <div className="border-b border-neutral-200/70 px-6 py-4 dark:border-neutral-800/80">
+    <div className="border-b border-border px-6">
       <StackingTabs<DealDetailTab>
         activeValue={activeTab}
         onValueChange={onTabChange}

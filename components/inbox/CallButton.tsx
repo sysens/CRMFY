@@ -87,7 +87,7 @@ export function CallButton({ conversation, canCall, className, children }: CallB
             {children}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60 rounded-xl">
+        <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuItem onSelect={handleTelegramCall}>
             <PlatformIcon provider="telegram" className="size-4" />
             Telegram orqali

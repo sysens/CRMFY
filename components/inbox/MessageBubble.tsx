@@ -424,8 +424,6 @@ const PART_NAMES: Record<PartKind, string> = {
   file: 'Fayl',
 };
 
-const MENU = 'min-w-52 rounded-2xl border-border/70 p-2 shadow-xl';
-const MENU_ITEM = 'gap-3 rounded-xl px-3 py-2 text-sm font-medium';
 
 function BubbleTail({ isOutgoing }: { isOutgoing: boolean }) {
   return (
@@ -652,27 +650,27 @@ export function MessageBubble({ message, startsGroup = true, endsGroup = true, c
         </ContextMenuTrigger>
         {hasMenu && (
           // Fokus tahrirlash maydonida qolishi kerak
-          <ContextMenuContent className={MENU} onCloseAutoFocus={(event) => event.preventDefault()}>
+          <ContextMenuContent className="min-w-52" onCloseAutoFocus={(event) => event.preventDefault()}>
             {menuTarget.link && (
-              <ContextMenuItem className={MENU_ITEM} onSelect={() => void copyText(menuTarget.link!)}>
+              <ContextMenuItem onSelect={() => void copyText(menuTarget.link!)}>
                 <Link2 />
                 Havoladan nusxa olish
               </ContextMenuItem>
             )}
             {copyable && (
-              <ContextMenuItem className={MENU_ITEM} onSelect={() => void copyText(copyable)}>
+              <ContextMenuItem onSelect={() => void copyText(copyable)}>
                 <Copy />
                 {menuTarget.selection ? 'Belgilangan matndan nusxa olish' : 'Nusxa olish'}
               </ContextMenuItem>
             )}
             {editable && (
-              <ContextMenuItem className={MENU_ITEM} onSelect={() => setIsEditing(true)}>
+              <ContextMenuItem onSelect={() => setIsEditing(true)}>
                 <Pencil />
                 Tahrirlash
               </ContextMenuItem>
             )}
             {download && (
-              <ContextMenuItem className={MENU_ITEM} asChild>
+              <ContextMenuItem asChild>
                 <a href={siteFileUrl(download.url!)} download={getFileName(download.item.mediaUrl) ?? PART_NAMES[download.kind]}>
                   <Download />
                   Yuklab olish
@@ -680,7 +678,7 @@ export function MessageBubble({ message, startsGroup = true, endsGroup = true, c
               </ContextMenuItem>
             )}
             {canResend && (
-              <ContextMenuItem className={MENU_ITEM} onSelect={() => onResend(failedIds)}>
+              <ContextMenuItem onSelect={() => onResend(failedIds)}>
                 <RotateCw />
                 Qayta yuborish
               </ContextMenuItem>

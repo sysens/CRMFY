@@ -4,7 +4,6 @@ import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { CURRENCY_SELECT_OPTIONS } from '@/lib/currency'
-import { cn } from '@/lib/utils'
 import { LABEL_CURRENCY } from '../constants'
 import type { Deal, DealEditForm, Stage } from '../types'
 import { formatCurrency, formatDate } from '../utils/formatters'
@@ -42,7 +41,6 @@ export function DealProfileFormSection({
             value={editForm.title}
             onChange={(event) => onEditFormChange({ title: event.target.value })}
             disabled={saving}
-            className={fieldClassName}
             maxLength={255}
             aria-label="Bitim nomi"
           />
@@ -70,7 +68,7 @@ export function DealProfileFormSection({
             onValueChange={(value) => onEditFormChange({ stageId: value })}
             disabled={saving}
           >
-            <SelectTrigger className={selectClassName} aria-label="Bosqich">
+            <SelectTrigger aria-label="Bosqich">
               <SelectValue placeholder="Bosqichni tanlang" />
             </SelectTrigger>
             <SelectContent>
@@ -94,7 +92,7 @@ export function DealProfileFormSection({
               onChange={(event) => onEditFormChange({ value: event.target.value })}
               disabled={saving}
               inputMode="decimal"
-              className={cn(fieldClassName, 'rounded-r-none border-r-0')}
+              className="rounded-r-none border-r-0"
               aria-label="Bitim qiymati"
             />
             <Select
@@ -102,7 +100,7 @@ export function DealProfileFormSection({
               onValueChange={(value) => onEditFormChange({ currency: value })}
               disabled={saving}
             >
-              <SelectTrigger className={cn(selectClassName, 'w-28 shrink-0 rounded-l-none')} aria-label={LABEL_CURRENCY}>
+              <SelectTrigger className="w-28 shrink-0 rounded-l-none" aria-label={LABEL_CURRENCY}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -125,7 +123,7 @@ export function DealProfileFormSection({
 function DealFormField({ children, label }: { children: ReactNode; label: string }) {
   return (
     <label className="space-y-2">
-      <span className="block text-[11px] font-bold uppercase tracking-[0.14em] text-neutral-400">
+      <span className="block text-sm font-medium">
         {label}
       </span>
       {children}
@@ -141,8 +139,8 @@ function ReadOnlyInput({
   value: string
 }) {
   return (
-    <div className="flex h-12 items-center rounded-md border border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100">
-      <span className={value ? 'truncate' : 'truncate text-neutral-600'}>{value || placeholder || ''}</span>
+    <div className="flex h-10 items-center rounded-lg border border-border px-3 text-sm">
+      <span className={value ? 'truncate' : 'truncate text-neutral-500 dark:text-neutral-400'}>{value || placeholder || ''}</span>
     </div>
   )
 }
@@ -168,9 +166,3 @@ function getContactNameParts(deal: Deal): ContactNameParts {
     lastName: restParts.join(' '),
   }
 }
-
-const fieldClassName =
-  'h-12 rounded-md border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100 shadow-none placeholder:text-neutral-600'
-
-const selectClassName =
-  'data-[size=default]:h-12 w-full rounded-md border-neutral-800 bg-neutral-950 px-4 text-base font-semibold text-neutral-100 shadow-none'

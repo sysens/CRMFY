@@ -879,8 +879,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
 
   if (isLoading) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/60 backdrop-blur-sm">
-        <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/85 p-8 shadow-xl backdrop-blur-xl dark:border-neutral-800/70 dark:bg-neutral-950/85">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 dark:bg-black/60">
+        <div className="rounded-xl bg-popover p-8 shadow-2xl">
           <Loader2 className="w-8 h-8 animate-spin text-neutral-900 dark:text-neutral-100" />
         </div>
       </div>
@@ -907,7 +907,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="left-4 top-4 flex h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 bg-transparent p-0 shadow-none backdrop-blur-none sm:max-w-none dark:border-0 dark:bg-transparent dark:shadow-none"
+        className="left-4 top-4 flex h-[calc(100vh-2rem)] max-h-[calc(100vh-2rem)] w-[calc(100vw-2rem)] max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none bg-transparent p-0 shadow-none sm:max-w-none dark:bg-transparent"
       >
         <DialogTitle className="sr-only">{leadTitle}</DialogTitle>
         <DialogDescription className="sr-only">
@@ -985,7 +985,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                   variant="outline"
                   onClick={() => void attemptClose()}
                   disabled={isSaving || isConverting}
-                  className="min-w-28 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+                  className="min-w-28"
                 >
                   Bekor qilish
                 </Button>
@@ -994,7 +994,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     type="button"
                     onClick={() => void handleSaveLead()}
                     disabled={isSaving || isConverting}
-                    className="min-w-28 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                    className="min-w-28"
                   >
                     {isSaving ? (
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
@@ -1009,7 +1009,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     type="button"
                     onClick={handleConvert}
                     disabled={isSaving || isConverting || !selectedPipelineId || !selectedStageId || persistedStatus === 'CONVERTED'}
-                    className="min-w-40 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                    className="min-w-40"
                   >
                     {isConverting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 size={16} className="mr-2" />}
                     Bitimga o'tkazish
@@ -1019,73 +1019,70 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
             </div>
           }
         >
-          <>
+          <div className="space-y-4">
           <div className="grid grid-cols-1 gap-4">
-            <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
-              <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">Asosiy maʼlumotlar</h3>
+            <div className="space-y-4 rounded-lg border border-border p-4">
+              <h3 className="border-b border-border pb-2 text-base font-medium">Asosiy maʼlumotlar</h3>
               <div className="space-y-3">
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label htmlFor="lead-first-name" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Ism</label>
+                  <div className="space-y-1.5">
+                    <label htmlFor="lead-first-name" className="text-sm font-medium">Ism</label>
                     <Input
                       id="lead-first-name"
                       readOnly={!canEditLead}
                       value={lead?.firstName || ''}
                       onChange={(e) => lead && setLead({...lead, firstName: e.target.value})}
                       placeholder={lead?.contact?.name ? `Mijozda: ${lead.contact.name}` : undefined}
-                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label htmlFor="lead-last-name" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Familiya</label>
+                  <div className="space-y-1.5">
+                    <label htmlFor="lead-last-name" className="text-sm font-medium">Familiya</label>
                     <Input
                       id="lead-last-name"
                       readOnly={!canEditLead}
                       value={lead?.lastName || ''} 
                       onChange={(e) => lead && setLead({...lead, lastName: e.target.value})}
-                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label htmlFor="lead-phone" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Telefon</label>
+                  <div className="space-y-1.5">
+                    <label htmlFor="lead-phone" className="text-sm font-medium">Telefon</label>
                     <Input
                       id="lead-phone"
                       readOnly={!canEditLead}
                       value={lead?.phone || ''}
                       onChange={(e) => lead && setLead({...lead, phone: e.target.value})}
                       placeholder={lead?.contact?.phone ? `Mijozda: ${lead.contact.phone}` : undefined}
-                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <label htmlFor="lead-username" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">{usernameLabel}</label>
+                  <div className="space-y-1.5">
+                    <label htmlFor="lead-username" className="text-sm font-medium">{usernameLabel}</label>
                     <Input
                       id="lead-username"
                       value={usernameValue}
                       disabled
                       readOnly
                       placeholder="Username mavjud emas"
-                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-400 disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500"
+                      className="disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500"
                     />
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
-              <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">Holat va Manba</h3>
+            <div className="space-y-4 rounded-lg border border-border p-4">
+              <h3 className="border-b border-border pb-2 text-base font-medium">Holat va Manba</h3>
               <div className="space-y-3">
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="min-w-0 space-y-1">
-                    <label htmlFor="lead-status" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Holati</label>
+                    <label htmlFor="lead-status" className="text-sm font-medium">Holati</label>
                     <Select
                       value={currentStageId}
                       onValueChange={(val) => lead && setLead({ ...lead, status: val })}
                       disabled={!canEditLead}
                     >
-                      <SelectTrigger id="lead-status" className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
+                      <SelectTrigger id="lead-status">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -1101,7 +1098,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     </Select>
                   </div>
                   <div className="min-w-0 space-y-1">
-                    <label htmlFor="lead-service-type" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Xizmat yo'nalishi</label>
+                    <label htmlFor="lead-service-type" className="text-sm font-medium">Xizmat yo'nalishi</label>
                     <Select
                       value={serviceTypeId || undefined}
                       disabled={!canEditLead}
@@ -1114,7 +1111,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         setProgramId('')
                       }}
                     >
-                      <SelectTrigger id="lead-service-type" className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
+                      <SelectTrigger id="lead-service-type">
                         <SelectValue placeholder="Yo'nalishni tanlang" />
                       </SelectTrigger>
                       <SelectContent>
@@ -1127,20 +1124,20 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                     </Select>
                   </div>
                   <div className="min-w-0 space-y-1">
-                    <label htmlFor="lead-source" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Manba</label>
+                    <label htmlFor="lead-source" className="text-sm font-medium">Manba</label>
                     <Input
                       id="lead-source"
                       value={lead?.leadSource?.name || 'Nomaʼlum'}
                       disabled
                       readOnly
-                      className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-400 disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500"
+                      className="disabled:cursor-not-allowed disabled:opacity-100 disabled:text-neutral-500"
                     />
                   </div>
                 </div>
 
                 {canEditLead && permissions.leads?.edit_all ? (
-                  <div className="space-y-1">
-                    <label htmlFor="lead-owner" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas&apos;ul xodim</label>
+                  <div className="space-y-1.5">
+                    <label htmlFor="lead-owner" className="text-sm font-medium">Mas&apos;ul xodim</label>
                     {/* Mas'ulni olib tashlab bo'lmaydi: tozalansa avvalgi mas'ul qaytadi */}
                     <MemberPicker
                       id="lead-owner"
@@ -1153,9 +1150,9 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                 ) : null}
 
                 {isUniversityServiceType ? (
-                  <div className="grid grid-cols-1 gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                      <label htmlFor="lead-university" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Universitet</label>
+                  <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 p-3 sm:grid-cols-2">
+                    <div className="space-y-1.5">
+                      <label htmlFor="lead-university" className="text-sm font-medium">Universitet</label>
                       <Select
                         value={universityId || undefined}
                         disabled={!canEditLead}
@@ -1166,7 +1163,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                           setProgramId('')
                         }}
                       >
-                        <SelectTrigger id="lead-university" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
+                        <SelectTrigger id="lead-university">
                           <SelectValue placeholder="Universitetni tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1178,8 +1175,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1">
-                      <label htmlFor="lead-faculty" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Fakultet</label>
+                    <div className="space-y-1.5">
+                      <label htmlFor="lead-faculty" className="text-sm font-medium">Fakultet</label>
                       <Select
                         value={facultyId || undefined}
                         onValueChange={(value) => {
@@ -1188,7 +1185,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         }}
                         disabled={!canEditLead || !universityId}
                       >
-                        <SelectTrigger id="lead-faculty" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
+                        <SelectTrigger id="lead-faculty">
                           <SelectValue placeholder="Fakultet" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1200,8 +1197,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1">
-                      <label htmlFor="lead-degree" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Daraja</label>
+                    <div className="space-y-1.5">
+                      <label htmlFor="lead-degree" className="text-sm font-medium">Daraja</label>
                       <Select
                         value={programDegree || undefined}
                         onValueChange={(value) => {
@@ -1210,7 +1207,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         }}
                         disabled={!canEditLead || !universityId}
                       >
-                        <SelectTrigger id="lead-degree" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
+                        <SelectTrigger id="lead-degree">
                           <SelectValue placeholder="Daraja" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1222,8 +1219,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1">
-                      <label htmlFor="lead-program" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Dastur</label>
+                    <div className="space-y-1.5">
+                      <label htmlFor="lead-program" className="text-sm font-medium">Dastur</label>
                       <Select
                         value={programId || undefined}
                         onValueChange={(value) => {
@@ -1231,7 +1228,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                         }}
                         disabled={!canEditLead || !universityId || programsByDegree.length === 0}
                       >
-                        <SelectTrigger id="lead-program" className="h-9 rounded-md border-neutral-700 bg-neutral-900 text-sm text-neutral-100">
+                        <SelectTrigger id="lead-program">
                           <SelectValue placeholder="Dastur" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1250,14 +1247,14 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
           </div>
 
           {customFieldDefinitions.length > 0 && (
-            <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
-              <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">
+            <div className="space-y-4 rounded-lg border border-border p-4">
+              <h3 className="border-b border-border pb-2 text-base font-medium">
                 Qo'shimcha maydonlar
               </h3>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {customFieldDefinitions.map((field) => (
                   <div key={field.id} className="space-y-1">
-                    <label htmlFor={`lead-field-${field.id}`} className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">
+                    <label htmlFor={`lead-field-${field.id}`} className="text-sm font-medium">
                       {field.label}
                       {field.required ? <span className="ml-1 text-destructive">*</span> : null}
                     </label>
@@ -1289,15 +1286,15 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
             const extraEntries = webformEntries.filter((entry) => !shownCustomFieldKeys.has(entry.key))
             if (extraEntries.length === 0) return null
             return (
-              <div className="space-y-3 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
-                <h3 className="border-b border-neutral-800 pb-2 text-xs font-bold uppercase tracking-wide text-neutral-200">
+              <div className="space-y-3 rounded-lg border border-border p-4">
+                <h3 className="border-b border-border pb-2 text-base font-medium">
                   Forma ma'lumotlari
                 </h3>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {extraEntries.map((entry) => (
                     <div key={entry.key} className="space-y-0.5">
-                      <p className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">{entry.label}</p>
-                      <p className="whitespace-pre-wrap break-words rounded-md border border-neutral-800 bg-neutral-950 px-3 py-1.5 text-sm text-neutral-200">
+                      <p className="text-sm font-medium">{entry.label}</p>
+                      <p className="whitespace-pre-wrap break-words rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 px-3 py-1.5 text-sm text-neutral-950 dark:text-neutral-50">
                         {entry.value}
                       </p>
                     </div>
@@ -1308,24 +1305,24 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
           })()}
 
           {canConvertLead ? (
-          <div className="space-y-4 rounded-md border border-neutral-800 bg-neutral-900 p-4 shadow-sm">
+          <div className="space-y-4 rounded-lg border border-border p-4">
             <div className="flex items-center gap-2">
-              <Zap size={18} className="text-neutral-500" />
-              <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Bitimga o'tkazish</h3>
+              <Zap size={18} className="text-neutral-500 dark:text-neutral-400" />
+              <h3 className="text-base font-medium">Bitimga o'tkazish</h3>
             </div>
             <p className="text-sm text-neutral-500 dark:text-neutral-400">
               Zarur bo'lsa lidni bitimga o'tkazing. Tizim kontakt yaratadi va tanlangan voronka bosqichiga bitim qo'shadi.
             </p>
             
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="space-y-1">
-                <label htmlFor="lead-deal-pipeline" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Voronka</label>
+              <div className="space-y-1.5">
+                <label htmlFor="lead-deal-pipeline" className="text-sm font-medium">Voronka</label>
                 <Select value={selectedPipelineId} onValueChange={(val) => {
                   setSelectedPipelineId(val)
                   const pipe = pipelines.find(p => p.id === val)
                   if (pipe?.stages && pipe.stages.length > 0) setSelectedStageId(pipe.stages[0].id)
                 }}>
-                <SelectTrigger id="lead-deal-pipeline" className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
+                <SelectTrigger id="lead-deal-pipeline">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1333,8 +1330,8 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-1">
-                <label htmlFor="lead-deal-owner" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Mas'ul sotuvchi</label>
+              <div className="space-y-1.5">
+                <label htmlFor="lead-deal-owner" className="text-sm font-medium">Mas'ul sotuvchi</label>
                 <MemberPicker
                   id="lead-deal-owner"
                   value={selectedDealOwnerId ? { id: selectedDealOwnerId, name: null } : null}
@@ -1343,10 +1340,10 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
                   purpose="deal_owner"
                 />
               </div>
-              <div className="space-y-1">
-                <label htmlFor="lead-deal-stage" className="text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase">Bosqich</label>
+              <div className="space-y-1.5">
+                <label htmlFor="lead-deal-stage" className="text-sm font-medium">Bosqich</label>
                 <Select value={selectedStageId} onValueChange={setSelectedStageId}>
-                  <SelectTrigger id="lead-deal-stage" className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100">
+                  <SelectTrigger id="lead-deal-stage">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -1360,7 +1357,7 @@ export const LeadDetailModal = ({ leadId, onClose, onUpdated, pipelineId, leadPi
           </div>
           ) : null}
 
-          </>
+          </div>
         </RecordProfileModalShell>
       </DialogContent>
     </Dialog>

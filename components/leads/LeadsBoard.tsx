@@ -175,7 +175,6 @@ const DroppableColumnBody = ({ column, children }: { column: LeadColumn; childre
   return (
     <div
       ref={setNodeRef}
-      className=""
     >
       {children}
     </div>
@@ -1062,7 +1061,7 @@ const LeadsBoardInner = () => {
               <SelectTrigger className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70 ml-3.5">
                 <SelectValue placeholder="Voronka tanlang" />
               </SelectTrigger>
-              <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+              <SelectContent>
                 {pipelines.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
                     {p.name}
@@ -1076,7 +1075,7 @@ const LeadsBoardInner = () => {
             <SelectTrigger className="h-8 min-w-36 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
               <SelectValue placeholder="Manba" />
             </SelectTrigger>
-            <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+            <SelectContent>
               <SelectItem value="all">Barcha manbalar</SelectItem>
               {leadSourceOptions.map((source) => (
                 <SelectItem key={source.id} value={source.id}>

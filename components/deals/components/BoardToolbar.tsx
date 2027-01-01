@@ -128,7 +128,7 @@ export function BoardToolbar({
             <SelectTrigger aria-label={LABEL_PIPELINE} className="h-8 min-w-44 rounded-xl border-neutral-200/70 bg-neutral-50/78 text-sm shadow-none dark:border-neutral-800 dark:bg-neutral-950/70">
               <SelectValue placeholder={LABEL_SELECT_PIPELINE} />
             </SelectTrigger>
-            <SelectContent className="rounded-2xl border-neutral-200/70 bg-neutral-50/95 backdrop-blur-xl dark:border-neutral-800 dark:bg-neutral-950/95">
+            <SelectContent>
               {pipelines.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name}

@@ -43,7 +43,7 @@ function DialogOverlay({
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
       className={cn(
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-neutral-950/62 backdrop-blur-xl",
+        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/40 dark:bg-black/60",
         className
       )}
       {...props}
@@ -70,8 +70,7 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           // grid-cols-1: uzun nom ustunni kengaytirib, tugmalarni ekrandan chiqarib yubormasin.
-          // Yorug' mavzuda fon shaffof bo'lsa, qora parda ustida kulrang tortib, maydon chegaralari ko'rinmay qoladi
-          "border-neutral-200/70 bg-neutral-50 text-neutral-950 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:blur-sm data-[state=open]:blur-none fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] grid-cols-1 max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl border p-6 shadow-2xl shadow-neutral-950/12 backdrop-blur-2xl duration-300 outline-none dark:border-neutral-800/80 dark:bg-neutral-950/88 dark:text-neutral-50 dark:shadow-black/40",
+          "telegram-theme bg-neutral-50 text-neutral-950 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] grid-cols-1 max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 rounded-xl p-6 shadow-2xl duration-200 outline-none dark:bg-neutral-900 dark:text-neutral-50",
           className
         )}
         {...props}
@@ -82,7 +81,7 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            className="absolute top-4 right-4 rounded-full border border-neutral-200/70 bg-neutral-50/70 p-1.5 text-neutral-500 opacity-80 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-primary focus:outline-hidden disabled:pointer-events-none dark:border-neutral-800 dark:bg-neutral-900/80 dark:text-neutral-400 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+            className="absolute top-4 right-4 rounded-full p-1.5 text-neutral-500 transition-colors hover:bg-foreground/8 focus-visible:ring-2 focus-visible:ring-primary focus:outline-hidden disabled:pointer-events-none dark:text-neutral-400 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-5"
           >
             <XIcon />
             <span className="sr-only">Yopish</span>
@@ -97,7 +96,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-2 text-center sm:text-left", className)}
+      className={cn("flex flex-col gap-2 text-left", className)}
       {...props}
     />
   )
@@ -123,7 +122,7 @@ function DialogTitle({
   return (
     <DialogPrimitive.Title
       data-slot="dialog-title"
-      className={cn("text-lg leading-none font-semibold", className)}
+      className={cn("text-xl leading-tight font-semibold", className)}
       {...props}
     />
   )

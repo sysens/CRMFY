@@ -302,7 +302,7 @@ export function MessageInput({
                 <Paperclip />
               </Button>
             </PopoverTrigger>
-            <PopoverContent align="start" side="top" sideOffset={12} className="w-56 rounded-xl p-1">
+            <PopoverContent align="start" side="top" sideOffset={12} className="w-56 p-1.5">
               <button type="button" className={ATTACH_ACTION} onClick={handleOpenFilePicker}>
                 <ImageIcon size={18} /> Rasm yoki PDF
               </button>

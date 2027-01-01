@@ -611,9 +611,9 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
           if (!open) closeDialog()
         }}
       >
-        <DialogContent className="!flex max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-xl border-border/80 p-0">
+        <DialogContent className="!flex max-h-[88vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="shrink-0 border-b border-border/70 px-6 py-5">
-            <DialogTitle className="text-xl">
+            <DialogTitle>
               {editingRole ? (editingRoleLocked ? "Rolni ko'rish" : 'Rolni tahrirlash') : 'Yangi rol'}
             </DialogTitle>
             <DialogDescription className="max-w-2xl text-sm leading-6">
@@ -627,7 +627,7 @@ export default function RolesSettings({ canEdit = true }: { canEdit?: boolean })
 
           <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
-              <TabsList className="grid w-full max-w-md grid-cols-2 rounded-2xl">
+              <TabsList className="w-full max-w-md">
                 <TabsTrigger value="details">Asosiy</TabsTrigger>
                 <TabsTrigger value="permissions">Ruxsatlar</TabsTrigger>
               </TabsList>

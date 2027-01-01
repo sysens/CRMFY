@@ -348,7 +348,7 @@ function EditUniversityDialogContent({
         <DialogHeader className="border-b px-4 py-4 sm:px-5">
           <div className="flex flex-col gap-4 pr-10 lg:flex-row lg:items-start lg:justify-between">
             <div className="space-y-2">
-              <DialogTitle className="text-xl">Universitetni tahrirlash</DialogTitle>
+              <DialogTitle>Universitetni tahrirlash</DialogTitle>
               <DialogDescription>
                 Universitet kartasi, fakultetlar, dasturlar va universitetga tegishli
                 qo&apos;shimcha maydonlarni shu oynada boshqaring.

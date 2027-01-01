@@ -238,7 +238,7 @@ function ProgramGroupDialogContent({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[88vh] max-w-4xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-xl">
+      <DialogContent className="flex max-h-[88vh] max-w-4xl flex-col overflow-hidden p-0">
         <DialogHeader className="border-b border-border/70 px-6 py-5">
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>

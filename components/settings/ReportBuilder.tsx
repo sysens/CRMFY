@@ -860,7 +860,7 @@ export default function ReportBuilder() {
         </CardContent>
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
-          <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-xl">
+          <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
             <DialogHeader className="border-b border-border/70 px-6 py-5">
               <DialogTitle>{editingReport ? 'Hisobotni tahrirlash' : 'Yangi hisobot'}</DialogTitle>
               <DialogDescription>
@@ -870,7 +870,7 @@ export default function ReportBuilder() {
             </DialogHeader>
 
             <Tabs defaultValue="general" className="flex flex-1 flex-col overflow-hidden px-6 py-5">
-              <TabsList className="grid w-full grid-cols-3 rounded-2xl bg-neutral-200/60 dark:bg-neutral-800/60 p-1">
+              <TabsList className="w-full">
                 <TabsTrigger value="general">Asosiy</TabsTrigger>
                 <TabsTrigger value="columns">Ustunlar</TabsTrigger>
                 <TabsTrigger value="filters">Filterlar</TabsTrigger>
@@ -1155,7 +1155,7 @@ export default function ReportBuilder() {
       </Card>
 
       <Dialog open={showResults} onOpenChange={setShowResults}>
-        <DialogContent className="flex max-h-[84vh] max-w-5xl flex-col overflow-hidden rounded-[2rem] border-border/80 p-0 shadow-xl">
+        <DialogContent className="flex max-h-[84vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
           <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>Hisobot natijalari</DialogTitle>
             <DialogDescription>
