@@ -407,14 +407,14 @@ export function CreateLeadModal({
 
   return (
     <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden rounded-xl border-border/80 p-0 sm:max-w-2xl">
+      <DialogContent className="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
           <DialogTitle>Chatdan yaratish</DialogTitle>
         </DialogHeader>
         <div className="space-y-4 overflow-y-auto bg-[radial-gradient(circle_at_top,hsl(var(--primary)/0.04),transparent_28%)] px-6 py-5">
           {/* Entity Type Selection */}
           <div className="space-y-2">
-            <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Yaratish turi *</Label>
+            <Label className="text-sm font-medium">Yaratish turi *</Label>
             <RadioGroup
               className="flex gap-3 rounded-2xl border border-border/60 bg-neutral-200/20 dark:bg-neutral-800/20 p-3"
               value={entityType}
@@ -443,7 +443,7 @@ export function CreateLeadModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="create-lead-first-name" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Ism</Label>
+              <Label htmlFor="create-lead-first-name" className="text-sm font-medium">Ism</Label>
               <Input
                 id="create-lead-first-name"
                 value={firstName}
@@ -453,7 +453,7 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="create-lead-last-name" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Familiya</Label>
+              <Label htmlFor="create-lead-last-name" className="text-sm font-medium">Familiya</Label>
               <Input
                 id="create-lead-last-name"
                 value={lastName}
@@ -466,7 +466,7 @@ export function CreateLeadModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="create-lead-username" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Username</Label>
+              <Label htmlFor="create-lead-username" className="text-sm font-medium">Username</Label>
               <Input
                 id="create-lead-username"
                 value={username}
@@ -476,7 +476,7 @@ export function CreateLeadModal({
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="create-lead-age" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Mijozning yoshi</Label>
+              <Label htmlFor="create-lead-age" className="text-sm font-medium">Mijozning yoshi</Label>
               <Input
                 id="create-lead-age"
                 type="number"
@@ -493,7 +493,7 @@ export function CreateLeadModal({
           {entityType === 'lead' && (
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="create-lead-lead-title" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid nomi *</Label>
+                <Label htmlFor="create-lead-lead-title" className="text-sm font-medium">Lid nomi *</Label>
                 <Input
                   id="create-lead-lead-title"
                   value={dealTitle}
@@ -503,12 +503,12 @@ export function CreateLeadModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="create-lead-lead-status" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Lid bosqichi</Label>
+                <Label htmlFor="create-lead-lead-status" className="text-sm font-medium">Lid bosqichi</Label>
                 <Select value={leadStatus} onValueChange={(v) => setLeadStatus(v as LeadStatus)}>
                   <SelectTrigger id="create-lead-lead-status" className="rounded-xl">
                     <SelectValue placeholder="Bosqichni tanlang" />
                   </SelectTrigger>
-                  <SelectContent className="rounded-xl">
+                  <SelectContent>
                     {LEAD_STATUS_OPTIONS.map((opt) => (
                       <SelectItem key={opt.value} value={opt.value}>
                         {opt.label}
@@ -523,7 +523,7 @@ export function CreateLeadModal({
           {entityType === 'deal' && (
             <>
               <div className="space-y-1.5">
-                <Label htmlFor="create-lead-deal-value" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim qiymati ({workspaceSettings?.defaultCurrency ?? DEFAULT_CURRENCY_CODE})</Label>
+                <Label htmlFor="create-lead-deal-value" className="text-sm font-medium">Bitim qiymati ({workspaceSettings?.defaultCurrency ?? DEFAULT_CURRENCY_CODE})</Label>
                 <Input
                   id="create-lead-deal-value"
                   type="text"
@@ -535,7 +535,7 @@ export function CreateLeadModal({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="create-lead-deal-title" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bitim nomi *</Label>
+                <Label htmlFor="create-lead-deal-title" className="text-sm font-medium">Bitim nomi *</Label>
                 <Input
                   id="create-lead-deal-title"
                   value={dealTitle}
@@ -546,7 +546,7 @@ export function CreateLeadModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="create-lead-pipeline" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Voronka *</Label>
+                  <Label htmlFor="create-lead-pipeline" className="text-sm font-medium">Voronka *</Label>
                   <Select
                     value={pipelineId}
                     onValueChange={(value) => {
@@ -557,7 +557,7 @@ export function CreateLeadModal({
                     <SelectTrigger id="create-lead-pipeline" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
-                    <SelectContent className="rounded-xl">
+                    <SelectContent>
                       {pipelines.map(p => (
                         <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                       ))}
@@ -565,12 +565,12 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5">
-                  <Label htmlFor="create-lead-stage" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich *</Label>
+                  <Label htmlFor="create-lead-stage" className="text-sm font-medium">Bosqich *</Label>
                   <Select value={stageId} onValueChange={setStageId} disabled={!pipelineId}>
                     <SelectTrigger id="create-lead-stage" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
-                    <SelectContent className="rounded-xl">
+                    <SelectContent>
                       {stages.map(s => (
                         <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
                       ))}
@@ -582,12 +582,12 @@ export function CreateLeadModal({
           )}
 
           <div className="space-y-1.5">
-            <Label htmlFor="create-lead-service-type" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Xizmat yo'nalishi</Label>
+            <Label htmlFor="create-lead-service-type" className="text-sm font-medium">Xizmat yo'nalishi</Label>
             <Select value={serviceTypeId || undefined} onValueChange={setServiceTypeId}>
               <SelectTrigger id="create-lead-service-type" className="rounded-xl">
                 <SelectValue placeholder="Tanlang" />
               </SelectTrigger>
-              <SelectContent className="rounded-xl">
+              <SelectContent>
                 {serviceTypes.map((serviceType) => (
                   <SelectItem key={serviceType.id} value={serviceType.id}>
                     {serviceType.name}
@@ -599,15 +599,15 @@ export function CreateLeadModal({
 
           {isUniversityServiceType ? (
             <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
-              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet va dastur</Label>
+              <Label className="text-sm font-medium">Universitet va dastur</Label>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label htmlFor="create-lead-university" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet nomi</Label>
+                  <Label htmlFor="create-lead-university" className="text-sm font-medium">Universitet nomi</Label>
                   <Select value={universityId} onValueChange={(value) => setUniversityId(fromSelectValue(value))}>
                     <SelectTrigger id="create-lead-university" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
-                    <SelectContent className="rounded-xl">
+                    <SelectContent>
                       {universityId ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {universities.map((u) => (
                         <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
@@ -616,7 +616,7 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label htmlFor="create-lead-faculty" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Fakultet</Label>
+                  <Label htmlFor="create-lead-faculty" className="text-sm font-medium">Fakultet</Label>
                   <Select
                     value={facultyId}
                     onValueChange={(value) => {
@@ -628,7 +628,7 @@ export function CreateLeadModal({
                     <SelectTrigger id="create-lead-faculty" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
-                    <SelectContent className="rounded-xl">
+                    <SelectContent>
                       {facultyId ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {faculties.map((f) => (
                         <SelectItem key={f.id} value={f.id}>{f.name}</SelectItem>
@@ -639,7 +639,7 @@ export function CreateLeadModal({
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label htmlFor="create-lead-degree" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur darajasi</Label>
+                  <Label htmlFor="create-lead-degree" className="text-sm font-medium">Dastur darajasi</Label>
                   <Select
                     value={programDegree}
                     onValueChange={(value) => {
@@ -651,7 +651,7 @@ export function CreateLeadModal({
                     <SelectTrigger id="create-lead-degree" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
-                    <SelectContent className="rounded-xl">
+                    <SelectContent>
                       {programDegree ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {programDegreeOptions.map((opt) => (
                         <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
@@ -660,7 +660,7 @@ export function CreateLeadModal({
                   </Select>
                 </div>
                 <div className="space-y-1.5 col-span-2 sm:col-span-1">
-                  <Label htmlFor="create-lead-program" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur nomi</Label>
+                  <Label htmlFor="create-lead-program" className="text-sm font-medium">Dastur nomi</Label>
                   <Select
                     value={programId}
                     onValueChange={(value) => setProgramId(fromSelectValue(value))}
@@ -669,7 +669,7 @@ export function CreateLeadModal({
                     <SelectTrigger id="create-lead-program" className="rounded-xl">
                       <SelectValue placeholder="Tanlang" />
                     </SelectTrigger>
-                    <SelectContent className="rounded-xl">
+                    <SelectContent>
                       {programId ? <SelectItem value={EMPTY_SELECT_VALUE}>Tanlanmagan</SelectItem> : null}
                       {programsByDegree.map((p) => (
                         <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
@@ -683,7 +683,7 @@ export function CreateLeadModal({
 
           {customFields.length > 0 && (
             <div className="space-y-3 rounded-2xl border border-border/60 bg-neutral-50/80 dark:bg-neutral-900/60 p-4 shadow-sm">
-              <Label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Qo&apos;shimcha maydonlar</Label>
+              <Label className="text-sm font-medium">Qo&apos;shimcha maydonlar</Label>
               <div className="grid grid-cols-2 gap-3">
                 {customFields.map((field) => (
                   <div key={field.id} className="space-y-1">

@@ -93,21 +93,21 @@ export function LeadDetailSidePanels({
 
   return (
     <div className="grid h-full min-h-0 grid-cols-1 gap-4 xl:grid-cols-2">
-      <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-100 shadow-2xl">
-        <div className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-4 py-3">
-          <MessageSquare className="h-4 w-4 text-neutral-500" aria-hidden="true" />
-          <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Eslatmalar</h3>
+      <section className="flex min-h-0 flex-col overflow-hidden rounded-xl bg-neutral-50 text-neutral-950 dark:bg-neutral-900 dark:text-neutral-50">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+          <MessageSquare className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
+          <h3 className="text-base font-medium">Eslatmalar</h3>
         </div>
 
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
           {notes.length > 0 ? (
             notes.map((note) => (
-              <div key={note.id} className="relative rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm">
+              <div key={note.id} className="relative rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 p-3 text-sm">
                 {note.status === 'pending' ? (
-                  <Loader2 className="absolute right-2 top-2 h-3.5 w-3.5 animate-spin text-neutral-500" aria-hidden="true" />
+                  <Loader2 className="absolute right-2 top-2 h-3.5 w-3.5 animate-spin text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
                 ) : null}
-                <p className="whitespace-pre-wrap break-words text-neutral-100">{formatMentions(note.body)}</p>
-                <div className="mt-2 flex items-center justify-between gap-3 text-[10px] italic text-neutral-500">
+                <p className="whitespace-pre-wrap break-words text-neutral-950 dark:text-neutral-50">{formatMentions(note.body)}</p>
+                <div className="mt-2 flex items-center justify-between gap-3 text-[10px] italic text-neutral-500 dark:text-neutral-400">
                   <span className="truncate">{note.author?.name || 'Tizim'}</span>
                   <span className="shrink-0">
                     {note.status === 'failed' ? 'Yuborilmadi' : formatUzDate(note.createdAt, { time: true, year: true })}
@@ -116,14 +116,14 @@ export function LeadDetailSidePanels({
               </div>
             ))
           ) : (
-            <div className="rounded-md border border-dashed border-neutral-800 bg-neutral-950/50 px-4 py-6 text-sm text-neutral-500">
+            <div className="rounded-md border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
               Hozircha eslatma yo'q.
             </div>
           )}
         </div>
 
         {canAddNote ? (
-          <div className="shrink-0 space-y-3 border-t border-neutral-800 px-4 py-3">
+          <div className="shrink-0 space-y-3 border-t border-border px-4 py-3">
             <MemberPicker
               value={mentionMember}
               onChange={onMentionMemberChange}
@@ -133,14 +133,14 @@ export function LeadDetailSidePanels({
             <div className="flex gap-2">
               <Textarea
                 placeholder="Yangi eslatma yozing..."
-                className="min-h-[84px] resize-none rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
+                className="min-h-[84px] resize-none"
                 value={newNote}
                 onChange={(event) => onNewNoteChange(event.target.value)}
               />
               <Button
                 type="button"
                 aria-label="Eslatma qo'shish"
-                className="h-auto shrink-0 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                className="shrink-0 self-end"
                 disabled={!newNote.trim()}
                 onClick={() => void onAddNote()}
               >
@@ -151,31 +151,31 @@ export function LeadDetailSidePanels({
         ) : null}
       </section>
 
-      <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-neutral-800 bg-neutral-900 text-neutral-100 shadow-2xl">
-        <div className="flex shrink-0 items-center gap-2 border-b border-neutral-800 px-4 py-3">
-          <ListTodo className="h-4 w-4 text-neutral-500" aria-hidden="true" />
-          <h3 className="text-xs font-bold uppercase tracking-wide text-neutral-200">Vazifalar</h3>
+      <section className="flex min-h-0 flex-col overflow-hidden rounded-xl bg-neutral-50 text-neutral-950 dark:bg-neutral-900 dark:text-neutral-50">
+        <div className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+          <ListTodo className="h-4 w-4 text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
+          <h3 className="text-base font-medium">Vazifalar</h3>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
           {tasks.length > 0 ? (
             tasks.map((task) => (
-              <div key={task.id} className="relative rounded-md border border-neutral-800 bg-neutral-950 p-3 text-sm">
+              <div key={task.id} className="relative rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 p-3 text-sm">
                 {task.status === 'pending' ? (
-                  <Loader2 className="absolute right-2 top-2 h-3.5 w-3.5 animate-spin text-neutral-500" aria-hidden="true" />
+                  <Loader2 className="absolute right-2 top-2 h-3.5 w-3.5 animate-spin text-neutral-500 dark:text-neutral-400" aria-hidden="true" />
                 ) : null}
                 <div className="flex items-start gap-2">
                   {!task.status && canCompleteTask(task) ? (
                     <button
                       type="button"
                       aria-label={task.isDone ? 'Bajarilmagan deb belgilash' : 'Bajarildi deb belgilash'}
-                      className="shrink-0 text-neutral-500 hover:text-neutral-100 disabled:opacity-50"
+                      className="shrink-0 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 disabled:opacity-50"
                       disabled={togglingTaskId !== null}
                       onClick={() => void toggleTask(task)}
                     >
                       {togglingTaskId === task.id ? (
                         <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden="true" />
                       ) : task.isDone ? (
-                        <CheckCircle2 className="h-[18px] w-[18px] text-neutral-200" aria-hidden="true" />
+                        <CheckCircle2 className="h-[18px] w-[18px] text-neutral-950 dark:text-neutral-50" aria-hidden="true" />
                       ) : (
                         <Circle className="h-[18px] w-[18px]" aria-hidden="true" />
                       )}
@@ -183,17 +183,17 @@ export function LeadDetailSidePanels({
                   ) : null}
                   <p
                     className={cn(
-                      'min-w-0 whitespace-pre-wrap break-words pr-5 font-medium text-neutral-100',
-                      task.isDone && 'text-neutral-500 line-through'
+                      'min-w-0 whitespace-pre-wrap break-words pr-5 font-medium text-neutral-950 dark:text-neutral-50',
+                      task.isDone && 'text-neutral-500 dark:text-neutral-400 line-through'
                     )}
                   >
                     {task.title || task.description || 'Vazifa'}
                   </p>
                 </div>
                 {task.description && task.description !== task.title ? (
-                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-neutral-500">{task.description}</p>
+                  <p className="mt-1 whitespace-pre-wrap break-words text-xs text-neutral-500 dark:text-neutral-400">{task.description}</p>
                 ) : null}
-                <div className="mt-2 flex items-center justify-between gap-3 text-[10px] italic text-neutral-500">
+                <div className="mt-2 flex items-center justify-between gap-3 text-[10px] italic text-neutral-500 dark:text-neutral-400">
                   <span className="truncate">{task.owner?.name || "Mas'ul belgilanmagan"}</span>
                   <span className="shrink-0">
                     {task.status === 'failed'
@@ -206,14 +206,14 @@ export function LeadDetailSidePanels({
               </div>
             ))
           ) : (
-            <div className="rounded-md border border-dashed border-neutral-800 bg-neutral-950/50 px-4 py-6 text-sm text-neutral-500">
+            <div className="rounded-md border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 px-4 py-6 text-sm text-neutral-500 dark:text-neutral-400">
               Hozircha vazifa yo'q.
             </div>
           )}
         </div>
 
         {canAddTask ? (
-          <div className="shrink-0 space-y-3 border-t border-neutral-800 px-4 py-3">
+          <div className="shrink-0 space-y-3 border-t border-border px-4 py-3">
             {canAssignTask ? (
               <MemberPicker
                 value={taskOwner}
@@ -223,12 +223,11 @@ export function LeadDetailSidePanels({
               />
             ) : null}
             <div className="flex items-center gap-2">
-              <Label htmlFor="lead-task-due-at" className="shrink-0 text-xs text-neutral-400">Muddati</Label>
+              <Label htmlFor="lead-task-due-at" className="shrink-0 text-xs text-neutral-500 dark:text-neutral-400">Muddati</Label>
               <Input
                 id="lead-task-due-at"
                 type="datetime-local"
                 max="9999-12-31T23:59"
-                className="h-9 rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100 [color-scheme:dark]"
                 value={taskDueAt}
                 onChange={(event) => onTaskDueAtChange(event.target.value)}
               />
@@ -236,14 +235,14 @@ export function LeadDetailSidePanels({
             <div className="flex gap-2">
               <Textarea
                 placeholder="Yangi vazifa yozing..."
-                className="min-h-[84px] resize-none rounded-md border-neutral-700 bg-neutral-950 text-sm text-neutral-100"
+                className="min-h-[84px] resize-none"
                 value={newTask}
                 onChange={(event) => onNewTaskChange(event.target.value)}
               />
               <Button
                 type="button"
                 aria-label="Vazifa qo'shish"
-                className="h-auto shrink-0 rounded-md bg-neutral-100 text-neutral-950 hover:bg-white"
+                className="shrink-0 self-end"
                 // Bo'sh yoki chala yozilgan (masalan, 0027-yil) muddat bilan saqlanmaydi
                 disabled={!newTask.trim() || taskDueAt < MIN_TASK_DATE}
                 onClick={() => void onAddTask()}

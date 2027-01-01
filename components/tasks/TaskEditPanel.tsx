@@ -327,7 +327,7 @@ function Field({ children, label }: { children: (id: string) => ReactNode; label
   const id = useId()
   return (
     <div className="space-y-1">
-      <Label htmlFor={id} className="text-[11px] font-semibold uppercase text-neutral-500 dark:text-neutral-400">{label}</Label>
+      <Label htmlFor={id} className="text-sm font-medium">{label}</Label>
       {children(id)}
     </div>
   )

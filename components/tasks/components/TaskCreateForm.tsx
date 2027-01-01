@@ -72,7 +72,7 @@ function DateTimeField({ type, label, required, value, onChange, error }: DateTi
 
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-neutral-500 dark:text-neutral-400">
+      <label htmlFor={id} className="text-sm font-medium">
         {label} {required && <span className="text-red-500">*</span>}
       </label>
       <Input
@@ -84,7 +84,7 @@ function DateTimeField({ type, label, required, value, onChange, error }: DateTi
         aria-invalid={!!error}
         aria-describedby={error ? `${id}-error` : undefined}
         className={cn(
-          'h-10 rounded-xl border-neutral-200 bg-neutral-50/80 shadow-none dark:border-neutral-800 dark:bg-neutral-900/70 dark:scheme-dark',
+          'h-11 rounded-lg bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none dark:scheme-dark',
           error && 'border-red-500'
         )}
       />
@@ -162,7 +162,7 @@ export function TaskCreateForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="border-b border-border/60 bg-linear-to-b from-background via-background to-muted/20"
+      className="border-b border-border/60"
     >
       <div className="space-y-4 px-4 py-4 md:px-5">
         <div className="space-y-1">
@@ -185,7 +185,7 @@ export function TaskCreateForm({
             <CardContent className="space-y-4 pt-5">
               <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
                 <div className="flex flex-col gap-2">
-                  <label htmlFor={titleId} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <label htmlFor={titleId} className="text-sm font-medium">
                     Vazifa nomi <span className="text-red-500">*</span>
                   </label>
                   <Input
@@ -201,7 +201,7 @@ export function TaskCreateForm({
                     aria-invalid={!!errors.title}
                     aria-describedby={errors.title ? 'title-error' : undefined}
                     className={cn(
-                      'rounded-lg bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none',
+                      'h-11 rounded-lg bg-neutral-50/90 dark:bg-neutral-950/90 shadow-none',
                       errors.title && 'border-red-500'
                     )}
                   />
@@ -213,7 +213,7 @@ export function TaskCreateForm({
                 </div>
 
                 <div className="flex flex-col gap-2">
-                  <label htmlFor={`${formId}-type`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                  <label htmlFor={`${formId}-type`} className="text-sm font-medium">
                     Turi
                   </label>
                   <Select
@@ -234,7 +234,7 @@ export function TaskCreateForm({
               </div>
 
               <div className="flex flex-col gap-2">
-                <label htmlFor={`${formId}-description`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-description`} className="text-sm font-medium">
                   Tavsif
                 </label>
                 <Input
@@ -328,7 +328,7 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <label htmlFor={`${formId}-contact`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-contact`} className="text-sm font-medium">
                   Kontakt
                 </label>
                 <ContactPicker
@@ -338,7 +338,7 @@ export function TaskCreateForm({
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <label htmlFor={`${formId}-deal`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-deal`} className="text-sm font-medium">
                   Bitim
                 </label>
                 <DealPicker
@@ -361,7 +361,7 @@ export function TaskCreateForm({
             </CardHeader>
             <CardContent className="grid gap-4 pt-5 sm:grid-cols-2">
               <div className="flex flex-col gap-2">
-                <label htmlFor={canAssignOwner ? `${formId}-owner` : undefined} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={canAssignOwner ? `${formId}-owner` : undefined} className="text-sm font-medium">
                   Mas&apos;ul
                 </label>
                 {canAssignOwner ? (
@@ -377,7 +377,7 @@ export function TaskCreateForm({
                 )}
               </div>
               <div className="flex flex-col gap-2">
-                <label htmlFor={`${formId}-assignees`} className="text-xs font-medium uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+                <label htmlFor={`${formId}-assignees`} className="text-sm font-medium">
                   Ijrochilar
                 </label>
                 <MultiMemberPicker

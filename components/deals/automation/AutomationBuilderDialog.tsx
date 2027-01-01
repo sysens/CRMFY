@@ -300,7 +300,7 @@ export function AutomationBuilderDialog({
         <DialogHeader className="border-b border-border bg-neutral-50 dark:bg-neutral-900 py-4 pl-5 pr-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <DialogTitle className="flex items-center gap-2 text-xl">
+              <DialogTitle className="flex items-center gap-2">
                 <Bot className="size-5 text-primary" /> Robotlar
               </DialogTitle>
               <DialogDescription>

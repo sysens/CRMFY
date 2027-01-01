@@ -175,20 +175,20 @@ export function ApplicationDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[calc(100vh-1rem)] max-h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border-neutral-200/70 bg-neutral-50/90 p-0 shadow-2xl backdrop-blur-2xl dark:border-neutral-800/80 dark:bg-neutral-950/90 sm:!max-w-[calc(100vw-1rem)]"
+        className="flex h-[calc(100vh-1rem)] max-h-[calc(100vh-1rem)] w-[calc(100vw-1rem)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:!max-w-[calc(100vw-1rem)]"
       >
         <DialogTitle className="sr-only">{application.contact.name || 'Ariza tafsilotlari'}</DialogTitle>
         <DialogDescription className="sr-only">
           Hujjat arizasi statusi, universiteti, dasturi va izohlarini boshqarish oynasi.
         </DialogDescription>
 
-        <div className="flex items-center justify-between border-b border-neutral-200/70 bg-neutral-100/65 px-6 py-4 dark:border-neutral-800/80 dark:bg-neutral-900/65">
+        <div className="flex items-center justify-between border-b border-border px-6 py-4">
           <div className="flex min-w-0 items-center gap-3">
             <div className="rounded-xl bg-primary/12 p-2 text-primary">
               <FileText className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="truncate text-base font-bold text-neutral-950 dark:text-neutral-50">
+              <h2 className="truncate text-xl leading-tight font-semibold">
                 {application.contact.name || 'Nomsiz mijoz'}
               </h2>
               <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">
@@ -201,7 +201,7 @@ export function ApplicationDetailModal({
           </Button>
         </div>
 
-        <div className="border-b border-neutral-200/70 px-6 py-3 dark:border-neutral-800/80">
+        <div className="border-b border-border px-6">
           <StackingTabs
             activeValue={activeTab}
             onValueChange={setActiveTab}
@@ -219,8 +219,8 @@ export function ApplicationDetailModal({
           {activeTab === 'info' ? (
             <>
           <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
-              <div className="mb-3 flex items-center gap-2 text-sm font-bold text-neutral-950 dark:text-neutral-50">
+            <div className="rounded-lg border border-border p-4">
+              <div className="mb-3 flex items-center gap-2 text-base font-medium">
                 <UserRound className="h-4 w-4 text-primary" />
                 Mijoz
               </div>
@@ -231,15 +231,15 @@ export function ApplicationDetailModal({
               </div>
             </div>
 
-            <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
-              <div className="mb-3 text-sm font-bold text-neutral-950 dark:text-neutral-50">Ariza holati</div>
+            <div className="rounded-lg border border-border p-4">
+              <div className="mb-3 text-base font-medium">Ariza holati</div>
               <div className="space-y-3">
                 <Select
                   value={status}
                   onValueChange={(value) => setStatusDraft(value as ApplicationStatus)}
                   disabled={!canEdit}
                 >
-                  <SelectTrigger className="h-10 rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80">
+                  <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -270,8 +270,8 @@ export function ApplicationDetailModal({
           ) : null}
 
           {activeTab === 'notes' ? (
-          <div className="rounded-2xl border border-border/70 bg-neutral-50/72 dark:bg-neutral-900/60 p-4 shadow-sm backdrop-blur">
-            <label htmlFor="application-notes" className="mb-2 block text-sm font-bold text-neutral-950 dark:text-neutral-50">Izoh</label>
+          <div className="rounded-lg border border-border p-4">
+            <label htmlFor="application-notes" className="mb-2 block text-base font-medium">Izoh</label>
             {canEdit ? (
               <MemberPicker
                 value={mentionMember}
@@ -287,14 +287,14 @@ export function ApplicationDetailModal({
               value={notes}
               onChange={(event) => updateNotes(event.target.value)}
               placeholder="Ariza bo'yicha izoh yozing..."
-              className="min-h-32 resize-none rounded-xl bg-neutral-50/80 dark:bg-neutral-950/80"
+              className="min-h-32 resize-none"
             />
           </div>
           ) : null}
 
           {activeTab === 'documents' ? (
-            <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/72 p-4 shadow-sm backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-900/62">
-              <h3 className="text-sm font-bold text-neutral-950 dark:text-neutral-50">Randevu faylini yuklash</h3>
+            <div className="rounded-lg border border-border p-4">
+              <h3 className="text-base font-medium">Randevu faylini yuklash</h3>
               <p className="mb-4 mt-1 text-xs text-neutral-500 dark:text-neutral-400">
                 PDF fayldan randevu ma&apos;lumotlari o&apos;qib olinib, mijoz kartasiga yoziladi. Faylning o&apos;zi saqlanmaydi.
               </p>
@@ -326,7 +326,7 @@ export function ApplicationDetailModal({
           ) : null}
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-neutral-200/70 bg-neutral-50/86 px-6 py-3 backdrop-blur dark:border-neutral-800/80 dark:bg-neutral-950/86">
+        <div className="flex items-center justify-end gap-2 border-t border-border px-6 py-3">
           {canDelete ? (
             <Button
               variant="ghost"
@@ -350,8 +350,8 @@ export function ApplicationDetailModal({
 
 function InfoTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-neutral-200/70 bg-neutral-50/72 p-4 shadow-sm backdrop-blur-xl dark:border-neutral-800/80 dark:bg-neutral-900/62">
-      <div className="text-[11px] font-bold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">{label}</div>
+    <div className="rounded-lg border border-border p-4">
+      <div className="text-xs text-neutral-500 dark:text-neutral-400">{label}</div>
       <div className="mt-1 text-sm font-semibold text-neutral-950 dark:text-neutral-50">{value}</div>
     </div>
   )

@@ -261,7 +261,7 @@ export function DashboardBackgroundGalleryModal() {
       <DialogContent className="flex max-h-[90vh] min-h-[min(580px,90vh)] max-w-[980px] flex-col gap-5 overflow-hidden p-5 md:p-6">
         <div className="flex flex-wrap items-center justify-between gap-3 pr-8">
           <div className="min-w-0">
-            <DialogTitle className="truncate font-black leading-tight tracking-tight">Ish stoli galereyasi</DialogTitle>
+            <DialogTitle className="truncate">Ish stoli galereyasi</DialogTitle>
             <DialogDescription>{galleryImages.length}/{MAX_GALLERY_IMAGES} rasm</DialogDescription>
           </div>
 

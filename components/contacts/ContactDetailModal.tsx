@@ -134,7 +134,7 @@ export function ContactDetailModal({
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[90vh] max-h-[90vh] max-w-6xl flex-col overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
+        className="flex h-[90vh] max-h-[90vh] max-w-6xl flex-col overflow-hidden p-0"
       >
         <DialogHeader className="border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -145,7 +145,7 @@ export function ContactDetailModal({
               </Avatar>
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-xl tracking-tight">{displayName}</DialogTitle>
+                  <DialogTitle>{displayName}</DialogTitle>
                   <Badge variant={isArchived ? 'outline' : 'secondary'} className="rounded-full px-3 py-1">
                     {isArchived ? 'Arxivlangan' : 'Faol'}
                   </Badge>

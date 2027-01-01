@@ -78,14 +78,14 @@ function SelectContent({
           exit={{ y: -5, scale: 0.96, opacity: 0, filter: "blur(10px)" }}
           transition={{ duration: 0.45, ease: "circInOut", type: "spring" }}
           className={cn(
-            "relative z-50 max-h-[min(320px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl border border-border/70 bg-neutral-950/82 p-1 text-white shadow-[0_0_20px_rgba(0,0,0,0.18)] backdrop-blur-xl",
+            "relative z-50 max-h-[min(320px,var(--radix-select-content-available-height))] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-xl bg-popover p-0.5 text-popover-foreground shadow-menu dark:ring-1 dark:ring-white/10",
             position === "popper" &&
               "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
             className
           )}
         >
           <SelectScrollUpButton />
-          <SelectPrimitive.Viewport className="max-h-[300px] overflow-y-auto p-1">
+          <SelectPrimitive.Viewport className="max-h-[300px] overflow-y-auto p-1 empty:after:block empty:after:px-3 empty:after:py-2 empty:after:text-sm empty:after:text-neutral-500 empty:after:content-['Ro\'yxat_bo\'sh'] dark:empty:after:text-neutral-400">
             {children}
           </SelectPrimitive.Viewport>
           <SelectScrollDownButton />
@@ -102,7 +102,7 @@ function SelectLabel({
   return (
     <SelectPrimitive.Label
       data-slot="select-label"
-      className={cn("px-2 py-1.5 text-xs text-neutral-300", className)}
+      className={cn("px-3 py-1.5 text-xs text-neutral-500 dark:text-neutral-400", className)}
       {...props}
     />
   )
@@ -117,17 +117,17 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-pointer items-center gap-2 rounded-lg py-2.5 pr-8 pl-2 text-left text-sm text-white outline-hidden select-none transition-colors focus:bg-neutral-50/10 focus:text-white data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "relative flex w-full cursor-pointer items-center gap-2 rounded-lg py-2 pr-9 pl-3 text-left text-sm font-medium outline-hidden select-none focus:bg-foreground/8 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className
       )}
       {...props}
     >
       <span
         data-slot="select-item-indicator"
-        className="absolute right-2 flex size-3.5 items-center justify-center"
+        className="absolute right-3 flex size-3.5 items-center justify-center"
       >
         <SelectPrimitive.ItemIndicator>
-          <CheckIcon className="size-4" />
+          <CheckIcon className="size-4 text-primary-strong" />
         </SelectPrimitive.ItemIndicator>
       </span>
       <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>
@@ -142,7 +142,7 @@ function SelectSeparator({
   return (
     <SelectPrimitive.Separator
       data-slot="select-separator"
-      className={cn("pointer-events-none -mx-1 my-1 h-px bg-neutral-50/15", className)}
+      className={cn("pointer-events-none -mx-1 my-1 h-px bg-border", className)}
       {...props}
     />
   )
@@ -155,7 +155,7 @@ function SelectScrollUpButton({
   return (
     <SelectPrimitive.ScrollUpButton
       data-slot="select-scroll-up-button"
-      className={cn("flex cursor-default items-center justify-center py-1 text-white/70", className)}
+      className={cn("flex cursor-default items-center justify-center py-1 text-neutral-500 dark:text-neutral-400", className)}
       {...props}
     >
       <ChevronUpIcon className="size-4" />
@@ -170,7 +170,7 @@ function SelectScrollDownButton({
   return (
     <SelectPrimitive.ScrollDownButton
       data-slot="select-scroll-down-button"
-      className={cn("flex cursor-default items-center justify-center py-1 text-white/70", className)}
+      className={cn("flex cursor-default items-center justify-center py-1 text-neutral-500 dark:text-neutral-400", className)}
       {...props}
     >
       <ChevronDownIcon className="size-4" />

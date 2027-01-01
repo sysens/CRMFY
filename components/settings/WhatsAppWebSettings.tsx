@@ -222,7 +222,7 @@ export function WhatsAppWebSettings() {
           showCloseButton={!connecting}
         >
           <DialogHeader className="space-y-1">
-            <DialogTitle className="text-base">WhatsApp ulash</DialogTitle>
+            <DialogTitle>WhatsApp ulash</DialogTitle>
             <DialogDescription className="text-xs">
               WhatsApp ilovasida QR skaner oching va kodni skanerlang
             </DialogDescription>

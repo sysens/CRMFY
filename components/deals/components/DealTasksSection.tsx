@@ -106,7 +106,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
   if (loading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <Loader2 className="w-8 h-8 animate-spin text-neutral-400" />
+        <Loader2 className="w-8 h-8 animate-spin text-neutral-500 dark:text-neutral-400" />
       </div>
     )
   }
@@ -114,7 +114,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
   return (
     <div className="space-y-4 animate-in fade-in slide-in-from-bottom-4 duration-300">
       <div className="flex items-center justify-between">
-        <span className="text-sm text-neutral-400">
+        <span className="text-sm text-neutral-500 dark:text-neutral-400">
           {loadFailed ? null : `${tasks.length} ta vazifa`}
         </span>
         {canCreate && !showCreate ? (
@@ -122,7 +122,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
             type="button"
             variant="outline"
             size="sm"
-            className="gap-2 rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
+            className="gap-2"
             onClick={() => {
               setForm((prev) => ({ ...prev, deal: { id: dealId, title: dealTitle } }))
               setShowCreate(true)
@@ -137,7 +137,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
       {showCreate ? (
         // Bitim oynasi har doim qorong'i, forma esa mavzuga bog'liq — shuning uchun `dark`
         <div
-          className="dark rounded-md border border-neutral-800 text-neutral-100"
+          className="rounded-md border border-border"
           data-task-form
           onKeyDown={(event) => {
             // Escape faqat formani yopadi (oynani DealDetailModal ushlab turadi)
@@ -168,21 +168,20 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
       {loadFailed ? (
         <div
           role="alert"
-          className="flex flex-col items-center gap-3 rounded-md border border-dashed border-neutral-800 bg-neutral-950 py-8 text-center text-sm text-neutral-400"
+          className="flex flex-col items-center gap-3 rounded-md border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400"
         >
           Vazifalarni yuklab bo&apos;lmadi.
           <Button
             type="button"
             variant="outline"
             size="sm"
-            className="rounded-md border-neutral-700 bg-neutral-900 text-neutral-200 hover:bg-neutral-800"
             onClick={() => void refreshTasks()}
           >
             Qayta urinish
           </Button>
         </div>
       ) : tasks.length === 0 ? (
-        <div className="rounded-md border border-dashed border-neutral-800 bg-neutral-950 py-8 text-center text-sm text-neutral-400">
+        <div className="rounded-md border border-dashed border-border bg-neutral-50 dark:bg-neutral-950 py-8 text-center text-sm text-neutral-500 dark:text-neutral-400">
           Bu bitim uchun vazifalar yo&apos;q.
           {canCreate ? <> &quot;Vazifa qo&apos;shish&quot; orqali yangi vazifa yarating.</> : null}
         </div>
@@ -192,7 +191,7 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
             <li
               key={task.id}
               className={cn(
-                'flex items-center gap-3 rounded-md border border-neutral-800 bg-neutral-950 p-3 transition-colors',
+                'flex items-center gap-3 rounded-md border border-border bg-neutral-50 dark:bg-neutral-950 p-3 transition-colors',
                 task.isDone && 'opacity-70'
               )}
             >
@@ -201,39 +200,39 @@ export function DealTasksSection({ dealId, dealTitle, onTaskUpdate }: DealTasksS
                   type="button"
                   onClick={() => handleCompleteToggle(task)}
                   disabled={togglingId === task.id}
-                  className="shrink-0 text-neutral-400 hover:text-neutral-100 disabled:opacity-50"
+                  className="shrink-0 text-neutral-500 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-neutral-50 disabled:opacity-50"
                   aria-label={task.isDone ? 'Bajarilmagan deb belgilash' : 'Bajarildi deb belgilash'}
                 >
                   {togglingId === task.id ? (
                     <Loader2 size={18} className="animate-spin" />
                   ) : task.isDone ? (
-                    <CheckCircle2 size={18} className="text-neutral-200" />
+                    <CheckCircle2 size={18} className="text-neutral-950 dark:text-neutral-50" />
                   ) : (
                     <Circle size={18} />
                   )}
                 </button>
               ) : (
-                <span role="img" aria-label={task.isDone ? 'Bajarilgan' : 'Bajarilmagan'} className="shrink-0 text-neutral-400">
-                  {task.isDone ? <CheckCircle2 size={18} className="text-neutral-200" /> : <Circle size={18} />}
+                <span role="img" aria-label={task.isDone ? 'Bajarilgan' : 'Bajarilmagan'} className="shrink-0 text-neutral-500 dark:text-neutral-400">
+                  {task.isDone ? <CheckCircle2 size={18} className="text-neutral-950 dark:text-neutral-50" /> : <Circle size={18} />}
                 </span>
               )}
               <div className="min-w-0 flex-1">
                 <p
                   className={cn(
-                    'text-sm font-medium text-neutral-100 truncate',
-                    task.isDone && 'line-through text-neutral-400'
+                    'text-sm font-medium text-neutral-950 dark:text-neutral-50 truncate',
+                    task.isDone && 'line-through text-neutral-500 dark:text-neutral-400'
                   )}
                 >
                   {task.title || 'Vazifa'}
                 </p>
-                <div className="text-neutral-400">{formatDue(task)}</div>
+                <div className="text-neutral-500 dark:text-neutral-400">{formatDue(task)}</div>
               </div>
               {canDelete(task) ? (
                 <button
                   type="button"
                   onClick={() => setTaskToDelete(task)}
                   disabled={deletingId === task.id}
-                  className="shrink-0 p-1.5 text-neutral-400 hover:text-red-400 disabled:opacity-50 rounded"
+                  className="shrink-0 p-1.5 text-neutral-500 dark:text-neutral-400 hover:text-red-400 disabled:opacity-50 rounded"
                   aria-label="O'chirish"
                 >
                   {deletingId === task.id ? (

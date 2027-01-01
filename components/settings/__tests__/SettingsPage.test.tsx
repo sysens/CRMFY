@@ -42,7 +42,7 @@ function renderPage({ role = "admin", isAdmin = false } = {}) {
   const bodies: Record<string, object> = {
     "/api/settings/workspace": { workspace: { structureMode: "FLAT" } },
     // Email, SIP va Utel uchun platforma admini bo'lish yetmaydi: shu ish maydonidagi rol hal qiladi
-    "/api/me": { user: { name: "Ali", isAdmin }, membership: { role, workspaceId: "ws-1" } },
+    "/api/me": { user: { name: "Ali", phone: "+998901112233", isAdmin }, membership: { role, workspaceId: "ws-1" } },
     "/api/me/permissions": { permissions: { settings: { view: true }, inbox: { view: true } } },
   }
   vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(bodies[url] ?? {})))
@@ -65,6 +65,17 @@ it.each([
 
   for (const text of ["email Ali", "sip Ali", "utel"]) expect(screen.queryAllByText(text)).toHaveLength(count)
   expect(screen.queryAllByText("httpsms")).toHaveLength(httpsmsCount)
+})
+
+it("shows who is signed in and goes back to the list of sections", async () => {
+  await renderPage()
+
+  expect(await screen.findByText("+998901112233 • Admin")).toBeDefined()
+  expect(screen.getByRole("button", { name: "Messengerlar" }).getAttribute("aria-current")).toBe("page")
+  expect(screen.getByRole("heading", { name: "Messengerlar" })).toBeDefined()
+
+  fireEvent.click(screen.getByRole("button", { name: "Sozlamalar ro'yxatiga qaytish" }))
+  await waitFor(() => expect(push).toHaveBeenLastCalledWith("/settings", { scroll: false }))
 })
 
 it("asks before leaving a section with unsaved changes", async () => {

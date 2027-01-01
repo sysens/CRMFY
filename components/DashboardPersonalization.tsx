@@ -135,7 +135,7 @@ export function DashboardPersonalization({ config, onSave }: Props) {
       </DialogTrigger>
       <DialogContent className="max-w-md max-h-[80vh] flex flex-col">
         <DialogHeader>
-          <DialogTitle className="font-black text-xl tracking-tight">Ish stolini moslashtirish</DialogTitle>
+          <DialogTitle>Ish stolini moslashtirish</DialogTitle>
         </DialogHeader>
         
         <div className="flex-1 overflow-y-auto pr-2 py-4">

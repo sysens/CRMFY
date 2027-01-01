@@ -48,14 +48,14 @@ function TalkTimer({ since }: { since: number }) {
 function CallErrorDialog({ name, error }: { name: string; error: string }) {
   return (
     <AlertDialog open onOpenChange={dismissTelegramCall}>
-      <AlertDialogContent className="w-[calc(100%-2rem)] max-w-sm rounded-2xl sm:rounded-2xl">
-        <AlertDialogHeader className="text-left">
+      <AlertDialogContent>
+        <AlertDialogHeader>
           <AlertDialogTitle>Telegram</AlertDialogTitle>
-          <AlertDialogDescription className="text-base text-foreground dark:text-foreground">
+          <AlertDialogDescription>
             Kechirasiz, <b className="font-semibold">{name}</b> bilan bog&apos;lanib bo&apos;lmadi. {error}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        <AlertDialogFooter className="flex-row justify-end">
+        <AlertDialogFooter>
           <AlertDialogAction>OK</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

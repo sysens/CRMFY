@@ -148,10 +148,10 @@ export function CreateApplicationModal({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent showCloseButton={false} className="max-w-xl overflow-hidden rounded-xl border-border/80 p-0 shadow-xl">
+      <DialogContent showCloseButton={false} className="max-w-xl gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b border-border/70 px-6 py-5">
           <div className="flex items-center justify-between gap-3">
-            <DialogTitle className="text-lg font-bold text-neutral-950 dark:text-neutral-50">
+            <DialogTitle>
               Yangi ariza
             </DialogTitle>
             <Button variant="ghost" size="icon" onClick={onClose} aria-label="Yopish">
@@ -162,7 +162,7 @@ export function CreateApplicationModal({
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6">
           <div className="space-y-2">
-            <label className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Mijoz</label>
+            <label className="text-sm font-medium">Mijoz</label>
             <ContactPicker
               value={contact}
               onChange={setContact}
@@ -173,9 +173,9 @@ export function CreateApplicationModal({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <label htmlFor="application-university" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Universitet</label>
+              <label htmlFor="application-university" className="text-sm font-medium">Universitet</label>
               <Select value={universityId || undefined} onValueChange={handleUniversityChange} disabled={isLoadingOptions}>
-                <SelectTrigger id="application-university" className="h-10">
+                <SelectTrigger id="application-university">
                   <SelectValue placeholder="Universitetni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -188,9 +188,9 @@ export function CreateApplicationModal({
               </Select>
             </div>
             <div className="space-y-2">
-              <label htmlFor="application-program" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Dastur</label>
+              <label htmlFor="application-program" className="text-sm font-medium">Dastur</label>
               <Select value={programId || undefined} onValueChange={setProgramId} disabled={!universityId || programs.length === 0}>
-                <SelectTrigger id="application-program" className="h-10">
+                <SelectTrigger id="application-program">
                   <SelectValue placeholder="Dasturni tanlang" />
                 </SelectTrigger>
                 <SelectContent>
@@ -206,9 +206,9 @@ export function CreateApplicationModal({
 
           {!statusPreset ? (
             <div className="space-y-2">
-              <label htmlFor="application-status" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Bosqich</label>
+              <label htmlFor="application-status" className="text-sm font-medium">Bosqich</label>
               <Select value={status} onValueChange={(value) => setStatus(value as ApplicationStatusValue)}>
-                <SelectTrigger id="application-status" className="h-10">
+                <SelectTrigger id="application-status">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -223,7 +223,7 @@ export function CreateApplicationModal({
           ) : null}
 
           <div className="space-y-2">
-            <label htmlFor="application-notes" className="text-xs font-bold uppercase text-neutral-500 dark:text-neutral-400">Izoh</label>
+            <label htmlFor="application-notes" className="text-sm font-medium">Izoh</label>
             <Textarea
               id="application-notes"
               value={notes}

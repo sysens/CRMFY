@@ -485,7 +485,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
               }))
             }
           >
-            <SelectTrigger id={`contact-field-${field.id}`} aria-label={field.label} className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+            <SelectTrigger id={`contact-field-${field.id}`} aria-label={field.label}>
               <SelectValue placeholder={`Tanlang: ${field.label}`} />
             </SelectTrigger>
             <SelectContent>
@@ -549,12 +549,12 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
     <Dialog open onOpenChange={(nextOpen) => !nextOpen && void attemptClose()}>
       <DialogContent
         showCloseButton={false}
-        className="flex h-[88vh] max-h-[88vh] max-w-4xl flex-col gap-0 overflow-hidden rounded-xl border-border/70 p-0 shadow-xl"
+        className="flex h-[88vh] max-h-[88vh] max-w-4xl flex-col gap-0 overflow-hidden p-0"
       >
         <DialogHeader className="shrink-0 border-b border-border/60 bg-neutral-50/85 dark:bg-neutral-900/65 px-6 py-5">
           <div className="flex items-start justify-between gap-4">
             <div className="space-y-2">
-              <DialogTitle className="text-xl tracking-tight text-neutral-950 dark:text-neutral-50">
+              <DialogTitle>
                 {isEditing ? 'Mijozni tahrirlash' : 'Yangi mijoz'}
               </DialogTitle>
             </div>
@@ -599,7 +599,6 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         value={firstName}
                         onChange={(event) => setFirstName(event.target.value)}
                         placeholder="Ali"
-                        className="h-11 rounded-xl"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -610,7 +609,6 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         value={lastName}
                         onChange={(event) => setLastName(event.target.value)}
                         placeholder="Valiyev"
-                        className="h-11 rounded-xl"
                       />
                     </div>
                   </div>
@@ -631,7 +629,6 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
                         placeholder="ali@example.com"
-                        className="h-11 rounded-xl"
                       />
                     </div>
                     <div className="space-y-1.5">
@@ -642,7 +639,6 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         value={phone}
                         onChange={(event) => setPhone(event.target.value)}
                         placeholder="+998901234567"
-                        className="h-11 rounded-xl"
                       />
                     </div>
                   </div>
@@ -665,7 +661,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                           setIsServiceTypePicked(true);
                         }}
                       >
-                        <SelectTrigger id="contact-service-type" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                        <SelectTrigger id="contact-service-type">
                           <SelectValue placeholder="Xizmat yo'nalishini tanlang" />
                         </SelectTrigger>
                         <SelectContent>
@@ -693,7 +689,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                         value={ownerId || EMPTY_SELECT_VALUE}
                         onValueChange={(value) => setOwnerId(value === EMPTY_SELECT_VALUE ? '' : value)}
                       >
-                        <SelectTrigger id="contact-owner" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                        <SelectTrigger id="contact-owner">
                           <SelectValue placeholder="Biriktirilmagan" />
                         </SelectTrigger>
                         <SelectContent>
@@ -727,7 +723,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                       value={leadSourceId || EMPTY_SELECT_VALUE}
                       onValueChange={(value) => setLeadSourceId(value === EMPTY_SELECT_VALUE ? '' : value)}
                     >
-                      <SelectTrigger id="contact-lead-source" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                      <SelectTrigger id="contact-lead-source">
                         <SelectValue placeholder="Tanlanmagan" />
                       </SelectTrigger>
                       <SelectContent>
@@ -763,7 +759,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                               setProgramId('');
                             }}
                           >
-                            <SelectTrigger id="contact-university" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-university">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -787,7 +783,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             }}
                             disabled={!universityId}
                           >
-                            <SelectTrigger id="contact-faculty" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-faculty">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -811,7 +807,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             }}
                             disabled={!universityId}
                           >
-                            <SelectTrigger id="contact-degree" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-degree">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>
@@ -832,7 +828,7 @@ export function ContactModal({ contact, customFields, onClose, onSaved }: Contac
                             onValueChange={(value) => setProgramId(value === EMPTY_SELECT_VALUE ? '' : value)}
                             disabled={!universityId || programsByDegree.length === 0}
                           >
-                            <SelectTrigger id="contact-program" className="h-11 rounded-xl bg-neutral-50 dark:bg-neutral-950">
+                            <SelectTrigger id="contact-program">
                               <SelectValue placeholder="Tanlang" />
                             </SelectTrigger>
                             <SelectContent>

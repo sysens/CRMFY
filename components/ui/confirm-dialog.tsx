@@ -145,9 +145,7 @@ export function ConfirmProvider({ children }: ConfirmProviderProps) {
             <AlertDialogAction
               onClick={handleConfirm}
               disabled={isLoading}
-              className={cn(
-                dialogState?.variant === "destructive" && "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              )}
+              variant={dialogState?.variant}
             >
               {isLoading ? (
                 <span className="flex items-center gap-2">

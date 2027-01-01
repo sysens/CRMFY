@@ -177,7 +177,7 @@ export function ChatDetailsPanel({
                     Yana
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-60 rounded-2xl border-border/70 p-2 shadow-xl">
+                <DropdownMenuContent align="end" className="w-60">
                   {onArchive && (
                     <DropdownMenuItem className={MENU_ITEM} onSelect={onArchive}>
                       <Archive />

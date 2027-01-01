@@ -247,7 +247,7 @@ export function TaskHeader({
       )}
 
       <Dialog open={stageDialogOpen} onOpenChange={setStageDialogOpen}>
-      <DialogContent className="rounded-xl border-border/70 sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Bosqich qo'shish</DialogTitle>
           </DialogHeader>

@@ -204,7 +204,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, ca
                   <MoreHorizontal size={18} />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
+              <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel className="px-3 py-2">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">Chat ma&apos;lumotlari</p>
                   <div className="mt-1 flex items-center gap-1.5 truncate text-xs font-bold">
@@ -219,7 +219,7 @@ export function ConversationItem({ conversation, isActive, onClick, onAction, ca
           </div>
         </div>
       </ContextMenuTrigger>
-      <ContextMenuContent className="w-56 rounded-2xl border-border/70 p-2 shadow-xl">
+      <ContextMenuContent className="w-56">
         {renderActions(ContextMenuItem)}
       </ContextMenuContent>
     </ContextMenu>

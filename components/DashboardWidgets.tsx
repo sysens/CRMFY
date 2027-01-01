@@ -40,7 +40,7 @@ export const StatCard: React.FC<StatCardProps> = ({
     >
       <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-between min-h-25 sm:min-h-[120px]">
         <div className="min-w-0">
-          <h3 className="text-[8px] sm:text-[10px] md:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-1 sm:mb-1.5 truncate leading-tight">{title}</h3>
+          <h3 className="text-[8px] sm:text-[10px] md:text-sm font-medium tracking-wider mb-1 sm:mb-1.5 truncate leading-tight">{title}</h3>
           <div className={cn("text-base sm:text-xl md:text-2xl lg:text-3xl font-black tracking-tight mb-0.5 sm:mb-1 truncate", textColor)}>{value}</div>
           {subtitle && (
             <div className="text-[10px] sm:text-xs font-semibold text-neutral-500 dark:text-neutral-400 mb-0.5 sm:mb-1 truncate">{subtitle}</div>
@@ -88,7 +88,7 @@ export const SimpleStatCard: React.FC<{ title: string; value: string; icon?: Luc
     >
       <CardContent className="p-2 sm:p-3 md:p-4 lg:p-5 h-full flex flex-col justify-center min-h-25 sm:min-h-[120px]">
         <div className="flex justify-between items-start mb-1 sm:mb-1.5">
-          <h3 className="text-[8px] sm:text-[10px] md:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider truncate leading-tight pr-1">{title || 'Statistika'}</h3>
+          <h3 className="text-[8px] sm:text-[10px] md:text-sm font-medium tracking-wider truncate leading-tight pr-1">{title || 'Statistika'}</h3>
           {Icon && <Icon size={10} className="text-neutral-500 dark:text-neutral-400 opacity-50 shrink-0" />}
         </div>
         <div className="text-base sm:text-xl md:text-2xl lg:text-3xl font-black text-neutral-950 dark:text-neutral-50 tracking-tight truncate">{value || '0'}</div>
@@ -169,7 +169,7 @@ export const ManagerListCard: React.FC<ManagerListCardProps> = ({ managers = [],
       <CardContent className="p-3 sm:p-4 md:p-5 flex flex-col h-full">
           <div className="flex justify-between items-start mb-4 sm:mb-6">
             <div>
-              <h3 className="text-[10px] sm:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">Menejerlar bo'yicha bitimlar</h3>
+              <h3 className="text-[10px] sm:text-sm font-medium tracking-wider">Menejerlar bo'yicha bitimlar</h3>
               <div className="text-xl sm:text-2xl md:text-3xl font-black text-neutral-950 dark:text-neutral-50 mt-0.5 sm:mt-1">{totalCount.toLocaleString()}</div>
               <div className="text-xs sm:text-sm font-semibold text-neutral-500 dark:text-neutral-400">${(totalValue / 100).toLocaleString()}</div>
             </div>
@@ -228,7 +228,7 @@ export const TopDealsCard: React.FC<{ deals: TopDeal[]; onClickDeal?: (id: strin
     <Card className="h-full border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-lg backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 hover:shadow-xl dark:bg-neutral-900/65">
       <CardContent className="p-3 sm:p-4 md:p-5 h-full flex flex-col">
         <div className="flex justify-between items-center mb-4 sm:mb-6">
-          <h3 className="text-[10px] sm:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">Eng yaxshi ochiq bitimlar</h3>
+          <h3 className="text-[10px] sm:text-sm font-medium tracking-wider">Eng yaxshi ochiq bitimlar</h3>
           <Briefcase size={14} className="text-primary opacity-50 sm:hidden" />
           <Briefcase size={16} className="text-primary opacity-50 hidden sm:block" />
         </div>
@@ -300,7 +300,7 @@ export const TargetVsActualCard: React.FC<{ stats: TargetStats | null }> = ({ st
       <CardContent className="p-3 sm:p-4 md:p-6">
         <div className="flex justify-between items-start mb-4 sm:mb-6">
           <div>
-            <h3 className="text-[10px] sm:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider mb-0.5 sm:mb-1">Reja va Haqiqat</h3>
+            <h3 className="text-[10px] sm:text-sm font-medium tracking-wider mb-0.5 sm:mb-1">Reja va Haqiqat</h3>
             <div className="flex items-baseline gap-1 sm:gap-2 flex-wrap">
               <span className="text-xl sm:text-2xl md:text-3xl font-black text-neutral-950 dark:text-neutral-50 tracking-tighter">${(actualCents / 100).toLocaleString()}</span>
               <span className="text-xs sm:text-sm font-bold text-neutral-500 dark:text-neutral-400">/ ${(targetCents / 100).toLocaleString()}</span>
@@ -318,13 +318,13 @@ export const TargetVsActualCard: React.FC<{ stats: TargetStats | null }> = ({ st
         <div className="space-y-3 sm:space-y-4">
           <div className="flex justify-between items-end">
             <div className="space-y-0.5 sm:space-y-1">
-              <span className="text-[9px] sm:text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest">Bajarilish darajasi</span>
+              <span className="text-[9px] sm:text-sm font-medium tracking-widest">Bajarilish darajasi</span>
               <div className={cn("text-lg sm:text-xl md:text-2xl font-black", isTargetMet ? "text-green-500" : "text-orange-500")}>
                 {fulfillment}%
               </div>
             </div>
             <div className="text-right">
-              <span className="text-[9px] sm:text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-widest">Davr</span>
+              <span className="text-[9px] sm:text-sm font-medium tracking-widest">Davr</span>
               <div className="text-xs sm:text-sm font-bold capitalize">{period}</div>
             </div>
           </div>
@@ -357,7 +357,7 @@ export const DealDurationCard: React.FC<{ avgDays: number }> = ({ avgDays = 0 })
     <Card className="h-full border-border/70 bg-neutral-50/70 dark:bg-neutral-900/60 shadow-lg backdrop-blur-2xl backdrop-saturate-150 transition-all duration-200 hover:shadow-xl dark:bg-neutral-900/65">
       <CardContent className="p-3 sm:p-4 md:p-6 h-full flex flex-col">
         <div className="flex justify-between items-start mb-3 sm:mb-4">
-          <h3 className="text-[10px] sm:text-xs font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">O'rtacha bitim muddati</h3>
+          <h3 className="text-[10px] sm:text-sm font-medium tracking-wider">O'rtacha bitim muddati</h3>
           <Clock className="text-neutral-500 dark:text-neutral-400 opacity-50" size={14} />
         </div>
 

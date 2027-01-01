@@ -357,7 +357,7 @@ export function ChatHeader({
                 <MoreVertical />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60 rounded-xl">
+            <DropdownMenuContent align="end" className="w-60">
               <DropdownMenuItem onSelect={() => toggleConversationMute(conversation.id)}>
                 {muted ? <Volume2 /> : <VolumeX />}
                 {muted ? "Chat ovozini yoqish" : "Chat ovozini o'chirish"}

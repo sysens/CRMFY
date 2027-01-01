@@ -37,7 +37,7 @@ export function UserDeleteModal({ state, isDeleting, onClose, onConfirm }: UserD
           <AlertDialogCancel disabled={isDeleting}>Bekor qilish</AlertDialogCancel>
           <AlertDialogAction
             disabled={isDeleting}
-            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            variant="destructive"
             onClick={(event) => {
               event.preventDefault()
               void onConfirm()
